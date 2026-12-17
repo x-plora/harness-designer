@@ -579,6 +579,11 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
     plainGroup(
       t("topbar.section.tools"),
       button({
+        iconName: "table",
+        tip: t("wire.editor.title"),
+        onClick: run(app, "wire.editor"),
+      }),
+      button({
         iconName: "search",
         tip: `${t("topbar.commands")} (Ctrl+K)`,
         onClick: run(app, "app.palette"),

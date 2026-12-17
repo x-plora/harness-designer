@@ -160,6 +160,10 @@ export interface PhysicalWire {
   section: string;
   func: string;
   type?: string;
+  importKey?: string;
+  sourceRoute?: string;
+  fromTermination?: string;
+  toTermination?: string;
   /** Original text for a destination annotated in a legacy table. */
   toDisplay?: string;
   /** The legacy rows that declare this wire, with zero-based row indices. */

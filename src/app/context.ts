@@ -258,6 +258,8 @@ export interface AppContext {
   refreshProps(): void;
   /** shows the check report in its floating panel */
   showReport(issues?: Issue[]): void;
+  /** highlights one wire in both views using its stable ID */
+  focusWire(id: string | null): void;
   /** closes the floating panels and leaves the sheet clear */
   showProps(): void;
   /** opens the quick guide to the editing gestures */
@@ -266,8 +268,8 @@ export interface AppContext {
   showPluginGuide(): void;
   /** opens the file picker to load a document */
   openFilePicker(): void;
-  /** asks for a CSV file and returns its contents */
-  pickCsv(): Promise<string | null>;
+  /** asks for a CSV file or, for the wire importer, a TSV file */
+  pickCsv(allowTsv?: boolean): Promise<string | null>;
   /** current document, a shorthand for `store.doc` */
   readonly doc: HarnessDoc;
   /** opens the plugin management panel */

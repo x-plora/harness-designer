@@ -13,6 +13,7 @@ interface LegacyWire extends Omit<PhysicalWire, "id"> {
 }
 
 const properties = ["label", "color", "section", "func", "type"] as const;
+const metadata = ["importKey", "sourceRoute", "fromTermination", "toTermination"] as const;
 const wireLabel = /^W\d+$/i;
 const blank = (value: string | undefined): boolean => !value || NOT_CONNECTED_RE.test(value);
 const pairKey = (from: string, to: string): string => JSON.stringify([from, to].sort());
@@ -84,6 +85,10 @@ export function normalizeWiring(doc: HarnessDoc, raw: Partial<HarnessDoc>): void
     const toDisplay = cleanString(candidate.toDisplay);
     if (type) wire.type = type;
     if (toDisplay) wire.toDisplay = toDisplay;
+    for (const key of metadata) {
+      const value = candidate[key];
+      if (typeof value === "string" && value.trim()) wire[key] = key === "sourceRoute" ? value : value.trim();
+    }
     if (candidate.ambiguous === true) wire.ambiguous = true;
     if (Array.isArray(candidate.sources)) {
       const sources: WireSource[] = [];
@@ -104,19 +109,26 @@ export function normalizeWiring(doc: HarnessDoc, raw: Partial<HarnessDoc>): void
   projectWiringToTables(doc);
 }
 
+interface WireProjectionEdit {
+  wire: PhysicalWire;
+  previous?: PhysicalWire;
+  addedRows: WireSource[];
+}
+
 /** Reconcile the existing source rows with a canonical document, preserving custom cells. */
-export function projectWiringToTables(doc: HarnessDoc): void {
+export function projectWiringToTables(doc: HarnessDoc, edit?: WireProjectionEdit): void {
   const contacts = new Map((doc.contacts ?? []).map((contact) => [contact.id, contact]));
   const tables = new Map(cavityTables(doc).map((table) => [table.table.id, table]));
   const unit = wireUnitOf(doc);
   const claimed = new Map<string, number>();
+  const added = new Set(edit?.addedRows.map(sourceKey));
   for (const wire of doc.wires ?? []) {
     for (const source of wire.sources ?? []) {
       const key = sourceKey(source);
       claimed.set(key, (claimed.get(key) ?? 0) + 1);
     }
   }
-  for (const wire of doc.wires ?? []) {
+  for (const wire of edit ? [edit.wire] : (doc.wires ?? [])) {
     if (!wire.sources?.length) continue;
     const from = contacts.get(wire.from);
     const to = contacts.get(wire.to);
@@ -145,15 +157,23 @@ export function projectWiringToTables(doc: HarnessDoc): void {
       return sizeForCell(cell(row, cols.section), columnUnit(heading, unit), unitLabel(unit));
     });
     // Keep distinct spellings and values at the two ends of an unchanged wire.
-    const changes = {
-      label:
-        wire.label !==
-        (previousLabel || (from.cavity === to.cavity && wireLabel.test(from.cavity) ? from.cavity : "")),
-      color: wire.color !== firstValue(({ cols, row }) => cell(row, cols.color)),
-      func: wire.func !== firstValue(({ cols, row }) => cell(row, cols.func)),
-      type: (wire.type ?? "") !== firstValue(({ cols, row }) => cell(row, cols.type)),
-      section: !sameSize(wire.section, unit, previousSection, unit),
-    };
+    const changes = edit?.previous
+      ? {
+          label: wire.label !== edit.previous.label,
+          color: wire.color !== edit.previous.color,
+          func: wire.func !== edit.previous.func,
+          type: wire.type !== edit.previous.type,
+          section: !sameSize(wire.section, unit, edit.previous.section, unit),
+        }
+      : {
+          label:
+            wire.label !==
+            (previousLabel || (from.cavity === to.cavity && wireLabel.test(from.cavity) ? from.cavity : "")),
+          color: wire.color !== firstValue(({ cols, row }) => cell(row, cols.color)),
+          func: wire.func !== firstValue(({ cols, row }) => cell(row, cols.func)),
+          type: (wire.type ?? "") !== firstValue(({ cols, row }) => cell(row, cols.type)),
+          section: !sameSize(wire.section, unit, previousSection, unit),
+        };
     wire.sources = wire.sources.filter((source) => {
       const ct = tables.get(source.tableId);
       if (!ct || claimed.get(sourceKey(source)) !== 1) return false;
@@ -184,13 +204,18 @@ export function projectWiringToTables(doc: HarnessDoc): void {
       const write = (column: number | undefined, value: string): void => {
         if (column !== undefined && column >= 0 && cell(row, column) !== value) row[column] = value;
       };
-      if (changes.label) write(labelColumn(table.head), wire.label);
-      if (changes.color) write(cols.color, wire.color);
-      if (changes.func) write(cols.func, wire.func);
-      if (changes.type) write(cols.type, wire.type ?? "");
+      const addedRow = added.has(sourceKey(source));
+      if (changes.label || addedRow) write(labelColumn(table.head), wire.label);
+      if (changes.color || addedRow) write(cols.color, wire.color);
+      if (changes.func || addedRow) write(cols.func, wire.func);
+      if (changes.type || addedRow) write(cols.type, wire.type ?? "");
+      const termination = isFrom ? "fromTermination" : "toTermination";
+      if (wire[termination] !== undefined || edit?.previous?.[termination] !== undefined) {
+        write(cols.termination, wire[termination] ?? "");
+      }
       const heading = table.head?.[cols.section ?? -1];
       if (
-        changes.section &&
+        (changes.section || addedRow) &&
         !sameSize(cell(row, cols.section), columnUnit(heading, unit), wire.section, unit)
       ) {
         write(cols.section, sizeForCell(wire.section, unit, heading));
@@ -292,6 +317,8 @@ function legacyDeclarations(
       if (knownId) wire.knownId = knownId;
       const type = cell(row, cols.type);
       if (type) wire.type = type;
+      const termination = cell(row, cols.termination);
+      if (termination) wire.fromTermination = termination;
       if (!destination && raw !== target) wire.toDisplay = raw;
       const key = pairKey(wire.from, wire.to);
       const group = declarations.get(key);
@@ -325,6 +352,7 @@ function matchingProperties(a: LegacyWire, b: LegacyWire): boolean {
 
 function mergeMirrors(a: LegacyWire, b: LegacyWire): LegacyWire {
   const wire: LegacyWire = { ...a, sources: [...a.sources, ...b.sources] };
+  if (b.fromTermination) wire.toTermination = b.fromTermination;
   if (!wire.knownId && b.knownId) wire.knownId = b.knownId;
   for (const key of properties) {
     const value = b[key];
@@ -414,10 +442,15 @@ function reuseIds(drafts: LegacyWire[], previous: PhysicalWire[]): Map<LegacyWir
 
 const tableFields = [...properties, "toDisplay", "ambiguous"] as const;
 
-/** Apply only the fields whose legacy declarations actually changed. */
-function retainCanonicalFields(wire: PhysicalWire, current: PhysicalWire, before: LegacyWire): void {
+/** Accept a table edit only when the corresponding physical field was left untouched. */
+function retainCanonicalFields(
+  wire: PhysicalWire,
+  current: PhysicalWire,
+  previous?: PhysicalWire,
+  before?: LegacyWire,
+): void {
   for (const key of tableFields) {
-    if (wire[key] !== before[key]) continue;
+    if (previous && current[key] === previous[key] && (!before || wire[key] !== before[key])) continue;
     if (key === "ambiguous") {
       if (current.ambiguous) wire.ambiguous = true;
       else delete wire.ambiguous;
@@ -469,11 +502,12 @@ function knownRows(doc: HarnessDoc, previous?: HarnessDoc): Map<string, string> 
   for (const wire of doc.wires ?? []) {
     if (wire.ambiguous) continue;
     const old = oldWires.get(wire.id);
+    const unchanged = old && JSON.stringify(old) === JSON.stringify(wire);
     for (const source of wire.sources ?? []) {
       let row: number | undefined = source.row;
       const oldTable = oldTables.get(source.tableId);
       const current = currentTables.get(source.tableId);
-      if (oldTable && current && old?.sources?.some((binding) => sourceKey(binding) === sourceKey(source))) {
+      if (oldTable && current && unchanged) {
         let index = moved.get(source.tableId);
         if (!index) {
           index = findMovedRows(oldTable.rows, current.rows);
@@ -495,6 +529,7 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
   const oldWires = doc.wires ?? previous?.wires ?? [];
   const used = new Set(oldWires.map((wire) => wire.id));
   const currentWires = new Map(oldWires.map((wire) => [wire.id, wire]));
+  const previousWires = new Map(previous?.wires?.map((wire) => [wire.id, wire]));
   const canonicalOnly = oldWires.filter((wire) => !wire.sources?.length);
   const referenced = new Set(canonicalOnly.flatMap((wire) => [wire.from, wire.to]));
   const before = new Map<string, LegacyWire>();
@@ -554,7 +589,41 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
       if (toDisplay) wire.toDisplay = toDisplay;
       if (ambiguous) wire.ambiguous = true;
       const prior = before.get(wire.id);
-      if (current && prior) retainCanonicalFields(wire, current, prior);
+      if (current) {
+        const previous = previousWires.get(wire.id);
+        retainCanonicalFields(wire, current, previous, prior);
+        if (
+          !wire.toDisplay &&
+          wire.from !== current.from &&
+          wire.to !== current.to &&
+          (wire.from === current.to || wire.to === current.from)
+        ) {
+          [wire.from, wire.to] = [wire.to, wire.from];
+          const { fromTermination, toTermination } = draft;
+          if (toTermination !== undefined) wire.fromTermination = toTermination;
+          if (fromTermination !== undefined) wire.toTermination = fromTermination;
+        } else {
+          if (draft.fromTermination !== undefined) wire.fromTermination = draft.fromTermination;
+          if (draft.toTermination !== undefined) wire.toTermination = draft.toTermination;
+        }
+        if (current.importKey !== undefined) wire.importKey = current.importKey;
+        if (current.sourceRoute !== undefined) wire.sourceRoute = current.sourceRoute;
+        const priorReversed = prior?.from === wire.to && prior.to === wire.from;
+        for (const key of ["fromTermination", "toTermination"] as const) {
+          const other = key === "fromTermination" ? "toTermination" : "fromTermination";
+          if (
+            !previous ||
+            current[key] !== previous[key] ||
+            wire[key] === prior?.[priorReversed ? other : key]
+          ) {
+            if (current[key] !== undefined) wire[key] = current[key];
+            else delete wire[key];
+          }
+        }
+      } else {
+        if (draft.fromTermination !== undefined) wire.fromTermination = draft.fromTermination;
+        if (draft.toTermination !== undefined) wire.toTermination = draft.toTermination;
+      }
       return wire;
     }),
     ...canonicalOnly,

@@ -40,6 +40,8 @@ import { openDefaults } from "@/ui/defaults";
 import { openCommandPalette } from "@/ui/palette";
 import { separateOverlaps, widenTables } from "@/ui/separate";
 import { cycleViewMode, setViewMode, showsBoard, showsSchematic } from "@/ui/viewmode";
+import { openWireEditor } from "@/ui/wire-editor";
+import { openWireImport } from "@/ui/wire-import";
 
 /* ============================ shortcuts ============================ */
 
@@ -672,6 +674,8 @@ export function registerBuiltinCommands(app: AppContext): void {
       titleKey: "cmd.insertWirelist",
       run: (a) => refreshWireList(a),
     },
+    { id: "wire.editor", titleKey: "wire.editor.title", run: openWireEditor },
+    { id: "wire.import", titleKey: "wire.import.title", run: openWireImport },
     {
       id: "insert.titleblock",
       titleKey: "cmd.insertTitleBlock",

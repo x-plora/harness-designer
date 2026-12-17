@@ -20,7 +20,7 @@ Il file di riferimento è `wire-harness.json`, in un repository separato. Coinci
 - [x] Correggere la modifica del colore sui contatti condivisi.
 - [x] Rendere facoltativa la regola dei due capi.
 - [x] Aggiungere contatti e fili con ID stabili e migrare i documenti precedenti.
-- [ ] Aggiungere l’editor dei fili e l’importazione di CSV e TSV.
+- [x] Aggiungere l’editor dei fili e l’importazione di CSV e TSV.
 - [ ] Aggiungere percorsi manuali e lunghezze di lavorazione.
 
 ### 1. Correggere verifiche e modifiche nel formato corrente

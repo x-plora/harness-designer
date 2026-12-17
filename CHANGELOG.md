@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The **Wires** panel supports searching, filtering and editing wires, including bulk edits. CSV and TSV import previews new wires, updates and conflicts before applying the batch in one undo step.
+
 ### Changed
 
 - Wires and contacts now have stable IDs. Opening an older drawing preserves its geometry and layout. The Check panel reports ambiguous wire matches and keeps the original rows for review. In **Save as…**, choose a folder to create a copy under an unused name. Autosave then writes to that copy, and the original file is preserved.

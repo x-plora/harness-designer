@@ -6,6 +6,10 @@ Qui sono raccolte le modifiche principali del progetto. Il formato segue [Keep a
 
 ## [Non pubblicato]
 
+### Aggiunto
+
+- Nel pannello **Fili** puoi cercare, filtrare e modificare i fili, anche in gruppo. L’importazione di CSV e TSV mostra in anteprima nuovi fili, aggiornamenti e conflitti prima di applicare il gruppo con un solo passo di annullamento.
+
 ### Modificato
 
 - Fili e contatti ora hanno ID stabili. L’apertura di un disegno in formato precedente conserva la geometria e la disposizione. Il pannello Verifica segnala gli abbinamenti incerti e conserva le righe originali per il controllo. Con **Salva con nome…**, scegli una cartella per creare una copia con un nome libero. Da quel momento il salvataggio automatico scrive nella copia e il file originale resta intatto.

@@ -116,13 +116,14 @@ export function wireListCsv(rows: WireRow[], headings: string[]): string {
 }
 
 /** Reads a CSV (`;` or `,`) honouring quotes: used by the table import. */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, separator?: "," | ";" | "\t", strict = false): string[][] {
   const clean = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const delimiter = (clean.split("\n")[0]?.match(/;/g)?.length ?? 0) >= 1 ? ";" : ",";
+  const delimiter = separator ?? ((clean.split("\n")[0]?.match(/;/g)?.length ?? 0) >= 1 ? ";" : ",");
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  let closedQuote = false;
 
   for (let i = 0; i < clean.length; i++) {
     const ch = clean[i];
@@ -131,21 +132,32 @@ export function parseCsv(text: string): string[][] {
         if (clean[i + 1] === '"') {
           field += '"';
           i++;
-        } else quoted = false;
+        } else {
+          quoted = false;
+          closedQuote = true;
+        }
       } else field += ch;
       continue;
     }
-    if (ch === '"') quoted = true;
-    else if (ch === delimiter) {
+    if (ch === delimiter) {
       row.push(field);
       field = "";
+      closedQuote = false;
     } else if (ch === "\n") {
       row.push(field);
       rows.push(row);
       row = [];
       field = "";
-    } else field += ch;
+      closedQuote = false;
+    } else {
+      if (strict && closedQuote) throw new SyntaxError("Unexpected content after a quoted CSV field");
+      if (ch === '"') {
+        if (strict && field) throw new SyntaxError("Unexpected quote in an unquoted CSV field");
+        quoted = true;
+      } else field += ch;
+    }
   }
+  if (strict && quoted) throw new SyntaxError("Unclosed quoted CSV field");
   if (field !== "" || row.length) {
     row.push(field);
     rows.push(row);

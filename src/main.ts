@@ -141,6 +141,13 @@ const app: AppContext = {
       render: (body) => renderReport(app, body, lastIssues),
     });
   },
+  focusWire(id: string | null): void {
+    store.select(null);
+    schematic.focusedWire = id;
+    if (id && (!showsBoard() || !showsSchematic())) setViewMode("split");
+    syncHighlight();
+    schematic.requestRedraw();
+  },
   showPlugins(): void {
     openPanel({
       id: PANEL.plugins,
@@ -183,7 +190,8 @@ const app: AppContext = {
   openFilePicker(): void {
     void file.open();
   },
-  pickCsv(): Promise<string | null> {
+  pickCsv(allowTsv = false): Promise<string | null> {
+    csvInput.accept = allowTsv ? ".csv,.tsv,text/csv,text/tab-separated-values" : ".csv,text/csv";
     return new Promise((resolve) => {
       let settled = false;
       const done = (value: string | null): void => {
@@ -293,7 +301,14 @@ store.on("doc", ({ reason }) => {
   // A redraw is not a rebuild. Panning, picking or changing tool alters nothing
   // the schematic is made of, and rebuilding it would route every wire in the
   // harness again on a frame that only had to move the view.
-  if (reason !== "view" && reason !== "selection" && reason !== "tool") schematic.invalidate();
+  if (reason !== "view" && reason !== "selection" && reason !== "tool") {
+    schematic.invalidate();
+    if (schematic.focusedWire) {
+      if (!schematic.model().wires.some(({ id }) => id === schematic.focusedWire))
+        schematic.focusedWire = null;
+      syncHighlight();
+    }
+  }
   drawViews();
   const nextColors = store.doc.exemptColors;
   const optionsChanged =

@@ -20,7 +20,7 @@ The reference file is `wire-harness.json` from the separate repository. It match
 - [x] Correct colour editing on shared contacts.
 - [x] Make the wire-ends rule optional.
 - [x] Add stable contacts and wires, and migrate legacy documents.
-- [ ] Add the wire editor and CSV/TSV import.
+- [x] Add the wire editor and CSV/TSV import.
 - [ ] Add manual routing and production lengths.
 
 ### 1. Fix validation and editing in the current format
