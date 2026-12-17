@@ -89,9 +89,29 @@ Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `28
 - [x] Read the physical wires at each existing contact in `src/core/connector-types.ts`. In `src/ui/connector-types.ts`, show one line per wire with its colour and size in the drawing’s units, including both colours for a striped wire. Keep one pin selector per contact.
 - [x] Check the actual W04 and W28 contacts on a copy of the reference harness. Verify that shared contacts and striped wires are easy to tell apart, the dialog remains usable at a short viewport height, and the standard and standalone builds pass.
 
-## P1. Assembly board and production documentation
+## P1. Harness protection
 
-- **Assembly board.** Add a local photo underlay, calibration against a planar reference, separate drawing coordinates and physical dimensions, and a dimensioned 1:1 template. Treat measurements estimated from a photo as provisional until confirmed.
+- **Protection for routes, branch points and connector exits.**
+  - Assign catalogue protection to a physical route between two branch points, between a branch point and a connector, or directly between two connectors. Allow multiple layers of protection, such as electrical tape over corrugated conduit.
+  - Select the type of conduit tee at each branch point. Match the tee outlets to the connected routes automatically when the match is unambiguous. When checking for errors, verify that the outlets match the routes and their conduit diameters.
+  - Select the specific terminals from the catalogue for a connector without a housing. Allow a rubber boot on the whole connector or on an individual terminal. Boots and heat-shrink tubing can be used together. For a terminal with several wires, let the user assign heat-shrink tubing to the whole terminal or to individual wires. Terminal SVGs are in [`terminals/`](../terminals/) and protective part SVGs are in [`housings/`](../housings/).
+  - When splitting a route, offer to keep the protection on both parts or only on the chosen part. When joining routes with different protection, offer to keep either set of protection, define a new set or leave the routes separate.
+  - Show the assigned protection on the assembly drawing. Include terminal and protective part counts in the bill of materials. Calculate conduit length from the route length plus an allowance, and tape consumption from the rate per metre of route.
+
+## P1.5. Electron desktop application
+
+- **Platforms.** Prepare local builds for macOS 27 on Apple Silicon and Windows 10 and 11 on x64.
+- **Shared codebase.** Use the existing document model, editor and SVG rendering in Electron. Keep the JSON drawing format and the existing web and standalone builds.
+- **Tabs.** Open multiple drawings in one window, with one drawing per tab. Edits and saves apply to the selected drawing. Restore open drawings after restarting the app. When the same file is opened again, switch to its existing tab.
+- **Settings.** Store editor settings in a profile dedicated to the desktop app.
+- **Files.** Connect the system open and save dialogs through the existing `FileApi`. Preserve autosave, external change detection and protection of the original file after migration. Pass file operations to the main process through a limited interface. Keep third-party plugins isolated from that interface if they are supported.
+- **Interface.** Use Electron’s native menus for the main application menu and the context menus on the sheet and schematic. Replace the floating toolbar with a docked HTML/CSS toolbar below the title bar, styled for the operating system. Reuse the editor’s commands, shortcuts and availability rules.
+- **Acceptance.** Open the reference harness and a second drawing in separate tabs in the local build while offline. Edit and save the reference harness, check the second drawing and reopen the saved file in the app and the web editor. Check tab restoration after restarting the app, switching to the existing tab when opening the same file again, export and printing to PDF.
+
+Defer the decision on third-party plugin support.
+
+## Production documentation
+
 - **Materials and release.** Extend the existing catalogues and add branch protection details, a bill of materials, a crimp schedule, marking, and a continuity map. Count each physical contact once and each attached wire separately. Use `PluginAPI` for specialised reports and formats where it provides the required features. [Plugin API](PLUGINS.md)
 
 Release of production documentation requires the actual pin assignments, confirmation that double crimps are permitted, allowance rules, catalogue data, and print requirements.
@@ -99,6 +119,10 @@ Release of production documentation requires the actual pin assignments, confirm
 ## P2. Revisions and variants
 
 Add document comparison by stable ID, approved snapshots, product variants, and automatic report export. Copying and comparing revisions is enough for the first release.
+
+## Later stages
+
+- **Assembly board.** Add a local photo underlay, calibration against a planar reference, separate drawing coordinates and physical dimensions, and a dimensioned 1:1 template. Treat measurements estimated from a photo as provisional until confirmed. Verify the 1:1 scale of the printed template.
 
 ## Verification and acceptance
 

@@ -89,9 +89,29 @@ Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300
 - [x] Leggere i fili fisici di ogni contatto esistente in `src/core/connector-types.ts`. In `src/ui/connector-types.ts` mostrare una riga per filo con il colore e la sezione nell’unità del disegno, con entrambi i colori dei fili bicolore. Usare un selettore di posizione per contatto.
 - [x] Controllare i contatti W04 e W28 su una copia del cablaggio di riferimento. Verificare i contatti condivisi, i fili bicolore e l’uso della finestra con uno schermo basso. Controllare le build standard e autonoma.
 
-## P1. Banco di montaggio e documentazione di produzione
+## P1. Protezione del cablaggio
 
-- **Banco di montaggio.** Aggiungere una foto di sfondo locale, una calibrazione con riferimento piano, coordinate del disegno distinte dalle dimensioni fisiche e una dima quotata in scala 1:1. Le misure stimate dalla foto restano provvisorie fino alla conferma.
+- **Protezioni dei percorsi, delle diramazioni e delle uscite dei connettori.**
+  - Assegnare una protezione di catalogo al percorso fisico tra due punti di diramazione, tra una diramazione e un connettore o direttamente tra due connettori. Consentire più strati di protezione, ad esempio nastro isolante sopra la guaina corrugata.
+  - Scegliere il tipo di raccordo a T per la guaina corrugata in ogni punto di diramazione. Abbinare automaticamente le uscite del raccordo ai percorsi collegati se la corrispondenza è univoca. Durante il controllo degli errori, verificare che le uscite corrispondano ai percorsi e ai diametri delle relative guaine.
+  - Scegliere dal catalogo i singoli terminali di un connettore privo di corpo. Consentire un cappuccio in gomma per l’intero connettore o per un singolo terminale. È possibile usare insieme cappucci e guaina termorestringente. Per un terminale con più fili, consentire di assegnare la guaina termorestringente all’intero terminale o ai singoli fili. Gli SVG dei terminali sono in [`terminals/`](../terminals/) e quelli delle protezioni in [`housings/`](../housings/).
+  - Quando si divide un percorso, proporre di mantenere la protezione su entrambe le parti o solo su quella scelta. Quando si uniscono percorsi con protezioni diverse, proporre di mantenere una delle due serie di protezioni, definirne una nuova o lasciare i percorsi separati.
+  - Mostrare la protezione assegnata sul disegno di montaggio. Includere nella distinta materiali il numero di terminali e protezioni. Calcolare la lunghezza della guaina corrugata dalla lunghezza del percorso con una maggiorazione e il consumo di nastro isolante in base alla quantità prevista per metro di percorso.
+
+## P1.5. Applicazione desktop con Electron
+
+- **Piattaforme.** Preparare build locali per macOS 27 su Apple Silicon e Windows 10 e 11 su x64.
+- **Codice condiviso.** Usare in Electron il modello del documento, l’editor e il disegno SVG esistenti. Mantenere il formato JSON dei disegni e le build web e autonoma.
+- **Schede.** Aprire più disegni nella stessa finestra, uno per scheda. Le modifiche e il salvataggio si applicano al disegno selezionato. Ripristinare i disegni aperti al riavvio dell’applicazione. Alla riapertura dello stesso file, passare alla scheda già aperta.
+- **Impostazioni.** Salvare le impostazioni dell’editor in un profilo dedicato all’applicazione desktop.
+- **File.** Collegare le finestre di sistema per l’apertura e il salvataggio tramite la `FileApi` esistente. Mantenere il salvataggio automatico, il rilevamento delle modifiche esterne e la protezione del file originale dopo la migrazione. Passare le operazioni sui file al processo principale tramite un’interfaccia limitata. Se sono previsti plugin di terze parti, isolarli da questa interfaccia.
+- **Interfaccia.** Usare i menu nativi di Electron per il menu principale e i menu contestuali del foglio e dello schema. Sostituire la barra degli strumenti flottante con una barra HTML/CSS fissa sotto la barra del titolo, nello stile del sistema operativo. Riutilizzare i comandi, le scorciatoie e le regole di disponibilità dell’editor.
+- **Collaudo.** Nella build locale, aprire senza rete il cablaggio di riferimento e un secondo disegno in due schede. Modificare e salvare il cablaggio di riferimento, controllare il secondo disegno e riaprire il file salvato nell’applicazione e nell’editor web. Verificare il ripristino delle schede al riavvio, il passaggio alla scheda già aperta quando si riapre lo stesso file, l’esportazione e la stampa in PDF.
+
+Rimandare la decisione sul supporto dei plugin di terze parti.
+
+## Documentazione di produzione
+
 - **Materiali e rilascio.** Estendere i cataloghi esistenti e aggiungere i dati sulle protezioni dei rami, la distinta materiali, la distinta di crimpatura, la marcatura e la mappa di continuità. Contare ogni contatto fisico una sola volta e ogni filo collegato separatamente. Usare `PluginAPI` per rapporti e formati specializzati dove offre le funzioni necessarie. [API dei plugin](PLUGINS.it.md)
 
 Il rilascio della documentazione di produzione richiede la piedinatura reale, la conferma che la doppia crimpatura è ammessa, le regole sulle maggiorazioni, i dati di catalogo e i requisiti di stampa.
@@ -99,6 +119,10 @@ Il rilascio della documentazione di produzione richiede la piedinatura reale, la
 ## P2. Revisioni e varianti
 
 Aggiungere il confronto fra documenti per ID stabile, le versioni approvate, le varianti di prodotto e l’esportazione automatica dei rapporti. Per il primo rilascio sono sufficienti la copia e il confronto delle revisioni.
+
+## Fasi successive
+
+- **Banco di montaggio.** Aggiungere una foto di sfondo locale, una calibrazione con riferimento piano, coordinate del disegno distinte dalle dimensioni fisiche e una dima quotata in scala 1:1. Le misure stimate dalla foto restano provvisorie fino alla conferma. Verificare la scala 1:1 della dima stampata.
 
 ## Verifiche e collaudo
 

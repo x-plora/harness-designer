@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="298" viewBox="0 0 350 298">
+<g stroke="#20252a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="#eff2f4">
+<path d="M10 15H200L220 24H335V111H220L207 119L292 204L215 281L69 135Q60 126 47 126H10Z" fill="white"/>
+<path d="M68 134Q55 104 90 69Q120 39 150 62L207 119M200 15Q177 45 183 94M220 24V111" fill="none" stroke-width="2"/>
+<path d="M10 68H28M134 30H187V42H134Z"/>
+<circle cx="47" cy="45" r="13" fill="none" stroke-width="1.7"/>
+<rect x="14" y="95" width="38" height="41" rx="4"/><path d="M20 105H29V137H20ZM37 105H46V137H37Z" fill="#dce2e6"/>
+<rect x="296" y="25" width="42" height="84" fill="#dce2e6"/>
+<rect x="299" y="21" width="17" height="93" rx="4"/><rect x="325" y="21" width="15" height="93" rx="5"/>
+<path d="M296 68H340" fill="none" stroke-width="1.7"/>
+<g transform="translate(253.5 242.5) rotate(45)">
+<rect x="-13" y="-55" width="13" height="110" rx="2"/>
+<rect x="-54" y="-62" width="39" height="20" rx="3"/><rect x="-54" y="42" width="39" height="20" rx="3"/>
+<path d="M-44 -62V-42M-44 42V62M-30 -62V-42M-30 42V62M-13 0H0" fill="none" stroke-width="1.8"/></g>
+</g></svg>

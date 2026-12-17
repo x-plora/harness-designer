@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="410" height="119" viewBox="0 0 410 119">
+<g stroke="#20252a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="#eff2f4">
+<rect x="10" y="21.5" width="390" height="76" fill="#dce2e6"/>
+<rect x="28.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="56.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="84.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="112.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="140.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="168.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="196.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="224.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="252.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="280.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="308.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="336.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<rect x="364.46" y="10" width="17.08" height="99" rx="3.3" fill="white" stroke-width="2.1"/>
+<path d="M10 57.5H400V61.5H10Z" fill="#dce2e6" stroke-width="1.5"/>
+</g></svg>
