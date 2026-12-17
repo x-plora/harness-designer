@@ -711,6 +711,7 @@ export const en = {
 
   /* ---------------- plugins ---------------- */
   "plugins.title": "Plugins",
+  "plugins.desktopBuiltinsOnly": "The desktop app currently supports bundled plugins only.",
   "plugins.installed": "Installed",
   "plugins.none": "No plugins installed.",
   "plugins.addFromUrl": "Add from URL…",

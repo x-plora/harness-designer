@@ -1,6 +1,7 @@
 import "./styles/app.css";
 
 import { APP_VERSION } from "./app/version";
+import { isDesktop } from "./app/desktop";
 import type { AppContext, SidebarSection } from "./app/context";
 import { Store } from "./core/store";
 import { normalizeDoc } from "./core/doc";
@@ -227,6 +228,7 @@ const app: AppContext = {
 
 app.plugins = createPluginHost({
   getApp: () => app,
+  allowExternal: !isDesktop,
   builtins: [
     { kind: "builtin", value: new URL("./plugins/metraggi.js", document.baseURI).href },
     { kind: "builtin", value: new URL("./plugins/connettore-tondo.js", document.baseURI).href },
@@ -247,7 +249,7 @@ store.setPersister((doc) => {
     const result = safeSet(DOC_KEY, JSON.stringify(doc));
     // the other tabs share the same storage, so they have to be told the
     // latest autosave is no longer theirs
-    if (result === "ok") announceDocSaved();
+    if (result === "ok" && !isDesktop) announceDocSaved();
     if (result === "ok" || storageWarned) return;
     storageWarned = true;
     toast.error(t(result === "quota" ? "toast.storageFull" : "toast.storageOff"));
@@ -469,14 +471,14 @@ window.addEventListener("wheel", () => closeInlineEditor(), { passive: true });
 
 /* ---------------- multiple tabs ---------------- */
 
-watchOtherTabs(() => toast.show(t("toast.otherTab")));
+if (!isDesktop) watchOtherTabs(() => toast.show(t("toast.otherTab")));
 
 /* ---------------- startup ---------------- */
 
 function initialDoc(): unknown {
   // a drawing left open under a key another build used is carried over rather
   // than silently abandoned
-  adoptAutosaveFrom(["harness.doc.v2", "harnessDoc"]);
+  if (!isDesktop) adoptAutosaveFrom(["harness.doc.v2", "harnessDoc"]);
   const saved = safeGet(DOC_KEY);
   if (saved) {
     try {
@@ -541,7 +543,7 @@ function offerUpdate(registration: ServiceWorkerRegistration): void {
 
 // opened from file:// (the single-file copy) there is nothing to cache, and
 // service workers are not even allowed on that protocol
-if ("serviceWorker" in navigator && import.meta.env.PROD && location.protocol !== "file:") {
+if (!isDesktop && "serviceWorker" in navigator && import.meta.env.PROD && location.protocol !== "file:") {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register(new URL("sw.js", document.baseURI).href)
@@ -553,7 +555,7 @@ if ("serviceWorker" in navigator && import.meta.env.PROD && location.protocol !=
 }
 
 // the web app manifest only makes sense when served from a site
-if (location.protocol === "file:") {
+if (isDesktop || location.protocol === "file:") {
   document.querySelector('link[rel="manifest"]')?.remove();
 }
 

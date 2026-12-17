@@ -135,6 +135,14 @@ Open **File → Protection materials (CSV)** and enter the conduit allowance in 
 
 Defer the decision on third-party plugin support.
 
+P1.5 implementation order:
+
+- [x] Electron shell, shared editor startup and dedicated profile.
+- [ ] Native file operations, autosave and protection of migrated documents.
+- [ ] Tabs, switching to an open file and session restoration.
+- [ ] Native menus and docked toolbar.
+- [ ] Windows x64 and macOS arm64 builds, offline and file compatibility checks.
+
 ## Production documentation
 
 - **Materials and release.** Extend the existing catalogues and add branch protection details, a bill of materials, a crimp schedule, marking, and a continuity map. Count each physical contact once and each attached wire separately. Use `PluginAPI` for specialised reports and formats where it provides the required features. [Plugin API](PLUGINS.md)

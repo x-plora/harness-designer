@@ -724,6 +724,7 @@ export const it = {
 
   /* ---------------- plugin ---------------- */
   "plugins.title": "Plugin",
+  "plugins.desktopBuiltinsOnly": "Per ora l’app desktop supporta solo i plugin inclusi.",
   "plugins.installed": "Installati",
   "plugins.none": "Nessun plugin installato.",
   "plugins.addFromUrl": "Aggiungi da URL…",

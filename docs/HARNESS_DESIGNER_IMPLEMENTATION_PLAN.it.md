@@ -135,6 +135,14 @@ Aprire **File → Materiali di protezione (CSV)** e indicare la maggiorazione pe
 
 Rimandare la decisione sul supporto dei plugin di terze parti.
 
+Ordine di implementazione di P1.5:
+
+- [x] Shell Electron, avvio dell’editor condiviso e profilo dedicato.
+- [ ] Operazioni sui file di sistema, salvataggio automatico e protezione dei documenti migrati.
+- [ ] Schede, passaggio al file aperto e ripristino della sessione.
+- [ ] Menu di sistema e barra degli strumenti fissa.
+- [ ] Build Windows x64 e macOS arm64, verifiche offline e di compatibilità dei file.
+
 ## Documentazione di produzione
 
 - **Materiali e rilascio.** Estendere i cataloghi esistenti e aggiungere i dati sulle protezioni dei rami, la distinta materiali, la distinta di crimpatura, la marcatura e la mappa di continuità. Contare ogni contatto fisico una sola volta e ogni filo collegato separatamente. Usare `PluginAPI` per rapporti e formati specializzati dove offre le funzioni necessarie. [API dei plugin](PLUGINS.it.md)

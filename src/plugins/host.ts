@@ -184,8 +184,14 @@ function errorText(err: unknown): string {
 export function createPluginHost(opts: {
   getApp: () => AppContext;
   builtins: PluginSource[];
+  allowExternal?: boolean;
 }): PluginHostApi {
-  const { getApp, builtins } = opts;
+  const { getApp, builtins, allowExternal = true } = opts;
+  const trustedBuiltins = new Set(
+    builtins.filter((source) => source.kind === "builtin").map((source) => source.value),
+  );
+  const permits = (source: PluginSource): boolean =>
+    allowExternal || (source.kind === "builtin" && trustedBuiltins.has(source.value));
   /** Insertion order is the order shown in the panel. */
   const entries = new Map<string, Entry>();
 
@@ -224,6 +230,7 @@ export function createPluginHost(opts: {
         contributions: record.contributions,
       });
     }
+    if (!allowExternal) list.push(...readStored().filter((entry) => !permits(entry.source)));
     safeSet(PLUGINS_KEY, JSON.stringify(list));
   }
 
@@ -495,6 +502,7 @@ export function createPluginHost(opts: {
   }
 
   async function importModule(source: PluginSource): Promise<unknown> {
+    if (!permits(source)) throw new Error(translate("plugins.desktopBuiltinsOnly"));
     if (source.kind !== "inline") {
       // built-in plugins embedded for the single-file build: no network, no import
       const name = source.value.split("/").pop() ?? "";
@@ -617,7 +625,7 @@ export function createPluginHost(opts: {
   /* --- API dell'host --- */
 
   async function loadAll(): Promise<void> {
-    const stored = readStored();
+    const stored = readStored().filter((entry) => permits(entry.source));
     const byKey = new Map<string, StoredPlugin>();
     for (const s of stored) {
       byKey.set(s.id, s);
@@ -626,6 +634,7 @@ export function createPluginHost(opts: {
 
     // built-in plugins first, then the ones the user installed
     for (const source of builtins) {
+      if (!permits(source)) continue;
       const key = provisionalId(source);
       const known = byKey.get(key) ?? null;
       const entry = makeEntry(source, known);
@@ -648,6 +657,7 @@ export function createPluginHost(opts: {
   }
 
   async function install(source: PluginSource): Promise<PluginRecord> {
+    if (!permits(source)) throw new Error(translate("plugins.desktopBuiltinsOnly"));
     // reinstalling the same source replaces the existing entry
     const previous = entries.get(provisionalId(source));
     if (previous) {

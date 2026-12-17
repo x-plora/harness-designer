@@ -9,8 +9,10 @@
  * boolean.
  */
 
-/** Autosave key for the document. */
-export const DOC_KEY = "harness.doc";
+import { desktopBridge } from "../app/desktop";
+
+/** Autosave key for the document. Each desktop tab has its own recovery copy. */
+export const DOC_KEY = desktopBridge ? `harness.doc.desktop.${desktopBridge.tabId}` : "harness.doc";
 
 export type SaveResult = "ok" | "quota" | "unavailable";
 
