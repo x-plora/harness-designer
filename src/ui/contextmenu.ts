@@ -71,8 +71,9 @@ export function contextMenuItems(
   target: Selection | null,
   world: Point,
   cell?: MenuCell,
+  bendIndex?: number,
 ): MenuItem[] {
-  const items = target ? itemsForTarget(app, target, world, cell) : backgroundItems(app, world);
+  const items = target ? itemsForTarget(app, target, world, cell, bendIndex) : backgroundItems(app, world);
   // Copying and pasting are about the pointer, not about what was clicked, so
   // they belong to every menu and always at the end of it, in one place the eye
   // learns rather than in four different ones.
@@ -105,13 +106,19 @@ function clipboardItems(app: AppContext, target: Selection | null, world: Point)
 }
 
 /** If the element is gone, the document having changed under the menu, fall back to the sheet. */
-function itemsForTarget(app: AppContext, target: Selection, world: Point, cell?: MenuCell): MenuItem[] {
+function itemsForTarget(
+  app: AppContext,
+  target: Selection,
+  world: Point,
+  cell?: MenuCell,
+  bendIndex?: number,
+): MenuItem[] {
   switch (target.type) {
     case "node":
       return findNode(app.doc, target.id) ? nodeItems(app, target.id) : backgroundItems(app, world);
     case "segment":
       return findSegment(app.doc, target.id)
-        ? segmentItems(app, target.id, world)
+        ? segmentItems(app, target.id, world, bendIndex)
         : backgroundItems(app, world);
     case "inline":
       return findInline(app.doc, target.id) ? inlineItems(app, target.id) : backgroundItems(app, world);
@@ -514,7 +521,7 @@ function createCavityTable(app: AppContext, id: string): void {
 
 /* ============================ branch ============================ */
 
-function segmentItems(app: AppContext, id: string, world: Point): MenuItem[] {
+function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: number): MenuItem[] {
   const t = app.t;
   return [
     {
@@ -544,7 +551,7 @@ function segmentItems(app: AppContext, id: string, world: Point): MenuItem[] {
         ),
     },
     { separator: true },
-    ...bendItems(app, id, world),
+    ...bendItems(app, id, world, bendIndex),
     { label: t("menu.addInline"), run: () => addInlineAt(app, id, world) },
     { label: t("menu.splitSegment"), run: () => splitAt(app, id, world) },
     { separator: true },
@@ -562,9 +569,9 @@ const BEND_REACH = 12;
  * that is already there, because both at once on the same branch would mean
  * reading two nearly identical lines to find the one wanted.
  */
-function bendItems(app: AppContext, id: string, world: Point): MenuItem[] {
+function bendItems(app: AppContext, id: string, world: Point, bendIndex?: number): MenuItem[] {
   const seg = findSegment(app.doc, id);
-  if (!seg) return [];
+  if (!seg || (bendIndex !== undefined && !seg.points?.[bendIndex])) return [];
 
   // a branch cornering by itself is offered the other corner rather than a bend
   // of its own: two ways to do the same thing, one of which then stops the
@@ -591,8 +598,12 @@ function bendItems(app: AppContext, id: string, world: Point): MenuItem[] {
     }
   }
 
-  const near = (seg.points ?? []).findIndex((p) => Math.hypot(p.x - world.x, p.y - world.y) <= BEND_REACH);
-  if (near >= 0) {
+  const index =
+    bendIndex ?? (seg.points ?? []).findIndex((p) => Math.hypot(p.x - world.x, p.y - world.y) <= BEND_REACH);
+  const bend = seg.points?.[index];
+  if (bend) {
+    const openedDoc = app.doc;
+    const { x, y } = bend;
     return [
       {
         label: app.t("menu.removeBend"),
@@ -600,8 +611,11 @@ function bendItems(app: AppContext, id: string, world: Point): MenuItem[] {
           editDoc(
             app,
             (doc) => {
+              // An open menu must not remove a different bend after a document
+              // replacement, a move or a change to the point order.
+              if (doc !== openedDoc) return;
               const target = findSegment(doc, id);
-              if (target) removeBend(target, near);
+              if (target?.points?.[index] === bend && bend.x === x && bend.y === y) removeBend(target, index);
             },
             "remove-bend",
           ),

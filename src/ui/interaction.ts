@@ -82,7 +82,7 @@ export function attachInteraction(opts: {
   svg: SVGSVGElement;
   hint: HTMLElement;
   t: Translate;
-  onContextMenu: (target: Selection | null, world: Point, ev: MouseEvent) => void;
+  onContextMenu: (target: Selection | null, world: Point, ev: MouseEvent, bendIndex?: number) => void;
   /** double click on the sheet: opens in-place editing for the element hit */
   onEdit?: (ev: MouseEvent) => void;
   /** a short message for the person: a drop that could not be nudged clear */
@@ -519,8 +519,11 @@ export function attachInteraction(opts: {
       return;
     }
     const world = renderer.screenToWorld(ev);
-    let target = selectionFromTarget(ev.target);
-    if (!target || target.type === "segment") {
+    const handle = bendFromTarget(ev.target);
+    let target: Selection | null = handle
+      ? { type: "segment", id: handle.seg }
+      : selectionFromTarget(ev.target);
+    if (!handle && (!target || target.type === "segment")) {
       // many elements sit along a branch: a nearby node is the one that was meant
       const nearId = renderer.nodeNear(world, snapRadius());
       if (nearId) target = { type: "node", id: nearId };
@@ -529,7 +532,7 @@ export function attachInteraction(opts: {
     // to act on it, and collapsing it to one element would undo the gathering
     // the user just did
     if (target && !store.isSelected(target)) store.select(target);
-    opts.onContextMenu(target, world, ev);
+    opts.onContextMenu(target, world, ev, handle?.index);
   };
 
   const onKeyDown = (ev: KeyboardEvent): void => {

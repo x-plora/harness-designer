@@ -384,10 +384,10 @@ attachInteraction({
   hint,
   t,
   notify: (message: string) => toast.show(message),
-  onContextMenu: (target: Selection | null, world_: Point, ev: MouseEvent) => {
+  onContextMenu: (target: Selection | null, world_: Point, ev: MouseEvent, bendIndex?: number) => {
     const hit = editTargetFrom(ev.target as Element | null);
     const cell = hit?.row !== undefined && hit.col !== undefined ? { row: hit.row, col: hit.col } : undefined;
-    openMenu(ev.clientX, ev.clientY, contextMenuItems(app, target, world_, cell));
+    openMenu(ev.clientX, ev.clientY, contextMenuItems(app, target, world_, cell, bendIndex));
   },
   onEdit: (ev: MouseEvent) => {
     const world_ = renderer.screenToWorld(ev);
