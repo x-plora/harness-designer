@@ -1,0 +1,79 @@
+# Harness Designer implementation plan
+
+[Italiano](HARNESS_DESIGNER_IMPLEMENTATION_PLAN.it.md) · [Русский](HARNESS_DESIGNER_IMPLEMENTATION_PLAN.ru.md)
+
+> Internal plan. The standard build copies the entire `docs/` directory into `dist/docs/`. Exclude all language versions of this plan when distributing the build publicly.
+
+## Baseline
+
+The audit used `main` at commit `a0d9b27e117907ac849f3929960c2dd0feaf8023`, application version 1.4.0. The requirements came from the technical handoff and were checked against the source, changelog, and project documentation.
+
+The reference file is `wire-harness.json` from the separate repository. It matches the third drawing revision byte for byte. It contains 44 nodes, 43 segments, and 30 wires in the current wire list. The core finds all 30 routes. All 43 segment lengths are still unknown.
+
+- E20.W13 and E20.W14 trigger two false `crossMismatch` errors. Validation reads the first row for the contact on E1, while the matching back-reference is on a later row. The `wire-ends` rule reports four more errors based on wire colour. [Validation](../src/core/validate.ts)
+- The schematic shows two W13 ports and two W14 ports on E1. Changing the colour of E1.W13–E20.W13 updates the row for the other wire, which goes to E26. In a synthetic case, two wires between the same contacts collapse into one wire-list row. [Schematic](../src/core/schematic.ts) · [Colour editing](../src/core/wirecolor.ts) · [Wire list](../src/core/wirelist.ts)
+- The editor already supports physical topology, graphical wire editing, linked route highlighting, automatic routing, sums of known lengths, CSV, and a standalone build. The work builds on these features. All document edits go through `Store`. [Architecture](ARCHITECTURE.md) · [Contributing](../CONTRIBUTING.md)
+
+## P0. Wire editing and cut-list preparation
+
+### 1. Fix validation and editing in the current format
+
+1. Look for the back-reference across all rows for the target contact. Compare the properties of the matching wire. Preserve diagnostics for missing references, wrong destinations, and conflicting data.
+2. Fix colour editing for shared contacts. Verify that the action changes only the selected physical wire.
+3. Make `wire-ends` an optional convention warning. Validate electrical connectivity using contacts and explicit connections.
+
+Main modules include `src/core/validate.ts`, `wireends.ts`, `wirecolor.ts`, `src/ui/report.ts`, the dictionaries, and regression tests. This phase can be accepted independently, without a format migration.
+
+### 2. Add the wire model and migration
+
+1. Store physical wires and electrical contacts in one `HarnessDoc` with stable IDs. Wxx remains a user-defined label and can repeat. One E1 contact can accept multiple wire ends and occupies one housing cavity. Store the label of an unconfirmed contact together with its status.
+2. Derive contact tables, the schematic, routes, and the wire list from that model. Represent connectivity through mated connectors and splices explicitly. Bends and branch points describe physical routing.
+3. Write migration tests before introducing the new JSON version. Merge mirrored records only when the match is unambiguous. Report ambiguous pairs and preserve their source data for review.
+4. Preserve metadata, coordinates, branch geometry, table positions and names, manually placed schematic elements, notes, catalogue properties, custom columns, and original route text.
+5. Migrate in memory. Protect the linked source file from writes until the user explicitly chooses Save As. Test Open, Reload, undo after Reload, and reopening the saved copy. [File session](../src/io/filesession.ts) · [Changelog](../CHANGELOG.md)
+
+Main modules include `src/core/types.ts`, `doc.ts`, `store.ts`, `catalog.ts`, `schematic.ts`, `routing.ts`, `wirelist.ts`, `src/io/filesession.ts`, and compatibility tests.
+
+### 3. Add a unified wire editor
+
+1. Add a table with search, filters, keyboard input, and actions to create, delete, and edit wires in bulk. Make adding a second wire to a contact an explicit action.
+2. Link wire selection in the table to the sheet and schematic. Show connected wires for a contact and traversing wires for a branch.
+3. Update existing editing actions to use `wireId`. Apply each batch with one `Store.edit()` call and one undo step. Add interface strings through `t()` and the existing dictionaries.
+
+Main modules include `src/ui/commands.ts`, `schematic.ts`, `sheet-edit.ts`, `src/app/context.ts`, `src/render/`, and `src/i18n/`.
+
+### 4. Add CSV and TSV import
+
+1. Show column mapping, a preview, and a row-level report. Accept Cyrillic text, multicolour wires, cross-sections with a decimal point or comma, and the original route text.
+2. Match wire ends to E nodes and intermediate points to the physical topology. Ask for manual mapping when a label is ambiguous. Store the terminal type and contact label in separate fields.
+3. On reimport, identify additions, updates, and conflicts using a stable import key. Apply the confirmed batch in one undo step.
+
+Place the shared importer in `src/core/` and `src/ui/`. Keep the source spreadsheet’s column mapping in the local adapter.
+
+### 5. Add manual routing and production lengths
+
+1. Keep automatic routing. Store manual routes as ordered, directed segments. Check continuity, endpoints, and repeated passes. When a branch is split or removed, update routes that can be reconstructed unambiguously and flag the others for review.
+2. Record each segment length with its source and preserve the original text. Calculate cut length using the traversed segments, confirmed allowances, extra stock, and rounding. Store calculated and approved lengths separately.
+3. Show missing measurements and keep the cut length unknown while inputs are incomplete. Flag a previously approved length for review when its route changes. Allow a draft cut list when data is incomplete.
+
+Main modules include `src/core/routing.ts`, `length.ts`, `wirelist.ts`, and `src/io/exporters.ts`.
+
+## P1. Assembly board and production documentation
+
+- **Assembly board.** Add a local photo underlay, calibration against a planar reference, separate drawing coordinates and physical dimensions, and a dimensioned 1:1 template. Treat measurements estimated from a photo as provisional until confirmed.
+- **Materials and release.** Extend the existing catalogues and add branch protection details, a bill of materials, a crimp schedule, marking, and a continuity map. Count each physical contact once and each attached wire separately. Use `PluginAPI` for specialised reports and formats where it provides the required features. [Plugin API](PLUGINS.md)
+
+Release of production documentation requires the actual pin assignments, confirmation that double crimps are permitted, allowance rules, catalogue data, and print requirements.
+
+## P2. Revisions and variants
+
+Add document comparison by stable ID, approved snapshots, product variants, and automatic report export. Copying and comparing revisions is enough for the first release.
+
+## Verification and acceptance
+
+- **Reference harness.** E1 has one W13 contact and one W14 contact, each with two physical wires. W13 and W14 are electrically separate, and W12 is preserved. Editing or removing one wire leaves the other connections intact. Save and reopen preserve all 44 nodes, 43 segments, 30 wires, their IDs, and the custom layout.
+- **Core regressions.** Test parallel wires with identical endpoints, a genuinely broken back-reference, mated connector contacts, reimport, undo/redo, and rebuilding a manual route. A cut-length test with 600 mm of segments and 50 mm of allowances should return 650 mm. With a missing measurement, the result stays unknown. The 43 blank reference lengths stay unknown until measured.
+- **Browser.** Open a copy of the reference JSON, find W13, edit the intended wire, highlight its route, check the shared E1 contact, save a copy, and reopen it. Run the scenario in the standard build and in `dist-standalone/index.html` over `file://` with the network disabled. Shared CI uses synthetic tests. The reference file is used locally from the separate repository. [Deployment](DEPLOY.md)
+- **Checks after each phase.** Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, and `npm run build:standalone`. Install dependencies as specified in the current CI configuration. [CI](../.github/workflows/ci.yml)
+
+The audit ran core functions directly in Node.js. The full CI suite and browser scenarios are part of implementation acceptance.

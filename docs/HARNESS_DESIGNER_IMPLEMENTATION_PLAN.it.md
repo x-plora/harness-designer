@@ -1,0 +1,79 @@
+# Piano di sviluppo di Harness Designer
+
+[English](HARNESS_DESIGNER_IMPLEMENTATION_PLAN.md) · [Русский](HARNESS_DESIGNER_IMPLEMENTATION_PLAN.ru.md)
+
+> Piano interno. La build standard copia l’intera cartella `docs/` in `dist/docs/`. Quando si distribuisce la build al pubblico, escludere tutte le versioni linguistiche di questo piano.
+
+## Situazione iniziale
+
+L’analisi è stata svolta su `main` al commit `a0d9b27e117907ac849f3929960c2dd0feaf8023`, con l’applicazione alla versione 1.4.0. I requisiti del passaggio di consegne tecnico sono stati verificati con il codice sorgente, il changelog e la documentazione del progetto.
+
+Il file di riferimento è `wire-harness.json`, in un repository separato. Coincide byte per byte con la terza revisione del disegno. Contiene 44 nodi, 43 segmenti e 30 fili nella distinta corrente. Il core trova tutti e 30 i percorsi. Le lunghezze dei 43 segmenti sono ancora sconosciute.
+
+- E20.W13 ed E20.W14 producono due falsi errori `crossMismatch`. La verifica legge la prima riga del contatto su E1, mentre il riferimento di ritorno corretto si trova in una riga successiva. La regola `wire-ends` segnala altri quattro errori in base al colore dei fili. [Verifica](../src/core/validate.ts)
+- Nello schema, E1 mostra due porte W13 e due W14. Cambiando il colore di E1.W13–E20.W13 si modifica la riga dell’altro filo, diretto a E26. In un caso sintetico, due fili fra gli stessi contatti confluiscono in un’unica riga della distinta. [Schema](../src/core/schematic.ts) · [Modifica del colore](../src/core/wirecolor.ts) · [Distinta fili](../src/core/wirelist.ts)
+- L’editor supporta già la topologia fisica, la modifica grafica dei fili, l’evidenziazione del percorso nelle due viste, l’instradamento automatico, la somma delle lunghezze note, il CSV e la build a file unico. Il piano si basa su queste funzioni. Tutte le modifiche al documento passano da `Store`. [Architettura](ARCHITECTURE.it.md) · [Contribuire](../CONTRIBUTING.it.md)
+
+## P0. Modifica dei fili e preparazione della distinta di taglio
+
+### 1. Correggere verifiche e modifiche nel formato corrente
+
+1. Cercare il riferimento di ritorno in tutte le righe del contatto di destinazione. Confrontare le proprietà del filo corrispondente. Mantenere le segnalazioni per riferimenti mancanti, destinazioni errate e dati discordanti.
+2. Correggere la modifica del colore sui contatti condivisi. Verificare che l’azione modifichi soltanto il filo fisico selezionato.
+3. Rendere `wire-ends` un avviso facoltativo sulle convenzioni di cablaggio. Verificare la continuità elettrica tramite contatti e collegamenti espliciti.
+
+I moduli principali sono `src/core/validate.ts`, `wireends.ts`, `wirecolor.ts`, `src/ui/report.ts`, i dizionari e i test di regressione. Questa fase si può collaudare separatamente, senza migrare il formato.
+
+### 2. Introdurre il modello dei fili e la migrazione
+
+1. Salvare fili fisici e contatti elettrici in un solo `HarnessDoc` con ID stabili. Wxx resta una marcatura dell’utente e può ripetersi. Un contatto di E1 può accogliere più capi di filo e occupa una sola cavità dell’alloggiamento. Salvare la marcatura dei contatti da confermare insieme al loro stato.
+2. Derivare dal modello le tabelle dei contatti, lo schema, i percorsi e la distinta. Rappresentare esplicitamente la continuità attraverso connettori accoppiati e giunzioni elettriche. Le pieghe e i punti di diramazione descrivono il percorso fisico.
+3. Scrivere i test di migrazione prima di introdurre la nuova versione JSON. Unire le registrazioni speculari solo quando la corrispondenza è univoca. Segnalare le coppie ambigue e conservare i dati originali per la verifica.
+4. Conservare metadati, coordinate, geometria dei rami, posizioni e nomi delle tabelle, disposizione manuale dello schema, note, dati di catalogo, colonne personalizzate e testo originale dei percorsi.
+5. Migrare in memoria. Proteggere il file sorgente collegato dalle scritture finché l’utente sceglie esplicitamente «Salva con nome». Verificare apertura, ricaricamento, annullamento dopo il ricaricamento e riapertura della copia salvata. [Sessione file](../src/io/filesession.ts) · [Changelog](../CHANGELOG.md)
+
+I moduli principali sono `src/core/types.ts`, `doc.ts`, `store.ts`, `catalog.ts`, `schematic.ts`, `routing.ts`, `wirelist.ts`, `src/io/filesession.ts` e i test di compatibilità.
+
+### 3. Aggiungere un editor unico dei fili
+
+1. Aggiungere una tabella con ricerca, filtri, inserimento da tastiera e azioni per creare, eliminare e modificare più fili insieme. L’aggiunta di un secondo filo a un contatto deve essere un’azione esplicita.
+2. Collegare la selezione del filo nella tabella al foglio e allo schema. Mostrare i fili collegati a un contatto e quelli che attraversano un ramo.
+3. Adattare le azioni di modifica esistenti a `wireId`. Applicare ogni gruppo di modifiche con una sola chiamata a `Store.edit()` e un solo passo di annullamento. Aggiungere i testi dell’interfaccia tramite `t()` e i dizionari esistenti.
+
+I moduli principali sono `src/ui/commands.ts`, `schematic.ts`, `sheet-edit.ts`, `src/app/context.ts`, `src/render/` e `src/i18n/`.
+
+### 4. Aggiungere l’importazione di CSV e TSV
+
+1. Mostrare l’associazione delle colonne, un’anteprima e un resoconto per riga. Accettare testo in cirillico, fili multicolore, sezioni con virgola o punto decimale e il testo originale del percorso.
+2. Associare i capi dei fili ai nodi E e i punti intermedi alla topologia fisica. Richiedere l’associazione manuale per le marcature ambigue. Salvare il tipo di terminale e la marcatura del contatto in campi distinti.
+3. In una nuova importazione, individuare aggiunte, aggiornamenti e conflitti tramite una chiave d’importazione stabile. Applicare il gruppo confermato con un solo passo di annullamento.
+
+Collocare l’importatore comune in `src/core/` e `src/ui/`. Mantenere l’associazione delle colonne della tabella di origine nell’adattatore locale.
+
+### 5. Aggiungere percorsi manuali e lunghezze di lavorazione
+
+1. Mantenere l’instradamento automatico. Salvare i percorsi manuali come segmenti ordinati con una direzione. Verificare continuità, estremi e passaggi ripetuti. Se un ramo viene diviso o eliminato, aggiornare i percorsi ricostruibili in modo univoco e segnalare gli altri per un controllo.
+2. Registrare la lunghezza di ogni segmento con la sua provenienza e conservare il testo originale. Calcolare la lunghezza di taglio usando i segmenti attraversati, le maggiorazioni confermate, la scorta e l’arrotondamento. Salvare separatamente lunghezza calcolata e approvata.
+3. Mostrare le misure mancanti e lasciare sconosciuta la lunghezza di taglio finché i dati sono incompleti. Richiedere un nuovo controllo della lunghezza approvata se il percorso cambia. Con dati incompleti si può produrre una distinta di taglio in bozza.
+
+I moduli principali sono `src/core/routing.ts`, `length.ts`, `wirelist.ts` e `src/io/exporters.ts`.
+
+## P1. Banco di montaggio e documentazione di produzione
+
+- **Banco di montaggio.** Aggiungere una foto di sfondo locale, una calibrazione con riferimento piano, coordinate del disegno distinte dalle dimensioni fisiche e una dima quotata in scala 1:1. Le misure stimate dalla foto restano provvisorie fino alla conferma.
+- **Materiali e rilascio.** Estendere i cataloghi esistenti e aggiungere i dati sulle protezioni dei rami, la distinta materiali, la distinta di crimpatura, la marcatura e la mappa di continuità. Contare ogni contatto fisico una sola volta e ogni filo collegato separatamente. Usare `PluginAPI` per rapporti e formati specializzati dove offre le funzioni necessarie. [API dei plugin](PLUGINS.it.md)
+
+Il rilascio della documentazione di produzione richiede la piedinatura reale, la conferma che la doppia crimpatura è ammessa, le regole sulle maggiorazioni, i dati di catalogo e i requisiti di stampa.
+
+## P2. Revisioni e varianti
+
+Aggiungere il confronto fra documenti per ID stabile, le versioni approvate, le varianti di prodotto e l’esportazione automatica dei rapporti. Per il primo rilascio sono sufficienti la copia e il confronto delle revisioni.
+
+## Verifiche e collaudo
+
+- **Cablaggio di riferimento.** E1 ha un contatto W13 e uno W14, ciascuno con due fili fisici. W13 e W14 sono elettricamente separati e W12 viene conservato. La modifica o la rimozione di un filo lascia intatti gli altri collegamenti. Salvare e riaprire il file conserva tutti i 44 nodi, i 43 segmenti, i 30 fili, i loro ID e la disposizione personalizzata.
+- **Regressioni del core.** Verificare fili paralleli con gli stessi estremi, un riferimento di ritorno realmente interrotto, i contatti dei connettori accoppiati, la reimportazione, annullamento e ripristino e la ricostruzione di un percorso manuale. Un test di taglio con 600 mm di segmenti e 50 mm di maggiorazioni deve produrre 650 mm. Se manca una misura, il risultato resta sconosciuto. Le 43 lunghezze vuote del cablaggio di riferimento restano sconosciute fino alla misurazione.
+- **Browser.** Aprire una copia del JSON di riferimento, trovare W13, modificare il filo desiderato, evidenziarne il percorso, verificare il contatto condiviso di E1, salvare una copia e riaprirla. Eseguire lo scenario nella build standard e in `dist-standalone/index.html` tramite `file://` con la rete disattivata. Il CI condiviso usa test sintetici. Il file di riferimento viene usato in locale dal repository separato. [Pubblicazione](DEPLOY.it.md)
+- **Verifiche dopo ogni fase.** Eseguire `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build` e `npm run build:standalone`. Installare le dipendenze come indicato dalla configurazione CI corrente. [CI](../.github/workflows/ci.yml)
+
+Durante l’analisi le funzioni del core sono state eseguite direttamente in Node.js. Il collaudo dell’implementazione prevede il ciclo CI completo e gli scenari nel browser.

@@ -13,3 +13,4 @@ Thumbs.db
 .playwright-mcp/
 .vscode/
 .idea/
+graphify-out/
