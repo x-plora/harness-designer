@@ -71,6 +71,8 @@ Nel disegno del cablaggio usare un occhiello con il codolo di crimpatura. Per le
 
 Sul disegno del cablaggio, mostrare ogni cappuccio attorno al componente protetto, indicare le uscite delle derivazioni a T e a Y e riportare la misura della guaina lungo il ramo protetto.
 
+Il controllo del disegno confronta la misura nominale di catalogo (NW) della guaina e dell’uscita del raccordo. Il catalogo DKC indica NW 4,5 per `4P904`, NW 7,5 per `4P907` e NW 10 per `4P910`. [Misure nominali nel catalogo DKC](https://ptukr.com/files/katalog/DKC/2019/KNS-2019.pdf#page=91) · [Uscite Schlemmer](https://118.wpcdnnode.com/idetrading.com/wp-content/uploads/2023/03/verdeelstukken-voor-schlemmer-ribbelslang-idetrading.com_.pdf#page=4)
+
 [Cappuccio 5903-3724242-01](https://akompany.ru/soedenitel_na_avtotrubu/chehly-soediniteli-adaptery/chehol-zashchitnyy-dlya-elektroprovodki-btr-80-kamaz-5903-3724242-01-kvadro) · [Cappuccio РТИ-102М](https://1224.pro/catalog/chekhly_i_uplotniteli/chekhly_rezinovye_zashchitnye_na_razemy/rti_102m_chekhol_na_3_kh_klemmnuyu_kolodku_serii_superseal_1_5_gofrirovannyy_khvostovik.html) · [Disegni Schlemmer delle derivazioni a T](https://www.schlemmer.com/assets/downloads/schlemmer-catalog.pdf#page=18) · [Disegni Schlemmer delle derivazioni a Y](https://118.wpcdnnode.com/idetrading.com/wp-content/uploads/2023/03/verdeelstukken-voor-schlemmer-ribbelslang-idetrading.com_.pdf#page=8) · [Misure delle guaine DKC](https://klemma505.ru/product/gofro-truba-dkc-razreznaya/)
 
 ## Fusibili a lama

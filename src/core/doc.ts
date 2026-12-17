@@ -6,6 +6,11 @@ import { normalizeExemptColors } from "./exempt";
 import { normalizeConnectorTypes } from "./connector-types";
 import { seedIds, uid } from "./ids";
 import { T_MAX, T_MIN, alongPolyline, clamp, dist, polylineLength, projectPolyline } from "./geometry";
+import {
+  hasJunctionFittingMergeConflict,
+  normalizeJunctionProtection,
+  remapJunctionProtection,
+} from "./junction-fittings";
 import { resolveRouteProtectionMerge, routeProtectionSplitState, setRouteProtection } from "./protection";
 import type { RouteProtectionSplitChoice } from "./protection";
 import { normalizeWiring } from "./wiring";
@@ -114,6 +119,8 @@ export function normalizeDoc(input: unknown): HarnessDoc {
     const mate = str(src.mate);
     if (mate && mate !== id) node.mate = mate;
     if (src.protectionBoundary === true) node.protectionBoundary = true;
+    const junctionProtection = normalizeJunctionProtection(src.junctionProtection);
+    if (junctionProtection) node.junctionProtection = junctionProtection;
     if ((FACINGS as readonly string[]).includes(str(src.facing))) node.facing = src.facing;
     doc.nodes.push(node);
   }
@@ -915,6 +922,11 @@ export function splitSegment(
   if (after.length) tail.points = after;
   if (seg.protection?.length) tail.protection = [...seg.protection];
   doc.segments.push(tail);
+  const farNode = findNode(doc, tail.b);
+  const farFitting = farNode?.junctionProtection;
+  if (farNode && farFitting && Object.values(farFitting.outletSegments).includes(seg.id)) {
+    farNode.junctionProtection = remapJunctionProtection(farFitting, (id) => (id === seg.id ? tail.id : id));
+  }
 
   // labels past the cut point move to the new stretch
   for (const it of doc.inlines) {
@@ -978,12 +990,15 @@ export function mergeNodes(
   if (!survivor) return 0;
   const gone = new Set(ids.filter((id) => id !== intoId && findNode(doc, id)));
   if (!gone.size) return 0;
+  if (hasJunctionFittingMergeConflict(doc, ids, intoId)) return 0;
   const protection = resolveRouteProtectionMerge(doc, ids, intoId, protectionChoices);
   if (!protection) return 0;
 
   // the survivor may be about to inherit an identity, so read it while the
   // nodes it could come from are still there
   const donor = doc.nodes.find((n) => gone.has(n.id) && n.name.trim());
+  const inheritedFitting = doc.nodes.find((n) => gone.has(n.id) && n.junctionProtection)?.junctionProtection;
+  if (inheritedFitting) survivor.junctionProtection = inheritedFitting;
 
   for (const s of doc.segments) {
     if (gone.has(s.a)) s.a = intoId;
@@ -991,14 +1006,20 @@ export function mergeNodes(
   }
 
   const dropped = new Set<string>();
-  const pairs = new Set<string>();
+  const pairs = new Map<string, Segment>();
+  const replacements = new Map<string, Segment>();
   for (const s of doc.segments) {
     // the same NUL separator normalizeDoc uses, and for the same reason:
     // written as an escape, because a raw byte in the source makes the file
     // binary to Git and to text search and the diff is lost
     const pair = [s.a, s.b].sort().join("\u0000");
-    if (s.a === s.b || pairs.has(pair)) dropped.add(s.id);
-    else pairs.add(pair);
+    const existing = pairs.get(pair);
+    if (s.a === s.b || existing) {
+      dropped.add(s.id);
+      if (existing) replacements.set(s.id, existing);
+    } else {
+      pairs.set(pair, s);
+    }
   }
   doc.segments = doc.segments.filter((s) => !dropped.has(s.id));
   doc.inlines = doc.inlines.filter((i) => !dropped.has(i.seg));
@@ -1042,6 +1063,25 @@ export function mergeNodes(
   }
 
   doc.nodes = doc.nodes.filter((n) => !gone.has(n.id));
+  if (replacements.size) {
+    for (const node of doc.nodes) {
+      const fitting = node.junctionProtection;
+      if (!fitting || !Object.values(fitting.outletSegments).some((id) => replacements.has(id))) continue;
+      const used = new Set(Object.values(fitting.outletSegments).filter((id) => !replacements.has(id)));
+      node.junctionProtection = remapJunctionProtection(fitting, (id) => {
+        const replacement = replacements.get(id);
+        if (
+          !replacement ||
+          (replacement.a !== node.id && replacement.b !== node.id) ||
+          used.has(replacement.id)
+        ) {
+          return id;
+        }
+        used.add(replacement.id);
+        return replacement.id;
+      });
+    }
+  }
   normalizeConnectors(doc);
   normalizeMates(doc);
   return gone.size;

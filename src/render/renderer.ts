@@ -24,6 +24,7 @@ import type { HarnessDoc, HNode, Inline, Point, Rect, Segment, Selection, Viewpo
 import type { Translate } from "@/i18n";
 import { drawJunctionBoot } from "./boot";
 import { connectorSymbol } from "./connectors";
+import { drawJunctionFitting, layoutJunctionFittings } from "./junction-fittings";
 import { drawRouteProtectionLabels, routeProtectionLabels } from "./route-protection";
 import { drawTable, tableSize } from "./tables";
 import type { FoundMarks } from "./tables";
@@ -228,11 +229,20 @@ export class Renderer implements RendererApi {
         connectorTypeForTable(doc, table, conflictingTableIds),
       );
     }
-    drawRouteProtectionLabels(routeProtectionLabels(doc, this.t), gProtection);
+    const protectionLabels = routeProtectionLabels(doc, this.t);
+    drawRouteProtectionLabels(protectionLabels, gProtection);
     for (const seg of doc.segments) this.drawSegment(doc, seg, gSegOuter, gSegInner, gSegLabels);
     this.drawBends(doc, gSegOuter, gSegInner);
     if (!exporting) drawWirePreview(doc, this.store.selection, gStrands, this.sight());
-    for (const node of doc.nodes) drawJunctionBoot(doc, node, gBoot);
+    const fittings = layoutJunctionFittings(
+      doc,
+      protectionLabels.map(({ bounds }) => bounds),
+    );
+    for (const node of doc.nodes) {
+      const fitting = fittings.get(node.id);
+      if (fitting) drawJunctionFitting(fitting, gBoot);
+      else drawJunctionBoot(doc, node, gBoot);
+    }
     for (const node of doc.nodes) {
       if (node.kind !== "connector") this.drawJunction(doc, node, gJunctions);
     }
@@ -994,13 +1004,22 @@ export class Renderer implements RendererApi {
     for (const node of doc.nodes) add(node.x, node.y);
     // a branch can bend well outside the box its two ends make
     for (const seg of doc.segments) for (const p of seg.points ?? []) add(p.x, p.y);
-    for (const { bounds, leader } of routeProtectionLabels(doc, this.t)) {
+    const protectionLabels = routeProtectionLabels(doc, this.t);
+    for (const { bounds, leader } of protectionLabels) {
       add(bounds.x, bounds.y);
       add(bounds.x + bounds.w, bounds.y + bounds.h);
       if (leader) {
         add(leader.from.x, leader.from.y);
         add(leader.to.x, leader.to.y);
       }
+    }
+    const fittings = layoutJunctionFittings(
+      doc,
+      protectionLabels.map(({ bounds }) => bounds),
+    );
+    for (const { bounds } of fittings.values()) {
+      add(bounds.x, bounds.y);
+      add(bounds.x + bounds.w, bounds.y + bounds.h);
     }
     const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
     for (const table of doc.tables) {

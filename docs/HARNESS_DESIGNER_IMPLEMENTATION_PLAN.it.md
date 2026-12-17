@@ -111,7 +111,7 @@ Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300
 
 ### Raccordi di diramazione
 
-- [ ] Assegnare un raccordo di catalogo alla diramazione e mostrarlo sul foglio di montaggio. Abbinare le uscite ai percorsi collegati quando la scelta è univoca. Controllare i riferimenti delle uscite e i diametri delle guaine.
+- [x] Assegnare un raccordo di catalogo alla diramazione e mostrarlo sul foglio di montaggio. Abbinare le uscite ai percorsi collegati quando la scelta è univoca. Controllare i riferimenti delle uscite e i diametri delle guaine.
 
 ### Terminali e protezione dei connettori
 

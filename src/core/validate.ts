@@ -11,6 +11,7 @@ import {
   NOT_CONNECTED_RE,
 } from "./doc";
 import type { CavityTable, Destination } from "./doc";
+import { junctionFittingProblems } from "./junction-fittings";
 import { routeWires } from "./routing";
 import { checkWireEnds } from "./wireends";
 import { wireColorKey } from "./colors";
@@ -607,6 +608,22 @@ const typedConnectors: ValidationRule = {
   },
 };
 
+const junctionFittings: ValidationRule = {
+  id: "junction-fittings",
+  run({ doc, t }) {
+    return junctionFittingProblems(doc).map(({ nodeId, part, code, ...details }) => ({
+      rule: "junction-fittings",
+      severity: "warning",
+      message: t(`junctionProtection.${code}`, {
+        name: findNode(doc, nodeId)?.name || nodeId,
+        part,
+        ...details,
+      }),
+      target: { type: "node", id: nodeId },
+    }));
+  },
+};
+
 export const builtinRules: ValidationRule[] = [
   noteReferences,
   duplicateTables,
@@ -618,6 +635,7 @@ export const builtinRules: ValidationRule[] = [
   jointCavities,
   housings,
   typedConnectors,
+  junctionFittings,
   drawingHygiene,
 ];
 

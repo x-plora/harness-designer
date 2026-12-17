@@ -26,7 +26,17 @@
 import { nodeForTable } from "./doc";
 import { snapTo } from "./geometry";
 import { uid } from "./ids";
-import type { HNode, HarnessDoc, Inline, Point, Segment, Selection, Table } from "./types";
+import { remapJunctionProtection } from "./junction-fittings";
+import type {
+  HNode,
+  HarnessDoc,
+  Inline,
+  JunctionFittingAssignment,
+  Point,
+  Segment,
+  Selection,
+  Table,
+} from "./types";
 
 /** A piece of a drawing, on its own. */
 export interface Clipping {
@@ -118,9 +128,15 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
     return prefix + i;
   };
 
+  const fittingCopies = new Map<HNode, JunctionFittingAssignment>();
+  const copiedSegments = new Map<string, string>();
   for (const node of clip.nodes) {
     const copy: HNode = { ...node, id: uid("n"), x: node.x + dx, y: node.y + dy };
     delete copy.mate;
+    if (node.junctionProtection) {
+      fittingCopies.set(copy, node.junctionProtection);
+      delete copy.junctionProtection;
+    }
     if (node.name.trim()) {
       copy.name = freeName(node.name);
       nameOf.set(node.id, copy.name);
@@ -146,8 +162,12 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
     if (seg.points?.length) copy.points = seg.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
     if (seg.protection) copy.protection = [...seg.protection];
     idOf.set(seg.id, copy.id);
+    if (fittingCopies.size) copiedSegments.set(seg.id, copy.id);
     doc.segments.push(copy);
     made.push({ type: "segment", id: copy.id });
+  }
+  for (const [node, fitting] of fittingCopies) {
+    node.junctionProtection = remapJunctionProtection(fitting, (id) => copiedSegments.get(id));
   }
 
   for (const inline of clip.inlines) {

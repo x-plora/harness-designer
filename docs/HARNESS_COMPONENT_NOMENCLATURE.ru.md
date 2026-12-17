@@ -73,6 +73,8 @@
 
 [Чехол 5903-3724242-01](https://akompany.ru/soedenitel_na_avtotrubu/chehly-soediniteli-adaptery/chehol-zashchitnyy-dlya-elektroprovodki-btr-80-kamaz-5903-3724242-01-kvadro) · [Чехол РТИ-102М](https://1224.pro/catalog/chekhly_i_uplotniteli/chekhly_rezinovye_zashchitnye_na_razemy/rti_102m_chekhol_na_3_kh_klemmnuyu_kolodku_serii_superseal_1_5_gofrirovannyy_khvostovik.html) · [Чертежи Т-переходников Schlemmer](https://www.schlemmer.com/assets/downloads/schlemmer-catalog.pdf#page=18) · [Чертежи Y-переходников Schlemmer](https://118.wpcdnnode.com/idetrading.com/wp-content/uploads/2023/03/verdeelstukken-voor-schlemmer-ribbelslang-idetrading.com_.pdf#page=8) · [Размеры гофры DKC](https://klemma505.ru/product/gofro-truba-dkc-razreznaya/)
 
+Проверка чертежа сопоставляет каталожный номинал NW гофры и выхода тройника. В каталоге ДКС гофра `4P904` обозначена NW 4,5, `4P907` — NW 7,5, `4P910` — NW 10. [Таблица номиналов ДКС](https://ptukr.com/files/katalog/DKC/2019/KNS-2019.pdf#page=91) · [Размеры выходов Schlemmer](https://118.wpcdnnode.com/idetrading.com/wp-content/uploads/2023/03/verdeelstukken-voor-schlemmer-ribbelslang-idetrading.com_.pdf#page=4)
+
 ## Ножевые предохранители
 
 | Артикул или обозначение | Описание                                                                                                 | Фасовка |

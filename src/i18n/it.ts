@@ -409,6 +409,35 @@ export const it = {
   "routeProtection.body": "Gli strati sono disposti dall’interno verso l’esterno.",
   "routeProtection.mixed":
     "I segmenti hanno strati diversi. Applica gli strati qui indicati a tutto il percorso.",
+  "junctionFitting.title": "Raccordo di derivazione",
+  "junctionFitting.product": "Raccordo",
+  "junctionFitting.outlet": "Uscita {outlet} · NW {nw}",
+  "junctionFitting.route": "{end} · NW {nw}",
+  "junctionFitting.routeUnknown": "{end} · NW sconosciuto",
+  "junctionFitting.assignmentHint": "Associa le uscite ai rami. Puoi lasciare un’uscita senza associazione.",
+  "junctionFitting.incompatible":
+    "Alcuni rami associati hanno un NW sconosciuto o diverso da quello dell’uscita.",
+  "toast.junctionProtectionMergeConflict":
+    "Rimuovi uno dei raccordi di derivazione prima di unire i due nodi.",
+  "junctionFitting.disconnectedRoute": "Ramo scollegato {id}",
+  "junctionFitting.invalidJunction":
+    "Il raccordo richiede un nodo con tre rami collegati. Seleziona Nessuno per rimuoverlo.",
+  "junctionFitting.duplicate": "Assegna ogni ramo a una sola uscita.",
+  "junctionFitting.stale": "Il nodo o uno dei rami collegati è cambiato. Riapri la finestra.",
+  "junctionFitting.unknownProduct": "Raccordo sconosciuto {id}",
+  "junctionFitting.frontView": "Vista frontale",
+  "junctionFitting.endView": "Vista di estremità",
+  "junctionProtection.unsupported": "Nodo {name}: il raccordo {part} è assente dal catalogo.",
+  "junctionProtection.incomplete": "Nodo {name}: il raccordo {part} ha uscite senza associazione.",
+  "junctionProtection.topology": "Nodo {name}: il raccordo {part} richiede esattamente tre rami collegati.",
+  "junctionProtection.duplicate":
+    "Nodo {name}: l’uscita {outlet} del raccordo {part} è associata allo stesso ramo di un’altra uscita.",
+  "junctionProtection.noConduit":
+    "Nodo {name}: l’uscita {outlet} del raccordo {part} richiede un ramo con tubo corrugato.",
+  "junctionProtection.staleOutlet":
+    "Nodo {name}: verifica il ramo associato all’uscita {outlet} del raccordo {part}.",
+  "junctionProtection.nwMismatch":
+    "Nodo {name}: il tubo corrugato all’uscita {outlet} del raccordo {part} ha NW {nw}. L’uscita richiede NW {expected}.",
   "routeProtection.add": "Aggiungi strato",
   "routeProtection.splitTitle": "Dividi percorso protetto",
   "routeProtection.splitBody": "Scegli su quale lato conservare gli strati di protezione.",

@@ -15,6 +15,14 @@ export type NodeKind = "junction" | "connector";
  */
 export type ConnectorStyle = "plug" | "ring" | "faston" | "pin" | "splice" | "none" | (string & {});
 
+export type JunctionOutlet = "A" | "B" | "C";
+export type JunctionOutletSegments = Partial<Record<JunctionOutlet, string>>;
+
+export interface JunctionFittingAssignment {
+  productId: string;
+  outletSegments: JunctionOutletSegments;
+}
+
 export interface HNode {
   id: string;
   x: number;
@@ -27,6 +35,7 @@ export interface HNode {
   refs: string;
   /** A junction at which the adjoining protection routes were explicitly separated. */
   protectionBoundary?: true;
+  junctionProtection?: JunctionFittingAssignment;
   /**
    * The connector this one mates with, if any. Always reciprocal: the other
    * node names this one back, and `normalizeDoc` drops a link that does not.

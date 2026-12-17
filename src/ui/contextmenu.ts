@@ -37,6 +37,7 @@ import { catalogOf, isCatalog, isDerivedColumn, namesATermination } from "@/core
 import { connectionCount, deleteConnector } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
 import { projectT, snapTo } from "@/core/geometry";
+import { hasJunctionFittingMergeConflict } from "@/core/junction-fittings";
 import { setUnconfirmedLength } from "@/core/length";
 import {
   protectedRouteSegments,
@@ -61,6 +62,7 @@ import type { MenuItem } from "./menu";
 import { parseCsv } from "@/core/wirelist";
 import { TITLE_ROW } from "@/render/tables";
 import { placeTable, tellPlacedFar } from "./insert";
+import { canEditJunctionFitting, openJunctionFitting } from "./junction-fittings";
 import {
   chooseMergeProtection,
   chooseSplitProtection,
@@ -244,6 +246,10 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
   if (items.length) items.push({ separator: true });
 
   items.push({ label: t("menu.branchFrom"), shortcut: "B", run: () => startBranchFrom(app, id) });
+  if (canEditJunctionFitting(app.doc, id)) {
+    const opened = app.doc;
+    items.push({ label: t("junctionFitting.title"), run: () => void openJunctionFitting(app, id, opened) });
+  }
   items.push({ separator: true });
 
   if (isTerminalNode(app.doc, id)) {
@@ -360,6 +366,10 @@ async function mergeSelectedNodes(
 ): Promise<void> {
   if (app.doc !== opened) {
     app.toast.error(app.t("routeProtection.stale"));
+    return;
+  }
+  if (hasJunctionFittingMergeConflict(opened, ids, intoId)) {
+    app.toast.error(app.t("toast.junctionProtectionMergeConflict"));
     return;
   }
   const state = routeProtectionMergeState(opened, ids, intoId);

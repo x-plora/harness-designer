@@ -111,7 +111,7 @@ Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `28
 
 ### Branch fittings
 
-- [ ] Assign a catalogue fitting at a branch node and display it on the formboard. Match its outlets to connected routes when the choice is unique. Check outlet references and conduit diameters.
+- [x] Assign a catalogue fitting at a branch node and display it on the formboard. Match its outlets to connected routes when the choice is unique. Check outlet references and conduit diameters.
 
 ### Terminals and connector protection
 

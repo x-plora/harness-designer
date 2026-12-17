@@ -403,6 +403,33 @@ export const en = {
   "routeProtection.body": "Layers are ordered from the inside out.",
   "routeProtection.mixed":
     "Segments have different layers. Applying will use the layers shown here for the whole route.",
+  "junctionFitting.title": "Branch fitting",
+  "junctionFitting.product": "Fitting",
+  "junctionFitting.outlet": "Outlet {outlet} · NW {nw}",
+  "junctionFitting.route": "{end} · NW {nw}",
+  "junctionFitting.routeUnknown": "{end} · NW unknown",
+  "junctionFitting.assignmentHint": "Match the outlets to the branches. You can leave an outlet unassigned.",
+  "junctionFitting.incompatible": "Some assigned branches have an unknown or different NW.",
+  "toast.junctionProtectionMergeConflict": "Remove one branch fitting before merging the two nodes.",
+  "junctionFitting.disconnectedRoute": "Disconnected branch {id}",
+  "junctionFitting.invalidJunction":
+    "A fitting needs a junction with three connected branches. Select None to remove it.",
+  "junctionFitting.duplicate": "Each branch can be assigned to only one outlet.",
+  "junctionFitting.stale": "The junction or a connected branch changed. Open the dialog again.",
+  "junctionFitting.unknownProduct": "Unknown fitting {id}",
+  "junctionFitting.frontView": "Front view",
+  "junctionFitting.endView": "End view",
+  "junctionProtection.unsupported": "Junction {name}: fitting {part} is unavailable in the catalogue.",
+  "junctionProtection.incomplete": "Junction {name}: fitting {part} has unassigned outlets.",
+  "junctionProtection.topology": "Junction {name}: fitting {part} requires exactly three connected branches.",
+  "junctionProtection.duplicate":
+    "Junction {name}: outlet {outlet} of fitting {part} shares a branch with another outlet.",
+  "junctionProtection.noConduit":
+    "Junction {name}: outlet {outlet} of fitting {part} needs a branch with corrugated conduit.",
+  "junctionProtection.staleOutlet":
+    "Junction {name}: check the branch assignment for outlet {outlet} of fitting {part}.",
+  "junctionProtection.nwMismatch":
+    "Junction {name}: the conduit at outlet {outlet} of fitting {part} has NW {nw}. The outlet requires NW {expected}.",
   "routeProtection.add": "Add layer",
   "routeProtection.splitTitle": "Split protected route",
   "routeProtection.splitBody": "Choose which side keeps the protection layers.",

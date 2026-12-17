@@ -4,14 +4,36 @@ export interface RouteProtectionProduct {
   id: string;
   partNumber: string;
   kind: "conduit" | "tape";
+  nominalNw?: number;
   innerDiameterMm?: number;
   outerDiameterMm?: number;
 }
 
 export const ROUTE_PROTECTION_CATALOGUE: readonly RouteProtectionProduct[] = [
-  { id: "4P904", partNumber: "4P904", kind: "conduit", innerDiameterMm: 4.6, outerDiameterMm: 7.1 },
-  { id: "4P907", partNumber: "4P907", kind: "conduit", innerDiameterMm: 6.8, outerDiameterMm: 9.9 },
-  { id: "4P910", partNumber: "4P910", kind: "conduit", innerDiameterMm: 9.8, outerDiameterMm: 12.7 },
+  {
+    id: "4P904",
+    partNumber: "4P904",
+    kind: "conduit",
+    nominalNw: 4.5,
+    innerDiameterMm: 4.6,
+    outerDiameterMm: 7.1,
+  },
+  {
+    id: "4P907",
+    partNumber: "4P907",
+    kind: "conduit",
+    nominalNw: 7.5,
+    innerDiameterMm: 6.8,
+    outerDiameterMm: 9.9,
+  },
+  {
+    id: "4P910",
+    partNumber: "4P910",
+    kind: "conduit",
+    nominalNw: 10,
+    innerDiameterMm: 9.8,
+    outerDiameterMm: 12.7,
+  },
   { id: "tape", partNumber: "", kind: "tape" },
 ];
 
@@ -77,6 +99,17 @@ function routeLookup(doc: HarnessDoc) {
 export function physicalRouteLookup(doc: HarnessDoc): (segmentId: string) => Segment[] {
   const lookup = routeLookup(doc);
   return (segmentId) => lookup(segmentId)?.segments ?? [];
+}
+
+/** Endpoint nodes in the selected segment's a-to-b orientation. */
+export function physicalRouteEndLookup(
+  doc: HarnessDoc,
+): (segmentId: string) => Pick<ProtectionRoute, "a" | "b"> | null {
+  const lookup = routeLookup(doc);
+  return (segmentId) => {
+    const route = lookup(segmentId);
+    return route ? { a: route.a, b: route.b } : null;
+  };
 }
 
 /** The physical chain through the selected segment, in order from its a side to its b side. */
