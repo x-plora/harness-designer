@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createFileService } from "./files.mjs";
+import { createFileService, sameFileSource } from "./files.mjs";
 
 const original = '{"version":2,"title":"A"}';
 const external = '{"version":2,"title":"B"}';
@@ -266,4 +266,62 @@ test("same-file writes are queued across capabilities", async (t) => {
   assert.equal(second.ok, false);
   assert.equal(second.code, "stale");
   assert.equal(await fs.readFile(chosen.open, "utf8"), edited);
+});
+
+test("restoring a source prebinds its accepted revision, not a newer disk observation", async (t) => {
+  const { directory, chosen, call, service } = await fixture(t);
+  chosen.open = path.join(directory, "drawing.json");
+  await fs.writeFile(chosen.open, original);
+  const handle = await value(call("pickOpen"));
+  const initial = await value(call("read", handle.token));
+  await value(call("bind", handle.token, initial.revision));
+  const persisted = service.boundState("a");
+  await fs.writeFile(chosen.open, external);
+  const restored = await service.restore("b", persisted);
+  assert.deepEqual(service.boundState("b"), persisted);
+  assert.deepEqual(service.boundToken("b"), restored);
+  const current = await value(service.invoke("b", "read", restored.token));
+  assert.notEqual(current.revision, initial.revision);
+  assert.deepEqual(service.boundState("b"), persisted);
+  await fails(service.invoke("b", "write", restored.token, edited, initial.revision), "stale");
+  await fails(call("read", restored.token), "invalid");
+  await value(service.invoke("b", "bind", restored.token, current.revision));
+  assert.equal(service.boundState("b").revision, current.revision);
+});
+
+test("missing restored sources retain their capability and protection without being recreated", async (t) => {
+  const { directory, service } = await fixture(t);
+  const missing = path.join(directory, "missing-folder", "drawing.json");
+  const source = { path: missing, revision: "a".repeat(64), protected: true };
+  const restored = await service.restore("b", source);
+  assert.deepEqual(service.boundState("b"), source);
+  await fails(service.invoke("b", "read", restored.token), "not-found");
+  await fails(service.invoke("b", "write", restored.token, edited, source.revision), "not-found");
+  await assert.rejects(fs.stat(missing), { code: "ENOENT" });
+  await fs.mkdir(path.dirname(missing));
+  await fs.writeFile(missing, original);
+  const current = await value(service.invoke("b", "read", restored.token));
+  assert.equal(current.text, original);
+  await fails(service.invoke("b", "write", restored.token, edited, current.revision), "permission");
+  assert.deepEqual(service.boundState("b"), source);
+});
+
+test("open selections identify pending files and their aliases before accepting the binding", async (t) => {
+  const { directory, service } = await fixture(t);
+  const first = path.join(directory, "first.json");
+  const alias = path.join(directory, "alias.json");
+  await fs.writeFile(first, original);
+  await fs.link(first, alias);
+  const pending = await service.prepareOpen(first);
+  const opened = service.grantOpen("a", pending);
+  assert.equal(service.boundState("a"), null);
+  const alternate = await service.prepareOpen(alias);
+  const candidate = await service.describeEntry(alternate);
+  const known = await service.knownSources("a");
+  assert.equal(known.length, 1);
+  assert.equal(sameFileSource(known[0], candidate), true);
+  await value(service.invoke("a", "bind", opened.token.token, opened.source.revision));
+  assert.equal(sameFileSource((await service.knownSources("a"))[0], candidate), true);
+  await value(service.invoke("a", "bind", null));
+  assert.deepEqual(await service.knownSources("a"), []);
 });

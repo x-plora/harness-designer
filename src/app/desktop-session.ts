@@ -1,0 +1,381 @@
+import type { AppContext } from "./context";
+import type {
+  DesktopFileCheckpoint,
+  DesktopFileBridge,
+  DesktopTabStartup,
+  DesktopTabsBridge,
+} from "./desktop";
+import { emptyDoc } from "@/core/doc";
+import { sampleDoc } from "@/core/sample";
+import type { HarnessDoc } from "@/core/types";
+import { getLocale, onLocaleChange } from "@/i18n";
+import { desktopFileHandle } from "@/io/desktop-files";
+import type { FileSession } from "@/io/filesession";
+import { DOC_KEY, safeGet, safeSet } from "@/io/storage";
+import { startingCatalogs } from "@/ui/catalog";
+import { onThemeChange, resolvedTheme } from "@/ui/theme";
+
+interface Recovery {
+  doc: unknown;
+  checkpoint: DesktopFileCheckpoint;
+}
+
+const unknownCheckpoint: DesktopFileCheckpoint = {
+  attached: false,
+  dirty: true,
+  stale: false,
+  requiresNewCopy: false,
+};
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function drawing(value: unknown): boolean {
+  return (
+    record(value) &&
+    Array.isArray(value.nodes) &&
+    Array.isArray(value.segments) &&
+    Array.isArray(value.tables)
+  );
+}
+
+/** Old single-tab desktop recovery entries were stored as plain drawing JSON. */
+export function decodeDesktopRecovery(raw: string): Recovery | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!record(value)) return null;
+  if (value.recoveryVersion === undefined) {
+    return drawing(value) ? { doc: value, checkpoint: { ...unknownCheckpoint } } : null;
+  }
+  if (value.recoveryVersion !== 1 || !drawing(value.doc)) return null;
+  const c = value.checkpoint;
+  const checkpoint =
+    record(c) &&
+    typeof c.attached === "boolean" &&
+    typeof c.dirty === "boolean" &&
+    typeof c.stale === "boolean" &&
+    typeof c.requiresNewCopy === "boolean"
+      ? {
+          attached: c.attached,
+          dirty: c.dirty,
+          stale: c.stale,
+          requiresNewCopy: c.requiresNewCopy,
+          ...(typeof c.acceptedRevision === "string" && { acceptedRevision: c.acceptedRevision }),
+        }
+      : { ...unknownCheckpoint };
+  return { doc: value.doc, checkpoint };
+}
+
+export function encodeDesktopRecovery(doc: HarnessDoc, checkpoint: DesktopFileCheckpoint): string {
+  return JSON.stringify({ recoveryVersion: 1, doc, checkpoint });
+}
+
+/** Close confirmations may open after locking; only dialogs already open belong to the lock. */
+export function createDesktopInputLock(host: HTMLElement): (blocked: boolean) => void {
+  const dialogs = new Map<HTMLElement, boolean>();
+  let previousFocus: HTMLElement | null = null;
+  return (blocked) => {
+    if (host.inert === blocked) return;
+    if (blocked) {
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      host.inert = true;
+      for (const backdrop of document.querySelectorAll<HTMLElement>(".backdrop")) {
+        dialogs.set(backdrop, backdrop.inert);
+        backdrop.inert = true;
+      }
+    } else {
+      host.inert = false;
+      for (const [backdrop, inert] of dialogs) backdrop.inert = inert;
+      dialogs.clear();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+      previousFocus = null;
+    }
+  };
+}
+
+function emptyDrawing(app: AppContext): HarnessDoc {
+  return { ...emptyDoc(), tables: startingCatalogs(app) };
+}
+
+/** The checkpoint belongs to its recovery copy, not to an independently newer binding. */
+export function restoredCheckpoint(
+  startup: DesktopTabStartup,
+  recovery?: DesktopFileCheckpoint,
+): DesktopFileCheckpoint {
+  const requiresNewCopy = recovery?.requiresNewCopy === true || startup.sourceState?.protected === true;
+  if (recovery) {
+    return {
+      ...recovery,
+      attached: true,
+      dirty: recovery.dirty || !recovery.attached,
+      stale: recovery.stale || !recovery.attached,
+      requiresNewCopy,
+    };
+  }
+  return {
+    attached: true,
+    dirty: false,
+    stale: false,
+    requiresNewCopy,
+    ...(startup.sourceState && { acceptedRevision: startup.sourceState.revision }),
+  };
+}
+
+async function loadTab(
+  app: AppContext,
+  file: FileSession,
+  files: DesktopFileBridge,
+  tabs: DesktopTabsBridge,
+  tabId: string,
+): Promise<boolean> {
+  const { store, t, toast } = app;
+  const startup = await tabs.startup();
+  if (startup.kind === "new" || startup.kind === "sample") {
+    store.load(startup.kind === "new" ? emptyDrawing(app) : sampleDoc(t), { reason: "init" });
+    return false;
+  }
+  if (startup.kind === "open" && startup.source) {
+    await file.openHandle(desktopFileHandle(files, startup.source));
+    if (!file.attached) store.load(emptyDrawing(app), { reason: "init" });
+    return false;
+  }
+
+  const raw = safeGet(DOC_KEY);
+  const recovery = raw === null ? null : decodeDesktopRecovery(raw);
+  const name = startup.sourceName ?? startup.source?.name ?? t("desktop.tabs.untitled");
+  const unreadable = raw !== null && !recovery;
+  if (unreadable) toast.error(t("desktop.tabs.restoreFailed", { name }));
+  if (startup.source) {
+    const restored = await file.restoreHandle(
+      desktopFileHandle(files, startup.source),
+      recovery?.doc,
+      restoredCheckpoint(startup, recovery?.checkpoint),
+    );
+    if (restored) return false;
+    if (file.attached) file.detach();
+    if (!unreadable) toast.error(t("desktop.tabs.restoreFailed", { name }));
+  } else if (startup.sourceName && recovery) {
+    toast.show(t("desktop.tabs.sourceUnavailable", { name }), { duration: 8000 });
+  } else if (!recovery && !unreadable && (tabId !== "main" || startup.sourceName)) {
+    toast.error(t("desktop.tabs.restoreFailed", { name }));
+  }
+
+  if (recovery) {
+    store.load(recovery.doc, { reason: "restore" });
+    file.restoreUnlinkedDirty(recovery.checkpoint.dirty || recovery.checkpoint.attached);
+  } else {
+    store.load(
+      tabId === "main" && raw === null && !startup.source && !startup.sourceName
+        ? sampleDoc(t)
+        : emptyDrawing(app),
+      {
+        reason: "init",
+      },
+    );
+  }
+  return unreadable;
+}
+
+interface DesktopSessionOptions {
+  app: AppContext;
+  file: FileSession;
+  files: DesktopFileBridge;
+  tabs: DesktopTabsBridge;
+  tabId: string;
+  onActivate(): void;
+  beforeClose(): void;
+  setInputBlocked(blocked: boolean): void;
+}
+
+/** Installs tab-specific recovery after the document and its optional file binding are restored. */
+export async function startDesktopSession({
+  app,
+  file,
+  files,
+  tabs,
+  tabId,
+  onActivate,
+  beforeClose,
+  setInputBlocked,
+}: DesktopSessionOptions): Promise<void> {
+  const { store, dialogs, t, toast } = app;
+  let timer: number | undefined;
+  let lastSaved: string | null = null;
+  let lastState = "";
+  let warned = false;
+  let ready = false;
+  let unreadableRecovery = false;
+  let pendingClose: string | null = null;
+  const updateInput = (): void => setInputBlocked(!ready || pendingClose !== null);
+  const releaseClose = (requestId: string): void => {
+    if (pendingClose !== requestId) return;
+    pendingClose = null;
+    updateInput();
+  };
+  updateInput();
+
+  const title = (): string =>
+    file.name ||
+    store.doc.meta.partNumber.trim() ||
+    store.doc.meta.title.trim() ||
+    t("desktop.tabs.untitled");
+  const publish = (checkpoint = file.captureCheckpoint()): void => {
+    if (!ready) return;
+    const state = {
+      title: title(),
+      attached: checkpoint.attached,
+      dirty: checkpoint.dirty,
+      stale: checkpoint.stale,
+      requiresNewCopy: checkpoint.requiresNewCopy,
+      locale: getLocale(),
+      theme: resolvedTheme(),
+      labels: {
+        aria: t("desktop.tabs.aria"),
+        new: t("cmd.new"),
+        close: t("desktop.tabs.close", { name: "{name}" }),
+        dirty: t("desktop.tabs.dirty"),
+        stale: t("desktop.tabs.stale"),
+        protectedSource: t("desktop.tabs.protectedSource"),
+      },
+    };
+    const key = JSON.stringify(state);
+    if (key === lastState) return;
+    lastState = key;
+    void tabs.updateState(state).catch((err: unknown) => {
+      if (lastState === key) lastState = "";
+      console.error("[harness desktop] failed to update tab state", err);
+    });
+  };
+
+  const persist = (force = false): boolean => {
+    window.clearTimeout(timer);
+    timer = undefined;
+    const checkpoint = file.captureCheckpoint();
+    publish(checkpoint);
+    // Keep an unreadable old snapshot until the user actually edits the drawing.
+    if (unreadableRecovery) return true;
+    const text = encodeDesktopRecovery(store.doc, checkpoint);
+    if (!force && text === lastSaved) return true;
+    if (safeSet(DOC_KEY, text) === "ok") {
+      lastSaved = text;
+      warned = false;
+      return true;
+    }
+    if (!warned || force) toast.error(t("desktop.tabs.recoveryFailed"));
+    warned = true;
+    return false;
+  };
+
+  const schedule = (): void => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => persist(), 250);
+  };
+
+  const initialized = loadTab(app, file, files, tabs, tabId)
+    .catch((err: unknown) => {
+      console.error("[harness desktop] failed to restore tab", err);
+      toast.error(t("desktop.tabs.restoreFailed", { name: t("desktop.tabs.untitled") }));
+      const raw = safeGet(DOC_KEY);
+      const recovery = raw === null ? null : decodeDesktopRecovery(raw);
+      if (recovery) {
+        if (file.attached) file.detach();
+        store.load(recovery.doc, { reason: "restore" });
+        file.restoreUnlinkedDirty(true);
+      } else {
+        store.load(emptyDrawing(app), { reason: "init" });
+      }
+      return raw !== null && !recovery;
+    })
+    .then((unreadable) => {
+      unreadableRecovery = unreadable;
+      ready = true;
+      store.setPersister(() => {
+        unreadableRecovery = false;
+        file.queueAutosave();
+        schedule();
+      });
+      file.onChange(schedule);
+      onLocaleChange(() => publish());
+      onThemeChange(() => publish());
+      persist();
+      updateInput();
+    });
+
+  tabs.onActivate(() => {
+    onActivate();
+    publish();
+  });
+  tabs.onCloseAborted(releaseClose);
+  tabs.onPrepareClose((request) => {
+    void (async () => {
+      if (pendingClose !== null) {
+        if (pendingClose === request.requestId) return;
+        await tabs.closeResult({ requestId: request.requestId, ready: false });
+        return;
+      }
+      pendingClose = request.requestId;
+      const current = (): boolean => pendingClose === request.requestId;
+      let accepted = false;
+      try {
+        await initialized;
+        if (!current()) return;
+        beforeClose();
+        if (!current()) return;
+        updateInput();
+        await file.flush();
+        if (!current()) return;
+        if (request.reason === "window") {
+          accepted = persist(true);
+        } else {
+          const checkpoint = file.captureCheckpoint();
+          if (!checkpoint.dirty && !checkpoint.stale) {
+            accepted = true;
+          } else {
+            const choice = await dialogs.choose<"save" | "discard">({
+              title: t("desktop.tabs.closeTitle"),
+              body: t("desktop.tabs.closeBody", { name: title() }),
+              choices: [
+                { label: t("topbar.save"), value: "save" },
+                { label: t("desktop.tabs.discard"), value: "discard" },
+              ],
+            });
+            if (!current()) return;
+            if (choice === "discard") accepted = true;
+            if (choice === "save") {
+              if (file.requiresNewCopy) await file.saveAs();
+              else await file.save();
+              if (!current()) return;
+              const saved = file.captureCheckpoint();
+              accepted = !saved.dirty && !saved.stale;
+            }
+          }
+          // Keep the recovery copy until Main commits the removal of this tab.
+          persist();
+        }
+      } catch (err) {
+        if (current()) {
+          accepted = false;
+          console.error("[harness desktop] failed to close tab", err);
+          toast.error(t("desktop.tabs.recoveryFailed"));
+        }
+      } finally {
+        if (current()) {
+          if (!accepted) releaseClose(request.requestId);
+          try {
+            await tabs.closeResult({ requestId: request.requestId, ready: accepted });
+          } catch (err) {
+            releaseClose(request.requestId);
+            console.error("[harness desktop] close acknowledgement failed", err);
+          }
+        }
+      }
+    })().catch((err: unknown) => console.error("[harness desktop] close acknowledgement failed", err));
+  });
+
+  await initialized;
+}

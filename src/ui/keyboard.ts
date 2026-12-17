@@ -16,8 +16,14 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
-export function attachKeyboard(app: AppContext): () => void {
+export function attachKeyboard(app: AppContext, inputBlocked: () => boolean = () => false): () => void {
   const onKeyDown = (ev: KeyboardEvent): void => {
+    if (inputBlocked()) {
+      // Other window key handlers (for example the branch tool) must not act either.
+      // Dialogs outside the editor receive the event at their own target first.
+      ev.stopImmediatePropagation();
+      return;
+    }
     if (ev.defaultPrevented || isTypingTarget(ev.target)) return;
     // a modal dialog owns the keyboard: it handles Esc and Enter itself
     if (isDialogOpen()) return;

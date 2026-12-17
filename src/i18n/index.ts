@@ -63,14 +63,25 @@ export function getLocale(): Locale {
 
 export function setLocale(locale: Locale): void {
   if (!(locale in bundles) || locale === current) return;
-  current = locale;
   try {
     localStorage.setItem(STORAGE_KEY, locale);
   } catch {
     /* preference cannot be stored: it still holds for this session */
   }
+  applyLocale(locale);
+}
+
+function applyLocale(locale: Locale): void {
+  current = locale;
   if (typeof document !== "undefined") document.documentElement.lang = locale;
   for (const fn of listeners) fn(locale);
+}
+
+/** Refresh a desktop view from the shared locale without another storage write. */
+export function syncLocaleFromStorage(event?: StorageEvent): void {
+  if (event && event.key !== STORAGE_KEY && event.key !== null) return;
+  const locale = detectLocale();
+  if (locale !== current) applyLocale(locale);
 }
 
 export function onLocaleChange(fn: (locale: Locale) => void): () => void {

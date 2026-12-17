@@ -32,11 +32,61 @@ export interface DesktopFileBridge {
   bind(token: string | null, revision?: string): Promise<DesktopFileResult<null>>;
 }
 
+export interface DesktopFileCheckpoint {
+  attached: boolean;
+  dirty: boolean;
+  stale: boolean;
+  requiresNewCopy: boolean;
+  acceptedRevision?: string;
+}
+
+export interface DesktopTabStartup {
+  kind: "new" | "sample" | "open" | "restore";
+  source?: DesktopFileToken;
+  sourceState?: { revision: string; protected: boolean };
+  sourceName?: string;
+}
+
+export interface DesktopTabState {
+  title: string;
+  attached: boolean;
+  dirty: boolean;
+  stale: boolean;
+  requiresNewCopy: boolean;
+  locale: string;
+  theme: "light" | "dark";
+  labels: {
+    aria: string;
+    new: string;
+    close: string;
+    dirty: string;
+    stale: string;
+    protectedSource: string;
+  };
+}
+
+export interface DesktopCloseRequest {
+  requestId: string;
+  reason: "tab" | "window";
+}
+
+export interface DesktopTabsBridge {
+  startup(): Promise<DesktopTabStartup>;
+  newTab(kind: "new" | "sample"): Promise<void>;
+  open(): Promise<void>;
+  updateState(state: DesktopTabState): Promise<void>;
+  onActivate(fn: () => void): () => void;
+  onPrepareClose(fn: (request: DesktopCloseRequest) => void): () => void;
+  onCloseAborted(fn: (requestId: string) => void): () => void;
+  closeResult(result: { requestId: string; ready: boolean }): Promise<void>;
+}
+
 export interface DesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
   readonly tabId: string;
   readonly files?: DesktopFileBridge;
+  readonly tabs?: DesktopTabsBridge;
 }
 
 declare global {

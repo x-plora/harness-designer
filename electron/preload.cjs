@@ -1,7 +1,21 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+function subscribe(channel, callback) {
+  const listener = (_event, ...args) => callback(...args);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
 // The renderer receives only the explicitly mediated file operations.
 if (process.isMainFrame) {
+  const prefix = "--harness-tab-id=";
+  const tabId = process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length);
+  if (
+    !tabId ||
+    (tabId !== "main" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(tabId))
+  ) {
+    throw new Error("Missing editor tab identity");
+  }
   const files = Object.freeze({
     pickOpen: () => ipcRenderer.invoke("harness:files:pickOpen"),
     pickSave: (name) => ipcRenderer.invoke("harness:files:pickSave", name),
@@ -14,8 +28,18 @@ if (process.isMainFrame) {
     protect: (token) => ipcRenderer.invoke("harness:files:protect", token),
     bind: (token, revision) => ipcRenderer.invoke("harness:files:bind", token, revision),
   });
+  const tabs = Object.freeze({
+    startup: () => ipcRenderer.invoke("harness:tabs:startup"),
+    newTab: (kind) => ipcRenderer.invoke("harness:tabs:new", kind),
+    open: () => ipcRenderer.invoke("harness:tabs:open"),
+    updateState: (state) => ipcRenderer.invoke("harness:tabs:update-state", state),
+    onActivate: (callback) => subscribe("harness:tabs:activate", callback),
+    onPrepareClose: (callback) => subscribe("harness:tabs:prepare-close", callback),
+    onCloseAborted: (callback) => subscribe("harness:tabs:close-aborted", callback),
+    closeResult: (result) => ipcRenderer.invoke("harness:tabs:close-result", result),
+  });
   contextBridge.exposeInMainWorld(
     "harnessDesktop",
-    Object.freeze({ isDesktop: true, platform: process.platform, tabId: "main", files }),
+    Object.freeze({ isDesktop: true, platform: process.platform, tabId, files, tabs }),
   );
 }

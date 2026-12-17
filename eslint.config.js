@@ -100,5 +100,10 @@ export default tseslint.config(
       "@typescript-eslint/no-require-imports": "off",
     },
   },
+  {
+    // The local tab strip runs in the isolated shell renderer.
+    files: ["electron/tabs.mjs"],
+    languageOptions: { globals: { window: "readonly", document: "readonly" } },
+  },
   prettier,
 );

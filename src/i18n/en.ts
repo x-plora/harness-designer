@@ -710,6 +710,20 @@ export const en = {
   "palette.empty": "No matching command.",
 
   /* ---------------- plugins ---------------- */
+  "desktop.tabs.aria": "Document tabs",
+  "desktop.tabs.close": "Close {name}",
+  "desktop.tabs.untitled": "Untitled",
+  "desktop.tabs.closeTitle": "Save changes?",
+  "desktop.tabs.closeBody": "Save your changes to {name} before closing?",
+  "desktop.tabs.discard": "Don’t save",
+  "desktop.tabs.recoveryFailed": "Could not save recovery data.",
+  "desktop.tabs.restoreFailed": "Could not restore {name}.",
+  "desktop.tabs.fileAlreadyOpen": "This file is already open.",
+  "desktop.tabs.sourceUnavailable":
+    "The original file for {name} is unavailable. The local drawing has been recovered.",
+  "desktop.tabs.dirty": "Unsaved changes",
+  "desktop.tabs.stale": "File changed on disk",
+  "desktop.tabs.protectedSource": "Protected original file",
   "plugins.title": "Plugins",
   "plugins.desktopBuiltinsOnly": "The desktop app currently supports bundled plugins only.",
   "plugins.installed": "Installed",

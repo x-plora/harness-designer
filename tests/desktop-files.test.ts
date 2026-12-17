@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   DesktopFileBridge,
+  DesktopFileCheckpoint,
   DesktopFileError,
   DesktopFileResult,
   DesktopFileSnapshot,
@@ -18,7 +19,7 @@ const drawing = (title: string, version = DOC_VERSION): string =>
 const t = ((key: string) => key) as Translate;
 
 /** A mock main process with opaque tokens and compare-and-swap revisions. */
-function setup(initial = drawing("source")) {
+function setup(initial = drawing("source"), openInTab?: () => Promise<void>) {
   vi.useFakeTimers();
   vi.stubGlobal("window", {
     setTimeout,
@@ -109,6 +110,7 @@ function setup(initial = drawing("source")) {
     dialogs,
     t,
     openWithoutLink: vi.fn(),
+    openInTab,
     platform: createDesktopFilePlatform(bridge),
   });
   store.setPersister(() => session.queueAutosave());
@@ -144,12 +146,21 @@ describe("native file session", () => {
     expect(s.session.supported).toBe(true);
     expect(s.store.doc.meta.title).toBe("source");
     expect(s.bridge.bind).toHaveBeenLastCalledWith(token.token, "1");
+    expect(s.session.captureCheckpoint()).toMatchObject({
+      attached: true,
+      dirty: false,
+      acceptedRevision: "1",
+    });
     s.edit("first edit");
+    expect(s.session.captureCheckpoint().dirty).toBe(true);
+    const observed = vi.fn(() => s.session.captureCheckpoint());
+    s.session.onChange(observed);
     await s.session.flush();
     expect(s.original.writes).toBe(1);
     expect(s.bridge.write).toHaveBeenLastCalledWith(token.token, expect.any(String), "1");
     expect(s.bridge.bind).toHaveBeenLastCalledWith(token.token, "2");
     expect(JSON.parse(s.original.text)).toMatchObject({ meta: { title: "first edit" } });
+    expect(observed).toHaveLastReturnedWith(expect.objectContaining({ dirty: false, acceptedRevision: "2" }));
   });
 
   it("detects an outside edit without replacing the accepted binding revision", async () => {
@@ -311,5 +322,189 @@ describe("native file session", () => {
     expect(s.store.doc.meta.title).toBe("another drawing");
     expect(s.bridge.bind).toHaveBeenLastCalledWith(null);
     expect(s.bridge.release).toHaveBeenCalledWith("1");
+  });
+});
+
+const checkpoint = (changes: Partial<DesktopFileCheckpoint> = {}): DesktopFileCheckpoint => ({
+  attached: true,
+  dirty: true,
+  stale: false,
+  requiresNewCopy: false,
+  acceptedRevision: "1",
+  ...changes,
+});
+
+describe("native session recovery", () => {
+  const recovered: unknown = JSON.parse(drawing("recovered"));
+  const restore = (s: ReturnType<typeof setup>, state = checkpoint()) =>
+    s.session.restoreHandle(desktopFileHandle(s.bridge, s.grant("source.json")), recovered, state);
+
+  it("tracks unlinked edits and keeps dirty recovered work until it is saved or replaced", async () => {
+    const s = setup();
+    expect(s.session.captureCheckpoint()).toMatchObject({ attached: false, dirty: false });
+    s.edit("new work");
+    expect(s.session.captureCheckpoint().dirty).toBe(true);
+    s.store.load(recovered, { reason: "restore" });
+    s.session.restoreUnlinkedDirty(true);
+    expect(s.session.captureCheckpoint().dirty).toBe(true);
+    await s.session.saveAs();
+    expect(s.session.captureCheckpoint()).toMatchObject({ attached: true, dirty: false });
+    s.session.detach();
+    s.store.load({}, { reason: "new" });
+    expect(s.session.captureCheckpoint()).toMatchObject({ attached: false, dirty: false });
+  });
+
+  it("delegates native Open to the tab manager without replacing the active editor", async () => {
+    const openInTab = vi.fn(() => Promise.resolve());
+    const s = setup(drawing("source"), openInTab);
+    await s.session.openHandle(desktopFileHandle(s.bridge, s.grant("source.json")));
+    s.edit("local changes");
+    await s.session.open();
+    expect(openInTab).toHaveBeenCalledOnce();
+    expect(s.bridge.pickOpen).not.toHaveBeenCalled();
+    expect(s.session.attached).toBe(true);
+    expect(s.store.doc.meta.title).toBe("local changes");
+  });
+
+  it("resumes dirty work only against the accepted disk revision", async () => {
+    const s = setup();
+    expect(await restore(s)).toBe(true);
+    expect(s.store.doc.meta.title).toBe("recovered");
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint());
+    expect(s.bridge.bind).toHaveBeenLastCalledWith("1", "1");
+    await s.advance(700);
+    expect(s.original.writes).toBe(1);
+    expect(JSON.parse(s.original.text)).toMatchObject({ meta: { title: "recovered" } });
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ dirty: false, acceptedRevision: "2" }));
+  });
+
+  it("keeps the recovery dirty if its first autosave fails", async () => {
+    const s = setup();
+    expect(await restore(s)).toBe(true);
+    s.bridge.write.mockResolvedValueOnce(failed("permission"));
+    await s.advance(700);
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint());
+    expect(s.original.writes).toBe(0);
+    expect(s.toast.error).toHaveBeenCalledWith("toast.autosaveFailed");
+    await s.session.flush();
+    expect(s.original.writes).toBe(1);
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ dirty: false, acceptedRevision: "2" }));
+  });
+
+  it("accepts a completed write whose recovery checkpoint still has the previous revision", async () => {
+    const s = setup();
+    s.external(drawing("recovered"));
+    expect(await restore(s)).toBe(true);
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ dirty: false, acceptedRevision: "2" }));
+    expect(s.bridge.bind).toHaveBeenLastCalledWith("1", "2");
+    await s.advance();
+    expect(s.bridge.write).not.toHaveBeenCalled();
+  });
+
+  it("keeps conflicting recovery stale without binding a newer disk revision", async () => {
+    const s = setup();
+    s.external(drawing("outside"));
+    expect(await restore(s)).toBe(true);
+    expect(s.store.doc.meta.title).toBe("recovered");
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ stale: true }));
+    expect(s.bridge.bind).not.toHaveBeenCalled();
+    await s.advance(4000);
+    expect(s.original.text).toBe(drawing("outside"));
+    expect(s.bridge.write).not.toHaveBeenCalled();
+    await s.session.reload();
+    expect(s.store.doc.meta.title).toBe("outside");
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ dirty: false, acceptedRevision: "2" }));
+  });
+
+  it("adopts a changed disk drawing when recovery was clean", async () => {
+    const s = setup();
+    s.external(drawing("latest"));
+    expect(await restore(s, checkpoint({ dirty: false }))).toBe(true);
+    expect(s.store.doc.meta.title).toBe("latest");
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ dirty: false, acceptedRevision: "2" }));
+    expect(s.bridge.bind).toHaveBeenLastCalledWith("1", "2");
+    await s.advance();
+    expect(s.bridge.write).not.toHaveBeenCalled();
+  });
+
+  it("keeps an existing stale pause after restoration, even if the revision matches", async () => {
+    const s = setup();
+    expect(await restore(s, checkpoint({ stale: true }))).toBe(true);
+    expect(s.store.doc.meta.title).toBe("recovered");
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ stale: true }));
+    await s.advance(4000);
+    expect(s.bridge.write).not.toHaveBeenCalled();
+  });
+
+  it("retains migration protection from an accepted checkpoint", async () => {
+    const s = setup();
+    expect(await restore(s, checkpoint({ requiresNewCopy: true }))).toBe(true);
+    expect(s.session.requiresNewCopy).toBe(true);
+    expect(s.session.captureCheckpoint().dirty).toBe(true);
+    await s.advance(4000);
+    await s.session.save();
+    expect(s.bridge.write).not.toHaveBeenCalled();
+    expect(s.bridge.protect).toHaveBeenCalledWith("1");
+    await s.session.reload();
+    expect(s.session.requiresNewCopy).toBe(true);
+  });
+  it("detects migration protection when restoring a raw legacy source", async () => {
+    const legacy = setup(drawing("old raw format", DOC_VERSION - 1));
+    expect(await restore(legacy, checkpoint({ dirty: false }))).toBe(true);
+    expect(legacy.session.requiresNewCopy).toBe(true);
+    expect(legacy.store.doc.meta.title).toBe("old raw format");
+  });
+
+  it.each(["not-found", "permission"] as const)(
+    "preserves clean recovery as dirty when read fails: %s",
+    async (code) => {
+      const s = setup();
+      s.bridge.read.mockResolvedValue(failed(code));
+      expect(await restore(s, checkpoint({ dirty: false }))).toBe(true);
+      expect(s.session.name).toBe("source.json");
+      expect(s.store.doc.meta.title).toBe("recovered");
+      expect(s.session.captureCheckpoint()).toEqual(checkpoint({ stale: true }));
+      expect(s.bridge.bind).not.toHaveBeenCalled();
+      expect(s.toast.show).toHaveBeenCalledWith("desktop.tabs.sourceUnavailable", expect.any(Object));
+      await s.advance(4000);
+      await s.session.save();
+      expect(s.bridge.write).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps usable recovery when the disk has invalid JSON", async () => {
+    const s = setup("a truncated document");
+    expect(await restore(s, checkpoint({ dirty: false }))).toBe(true);
+    expect(s.store.doc.meta.title).toBe("recovered");
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ stale: true }));
+    await s.advance(4000);
+    expect(s.bridge.write).not.toHaveBeenCalled();
+  });
+
+  it("retains the accepted checkpoint after an invalid Reload", async () => {
+    const s = setup();
+    await s.session.open();
+    s.external("malformed");
+    await s.session.reload();
+    expect(s.store.doc.meta.title).toBe("source");
+    expect(s.session.captureCheckpoint()).toEqual(checkpoint({ dirty: false, stale: true }));
+    expect(s.bridge.bind).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a missing source without recovery instead of adopting an empty drawing", async () => {
+    const s = setup();
+    s.bridge.read.mockResolvedValue(failed("not-found"));
+    expect(
+      await s.session.restoreHandle(
+        desktopFileHandle(s.bridge, s.grant("source.json")),
+        undefined,
+        checkpoint({ dirty: false }),
+      ),
+    ).toBe(false);
+    expect(s.session.captureCheckpoint()).toMatchObject({ attached: false, dirty: false, stale: false });
+    expect(s.bridge.release).toHaveBeenCalledWith("1");
+    expect(s.toast.show).not.toHaveBeenCalledWith("desktop.tabs.sourceUnavailable", expect.any(Object));
+    await s.advance();
+    expect(s.bridge.write).not.toHaveBeenCalled();
   });
 });

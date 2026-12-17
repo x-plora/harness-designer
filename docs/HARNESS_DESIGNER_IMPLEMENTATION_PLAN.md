@@ -139,7 +139,7 @@ P1.5 implementation order:
 
 - [x] Electron shell, shared editor startup and dedicated profile.
 - [x] Native file operations, autosave and protection of migrated documents.
-- [ ] Tabs, switching to an open file and session restoration.
+- [x] Tabs, switching to an open file and session restoration.
 - [ ] Native menus and docked toolbar.
 - [ ] Windows x64 and macOS arm64 builds, offline and file compatibility checks.
 

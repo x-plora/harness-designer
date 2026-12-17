@@ -89,6 +89,11 @@ function pathKey(file) {
   return process.platform === "win32" ? path.normalize(file).toLowerCase() : path.normalize(file);
 }
 
+/** Main-process source comparison, including separate hard-link paths. */
+export function sameFileSource(a, b) {
+  return pathKey(a.path) === pathKey(b.path) || (!!a.identity && a.identity === b.identity);
+}
+
 function identity(info) {
   return info.ino === 0n ? undefined : `${info.dev}:${info.ino}`;
 }
@@ -147,6 +152,7 @@ export function createFileService(pickers, fs = nodeFs) {
     ) {
       throw new FileFailure("stale");
     }
+    if (!folder.identity) folder.identity = current.identity;
   }
 
   async function currentFile(entry) {
@@ -196,6 +202,16 @@ export function createFileService(pickers, fs = nodeFs) {
 
   function fileEntry(file, parent, newTarget = false) {
     return { kind: "file", path: file, parent, newTarget, observed: new Set() };
+  }
+
+  async function describeEntry(entry) {
+    try {
+      const current = await currentFile(entry);
+      return { path: entry.path, identity: current ? identity(current) : entry.identity };
+    } catch {
+      // An unavailable source is still identified by its recorded path.
+      return { path: entry.path, identity: entry.identity };
+    }
   }
 
   function protectEntry(entry) {
@@ -359,7 +375,10 @@ export function createFileService(pickers, fs = nodeFs) {
     async pickSave(owner, state, name) {
       if (!validFilename(name)) throw new FileFailure("invalid");
       const selected = await pickers.pickSave(owner, name);
-      return selected === null ? null : grant(owner, state, await pickedFile(selected, true));
+      if (selected === null) return null;
+      const entry = await pickedFile(selected, true);
+      if (pickers.approveSave && !(await pickers.approveSave(owner, await describeEntry(entry)))) return null;
+      return grant(owner, state, entry);
     },
     async pickFolder(owner, state) {
       const selected = await pickers.pickFolder(owner);
@@ -451,6 +470,7 @@ export function createFileService(pickers, fs = nodeFs) {
         throw new FileFailure("invalid");
       }
       entry.accepted = accepted;
+      entry.everBound = true;
       state.bound = { token, revision: accepted };
       return null;
     },
@@ -462,6 +482,57 @@ export function createFileService(pickers, fs = nodeFs) {
     },
     revokeOwner(owner) {
       owners.delete(owner);
+    },
+    prepareOpen(selected) {
+      return pickedFile(selected, false);
+    },
+    describeEntry,
+    grantOpen(owner, entry) {
+      const state = owners.get(owner);
+      if (!state || entry.kind !== "file") throw new FileFailure("invalid");
+      return {
+        token: grant(owner, state, entry),
+        source: { path: entry.path, revision: entry.lastObserved, protected: isProtected(entry) },
+      };
+    },
+    async restore(owner, source) {
+      const state = owners.get(owner);
+      if (
+        !state ||
+        typeof source?.path !== "string" ||
+        !path.isAbsolute(source.path) ||
+        typeof source.revision !== "string" ||
+        !REVISION.test(source.revision) ||
+        source.revision === MISSING_REVISION
+      ) {
+        throw new FileFailure("invalid");
+      }
+      const parent = { kind: "folder", path: path.dirname(source.path) };
+      const entry = fileEntry(source.path, parent);
+      try {
+        // Never follow a changed symlink when restoring a saved canonical path.
+        const directory = await canonicalFolder(parent.path);
+        if (pathKey(directory.path) === pathKey(parent.path)) parent.identity = directory.identity;
+        const current = await currentFile(entry);
+        if (current) entry.identity = identity(current);
+      } catch {
+        // A missing file or directory can return later. Preserve its exact
+        // path and baseline, without granting permission to recreate it.
+      }
+      if (source.protected) protectEntry(entry);
+      entry.accepted = source.revision;
+      entry.everBound = true;
+      const token = grant(owner, state, entry);
+      state.bound = { token: token.token, revision: source.revision };
+      return token;
+    },
+    async knownSources(owner) {
+      const state = owners.get(owner);
+      if (!state) return [];
+      const entries = [...state.tokens].filter(
+        ([token, entry]) => entry.kind === "file" && (state.bound?.token === token || !entry.everBound),
+      );
+      return Promise.all(entries.map(([, entry]) => describeEntry(entry)));
     },
     async invoke(owner, method, ...args) {
       const state = owners.get(owner);
@@ -481,6 +552,12 @@ export function createFileService(pickers, fs = nodeFs) {
       if (!bound) return null;
       const entry = state.tokens.get(bound.token);
       return entry ? { path: entry.path, revision: bound.revision, protected: isProtected(entry) } : null;
+    },
+    boundToken(owner) {
+      const state = owners.get(owner);
+      const token = state?.bound?.token;
+      const entry = token && state.tokens.get(token);
+      return entry ? { token, name: path.basename(entry.path) } : null;
     },
     get hasPendingWrites() {
       return writes.size > 0;

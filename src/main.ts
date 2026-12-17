@@ -2,12 +2,21 @@ import "./styles/app.css";
 
 import { APP_VERSION } from "./app/version";
 import { desktopBridge, isDesktop } from "./app/desktop";
+import { createDesktopInputLock, startDesktopSession } from "./app/desktop-session";
 import type { AppContext, SidebarSection } from "./app/context";
 import { Store } from "./core/store";
 import { normalizeDoc } from "./core/doc";
 import { sampleDoc } from "./core/sample";
 import type { HarnessDoc, Issue, Point, Selection } from "./core/types";
-import { detectLocale, getLocale, locales, onLocaleChange, setLocale, t } from "./i18n";
+import {
+  detectLocale,
+  getLocale,
+  locales,
+  onLocaleChange,
+  setLocale,
+  syncLocaleFromStorage,
+  t,
+} from "./i18n";
 import { Renderer } from "./render/renderer";
 import { SchematicRenderer } from "./render/schematic";
 import { attachInteraction } from "./ui/interaction";
@@ -15,6 +24,8 @@ import type { Prefer } from "./core/rewire";
 import { attachSchematicInteraction } from "./ui/schematic";
 import { initViewMode, onViewModeChange, setViewMode, showsBoard, showsSchematic } from "./ui/viewmode";
 import { closeMenu, openMenu } from "./ui/menu";
+import { closeColorPicker } from "./ui/colorpicker";
+import { closeCommandPalette } from "./ui/palette";
 import { contextMenuItems, schematicMenuItems } from "./ui/contextmenu";
 import { createCommandRegistry, registerBuiltinCommands } from "./ui/commands";
 import { attachKeyboard } from "./ui/keyboard";
@@ -35,7 +46,7 @@ import { closeInlineEditor, initInlineEdit, isInlineEditing } from "./ui/inline-
 import { editOnSheet, editTargetFrom } from "./ui/sheet-edit";
 import { renderGuide } from "./ui/guide";
 import { renderPluginGuide } from "./ui/pluginGuide";
-import { initTheme, onThemeChange, resolvedTheme } from "./ui/theme";
+import { initTheme, onThemeChange, resolvedTheme, syncThemeFromStorage } from "./ui/theme";
 import { initTooltips } from "./ui/tooltip";
 import { setDrawingTheme } from "./render/palette";
 
@@ -47,6 +58,7 @@ const need = <T extends Element>(selector: string): T => {
   return node;
 };
 
+const appHost = need<HTMLElement>("#app");
 const svg = need<SVGSVGElement>("#svg");
 const world = need<SVGGElement>("#world");
 const views = need<HTMLElement>("#views");
@@ -93,12 +105,14 @@ initViewMode(views);
 const PANEL = { report: "report", plugins: "plugins", guide: "guide", pluginGuide: "plugin-guide" } as const;
 let lastIssues: Issue[] | undefined;
 
+const desktopTabs = desktopBridge?.tabs;
 const file = createFileSession({
   store,
   toast,
   dialogs,
   t,
   platform: desktopBridge?.files && createDesktopFilePlatform(desktopBridge.files),
+  ...(desktopTabs && { openInTab: () => desktopTabs.open() }),
   openWithoutLink: () => fileInput.click(),
 });
 
@@ -242,21 +256,23 @@ app.plugins = createPluginHost({
 let storageWarned = false;
 let saveTimer: number | undefined;
 
-store.setPersister((doc) => {
-  // the file on disk, when one is linked, is where the work really lives; the
-  // browser's own copy below stays as the safety net for a drawing with no file
-  file.queueAutosave();
-  window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
-    const result = safeSet(DOC_KEY, JSON.stringify(doc));
-    // the other tabs share the same storage, so they have to be told the
-    // latest autosave is no longer theirs
-    if (result === "ok" && !isDesktop) announceDocSaved();
-    if (result === "ok" || storageWarned) return;
-    storageWarned = true;
-    toast.error(t(result === "quota" ? "toast.storageFull" : "toast.storageOff"));
-  }, 250);
-});
+if (!desktopBridge?.tabs) {
+  store.setPersister((doc) => {
+    // the file on disk, when one is linked, is where the work really lives; the
+    // browser's own copy below stays as the safety net for a drawing with no file
+    file.queueAutosave();
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      const result = safeSet(DOC_KEY, JSON.stringify(doc));
+      // the other tabs share the same storage, so they have to be told the
+      // latest autosave is no longer theirs
+      if (result === "ok" && !isDesktop) announceDocSaved();
+      if (result === "ok" || storageWarned) return;
+      storageWarned = true;
+      toast.error(t(result === "quota" ? "toast.storageFull" : "toast.storageOff"));
+    }, 250);
+  });
+}
 
 /* ---------------- event wiring ---------------- */
 
@@ -289,11 +305,13 @@ const syncHighlight = (): void => {
 
 /** Fits each view the first moment it is both waiting for it and on screen. */
 const fitViewsIfNeeded = (): void => {
-  if (boardToFit && showsBoard()) {
+  const sized = (element: SVGSVGElement): boolean =>
+    !isDesktop || (element.clientWidth > 0 && element.clientHeight > 0);
+  if (boardToFit && showsBoard() && sized(svg)) {
     boardToFit = false;
     renderer.fitView();
   }
-  if (schematicToFit && showsSchematic()) {
+  if (schematicToFit && showsSchematic() && sized(schematicSvg)) {
     schematicToFit = false;
     schematic.fitView();
   }
@@ -384,7 +402,7 @@ onThemeChange(() => {
 /* ---------------- interaction and commands ---------------- */
 
 registerBuiltinCommands(app);
-attachKeyboard(app);
+attachKeyboard(app, () => isDesktop && appHost.inert);
 attachInteraction({
   store,
   renderer,
@@ -466,7 +484,10 @@ fileInput.addEventListener("change", () => {
 });
 
 // the view fits the container again whenever the window is resized
-window.addEventListener("resize", () => drawViews());
+window.addEventListener("resize", () => {
+  drawViews();
+  if (isDesktop) requestAnimationFrame(fitViewsIfNeeded);
+});
 window.addEventListener("blur", () => closeMenu());
 // an edit in progress must not stay hanging over a sheet that is changing
 window.addEventListener("wheel", () => closeInlineEditor(), { passive: true });
@@ -492,11 +513,50 @@ function initialDoc(): unknown {
   return sampleDoc(t);
 }
 
-store.load(initialDoc(), { reason: "init" });
-app.refreshUi();
-requestAnimationFrame(fitViewsIfNeeded);
+function finishStartup(): void {
+  app.refreshUi();
+  requestAnimationFrame(fitViewsIfNeeded);
+  void app.plugins.loadAll().then(() => app.refreshUi());
 
-void app.plugins.loadAll().then(() => app.refreshUi());
+  // handy for console diagnostics and for in-browser integration tests
+  Object.defineProperty(window, "harness", {
+    value: { app, store, renderer, t, locales, isInlineEditing },
+    writable: false,
+  });
+}
+
+if (desktopBridge?.files && desktopBridge.tabs) {
+  window.addEventListener("storage", (event) => {
+    syncLocaleFromStorage(event);
+    if (syncThemeFromStorage(event)) app.refreshUi();
+  });
+  void startDesktopSession({
+    app,
+    file,
+    files: desktopBridge.files,
+    tabs: desktopBridge.tabs,
+    tabId: desktopBridge.tabId,
+    onActivate: () => {
+      closeMenu();
+      syncLocaleFromStorage();
+      if (syncThemeFromStorage()) app.refreshUi();
+      requestAnimationFrame(() => {
+        drawViews();
+        fitViewsIfNeeded();
+      });
+    },
+    beforeClose: () => {
+      closeMenu();
+      closeColorPicker();
+      closeCommandPalette();
+      if (isInlineEditing() && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    },
+    setInputBlocked: createDesktopInputLock(appHost),
+  }).then(finishStartup);
+} else {
+  store.load(initialDoc(), { reason: "init" });
+  finishStartup();
+}
 
 /* ---------------- funzionamento offline ---------------- */
 
@@ -560,9 +620,3 @@ if (!isDesktop && "serviceWorker" in navigator && import.meta.env.PROD && locati
 if (isDesktop || location.protocol === "file:") {
   document.querySelector('link[rel="manifest"]')?.remove();
 }
-
-// handy for console diagnostics and for in-browser integration tests
-Object.defineProperty(window, "harness", {
-  value: { app, store, renderer, t, locales, isInlineEditing },
-  writable: false,
-});

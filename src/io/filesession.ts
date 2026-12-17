@@ -15,7 +15,8 @@
  * - writes go one at a time, in order, and a failed Save says so.
  */
 import type { DialogsApi, FileApi, ToastApi } from "@/app/context";
-import type { Store } from "@/core/store";
+import type { DesktopFileCheckpoint } from "@/app/desktop";
+import { Store } from "@/core/store";
 import { DOC_VERSION } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { DiskFile, DiskFileError } from "./diskfile";
@@ -33,6 +34,7 @@ export interface FileSessionOptions {
   dialogs: DialogsApi;
   t: Translate;
   platform?: FilePlatform;
+  openInTab?(): Promise<void>;
   /** how a document is opened where the browser cannot keep a link to the file */
   openWithoutLink(): void;
 }
@@ -43,7 +45,20 @@ export interface FileSession extends FileApi {
   queueAutosave(): void;
   flush(): Promise<void>;
   openHandle(handle: FileHandleLike): Promise<void>;
+  captureCheckpoint(): DesktopFileCheckpoint;
+  restoreHandle(
+    handle: FileHandleLike,
+    recoveredDoc: unknown,
+    checkpoint: DesktopFileCheckpoint,
+  ): Promise<boolean>;
+  restoreUnlinkedDirty(dirty: boolean): void;
 }
+
+const isLegacy = (parsed: unknown): boolean => {
+  const version =
+    typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined;
+  return typeof version !== "number" || version < DOC_VERSION;
+};
 
 export function createFileSession(options: FileSessionOptions): FileSession {
   const { store, toast, dialogs, t } = options;
@@ -57,6 +72,10 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   let pausedTold = false;
   /** the drawing is being replaced by what the file holds: the autosave that raises has nothing to write */
   let loading = false;
+  let unlinkedBaseline: string | null = serializeDoc(store.doc);
+  store.on("load", () => {
+    if (!disk.attached && !loading) unlinkedBaseline = serializeDoc(store.doc);
+  });
 
   const base = (): string => disk.name ?? "";
 
@@ -110,9 +129,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   /** Loads text read from the file as the drawing; throws if it is not a drawing. */
   const adopt = (text: string, reason: "open" | "reload"): void => {
     const parsed: unknown = JSON.parse(text);
-    const version =
-      typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined;
-    if (typeof version !== "number" || version < DOC_VERSION) disk.protectOriginal();
+    if (isLegacy(parsed)) disk.protectOriginal();
     window.clearTimeout(timer);
     timer = undefined;
     const before = serializeDoc(store.doc);
@@ -208,6 +225,84 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     flush,
     openHandle: (handle) => openWith((receive) => disk.attach(handle, receive)),
 
+    captureCheckpoint(): DesktopFileCheckpoint {
+      const docText = serializeDoc(store.doc);
+      return {
+        attached: disk.attached,
+        dirty: disk.attached ? disk.isDirty(docText) : docText !== unlinkedBaseline,
+        stale: disk.isStale,
+        requiresNewCopy: disk.requiresNewCopy,
+        acceptedRevision: disk.acceptedRevision,
+      };
+    },
+
+    restoreUnlinkedDirty(dirty: boolean): void {
+      unlinkedBaseline = dirty ? null : serializeDoc(store.doc);
+    },
+
+    async restoreHandle(handle, recoveredDoc, checkpoint): Promise<boolean> {
+      window.clearTimeout(timer);
+      timer = undefined;
+      guard.clear();
+      loading = true;
+      let unavailable = false;
+      let restored: boolean;
+      try {
+        restored = await disk.restore(handle, checkpoint.acceptedRevision, (snapshot) => {
+          let protectedSource = checkpoint.requiresNewCopy;
+          let diskDoc: Store | undefined;
+          if (snapshot) {
+            try {
+              const parsed: unknown = JSON.parse(snapshot.text);
+              protectedSource ||= isLegacy(parsed);
+              // Normalize a saved baseline without replacing unsaved recovery or its history.
+              const saved = new Store();
+              saved.load(parsed, { reason: "restore" });
+              diskDoc = saved;
+            } catch {
+              // Invalid source content must never replace a usable recovery.
+            }
+          }
+          unavailable = !diskDoc;
+          if (!diskDoc && recoveredDoc === undefined) throw new Error("No usable source or recovery drawing");
+          if (diskDoc && (recoveredDoc === undefined || (!checkpoint.dirty && !checkpoint.stale))) {
+            store.load(diskDoc.doc, { reason: "restore" });
+            return { acceptDisk: true, docText: serializeDoc(store.doc), stale: false, protectedSource };
+          }
+          store.load(recoveredDoc, { reason: "restore" });
+          const diskText = diskDoc ? serializeDoc(diskDoc.doc) : undefined;
+          const recoveredText = serializeDoc(store.doc);
+          const matches =
+            diskText !== undefined &&
+            ((checkpoint.acceptedRevision !== undefined &&
+              snapshot?.revision === checkpoint.acceptedRevision) ||
+              (!checkpoint.stale && diskText === recoveredText));
+          return {
+            acceptDisk: matches,
+            docText: matches ? diskText : !checkpoint.dirty && diskDoc ? recoveredText : undefined,
+            stale: checkpoint.stale || !matches,
+            protectedSource,
+          };
+        });
+      } catch (err) {
+        console.error("[harness] failed to restore file session", err);
+        return false;
+      } finally {
+        loading = false;
+      }
+      if (restored) {
+        if (unavailable) {
+          pausedTold = true;
+          toast.show(t("desktop.tabs.sourceUnavailable", { name: handle.name }), { duration: 8000 });
+        } else if (disk.isStale) {
+          tellPaused();
+        } else {
+          session.queueAutosave();
+        }
+      }
+      return restored;
+    },
+
     queueAutosave(): void {
       if (!disk.attached || loading || disk.requiresNewCopy) return;
       // asked at every change, not when the write is due: an edit made after an
@@ -226,6 +321,10 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     },
 
     async open(): Promise<void> {
+      if (options.openInTab) {
+        await options.openInTab();
+        return;
+      }
       if (!DiskFile.supported(options.platform)) {
         // the plain file input cannot give back a file to write to
         disk.detach();
@@ -334,6 +433,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       window.clearTimeout(timer);
       timer = undefined;
       guard.clear();
+      if (disk.attached) unlinkedBaseline = null;
       disk.detach();
     },
   };

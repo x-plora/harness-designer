@@ -723,6 +723,20 @@ export const it = {
   "palette.empty": "Nessun comando corrispondente.",
 
   /* ---------------- plugin ---------------- */
+  "desktop.tabs.aria": "Schede dei documenti",
+  "desktop.tabs.close": "Chiudi {name}",
+  "desktop.tabs.untitled": "Senza titolo",
+  "desktop.tabs.closeTitle": "Salvare le modifiche?",
+  "desktop.tabs.closeBody": "Salvare le modifiche a {name} prima di chiudere?",
+  "desktop.tabs.discard": "Non salvare",
+  "desktop.tabs.recoveryFailed": "Impossibile salvare i dati di recupero.",
+  "desktop.tabs.restoreFailed": "Impossibile ripristinare {name}.",
+  "desktop.tabs.fileAlreadyOpen": "Questo file è già aperto.",
+  "desktop.tabs.sourceUnavailable":
+    "Il file originale di {name} è indisponibile. Il disegno locale è stato recuperato.",
+  "desktop.tabs.dirty": "Modifiche da salvare",
+  "desktop.tabs.stale": "File modificato su disco",
+  "desktop.tabs.protectedSource": "File originale protetto",
   "plugins.title": "Plugin",
   "plugins.desktopBuiltinsOnly": "Per ora l’app desktop supporta solo i plugin inclusi.",
   "plugins.installed": "Installati",

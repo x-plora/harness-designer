@@ -53,6 +53,17 @@ export function setTheme(theme: Theme): void {
   apply();
 }
 
+/** Refresh a desktop view from the shared preference without writing it back. */
+export function syncThemeFromStorage(event?: StorageEvent): boolean {
+  if (event && event.key !== STORAGE_KEY && event.key !== null) return false;
+  const saved = safeGet(STORAGE_KEY);
+  const next = THEMES.includes(saved as Theme) ? (saved as Theme) : "auto";
+  if (next === current) return false;
+  current = next;
+  apply();
+  return true;
+}
+
 export function onThemeChange(fn: (theme: Theme) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);

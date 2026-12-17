@@ -1,31 +1,53 @@
 import { app, BaseWindow, dialog, ipcMain, protocol, session, WebContentsView } from "electron";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { createFileService, FILE_CHANNEL_PREFIX, FILE_OPERATIONS } from "./files.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createFileService, FILE_CHANNEL_PREFIX, FILE_OPERATIONS, sameFileSource } from "./files.mjs";
 import { APP_SCHEME, APP_URL, serveBundle } from "./protocol.mjs";
+import { createTabsManifestStore, validTabId } from "./tabs-state.mjs";
 
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
-let mainWindow;
-let editorSession;
-const fileOwners = new Map();
+const TAB_HEIGHT = 40;
+const shellPath = fileURLToPath(new URL("./tabs.html", import.meta.url));
+const shellUrl = pathToFileURL(shellPath).href;
 const jsonFilters = [{ name: "Harness drawing", extensions: ["json"] }];
+const labels = {
+  aria: "Drawings",
+  new: "New drawing",
+  close: "Close drawing",
+  dirty: "Unsaved changes",
+  stale: "File changed on disk",
+  protectedSource: "Protected source",
+};
+let desktop;
+let editorSession;
+let manifestStore;
+let selectionQueue = Promise.resolve();
+const fileOwners = new Map();
+
+function select(job) {
+  const task = selectionQueue.then(job);
+  selectionQueue = task.catch(() => undefined);
+  return task;
+}
 
 function ownerWindow(owner) {
-  const win = fileOwners.get(owner)?.window;
+  const win = fileOwners.get(owner)?.context.window;
   if (!win || win.isDestroyed()) throw new Error("Editor window is closed");
   return win;
 }
 
+async function pickOpenPath(win) {
+  const result = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: jsonFilters });
+  return result.canceled ? null : (result.filePaths[0] ?? null);
+}
+
 const fileService = createFileService({
-  async pickOpen(owner) {
-    const result = await dialog.showOpenDialog(ownerWindow(owner), {
-      properties: ["openFile"],
-      filters: jsonFilters,
-    });
-    return result.canceled ? null : (result.filePaths[0] ?? null);
+  pickOpen(owner) {
+    return pickOpenPath(ownerWindow(owner));
   },
   async pickSave(owner, name) {
     const result = await dialog.showSaveDialog(ownerWindow(owner), {
@@ -39,42 +61,55 @@ const fileService = createFileService({
     const result = await dialog.showOpenDialog(ownerWindow(owner), { properties: ["openDirectory"] });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   },
+  async approveSave(owner, source) {
+    const tab = fileOwners.get(owner);
+    if (!tab) return false;
+    const existing = await findSource(tab.context, source, tab.id);
+    if (!existing) return true;
+    activate(tab.context, existing.id, true);
+    persistLater(tab.context);
+    return false;
+  },
 });
 
-function trustedFileSender(event) {
-  const owner = fileOwners.get(event.sender.id);
-  if (!owner || owner.contents !== event.sender || event.sender.isDestroyed()) return false;
+function senderFrame(event, contents) {
+  if (!contents || contents.isDestroyed() || event.sender !== contents) return null;
   try {
     const frame = event.senderFrame;
-    if (!frame || frame !== event.sender.mainFrame) return false;
+    return frame && frame === contents.mainFrame ? frame : null;
+  } catch {
+    return null;
+  }
+}
+
+function trustedTab(event) {
+  const tab = fileOwners.get(event.sender.id);
+  const frame = senderFrame(event, tab?.view.webContents);
+  if (!frame) return null;
+  try {
     const url = new URL(frame.url);
-    return (
-      url.protocol === `${APP_SCHEME}:` &&
+    return url.protocol === `${APP_SCHEME}:` &&
       url.host === "app" &&
       !url.username &&
       !url.password &&
       (url.pathname === "/" || url.pathname === "/index.html")
-    );
+      ? tab
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-for (const operation of FILE_OPERATIONS) {
-  ipcMain.handle(FILE_CHANNEL_PREFIX + operation, (event, ...args) => {
-    if (!trustedFileSender(event)) {
-      return { ok: false, code: "invalid", message: "Invalid file operation." };
-    }
-    return fileService.invoke(event.sender.id, operation, ...args);
-  });
+function trustedShell(event) {
+  const frame = senderFrame(event, desktop?.shell.webContents);
+  return frame?.url === shellUrl ? desktop : null;
 }
 
-function protectContents(contents) {
+function protectContents(contents, print = false) {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   contents.on("will-navigate", (event) => event.preventDefault());
   contents.on("will-frame-navigate", (event) => {
-    // The existing print command creates an off-screen srcdoc iframe.
-    if (event.isMainFrame || (event.url !== "about:blank" && event.url !== "about:srcdoc")) {
+    if (!print || event.isMainFrame || (event.url !== "about:blank" && event.url !== "about:srcdoc")) {
       event.preventDefault();
     }
   });
@@ -82,9 +117,493 @@ function protectContents(contents) {
   contents.on("will-attach-webview", (event) => event.preventDefault());
 }
 
+function createView(preload, additionalArguments = []) {
+  return new WebContentsView({
+    webPreferences: {
+      session: editorSession,
+      preload: fileURLToPath(new URL(preload, import.meta.url)),
+      additionalArguments,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webSecurity: true,
+      webviewTag: false,
+      backgroundThrottling: false,
+    },
+  });
+}
+
+function initialState(name, source) {
+  return {
+    title: name || "Harness Designer",
+    attached: !!source,
+    dirty: false,
+    stale: false,
+    requiresNewCopy: source?.protected === true,
+    locale: "en",
+    theme: "dark",
+    labels,
+  };
+}
+
+function cleanState(value) {
+  const flags = ["attached", "dirty", "stale", "requiresNewCopy"];
+  if (
+    !value ||
+    typeof value.title !== "string" ||
+    typeof value.locale !== "string" ||
+    (value.theme !== "light" && value.theme !== "dark") ||
+    !flags.every((key) => typeof value[key] === "boolean") ||
+    !value.labels ||
+    !Object.keys(labels).every((key) => typeof value.labels[key] === "string")
+  )
+    return null;
+  return {
+    title: value.title,
+    locale: value.locale,
+    theme: value.theme,
+    ...Object.fromEntries(flags.map((key) => [key, value[key]])),
+    labels: Object.fromEntries(Object.keys(labels).map((key) => [key, value.labels[key]])),
+  };
+}
+
+function shellState(context) {
+  const active = context.tabs.get(context.activeId)?.state ?? initialState();
+  return {
+    activeId: context.activeId,
+    tabs: [...context.tabs.values()].map(({ id, state }) => ({
+      id,
+      title: state.title,
+      attached: state.attached,
+      dirty: state.dirty,
+      stale: state.stale,
+      requiresNewCopy: state.requiresNewCopy,
+    })),
+    locale: active.locale,
+    theme: active.theme,
+    labels: active.labels,
+  };
+}
+
+function pushState(context) {
+  const contents = context.shell.webContents;
+  if (!contents.isDestroyed()) contents.send("harness:tabs-shell:state", shellState(context));
+}
+
+function resize(context) {
+  const { width, height } = context.window.getContentBounds();
+  context.shell.setBounds({ x: 0, y: 0, width, height: TAB_HEIGHT });
+  for (const tab of context.tabs.values()) {
+    tab.view.setBounds({ x: 0, y: TAB_HEIGHT, width, height: Math.max(0, height - TAB_HEIGHT) });
+  }
+}
+
+function activate(context, id, focusEditor = false) {
+  const selected = context.tabs.get(id);
+  if (!selected) return;
+  context.activeId = id;
+  for (const tab of context.tabs.values()) tab.view.setVisible(tab === selected);
+  const contents = selected.view.webContents;
+  if (!contents.isDestroyed()) {
+    contents.send("harness:tabs:activate");
+    if (focusEditor) contents.focus();
+  }
+  pushState(context);
+}
+
+async function findSource(context, source, excludeId) {
+  for (const tab of context.tabs.values()) {
+    if (tab.id === excludeId) continue;
+    const known = await fileService.knownSources(tab.owner);
+    if (known.some((candidate) => sameFileSource(candidate, source))) return tab;
+    if (tab.pendingSource && sameFileSource(tab.pendingSource, source)) return tab;
+  }
+  return undefined;
+}
+
+function sourceOf(tab) {
+  return fileService.boundState(tab.owner) ?? tab.pendingSource ?? tab.unavailableSource;
+}
+
+function manifest(context, excludeId, activeId = context.activeId) {
+  return {
+    version: 1,
+    activeId,
+    tabs: [...context.tabs.values()]
+      .filter(({ id }) => id !== excludeId)
+      .map((tab) => {
+        const source = sourceOf(tab);
+        return { id: tab.id, kind: tab.kind, ...(source ? { source } : {}) };
+      }),
+  };
+}
+
+function persist(context) {
+  if (!context.ready || context.closing || context.window.isDestroyed()) return Promise.resolve();
+  return manifestStore.save(manifest(context));
+}
+
+function persistLater(context) {
+  void persist(context).catch((error) => console.error("[harness desktop] tabs could not be saved", error));
+}
+
+function queue(context, job) {
+  const task = context.queue.then(async () => {
+    if (!context.window.isDestroyed()) await job();
+  });
+  context.queue = task.catch(() => undefined);
+  return task.catch((error) => console.error("[harness desktop] tab operation failed", error));
+}
+
+async function addTab(context, descriptor, prepared, restoring = false) {
+  if (!validTabId(descriptor.id) || context.tabs.has(descriptor.id)) throw new Error("Invalid tab identity");
+  const id = descriptor.id;
+  const view = createView("./preload.cjs", [`--harness-tab-id=${id}`]);
+  const contents = view.webContents;
+  const owner = contents.id;
+  const tab = {
+    id,
+    kind: descriptor.kind,
+    context,
+    view,
+    owner,
+    state: initialState(),
+    startup: { kind: restoring ? "restore" : descriptor.kind },
+  };
+  fileOwners.set(owner, tab);
+  fileService.registerOwner(owner);
+  try {
+    if (prepared) {
+      const opened = fileService.grantOpen(owner, prepared);
+      tab.pendingSource = opened.source;
+      tab.pendingToken = opened.token.token;
+      tab.startup.source = opened.token;
+      tab.startup.sourceState = { revision: opened.source.revision, protected: opened.source.protected };
+      tab.startup.sourceName = opened.token.name;
+    } else if (descriptor.source) {
+      tab.startup.source = await fileService.restore(owner, descriptor.source);
+      tab.startup.sourceState = {
+        revision: descriptor.source.revision,
+        protected: fileService.boundState(owner).protected,
+      };
+      tab.startup.sourceName = tab.startup.source.name;
+    }
+    tab.state = initialState(tab.startup.sourceName, sourceOf(tab));
+    tab.ready = new Promise((resolve) => {
+      tab.resolveReady = resolve;
+    });
+    context.tabs.set(id, tab);
+    view.setVisible(false);
+    protectContents(contents, true);
+    contents.once("destroyed", () => {
+      tab.unavailableSource = sourceOf(tab);
+      if (context.tabs.has(id)) tab.crashed = true;
+      fileOwners.delete(owner);
+      fileService.revokeOwner(owner);
+      tab.resolveReady(false);
+      answerClose(tab, false);
+      tab.closeRequest = undefined;
+    });
+    contents.on("render-process-gone", () => {
+      tab.crashed = true;
+      tab.resolveReady(false);
+      answerClose(tab, false);
+    });
+    contents.on("did-start-navigation", (event) => {
+      if (!event.isMainFrame || event.isSameDocument) return;
+      if (tab.closeRequest) {
+        tab.closeRequest.interrupted = true;
+        answerClose(tab, false);
+      }
+      tab.resolveReady(false);
+      tab.ready = new Promise((resolve) => {
+        tab.resolveReady = resolve;
+      });
+    });
+    context.window.contentView.addChildView(view);
+    resize(context);
+    await contents.loadURL(APP_URL);
+    return tab;
+  } catch (error) {
+    context.tabs.delete(id);
+    fileOwners.delete(owner);
+    fileService.revokeOwner(owner);
+    if (!context.window.isDestroyed()) context.window.contentView.removeChildView(view);
+    if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false });
+    throw error;
+  }
+}
+
+async function newTab(context, kind) {
+  if (context.closing) return;
+  const tab = await addTab(context, { id: randomUUID(), kind });
+  activate(context, tab.id, true);
+  await persist(context);
+}
+
+async function openTab(context) {
+  if (context.closing) return;
+  await select(async () => {
+    try {
+      const selected = await pickOpenPath(context.window);
+      if (selected === null || context.closing || context.window.isDestroyed()) return;
+      const prepared = await fileService.prepareOpen(selected);
+      const existing = await findSource(context, await fileService.describeEntry(prepared));
+      if (existing) activate(context, existing.id, true);
+      else {
+        const tab = await addTab(context, { id: randomUUID(), kind: "open" }, prepared);
+        activate(context, tab.id, true);
+      }
+      await persist(context);
+    } catch (error) {
+      console.error("[harness desktop] file could not be opened", error);
+      if (!context.window.isDestroyed()) {
+        await dialog.showMessageBox(context.window, {
+          type: "error",
+          title: "Harness Designer",
+          message: "The selected drawing could not be opened.",
+          buttons: ["OK"],
+        });
+      }
+    }
+  });
+}
+
+function waitAtMost(promise, milliseconds) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), milliseconds);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function answerClose(tab, ready) {
+  const request = tab.closeRequest;
+  if (!request || request.answered) return;
+  request.answered = true;
+  request.resolve(ready);
+}
+
+function abortClose(tab) {
+  const request = tab.closeRequest;
+  if (!request) return;
+  answerClose(tab, false);
+  tab.closeRequest = undefined;
+  if (!tab.view.webContents.isDestroyed() && !tab.crashed) {
+    tab.view.webContents.send("harness:tabs:close-aborted", request.requestId);
+  }
+}
+
+async function prepareClose(tab, reason) {
+  if (tab.crashed) return reason === "window";
+  if (!(await waitAtMost(tab.ready, 15000)) || tab.view.webContents.isDestroyed()) {
+    return reason === "window" && tab.crashed === true;
+  }
+  const requestId = randomUUID();
+  const answer = new Promise((resolve) => {
+    tab.closeRequest = { requestId, resolve, answered: false };
+  });
+  tab.view.webContents.send("harness:tabs:prepare-close", { requestId, reason });
+  // Closing a tab may involve a user confirmation; do not time out that dialog.
+  const ready = await (reason === "window" ? waitAtMost(answer, 60000) : answer);
+  if (tab.closeRequest?.requestId === requestId) answerClose(tab, false);
+  return ready === true || (reason === "window" && tab.crashed === true);
+}
+
+function destroyTab(context, tab) {
+  tab.closeRequest = undefined;
+  context.tabs.delete(tab.id);
+  if (!context.window.isDestroyed()) context.window.contentView.removeChildView(tab.view);
+  if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close({ waitForBeforeUnload: false });
+}
+
+async function forgetRecovery(tab) {
+  if (!validTabId(tab.id) || tab.view.webContents.isDestroyed()) return;
+  try {
+    await tab.view.webContents.executeJavaScript(
+      `localStorage.removeItem(${JSON.stringify("harness.doc.desktop." + tab.id)})`,
+    );
+  } catch (error) {
+    console.warn("[harness desktop] closed tab recovery cleanup failed", error);
+  }
+}
+
+async function closeTab(context, id) {
+  if (context.closing) return;
+  const tab = context.tabs.get(id);
+  if (!tab) return;
+  context.closing = true;
+  let replacement;
+  let committed = false;
+  try {
+    activate(context, tab.id, true);
+    if (!(await prepareClose(tab, "tab"))) return;
+    const ordered = [...context.tabs.keys()];
+    const index = ordered.indexOf(id);
+    if (ordered.length === 1) replacement = await addTab(context, { id: randomUUID(), kind: "new" });
+    const next = replacement?.id ?? ordered[index + 1] ?? ordered[index - 1];
+    await fileService.drain();
+    if (tab.closeRequest?.interrupted) return;
+    editorSession.flushStorageData();
+    // Persist removal before deleting the local recovery or destroying the view.
+    await manifestStore.save(manifest(context, id, next));
+    committed = true;
+    replacement = undefined;
+    await forgetRecovery(tab);
+    editorSession.flushStorageData();
+    destroyTab(context, tab);
+    activate(context, next, false);
+    context.shell.webContents.focus();
+  } finally {
+    if (!committed) abortClose(tab);
+    if (replacement && context.tabs.has(replacement.id)) destroyTab(context, replacement);
+    context.closing = false;
+    persistLater(context);
+  }
+}
+
+async function closeWindow(context) {
+  if (context.closing || context.allowClose) return;
+  context.closing = true;
+  try {
+    const ready = await Promise.all([...context.tabs.values()].map((tab) => prepareClose(tab, "window")));
+    if (ready.some((answer) => !answer)) {
+      context.quitRequested = false;
+      return;
+    }
+    await fileService.drain();
+    if ([...context.tabs.values()].some((tab) => tab.closeRequest?.interrupted && !tab.crashed)) return;
+    editorSession.flushStorageData();
+    await manifestStore.save(manifest(context));
+    context.allowClose = true;
+    context.window.close();
+  } finally {
+    context.closing = false;
+    if (!context.allowClose) {
+      for (const tab of context.tabs.values()) abortClose(tab);
+      context.quitRequested = false;
+      persistLater(context);
+    }
+  }
+}
+
+function scheduleWindowClose(context) {
+  if (context.closeScheduled) return;
+  context.closeScheduled = true;
+  void queue(context, async () => {
+    try {
+      await closeWindow(context);
+    } finally {
+      context.closeScheduled = false;
+    }
+  });
+}
+
+for (const operation of FILE_OPERATIONS) {
+  ipcMain.handle(FILE_CHANNEL_PREFIX + operation, async (event, ...args) => {
+    const tab = trustedTab(event);
+    const picker = ["pickOpen", "pickSave", "pickFolder"].includes(operation);
+    const invalid = { ok: false, code: "invalid", message: "Invalid file operation." };
+    if (!tab) return invalid;
+    const mayPick = () =>
+      !tab.closeRequest?.answered && (tab.context.activeId === tab.id || !!tab.closeRequest);
+    if (picker && !mayPick()) return invalid;
+    const invoke = () => (picker && !mayPick() ? invalid : fileService.invoke(tab.owner, operation, ...args));
+    const result = await (picker ? select(invoke) : invoke());
+    if (result.ok) {
+      if (operation === "bind" || (operation === "release" && args[0] === tab.pendingToken)) {
+        tab.pendingToken = undefined;
+        tab.pendingSource = undefined;
+      }
+      if (["bind", "write", "protect", "release"].includes(operation)) {
+        try {
+          await persist(tab.context);
+        } catch (error) {
+          console.error("[harness desktop] file binding could not be saved", error);
+        }
+      }
+    }
+    return result;
+  });
+}
+
+ipcMain.handle("harness:tabs:startup", (event) => {
+  const tab = trustedTab(event);
+  if (!tab) throw new Error("Invalid editor");
+  if (!tab.started) {
+    tab.started = true;
+    return tab.startup;
+  }
+  const token = fileService.boundToken(tab.owner);
+  const source = fileService.boundState(tab.owner);
+  if (token && source)
+    return {
+      kind: "restore",
+      source: token,
+      sourceState: { revision: source.revision, protected: source.protected },
+      sourceName: token.name,
+    };
+  return tab.pendingToken ? tab.startup : { kind: "restore" };
+});
+
+ipcMain.handle("harness:tabs:new", (event, kind) => {
+  const tab = trustedTab(event);
+  if (tab && tab.context.activeId === tab.id && (kind === "new" || kind === "sample"))
+    return queue(tab.context, () => newTab(tab.context, kind));
+});
+
+ipcMain.handle("harness:tabs:open", (event) => {
+  const tab = trustedTab(event);
+  if (tab && tab.context.activeId === tab.id) return queue(tab.context, () => openTab(tab.context));
+});
+
+ipcMain.handle("harness:tabs:update-state", (event, value) => {
+  const tab = trustedTab(event);
+  const state = cleanState(value);
+  if (!tab || !state) return;
+  tab.state = state;
+  tab.crashed = false;
+  tab.resolveReady(true);
+  tab.ready = Promise.resolve(true);
+  pushState(tab.context);
+});
+
+ipcMain.handle("harness:tabs:close-result", (event, result) => {
+  const tab = trustedTab(event);
+  const request = tab?.closeRequest;
+  if (!request || result?.requestId !== request.requestId || typeof result.ready !== "boolean") return;
+  answerClose(tab, result.ready);
+});
+
+ipcMain.handle("harness:tabs-shell:get-state", (event) => {
+  const context = trustedShell(event);
+  if (!context) throw new Error("Invalid tab shell");
+  return shellState(context);
+});
+
+ipcMain.handle("harness:tabs-shell:activate", (event, id) => {
+  const context = trustedShell(event);
+  if (!context || !validTabId(id) || context.closing) return;
+  activate(context, id);
+  persistLater(context);
+});
+
+ipcMain.handle("harness:tabs-shell:new", (event) => {
+  const context = trustedShell(event);
+  if (context) return queue(context, () => newTab(context, "new"));
+});
+
+ipcMain.handle("harness:tabs-shell:close", (event, id) => {
+  const context = trustedShell(event);
+  if (context && validTabId(id)) return queue(context, () => closeTab(context, id));
+});
+
 async function createMainWindow() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.focus();
+  if (desktop && !desktop.window.isDestroyed()) {
+    desktop.window.focus();
     return;
   }
   const win = new BaseWindow({
@@ -95,53 +614,59 @@ async function createMainWindow() {
     minHeight: 520,
     show: false,
   });
-  const editor = new WebContentsView({
-    webPreferences: {
-      session: editorSession,
-      preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      nodeIntegrationInSubFrames: false,
-      webSecurity: true,
-      webviewTag: false,
-    },
-  });
-  mainWindow = win;
-  protectContents(editor.webContents);
-  const contentsId = editor.webContents.id;
-  fileOwners.set(contentsId, { contents: editor.webContents, window: win });
-  fileService.registerOwner(contentsId);
-  editor.webContents.once("destroyed", () => {
-    fileOwners.delete(contentsId);
-    fileService.revokeOwner(contentsId);
-  });
-  win.contentView.addChildView(editor);
-  const resize = () => {
-    const { width, height } = win.getContentBounds();
-    editor.setBounds({ x: 0, y: 0, width, height });
+  const shell = createView("./tabs-preload.cjs");
+  let finishStartup;
+  const context = {
+    window: win,
+    shell,
+    tabs: new Map(),
+    activeId: "",
+    queue: new Promise((resolve) => {
+      finishStartup = resolve;
+    }),
   };
-  win.on("resize", resize);
-  win.on("closed", () => {
-    if (!editor.webContents.isDestroyed()) editor.webContents.close({ waitForBeforeUnload: false });
-    if (mainWindow === win) mainWindow = undefined;
+  desktop = context;
+  protectContents(shell.webContents);
+  win.contentView.addChildView(shell);
+  win.on("resize", () => resize(context));
+  win.on("close", (event) => {
+    if (context.allowClose) return;
+    event.preventDefault();
+    scheduleWindowClose(context);
   });
-  resize();
+  win.on("closed", () => {
+    for (const tab of context.tabs.values()) destroyTab(context, tab);
+    if (!shell.webContents.isDestroyed()) shell.webContents.close({ waitForBeforeUnload: false });
+    if (desktop === context) desktop = undefined;
+    if (context.quitRequested) app.quit();
+  });
   try {
-    await editor.webContents.loadURL(APP_URL);
-  } catch (error) {
-    if (!win.isDestroyed()) throw error;
-    return;
-  }
-  if (!win.isDestroyed()) {
-    win.show();
-    editor.webContents.focus();
+    const saved = await manifestStore.load();
+    resize(context);
+    await shell.webContents.loadFile(shellPath);
+    const entries = saved?.tabs.length
+      ? saved.tabs
+      : [{ id: saved ? randomUUID() : "main", kind: saved ? "new" : "restore" }];
+    for (const entry of entries) await addTab(context, entry, undefined, !!saved?.tabs.length);
+    context.ready = true;
+    activate(context, context.tabs.has(saved?.activeId) ? saved.activeId : entries[0].id);
+    await persist(context);
+    if (!win.isDestroyed()) {
+      win.show();
+      context.tabs.get(context.activeId)?.view.webContents.focus();
+    }
+  } finally {
+    finishStartup();
   }
 }
 
 function reportStartupFailure(error) {
   console.error("[harness desktop] startup failed", error);
   dialog.showErrorBox("Harness Designer", "The desktop editor could not open its bundled application.");
+  if (desktop && !desktop.window.isDestroyed()) {
+    desktop.allowClose = true;
+    desktop.window.destroy();
+  }
   app.quit();
 }
 
@@ -150,25 +675,38 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
-  if (!fileService.hasPendingWrites) return;
-  event.preventDefault();
-  void fileService.drain().then(() => app.quit());
+  if (desktop && !desktop.allowClose && !desktop.window.isDestroyed()) {
+    event.preventDefault();
+    desktop.quitRequested = true;
+    scheduleWindowClose(desktop);
+  } else if (fileService.hasPendingWrites) {
+    event.preventDefault();
+    void fileService.drain().then(() => app.quit());
+  }
 });
 
-void app
-  .whenReady()
-  .then(async () => {
-    const root = path.join(app.getAppPath(), "dist");
-    const index = await serveBundle(root, { method: "HEAD", url: APP_URL });
-    if (!index.ok) throw new Error("Missing desktop bundle");
-    editorSession = session.fromPartition("persist:harness-desktop");
-    editorSession.setPermissionCheckHandler(() => false);
-    editorSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    editorSession.setDevicePermissionHandler(() => false);
-    editorSession.protocol.handle(APP_SCHEME, (request) => serveBundle(root, request));
-    await createMainWindow();
-    app.on("activate", () => {
-      if (!mainWindow || mainWindow.isDestroyed()) void createMainWindow().catch(reportStartupFailure);
-    });
-  })
-  .catch(reportStartupFailure);
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (app.isReady() && manifestStore) void createMainWindow().catch(reportStartupFailure);
+  });
+  void app
+    .whenReady()
+    .then(async () => {
+      const root = path.join(app.getAppPath(), "dist");
+      const index = await serveBundle(root, { method: "HEAD", url: APP_URL });
+      if (!index.ok) throw new Error("Missing desktop bundle");
+      editorSession = session.fromPartition("persist:harness-desktop");
+      editorSession.setPermissionCheckHandler(() => false);
+      editorSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+      editorSession.setDevicePermissionHandler(() => false);
+      editorSession.protocol.handle(APP_SCHEME, (request) => serveBundle(root, request));
+      manifestStore = createTabsManifestStore(path.join(app.getPath("userData"), "desktop-tabs.json"));
+      await createMainWindow();
+      app.on("activate", () => {
+        if (!desktop || desktop.window.isDestroyed()) void createMainWindow().catch(reportStartupFailure);
+      });
+    })
+    .catch(reportStartupFailure);
+}

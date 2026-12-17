@@ -54,6 +54,19 @@ export interface FilePlatform {
   unbind?(): Promise<void>;
 }
 
+/** Result of reconciling a restored drawing with the current disk snapshot. */
+interface RestoredDrawing {
+  acceptDisk: boolean;
+  docText?: string;
+  stale: boolean;
+  protectedSource: boolean;
+}
+
+interface RestoredSnapshot {
+  text: string;
+  revision?: string;
+}
+
 const JSON_TYPES = [{ description: "Harness drawing", accept: { "application/json": [".json"] } }];
 
 /** How often the file is looked at, besides whenever the window gets focus back. */
@@ -164,6 +177,10 @@ export class DiskFile {
   /** Edits can be written to the file as they are made. */
   get canAutosave(): boolean {
     return this.handle !== null && this.canWrite && !this.changed && !this.protectedSource;
+  }
+
+  isDirty(docText: string): boolean {
+    return this.docText !== docText;
   }
 
   onChange(fn: () => void): () => void {
@@ -308,6 +325,7 @@ export class DiskFile {
       this.flagChanged();
     }
     if (previous !== handle) await this.release(previous);
+    this.emit();
     return true;
   }
 
@@ -329,7 +347,62 @@ export class DiskFile {
         try {
           const text = this.acceptRead(contents, receive);
           await this.bindAccepted(handle, contents.file.revision);
+          if (attachedRevision === this.revision) this.emit();
           return attachedRevision === this.revision ? text : null;
+        } finally {
+          if (previous !== handle) await this.release(previous);
+        }
+      } finally {
+        if (!linked) await this.release(handle);
+      }
+    });
+  }
+
+  /**
+   * Restored native capabilities are already bound to their persisted revision.
+   * A missing or unreadable entry must still be attached so Reload can retry it.
+   */
+  restore(
+    handle: FileHandleLike,
+    acceptedRevision: string | undefined,
+    receive: (snapshot: RestoredSnapshot | null) => RestoredDrawing,
+  ): Promise<boolean> {
+    const revision = this.revision;
+    return this.exclusive(async () => {
+      let linked = false;
+      try {
+        if (revision !== this.revision) return false;
+        const writable = await this.askToWrite(handle);
+        const contents = await this.readContents(handle, revision).catch(() => null);
+        if (revision !== this.revision) return false;
+        const state = receive(contents && { text: contents.text, revision: contents.file.revision });
+        if (revision !== this.revision) return false;
+        const previous = this.handle;
+        this.useHandle(handle, writable);
+        linked = true;
+        const attachedRevision = this.revision;
+        this.protectedSource = state.protectedSource;
+        this.changed = state.stale;
+        this.savedRevision = acceptedRevision;
+        this.docText = state.docText ?? "";
+        if (state.acceptDisk && contents) {
+          this.stamp = stampOf(contents.file);
+          this.savedRevision = this.observedRevision = contents.file.revision;
+          this.fileText = contents.text;
+        }
+        try {
+          try {
+            if (this.protectedSource) await handle.protect?.();
+            if (attachedRevision !== this.revision) return false;
+            if (state.acceptDisk && contents) await handle.bind?.(this.savedRevision);
+          } catch (err) {
+            if (attachedRevision !== this.revision) return false;
+            this.changed = true;
+            console.error("[harness] failed to accept restored file", err);
+          }
+          if (attachedRevision !== this.revision) return false;
+          this.emit();
+          return true;
         } finally {
           if (previous !== handle) await this.release(previous);
         }
@@ -351,7 +424,6 @@ export class DiskFile {
     this.fileText = "";
     this.docText = "";
     this.startWatching();
-    this.emit();
   }
 
   private async askToWrite(handle: FileHandleLike): Promise<boolean> {
@@ -410,8 +482,10 @@ export class DiskFile {
       const handle = this.requireHandle();
       const contents = await this.readContents(handle, revision);
       if (!contents || revision !== this.revision) return null;
+      const wasStale = this.changed;
       const text = this.acceptRead(contents, receive);
       await this.bindAccepted(handle, contents.file.revision);
+      if (revision === this.revision && (wasStale || handle.capability !== undefined)) this.emit();
       return revision === this.revision ? text : null;
     });
   }
@@ -435,14 +509,19 @@ export class DiskFile {
     { file, text }: { file: FileSnapshot; text: string },
     receive?: (text: string) => void,
   ): string {
+    // Keep the accepted fingerprint and drawing baseline if parsing/loading fails.
+    const previousDocText = this.docText;
+    this.docText = "";
+    try {
+      receive?.(text);
+    } catch (err) {
+      this.docText = previousDocText;
+      throw err;
+    }
     this.stamp = stampOf(file);
     this.savedRevision = this.observedRevision = file.revision;
     this.fileText = text;
-    this.docText = "";
-    const wasStale = this.changed;
     this.changed = false;
-    receive?.(text);
-    if (wasStale) this.emit();
     return text;
   }
 
@@ -538,10 +617,9 @@ export class DiskFile {
     this.savedRevision = this.observedRevision = file.revision;
     this.fileText = text;
     this.docText = text;
-    if (this.changed) {
-      this.changed = false;
-      this.emit();
-    }
+    const wasStale = this.changed;
+    this.changed = false;
+    if (wasStale || handle.capability !== undefined) this.emit();
     return "written";
   }
 

@@ -9,6 +9,7 @@
  */
 import type { AppContext, Command, CommandRegistry } from "@/app/context";
 import { isCatalog } from "@/core/catalog";
+import { desktopBridge } from "@/app/desktop";
 import { deleteEntity, emptyDoc, findTable } from "@/core/doc";
 import { autoLinkAll } from "@/core/autolink";
 import {
@@ -344,21 +345,25 @@ export function registerBuiltinCommands(app: AppContext): void {
       id: "doc.new",
       titleKey: "cmd.new",
       // a new drawing starts with the two catalogues its connectors are made from
-      run: (a) =>
-        replaceDocument(a, "dialog.new.title", "dialog.new.body", () => {
+      run: (a) => {
+        if (desktopBridge?.tabs) return desktopBridge.tabs.newTab("new");
+        return replaceDocument(a, "dialog.new.title", "dialog.new.body", () => {
           // a new drawing is not the linked file: left linked, the next autosave would empty it
           a.file.detach();
           a.store.load({ ...emptyDoc(), tables: startingCatalogs(a) });
-        }),
+        });
+      },
     },
     {
       id: "doc.sample",
       titleKey: "cmd.sample",
-      run: (a) =>
-        replaceDocument(a, "dialog.sample.title", "dialog.sample.body", () => {
+      run: (a) => {
+        if (desktopBridge?.tabs) return desktopBridge.tabs.newTab("sample");
+        return replaceDocument(a, "dialog.sample.title", "dialog.sample.body", () => {
           a.file.detach();
           a.store.load(sampleDoc(a.t));
-        }),
+        });
+      },
     },
     {
       id: "doc.open",

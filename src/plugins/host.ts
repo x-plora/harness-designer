@@ -125,6 +125,26 @@ function provisionalId(source: PluginSource): string {
   return source.kind === "inline" ? `inline:${fingerprint(source.value)}` : `${source.kind}:${source.value}`;
 }
 
+/** Each desktop builtin has its own preference, shared by every editor view. */
+const builtinPreferenceKey = (source: PluginSource): string =>
+  `${PLUGINS_KEY}.builtin.${encodeURIComponent(source.value)}`;
+
+function readBuiltinPreference(source: PluginSource): StoredPlugin | null {
+  const raw = safeGet(builtinPreferenceKey(source));
+  if (raw) {
+    try {
+      const saved = readStoredEntry(JSON.parse(raw));
+      if (saved?.source.kind === "builtin" && saved.source.value === source.value) return saved;
+    } catch {
+      /* the preference is invalid; use the previous format or the default */
+    }
+  }
+  return (
+    readStored().find((entry) => entry.source.kind === "builtin" && entry.source.value === source.value) ??
+    null
+  );
+}
+
 /** Outcome of checking a module address. */
 export type ModuleUrlCheck =
   { ok: true; href: string } | { ok: false; reason: "malformed" | "insecure"; detail: string };
@@ -194,6 +214,9 @@ export function createPluginHost(opts: {
     allowExternal || (source.kind === "builtin" && trustedBuiltins.has(source.value));
   /** Insertion order is the order shown in the panel. */
   const entries = new Map<string, Entry>();
+  const desktopEntries = new Map<string, Entry>();
+  let desktopStartup: Promise<void> | undefined;
+  let desktopLifecycle = Promise.resolve();
 
   /* --- guarded access to the application: during startup it may not exist --- */
 
@@ -215,23 +238,22 @@ export function createPluginHost(opts: {
 
   /* --- persistenza --- */
 
+  function storedRecord(entry: Entry): StoredPlugin {
+    const { record } = entry;
+    return {
+      id: record.id,
+      name: record.name,
+      version: record.version,
+      ...(record.author ? { author: record.author } : {}),
+      ...(record.description ? { description: record.description } : {}),
+      source: record.source,
+      enabled: entry.enabled,
+      contributions: record.contributions,
+    };
+  }
+
   function persist(): void {
-    const list: StoredPlugin[] = [];
-    for (const entry of entries.values()) {
-      const { record } = entry;
-      list.push({
-        id: record.id,
-        name: record.name,
-        version: record.version,
-        ...(record.author ? { author: record.author } : {}),
-        ...(record.description ? { description: record.description } : {}),
-        source: record.source,
-        enabled: entry.enabled,
-        contributions: record.contributions,
-      });
-    }
-    if (!allowExternal) list.push(...readStored().filter((entry) => !permits(entry.source)));
-    safeSet(PLUGINS_KEY, JSON.stringify(list));
+    safeSet(PLUGINS_KEY, JSON.stringify([...entries.values()].map(storedRecord)));
   }
 
   /* --- building the entries --- */
@@ -624,7 +646,65 @@ export function createPluginHost(opts: {
 
   /* --- API dell'host --- */
 
+  /** One lifecycle queue per renderer, including changes received from other tabs. */
+  function reconcileBuiltin(entry: Entry): Promise<void> {
+    desktopLifecycle = desktopLifecycle
+      .then(async () => {
+        if (entry.enabled) await activate(entry);
+        else deactivate(entry);
+        const ctx = app();
+        ctx?.refreshUi();
+        ctx?.renderer.requestRedraw();
+        ctx?.schematic.requestRedraw();
+      })
+      .catch((err: unknown) => console.error("[harness] could not reconcile a built-in plugin", err));
+    return desktopLifecycle;
+  }
+
+  function setBuiltinEnabled(entry: Entry, enabled: boolean): Promise<void> {
+    entry.enabled = enabled;
+    // Save the user's intent before activation, which may await an import or plugin code.
+    safeSet(builtinPreferenceKey(entry.record.source), JSON.stringify(storedRecord(entry)));
+    return reconcileBuiltin(entry);
+  }
+
+  function watchBuiltinPreferences(): void {
+    if (typeof window === "undefined") return;
+    const target = window;
+    const onStorage = (event: StorageEvent): void => {
+      for (const [key, entry] of desktopEntries) {
+        if (event.key !== null && event.key !== key) continue;
+        // A queued storage event can be older than the current preference.
+        const enabled = readBuiltinPreference(entry.record.source)?.enabled ?? true;
+        if (entry.enabled === enabled) continue;
+        entry.enabled = enabled;
+        void reconcileBuiltin(entry);
+      }
+    };
+    target.addEventListener("storage", onStorage);
+    target.addEventListener("pagehide", () => target.removeEventListener("storage", onStorage), {
+      once: true,
+    });
+  }
+
+  async function loadBuiltins(): Promise<void> {
+    watchBuiltinPreferences();
+    for (const source of builtins) {
+      if (!permits(source)) continue;
+      const key = builtinPreferenceKey(source);
+      if (desktopEntries.has(key)) continue;
+      const entry = makeEntry(source, readBuiltinPreference(source));
+      desktopEntries.set(key, entry);
+      entries.set(entry.record.id, entry);
+    }
+    await Promise.all([...desktopEntries.values()].map(reconcileBuiltin));
+  }
+
   async function loadAll(): Promise<void> {
+    if (!allowExternal) {
+      desktopStartup ??= loadBuiltins();
+      return desktopStartup;
+    }
     const stored = readStored().filter((entry) => permits(entry.source));
     const byKey = new Map<string, StoredPlugin>();
     for (const s of stored) {
@@ -658,6 +738,13 @@ export function createPluginHost(opts: {
 
   async function install(source: PluginSource): Promise<PluginRecord> {
     if (!permits(source)) throw new Error(translate("plugins.desktopBuiltinsOnly"));
+    if (!allowExternal) {
+      await loadAll();
+      const entry = desktopEntries.get(builtinPreferenceKey(source));
+      if (!entry) throw new Error(translate("plugins.desktopBuiltinsOnly"));
+      await setBuiltinEnabled(entry, true);
+      return entry.record;
+    }
     // reinstalling the same source replaces the existing entry
     const previous = entries.get(provisionalId(source));
     if (previous) {
@@ -678,6 +765,7 @@ export function createPluginHost(opts: {
   async function setEnabled(id: string, enabled: boolean): Promise<void> {
     const entry = entries.get(id);
     if (!entry) return;
+    if (!allowExternal) return setBuiltinEnabled(entry, enabled);
     entry.enabled = enabled;
     if (enabled) await activate(entry);
     else deactivate(entry);
@@ -688,6 +776,10 @@ export function createPluginHost(opts: {
   function remove(id: string): void {
     const entry = entries.get(id);
     if (!entry) return;
+    if (!allowExternal) {
+      void setBuiltinEnabled(entry, false);
+      return;
+    }
     deactivate(entry);
     if (entry.record.source.kind === "builtin") {
       // a built-in plugin comes back at startup anyway: it can only be disabled

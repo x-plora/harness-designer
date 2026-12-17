@@ -139,7 +139,7 @@ Ordine di implementazione di P1.5:
 
 - [x] Shell Electron, avvio dell’editor condiviso e profilo dedicato.
 - [x] Operazioni sui file di sistema, salvataggio automatico e protezione dei documenti migrati.
-- [ ] Schede, passaggio al file aperto e ripristino della sessione.
+- [x] Schede, passaggio al file aperto e ripristino della sessione.
 - [ ] Menu di sistema e barra degli strumenti fissa.
 - [ ] Build Windows x64 e macOS arm64, verifiche offline e di compatibilità dei file.
 
