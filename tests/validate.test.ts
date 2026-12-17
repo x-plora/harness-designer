@@ -73,6 +73,55 @@ describe("sample document", () => {
 });
 
 describe("cross-references between tables", () => {
+  it.each([false, true])("matches both wires on a shared cavity (reverse rows: %s)", (reverse) => {
+    const shared = [
+      ["1", "C", "1", "nero", "2.5"],
+      ["1", "A", "1", "rosso", "1.5"],
+    ];
+    const doc = docWith(
+      ["A", "B", "C"],
+      [
+        { id: "ta", node: "a", title: "A", rows: [["1", "B.1", "rosso", "1.5"]] },
+        {
+          id: "tb",
+          node: "b",
+          title: "B",
+          head: ["Cavità", "Verso", "PIN", "Colore", "Sezione"],
+          rows: reverse ? shared.reverse() : shared,
+        },
+        { id: "tc", node: "c", title: "C", rows: [["1", "B.1", "nero", "2.5"]] },
+      ],
+    );
+    expect(validateDoc(doc, t).filter((issue) => issue.rule === "cross-references")).toEqual([]);
+  });
+
+  it("reports a missing back-reference to a shared cavity even when its other wires match", () => {
+    const doc = docWith(
+      ["A", "B", "C", "D"],
+      [
+        { id: "ta", node: "a", title: "A", rows: [["1", "B.1", "rosso", "1.5"]] },
+        {
+          id: "tb",
+          node: "b",
+          title: "B",
+          rows: [
+            ["1", "A.1", "rosso", "1.5"],
+            ["1", "D.1", "nero", "2.5"],
+          ],
+        },
+        { id: "tc", node: "c", title: "C", rows: [["1", "B.1", "giallo", "0.5"]] },
+        { id: "td", node: "d", title: "D", rows: [["1", "B.1", "nero", "2.5"]] },
+      ],
+    );
+    const errorsByWire: unknown[] = [];
+    const record: Translate = (key, vars) => {
+      if (key === "validate.crossMismatch") errorsByWire.push(vars?.from);
+      return String(key);
+    };
+    validateDoc(doc, record);
+    expect(errorsByWire).toEqual(["C.1"]);
+  });
+
   it("reports a cross-reference that does not add up", () => {
     const doc = docWith(
       ["A", "B"],

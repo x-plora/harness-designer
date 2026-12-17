@@ -16,6 +16,13 @@ The reference file is `wire-harness.json` from the separate repository. It match
 
 ## P0. Wire editing and cut-list preparation
 
+- [x] Correct back-reference validation.
+- [ ] Correct colour editing on shared contacts.
+- [ ] Make the wire-ends rule optional.
+- [ ] Add stable contacts and wires, and migrate legacy documents.
+- [ ] Add the wire editor and CSV/TSV import.
+- [ ] Add manual routing and production lengths.
+
 ### 1. Fix validation and editing in the current format
 
 1. Look for the back-reference across all rows for the target contact. Compare the properties of the matching wire. Preserve diagnostics for missing references, wrong destinations, and conflicting data.

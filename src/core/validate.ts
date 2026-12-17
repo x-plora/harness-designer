@@ -9,7 +9,7 @@ import {
   titleMatchesName,
   NOT_CONNECTED_RE,
 } from "./doc";
-import type { CavityTable } from "./doc";
+import type { CavityTable, Destination } from "./doc";
 import { routeWires } from "./routing";
 import { checkWireEnds } from "./wireends";
 import { wireColorKey } from "./colors";
@@ -181,7 +181,20 @@ const crossReferences: ValidationRule = {
           continue;
         }
 
-        const targetRow = target.table.rows.find((r) => cell(r, target.cols.cavity) === targetCavity);
+        // A shared cavity has a row per wire. Keep the first row for the existing
+        // diagnostics when none of the rows points back to this wire.
+        let targetRow: string[] | undefined;
+        let bm: Destination | null = null;
+        for (const candidate of target.table.rows) {
+          if (cell(candidate, target.cols.cavity) !== targetCavity) continue;
+          const backRef = resolveDest(candidate, target.cols);
+          const matches = backRef?.connector === owner && backRef.cavity === cavity;
+          if (!targetRow || matches) {
+            targetRow = candidate;
+            bm = backRef;
+          }
+          if (matches) break;
+        }
         if (!targetRow) {
           issues.push({
             rule: "cross-references",
@@ -198,7 +211,6 @@ const crossReferences: ValidationRule = {
         }
 
         const back = cell(targetRow, target.cols.dest);
-        const bm = resolveDest(targetRow, target.cols);
         if (!back) {
           issues.push({
             rule: "cross-references",

@@ -16,6 +16,13 @@ Il file di riferimento è `wire-harness.json`, in un repository separato. Coinci
 
 ## P0. Modifica dei fili e preparazione della distinta di taglio
 
+- [x] Correggere la verifica dei riferimenti di ritorno.
+- [ ] Correggere la modifica del colore sui contatti condivisi.
+- [ ] Rendere facoltativa la regola dei due capi.
+- [ ] Aggiungere contatti e fili con ID stabili e migrare i documenti precedenti.
+- [ ] Aggiungere l’editor dei fili e l’importazione di CSV e TSV.
+- [ ] Aggiungere percorsi manuali e lunghezze di lavorazione.
+
 ### 1. Correggere verifiche e modifiche nel formato corrente
 
 1. Cercare il riferimento di ritorno in tutte le righe del contatto di destinazione. Confrontare le proprietà del filo corrispondente. Mantenere le segnalazioni per riferimenti mancanti, destinazioni errate e dati discordanti.
