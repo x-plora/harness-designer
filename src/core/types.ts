@@ -176,6 +176,8 @@ export interface HarnessDoc {
   wireUnit?: WireUnit;
   /** Starting point for new wires. Absent when none has been set. */
   defaults?: WireDefaults;
+  /** Opts in to warnings about repeated wire colours. */
+  wireEndsWarning?: true;
   /**
    * Colours the two-ends rule leaves out, as cells write them, besides plain
    * black. Absent when there are none.

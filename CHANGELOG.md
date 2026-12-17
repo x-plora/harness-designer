@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The two-ends rule is now an optional colour-convention warning. It is off by default and can be enabled in the Check panel.
+
 ## [1.4.0]
 
 ### Changed

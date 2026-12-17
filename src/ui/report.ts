@@ -22,15 +22,31 @@ function exempt(app: AppContext, color: string, on: boolean): void {
   app.showReport(validateDoc(app.store.doc, app.t));
 }
 
-/**
- * The colours the drawing leaves out of the two-ends rule. It sits under the
- * report, where the error it switches off is read, and stays there when the
- * report is clean, so a colour put on the list can be taken off again.
- */
-function renderExempt(app: AppContext, host: HTMLElement): void {
+/** Keep the rule's settings available even when it reports nothing. */
+function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
   const { t } = app;
   const box = document.createElement("div");
   box.className = "exempt";
+  host.appendChild(box);
+
+  const label = document.createElement("label");
+  label.className = "stack small";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = app.store.doc.wireEndsWarning === true;
+  checkbox.addEventListener("change", () => {
+    const hadFocus = document.activeElement === checkbox;
+    app.store.edit((doc) => {
+      if (checkbox.checked) doc.wireEndsWarning = true;
+      else delete doc.wireEndsWarning;
+    }, "wire-ends-warning");
+    app.showReport(validateDoc(app.store.doc, t));
+    if (hadFocus) host.querySelector<HTMLInputElement>('.exempt input[type="checkbox"]')?.focus();
+  });
+  label.append(checkbox, document.createTextNode(t("validate.wireEndsWarning")));
+  box.appendChild(label);
+
+  if (!checkbox.checked) return;
 
   const title = document.createElement("div");
   title.className = "field__label";
@@ -64,7 +80,6 @@ function renderExempt(app: AppContext, host: HTMLElement): void {
   );
   list.append(add);
   box.append(list);
-  host.appendChild(box);
 }
 
 /**
@@ -82,7 +97,7 @@ export function renderReport(app: AppContext, host: HTMLElement, precomputed?: I
     ok.className = "ok";
     ok.textContent = t("validate.ok");
     host.appendChild(ok);
-    renderExempt(app, host);
+    renderWireEndsOptions(app, host);
     return;
   }
 
@@ -130,5 +145,5 @@ export function renderReport(app: AppContext, host: HTMLElement, precomputed?: I
   footer.textContent =
     issues.length === 1 ? t("validate.countOne") : t("validate.count", { n: issues.length });
   host.appendChild(footer);
-  renderExempt(app, host);
+  renderWireEndsOptions(app, host);
 }

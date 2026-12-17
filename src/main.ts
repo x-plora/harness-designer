@@ -287,14 +287,28 @@ const fitViewsIfNeeded = (): void => {
   }
 };
 
+let wireEndsWarning = store.doc.wireEndsWarning;
+let exemptColors = store.doc.exemptColors?.slice();
 store.on("doc", ({ reason }) => {
   // A redraw is not a rebuild. Panning, picking or changing tool alters nothing
   // the schematic is made of, and rebuilding it would route every wire in the
   // harness again on a frame that only had to move the view.
   if (reason !== "view" && reason !== "selection" && reason !== "tool") schematic.invalidate();
   drawViews();
-  // the check report goes stale the moment the drawing changes
-  if (isPanelOpen(PANEL.report)) lastIssues = undefined;
+  const nextColors = store.doc.exemptColors;
+  const optionsChanged =
+    wireEndsWarning !== store.doc.wireEndsWarning ||
+    (exemptColors?.length ?? 0) !== (nextColors?.length ?? 0) ||
+    exemptColors?.some((color, i) => color !== nextColors?.[i]);
+  if (optionsChanged) {
+    wireEndsWarning = store.doc.wireEndsWarning;
+    exemptColors = nextColors?.slice();
+  }
+  if (isPanelOpen(PANEL.report)) {
+    // Keep the open settings in sync when history restores different values.
+    lastIssues = undefined;
+    if (optionsChanged && (reason === "undo" || reason === "redo")) app.showReport();
+  }
 });
 store.on("load", ({ reason }) => {
   closeInlineEditor();
@@ -307,6 +321,7 @@ store.on("load", ({ reason }) => {
     schematicToFit = true;
     requestAnimationFrame(fitViewsIfNeeded);
   }
+  lastIssues = undefined;
   refreshPanels();
 });
 // picking something on the sheet is a different question from the wire in hand:

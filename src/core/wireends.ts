@@ -5,20 +5,17 @@ import { endpointConnector } from "./routing";
 import type { HarnessDoc, Table } from "./types";
 
 /**
- * Two-ends rule.
+ * Colour reuse check for drawings that assign a distinct colour to each circuit.
  *
- * A wire has two ends, so the same colour can appear in at most two connectors.
- * If it shows up in three or more, either it was entered by mistake or two
- * different wires were given the same code. On the shop floor that turns into a
- * wrong connection, so it has to be flagged prominently.
+ * This convention flags a colour that appears at three or more connectors.
  *
  * A splice is the one place where more than two ends of a colour meet: every
  * wire of that colour reaching the same splice is one circuit, however many
- * there are. The colour coming back in a wire that does not reach the splice is
- * still an error, because that is a different circuit wearing the same code.
+ * there are. A wire of the same colour that does not reach that splice is
+ * flagged under the convention.
  *
- * Plain black is ground, which by nature is bridged across as many connectors
- * as needed, and the drawing can name more colours to leave out the same way.
+ * The convention reserves plain black for ground. The drawing can name other
+ * colours to leave out.
  *
  * Tables with tracking disabled are left out of the count: they are isolated
  * notes and do not describe the real harness.

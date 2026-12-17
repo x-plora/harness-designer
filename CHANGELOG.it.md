@@ -6,6 +6,10 @@ Qui sono raccolte le modifiche principali del progetto. Il formato segue [Keep a
 
 ## [Non pubblicato]
 
+### Modificato
+
+- La regola dei due capi è ora un avviso facoltativo sui colori. È disattivata per impostazione predefinita e si può attivare nel pannello Verifica.
+
 ## [1.4.0]
 
 ### Modificato

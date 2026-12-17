@@ -354,9 +354,9 @@ export const it = {
   "validate.colorMismatch": "Filo {from} ↔ {dest}: colore discorde ({a} / {b})",
   "validate.sectionMismatch": "Filo {from} ↔ {dest}: sezione discorde ({a} / {b})",
   "validate.typeMismatch": "Filo {from} ↔ {dest}: tipo filo discorde ({a} / {b})",
-  "validate.wireTooManyEnds": "Colore {color} presente in {n} connettori ({list}): un filo ha due soli capi",
-  "validate.wireOffSplice":
-    "Colore {color}: va allo splice {splice} ma torna anche in {list}, fuori da quello splice",
+  "validate.wireEndsWarning": "Segnala i colori dei fili ripetuti",
+  "validate.wireTooManyEnds": "Colore {color} presente in {n} connettori ({list})",
+  "validate.wireOffSplice": "Colore {color} presente allo splice {splice} e in {list}, fuori dallo splice",
   "validate.exempt.title": "Colori esclusi dal controllo dei due capi",
   "validate.exempt.intro":
     "Il nero (massa) è sempre escluso. Qui aggiungi altri colori che possono andare a più connettori, per esempio il rosso del +12. Vale per tutti i fili di quel colore.",

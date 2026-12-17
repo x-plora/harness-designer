@@ -18,7 +18,7 @@ The reference file is `wire-harness.json` from the separate repository. It match
 
 - [x] Correct back-reference validation.
 - [x] Correct colour editing on shared contacts.
-- [ ] Make the wire-ends rule optional.
+- [x] Make the wire-ends rule optional.
 - [ ] Add stable contacts and wires, and migrate legacy documents.
 - [ ] Add the wire editor and CSV/TSV import.
 - [ ] Add manual routing and production lengths.

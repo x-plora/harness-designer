@@ -41,8 +41,9 @@ export interface DrawingPalette {
   tableLine: string;
   /** outline of the colour swatches */
   swatchBorder: string;
-  /** row in error, from the two-ends rule */
-  errorFill: string;
+  /** optional wire-ends warning */
+  warningFill: string;
+  warningStroke: string;
   errorStroke: string;
   /** selection highlight */
   selection: string;
@@ -66,7 +67,8 @@ const PAPER: DrawingPalette = {
   tableBorder: "#5b6773",
   tableLine: "#9aa4b0",
   swatchBorder: "#555555",
-  errorFill: "#ffe3e3",
+  warningFill: "#fdf4e3",
+  warningStroke: "#996100",
   errorStroke: "#c62828",
   selection: "#3d8bfd",
   foundFill: "#f0a636",
@@ -88,7 +90,8 @@ const DARK: DrawingPalette = {
   tableBorder: "#3d4453",
   tableLine: "#333a47",
   swatchBorder: "#8b93a3",
-  errorFill: "#3a2126",
+  warningFill: "#3a2c17",
+  warningStroke: "#ffc46b",
   errorStroke: "#ef5b6b",
   selection: "#6d5cff",
   foundFill: "#f0a636",

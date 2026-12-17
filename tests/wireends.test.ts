@@ -3,6 +3,7 @@ import { checkWireEnds } from "@/core/wireends";
 import { isGroundColor, wireColorKey } from "@/core/colors";
 import { normalizeDoc } from "@/core/doc";
 import { exemptColorKeys, setColorExempt } from "@/core/exempt";
+import { Store } from "@/core/store";
 import { validateDoc } from "@/core/validate";
 import type { HarnessDoc } from "@/core/types";
 
@@ -116,7 +117,7 @@ describe("two-ends rule", () => {
     expect(report.rowsByTable.size).toBe(0);
   });
 
-  it("three connectors sharing a colour is an error, reported on all of them", () => {
+  it("finds rows for a colour shared by three connectors", () => {
     const doc = build({ C1: ["bianco/giallo"], C3: ["bianco/giallo"], C4: ["bianco/giallo"] });
     const report = checkWireEnds(doc);
 
@@ -127,12 +128,14 @@ describe("two-ends rule", () => {
     for (const rows of report.rowsByTable.values()) expect([...rows]).toEqual([0]);
   });
 
-  it("black is ground and never triggers the error", () => {
+  it("black is exempt even when the warning is enabled", () => {
     const doc = build({ C1: ["nero"], C2: ["nero"], C3: ["nero"], C4: ["black"], C5: ["BK"] });
+    doc.wireEndsWarning = true;
     expect(checkWireEnds(doc).conflicts).toHaveLength(0);
+    expect(validateDoc(doc, t).filter((i) => i.rule === "wire-ends")).toHaveLength(0);
   });
 
-  it("the same colour repeated within one connector is not an error", () => {
+  it("allows the same colour repeated within one connector", () => {
     const doc = build({ C1: ["rosso", "rosso", "rosso"], C3: ["rosso"] });
     expect(checkWireEnds(doc).conflicts).toHaveLength(0);
   });
@@ -161,14 +164,35 @@ describe("two-ends rule", () => {
     expect(checkWireEnds(doc).conflicts).toHaveLength(0);
   });
 
-  it("the overall check reports the problem with the connectors involved", () => {
+  it("the overall check skips colour reuse by default", () => {
     const doc = build({ C1: ["blu"], C3: ["blu"], C4: ["blu"] });
+    expect(validateDoc(doc, t).filter((i) => i.rule === "wire-ends")).toHaveLength(0);
+  });
+
+  it("the overall check warns about the connectors involved when enabled", () => {
+    const doc = build({ C1: ["blu"], C3: ["blu"], C4: ["blu"] });
+    doc.wireEndsWarning = true;
     const issues = validateDoc(doc, t).filter((i) => i.rule === "wire-ends");
 
     expect(issues).toHaveLength(1);
-    expect(issues[0]?.severity).toBe("error");
+    expect(issues[0]?.severity).toBe("warning");
     expect(issues[0]?.message).toContain("C1, C3, C4");
     expect(issues[0]?.target?.type).toBe("table");
+  });
+
+  it("saves the opt-in with the drawing and restores it through undo and redo", () => {
+    const store = new Store();
+    store.load(build({ C1: ["blu"], C3: ["blu"], C4: ["blu"] }));
+    expect(store.edit((doc) => (doc.wireEndsWarning = true))).toBe(true);
+    expect(normalizeDoc(JSON.parse(JSON.stringify(store.doc))).wireEndsWarning).toBe(true);
+    expect(store.undo()).toBe(true);
+    expect(store.doc.wireEndsWarning).toBeUndefined();
+    expect(store.redo()).toBe(true);
+    expect(store.doc.wireEndsWarning).toBe(true);
+  });
+
+  it.each([undefined, false, "true"])("only enables the warning for a true JSON boolean (%s)", (value) => {
+    expect(normalizeDoc({ wireEndsWarning: value })).not.toHaveProperty("wireEndsWarning");
   });
 });
 
@@ -183,11 +207,12 @@ describe("two-ends rule at a splice", () => {
       },
       ["S1"],
     );
+    doc.wireEndsWarning = true;
     expect(checkWireEnds(doc).conflicts).toHaveLength(0);
     expect(validateDoc(doc, t).filter((i) => i.rule === "wire-ends")).toHaveLength(0);
   });
 
-  it("the colour coming back in a wire off the splice is still an error, on that wire only", () => {
+  it("warns only about wires that reuse a colour off its splice", () => {
     const doc = wired(
       {
         ECU: [["rosso", "S1"]],
@@ -201,6 +226,7 @@ describe("two-ends rule at a splice", () => {
       },
       ["S1"],
     );
+    doc.wireEndsWarning = true;
     const report = checkWireEnds(doc);
     expect(report.conflicts).toHaveLength(1);
     expect(report.conflicts[0]?.splice).toBe("S1");
@@ -211,6 +237,7 @@ describe("two-ends rule at a splice", () => {
 
     const issues = validateDoc(doc, t).filter((i) => i.rule === "wire-ends");
     expect(issues).toHaveLength(1);
+    expect(issues[0]?.severity).toBe("warning");
     expect(issues[0]?.message).toContain("validate.wireOffSplice");
     expect(issues[0]?.message).toContain("FAN, RLY");
     expect(issues[0]?.target).toEqual({ type: "table", id: "t3" });
@@ -256,8 +283,9 @@ describe("two-ends rule at a splice", () => {
 });
 
 describe("colours left out of the two-ends rule", () => {
-  it("a colour on the list never triggers the error, however it is written", () => {
+  it("a colour on the list never triggers a warning, however it is written", () => {
     const doc = build({ C1: ["rosso"], C2: ["rosso"], C3: ["red"], C4: ["RT"] });
+    doc.wireEndsWarning = true;
     expect(checkWireEnds(doc).conflicts).toHaveLength(1);
     setColorExempt(doc, "rosso", true);
     expect(doc.exemptColors).toEqual(["rosso"]);

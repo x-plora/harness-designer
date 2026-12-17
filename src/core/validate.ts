@@ -369,16 +369,16 @@ const drawingHygiene: ValidationRule = {
 };
 
 /**
- * Two-ends rule: the same colour in three or more connectors is a physical
- * wiring mistake, unless all of them meet at one splice. Plain black is exempt,
- * because it is ground, and so is any colour the drawing leaves out.
+ * Optional check for a colour convention in which each circuit has its own
+ * colour. The report keeps the drawing's existing ground and splice exceptions.
  */
 const wireEnds: ValidationRule = {
   id: "wire-ends",
   run({ doc, t }) {
+    if (doc.wireEndsWarning !== true) return [];
     return checkWireEnds(doc).conflicts.map((conflict) => ({
       rule: "wire-ends",
-      severity: "error" as const,
+      severity: "warning" as const,
       message:
         conflict.splice && conflict.stray
           ? t("validate.wireOffSplice", {

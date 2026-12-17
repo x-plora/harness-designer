@@ -350,9 +350,9 @@ export const en = {
   "validate.colorMismatch": "Wire {from} ↔ {dest}: colours disagree ({a} / {b})",
   "validate.sectionMismatch": "Wire {from} ↔ {dest}: sections disagree ({a} / {b})",
   "validate.typeMismatch": "Wire {from} ↔ {dest}: wire types disagree ({a} / {b})",
-  "validate.wireTooManyEnds": "Colour {color} appears in {n} connectors ({list}): a wire has only two ends",
-  "validate.wireOffSplice":
-    "Colour {color}: goes to splice {splice} but also comes back in {list}, off that splice",
+  "validate.wireEndsWarning": "Warn about repeated wire colours",
+  "validate.wireTooManyEnds": "Colour {color} appears at {n} connectors ({list})",
+  "validate.wireOffSplice": "Colour {color} appears at splice {splice} and at {list} outside that splice",
   "validate.exempt.title": "Colours left out of the two-ends check",
   "validate.exempt.intro":
     "Black (ground) is always left out. Add here other colours that may go to more connectors, for example the red of +12 V. It applies to every wire of that colour.",

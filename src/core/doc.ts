@@ -74,6 +74,7 @@ export function normalizeDoc(input: unknown): HarnessDoc {
   if (raw.wireUnit === "mm2" || raw.wireUnit === "awg") doc.wireUnit = raw.wireUnit;
   const defaults = normalizeDefaults(raw.defaults);
   if (defaults) doc.defaults = defaults;
+  if (raw.wireEndsWarning === true) doc.wireEndsWarning = true;
   const exemptColors = normalizeExemptColors(raw.exemptColors);
   if (exemptColors) doc.exemptColors = exemptColors;
 

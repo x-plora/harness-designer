@@ -208,9 +208,8 @@ export class Renderer implements RendererApi {
     const gConnectors = el("g", {}, world);
     const gOverlay = el("g", { "pointer-events": "none" }, world);
 
-    // rows conflicting with the two-ends rule are computed once per draw and
-    // apply to every table involved
-    const wireErrors = checkWireEnds(doc).rowsByTable;
+    // Share the optional rule's highlights across all tables for this draw.
+    const wireWarnings = doc.wireEndsWarning === true ? checkWireEnds(doc).rowsByTable : undefined;
     for (const table of doc.tables) {
       const current = this.found?.current;
       drawTable(
@@ -218,7 +217,7 @@ export class Renderer implements RendererApi {
         doc.meta,
         this.t,
         gTables,
-        wireErrors.get(table.id),
+        wireWarnings?.get(table.id),
         exporting ? undefined : this.found?.tables.get(table.id),
         current?.startsWith(table.id + "|") ? current.slice(table.id.length + 1) : undefined,
         !exporting && isOrphanTable(doc, table),

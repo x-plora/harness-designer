@@ -85,8 +85,8 @@ export function drawTable(
   meta: DocMeta,
   t: Translate,
   parent: Element,
-  /** rows to highlight in red: same colour across more than two connectors */
-  errorRows?: ReadonlySet<number>,
+  /** rows flagged by the optional wire-ends convention */
+  warningRows?: ReadonlySet<number>,
   /** cells Find matched in this table, and which of them is the current one */
   found?: ReadonlySet<string>,
   currentKey?: string,
@@ -245,9 +245,9 @@ export function drawTable(
   table.rows.forEach((row, rowIndex) => {
     let x = 0;
     // same colour across more than two connectors: the row has to stand out
-    const inError = errorRows?.has(rowIndex) ?? false;
-    if (inError) {
-      el("rect", { x: 0, y, width: W, height: ROW_H, fill: palette().errorFill }, g);
+    const hasWarning = warningRows?.has(rowIndex) ?? false;
+    if (hasWarning) {
+      el("rect", { x: 0, y, width: W, height: ROW_H, fill: palette().warningFill }, g);
     }
     for (let c = 0; c < widths.length; c++) {
       cellHits.push({ x, y, w: widths[c] ?? MIN_COL, r: rowIndex, c });
@@ -275,8 +275,8 @@ export function drawTable(
             width: w0,
             height: h0,
             fill: "none",
-            stroke: inError ? palette().errorStroke : palette().swatchBorder,
-            "stroke-width": inError ? 1.6 : 0.8,
+            stroke: hasWarning ? palette().warningStroke : palette().swatchBorder,
+            "stroke-width": hasWarning ? 1.6 : 0.8,
           },
           g,
         );
