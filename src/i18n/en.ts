@@ -346,6 +346,8 @@ export const en = {
   "validate.unknownTarget": "{from} → {dest}: “{name}” does not exist in the drawing",
   "validate.missingCavity": "{from} → {dest}: cavity {cavity} is missing from table {owner}",
   "validate.crossMismatch": "Wrong cross-reference: {from} → {dest}, but {dest} → {back}",
+  "validate.wireMigrationAmbiguous":
+    "The original rows for {from} ↔ {to} could not be matched reliably. They are kept for review.",
   "validate.oneWay": "{from} → {dest}, but {dest} states no destination",
   "validate.colorMismatch": "Wire {from} ↔ {dest}: colours disagree ({a} / {b})",
   "validate.sectionMismatch": "Wire {from} ↔ {dest}: sections disagree ({a} / {b})",
@@ -592,6 +594,8 @@ export const en = {
     "The file changed on disk. Autosave is paused: Reload to take the changes, or Save to overwrite them.",
   "file.error.permission": "permission to write to the file was not given",
   "file.error.noFile": "no file is linked to this drawing",
+  "file.error.migratedSaveAs": "This file uses an older format. Choose Save as… to save a new copy.",
+  "file.error.folderUnavailable": "This browser cannot open a folder picker to save the copy.",
   "toast.saveFailed": "Could not save to the file: {error}",
   "toast.undoReload":
     "Undo brought back the drawing from before Reload. Autosave is paused so it does not replace the file: Reload to take the file again, or Save to overwrite it.",
@@ -732,9 +736,10 @@ export const en = {
     "{n} cavities have a termination from this table, in {owners}. They will be left with no termination before the table is deleted.",
   "toast.cavitiesAdded": "Cavity rows added to match the housing: {n}",
   "toast.cavitiesRemoved": "Empty cavity rows removed to match the housing: {n}",
-  "toast.cavitiesOver": "{name} has {rows} rows in use, and the housing has {n} cavities",
-  "validate.cavitiesOver": "{name} has {rows} cavity rows, but its housing {housing} has only {n} cavities",
-  "validate.cavitiesUnder": "{name} has {rows} cavity rows, but its housing {housing} has {n} cavities",
+  "toast.cavitiesOver": "{name} uses {rows} contact positions. The housing has {n} cavities",
+  "validate.cavitiesOver":
+    "{name} lists {rows} contact positions. Its housing {housing} has only {n} cavities",
+  "validate.cavitiesUnder": "{name} lists {rows} contact positions. Its housing {housing} has {n} cavities",
   "validate.pinsAndSockets": "{name} uses pins and sockets in the same housing",
   "menu.drawnAs": "Drawn as",
 } as const;

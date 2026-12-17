@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Wires and contacts now have stable IDs. Opening an older drawing preserves its geometry and layout. The Check panel reports ambiguous wire matches and keeps the original rows for review. In **Save as…**, choose a folder to create a copy under an unused name. Autosave then writes to that copy, and the original file is preserved.
 - The two-ends rule is now an optional colour-convention warning. It is off by default and can be enabled in the Check panel.
 
 ## [1.4.0]

@@ -8,6 +8,7 @@ Qui sono raccolte le modifiche principali del progetto. Il formato segue [Keep a
 
 ### Modificato
 
+- Fili e contatti ora hanno ID stabili. L’apertura di un disegno in formato precedente conserva la geometria e la disposizione. Il pannello Verifica segnala gli abbinamenti incerti e conserva le righe originali per il controllo. Con **Salva con nome…**, scegli una cartella per creare una copia con un nome libero. Da quel momento il salvataggio automatico scrive nella copia e il file originale resta intatto.
 - La regola dei due capi è ora un avviso facoltativo sui colori. È disattivata per impostazione predefinita e si può attivare nel pannello Verifica.
 
 ## [1.4.0]

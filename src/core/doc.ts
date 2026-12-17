@@ -5,6 +5,7 @@ import { normalizeDefaults } from "./defaults";
 import { normalizeExemptColors } from "./exempt";
 import { seedIds, uid } from "./ids";
 import { T_MAX, T_MIN, alongPolyline, clamp, dist, polylineLength, projectPolyline } from "./geometry";
+import { normalizeWiring } from "./wiring";
 
 /* ============================ Construction ============================ */
 
@@ -207,6 +208,7 @@ export function normalizeDoc(input: unknown): HarnessDoc {
 
   doc.version = DOC_VERSION;
   normalizeConnectors(doc);
+  normalizeWiring(doc, raw);
   syncCatalogs(doc);
   seedIds(doc.nodes.length + doc.segments.length + doc.inlines.length + doc.tables.length);
   return doc;

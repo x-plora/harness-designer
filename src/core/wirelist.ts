@@ -1,6 +1,7 @@
 import { cavityTables, cell, resolveDest, NOT_CONNECTED_RE } from "./doc";
 import { formatLengthMm } from "./length";
 import { columnUnit, sizeForCell, unitLabel, wireUnitOf } from "./wiresize";
+import { contactLabel } from "./wiring";
 import type { HarnessDoc, WireRow } from "./types";
 
 /** Values that mean "not connected" and produce no wire. */
@@ -13,7 +14,7 @@ const WIRE_PROPS = ["func", "color", "section"] as const;
 const blank = (value: string): boolean => !value || NOT_CONNECTED_RE.test(value);
 
 /**
- * Builds the wire list from the cavity tables, collapsing mirrored pairs:
+ * Lists each physical wire once. Table-only drawings use the legacy pairing:
  * `C13.1 → CL.1` and `CL.1 → C13.1` are the same wire.
  *
  * Sizes come from tables headed in different ways ("1.5" under "Section (mm²)",
@@ -29,6 +30,26 @@ const blank = (value: string): boolean => !value || NOT_CONNECTED_RE.test(value)
  */
 export function buildWireList(doc: HarnessDoc): WireRow[] {
   const rows: WireRow[] = [];
+  if (doc.contacts && doc.wires) {
+    const contacts = new Map(doc.contacts.map((contact) => [contact.id, contact]));
+    for (const wire of doc.wires) {
+      const from = contacts.get(wire.from);
+      const to = contacts.get(wire.to);
+      if (!from || !to) continue;
+      rows.push({
+        index: rows.length + 1,
+        id: wire.id,
+        label: wire.label,
+        from: contactLabel(from),
+        to: wire.toDisplay ?? contactLabel(to),
+        func: wire.func,
+        color: wire.color,
+        section: wire.section,
+      });
+    }
+    return rows;
+  }
+
   const seen = new Map<string, WireRow>();
   const unit = wireUnitOf(doc);
   // the heading `wireListHeadings` gives the list's Section column

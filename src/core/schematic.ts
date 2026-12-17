@@ -9,9 +9,8 @@
  *
  * This answers the other question, "what is connected to what". Every connector
  * becomes a box of its cavities, every wire in the list becomes a line from one
- * cavity to another, drawn in the colour it is really made of. Nothing here is
- * new information: it is the cavity tables read a second way, which is exactly
- * why it cannot drift out of step with them.
+ * cavity to another, drawn in the colour it is really made of. The schematic
+ * reads the same physical wires as the formboard and the wire list.
  *
  * The model is built from the document on every draw and holds no state. The
  * one thing that is remembered is where somebody has dragged a box, and that
@@ -23,7 +22,7 @@ import { cavityTables, cell, isOrphanTable, nodeForTable, DEST_RE } from "./doc"
 import { colorsOf } from "./colors";
 import { endpointConnector, routeWires } from "./routing";
 import type { RoutedWire } from "./routing";
-import type { HarnessDoc, Point, Rect, Selection } from "./types";
+import type { HarnessDoc, Point, Rect, Selection, WireContact } from "./types";
 
 /* ---------------- shape of a box ---------------- */
 
@@ -84,6 +83,8 @@ export interface SchemPort {
 }
 
 export interface SchemPin {
+  /** stable physical contact behind this row, when the document has one */
+  contactId?: string;
   /** cavity as the table writes it */
   cavity: string;
   /** what the wire does, or where it goes when nothing says what it does */
@@ -91,7 +92,7 @@ export interface SchemPin {
   /** colour cell, as written */
   color: string;
   section: string;
-  /** row of the cavity table this pin came from */
+  /** row of the cavity table this pin came from, or -1 without a table row */
   row: number;
 }
 
@@ -109,6 +110,8 @@ export interface SchemBox {
   nodeId?: string;
   /** its cavity table, when it has one */
   tableId?: string;
+  /** physical contact for a splice or terminal named without a cavity */
+  contactId?: string;
   pins: SchemPin[];
   x: number;
   y: number;
@@ -127,7 +130,7 @@ export interface SchemBox {
 }
 
 export interface SchemWire {
-  /** stable while the two endpoints are written the way they are */
+  /** physical wire ID, or the written endpoint pair in a legacy drawing */
   id: string;
   from: SchemPort;
   to: SchemPort;
@@ -220,6 +223,15 @@ const bodyCentre = (box: SchemBox): number => HEAD_H + (box.h - HEAD_H - BOX_PAD
  */
 function buildBoxes(doc: HarnessDoc): SchemBox[] {
   const boxes = new Map<string, SchemBox>();
+  const contacts = new Map<string, Map<string, WireContact>>();
+  for (const contact of doc.contacts ?? []) {
+    let pins = contacts.get(contact.owner);
+    if (!pins) {
+      pins = new Map<string, WireContact>();
+      contacts.set(contact.owner, pins);
+    }
+    pins.set(contact.cavity, contact);
+  }
   const blank = (id: string): SchemBox => ({
     id,
     title: id,
@@ -231,10 +243,20 @@ function buildBoxes(doc: HarnessDoc): SchemBox[] {
   });
 
   for (const { table, cols, owner } of cavityTables(doc)) {
+    const box = boxes.get(owner) ?? blank(owner);
+    // Two tables for one connector are an error. The first supplies the order
+    // and display text, including for a contact with several wires.
+    if (box.tableId) continue;
     const pins: SchemPin[] = [];
+    const shownContacts = new Set<string>();
     table.rows.forEach((row, index) => {
       const cavity = cell(row, cols.cavity);
       if (!cavity) return;
+      const contact = contacts.get(owner)?.get(cavity);
+      if (contact) {
+        if (shownContacts.has(contact.id)) return;
+        shownContacts.add(contact.id);
+      }
       const func = cell(row, cols.func);
       pins.push({
         cavity,
@@ -242,18 +264,14 @@ function buildBoxes(doc: HarnessDoc): SchemBox[] {
         color: cell(row, cols.color),
         section: cell(row, cols.section),
         row: index,
+        ...(contact ? { contactId: contact.id } : {}),
       });
     });
-    const box = boxes.get(owner) ?? blank(owner);
-    // two tables for one connector is a mistake the check reports; here the
-    // first one wins, so the box stays a box instead of doubling its cavities
-    if (!box.tableId) {
-      box.pins = pins;
-      box.tableId = table.id;
-      box.nodeId = nodeForTable(doc, table)?.id;
-      if (isOrphanTable(doc, table)) box.orphan = true;
-      box.title = table.title?.trim() || owner;
-    }
+    box.pins = pins;
+    box.tableId = table.id;
+    box.nodeId = nodeForTable(doc, table)?.id;
+    if (isOrphanTable(doc, table)) box.orphan = true;
+    box.title = table.title?.trim() || owner;
     boxes.set(owner, box);
   }
 
@@ -263,6 +281,25 @@ function buildBoxes(doc: HarnessDoc): SchemBox[] {
     const box = boxes.get(name) ?? blank(name);
     box.nodeId ??= node.id;
     boxes.set(name, box);
+  }
+
+  for (const [owner, pins] of contacts) {
+    const box = boxes.get(owner) ?? { ...blank(owner), unknown: true };
+    const shown = new Set(box.pins.map((pin) => pin.contactId));
+    for (const contact of pins.values()) {
+      if (!contact.cavity) box.contactId = contact.id;
+      else if (!shown.has(contact.id)) {
+        box.pins.push({
+          contactId: contact.id,
+          cavity: contact.cavity,
+          label: "",
+          color: "",
+          section: "",
+          row: -1,
+        });
+      }
+    }
+    boxes.set(owner, box);
   }
 
   for (const box of boxes.values()) {
@@ -826,11 +863,20 @@ function endpointPort(endpoint: string, boxes: Map<string, SchemBox>): SchemPort
 export function buildSchematic(doc: HarnessDoc): Schematic {
   const boxes = buildBoxes(doc);
   const byName = new Map(boxes.map((b) => [b.id, b]));
+  const byContact = new Map<string, SchemPort>();
+  for (const box of boxes) {
+    if (box.contactId) byContact.set(box.contactId, { box: box.id, pin: -1 });
+    box.pins.forEach((pin, index) => {
+      if (pin.contactId) byContact.set(pin.contactId, { box: box.id, pin: index });
+    });
+  }
+  const wireById = new Map((doc.wires ?? []).map((wire) => [wire.id, wire]));
   const routes = routeWires(doc);
 
   // a destination the drawing has no connector for still needs somewhere to
   // land, or the mistake would be invisible in the one view built to show it
   for (const { wire } of routes) {
+    if (wire.id && wireById.has(wire.id)) continue;
     for (const endpoint of [wire.from, wire.to]) {
       const name = endpointConnector(endpoint);
       if (!name || byName.has(name)) continue;
@@ -853,8 +899,9 @@ export function buildSchematic(doc: HarnessDoc): Schematic {
   // the arrangement is decided by what is wired to what, so it has to know.
   const pairs: ResolvedPair[] = [];
   for (const route of routes) {
-    const from = endpointPort(route.wire.from, byName);
-    const to = endpointPort(route.wire.to, byName);
+    const wire = route.wire.id ? wireById.get(route.wire.id) : undefined;
+    const from = wire ? byContact.get(wire.from) : endpointPort(route.wire.from, byName);
+    const to = wire ? byContact.get(wire.to) : endpointPort(route.wire.to, byName);
     if (!from || !to) continue;
     const a = byName.get(from.box);
     const b = byName.get(to.box);
@@ -907,7 +954,7 @@ export function buildSchematic(doc: HarnessDoc): Schematic {
 
   const drafts: Draft[] = pairs.map(({ route, from, to, a, b }) => ({
     wire: {
-      id: `${route.wire.from} ${route.wire.to}`,
+      id: route.wire.id ?? `${route.wire.from} ${route.wire.to}`,
       from,
       to,
       fromLabel: route.wire.from,

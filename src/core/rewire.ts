@@ -17,19 +17,16 @@ import {
 import type { CavityTable } from "./doc";
 import { uid } from "./ids";
 import { findPath, namedNodes, pathNodes } from "./routing";
-import type { HarnessDoc, HNode, WireUnit } from "./types";
+import type { HarnessDoc, HNode, PhysicalWire, WireUnit } from "./types";
+import { contactLabel } from "./wiring";
 import { columnUnit, sameSize, sizeAcross, sizeForCell, wireUnitOf } from "./wiresize";
 
 /**
  * Connecting and re-connecting wires.
  *
- * A wire is not stored: it is what the cavity tables at its two ends say about
- * each other, so making one, or moving one end of it, is editing those rows.
- * What lives here is the part of that which is bookkeeping, so that dragging an
- * end across the schematic does exactly what retyping it in the tables would
- * have done, including the far end filling itself in, through the same mutual
- * linking, and the colour, size and type going with the wire rather than
- * staying behind on the cavity it left.
+ * The schematic and the sheet edit the same cavity rows. A physical wire's
+ * source references identify its rows where several wires share a contact.
+ * Moving a wire updates the chosen rows and carries its details to the new end.
  *
  * Every refusal is decided before anything is written, so a move that cannot
  * happen leaves the drawing as it was.
@@ -87,6 +84,18 @@ function rowOf(tables: readonly CavityTable[], end: End): Found | null {
     const index = ct.table.rows.findIndex((r) => cell(r, ct.cols.cavity) === end.cavity);
     const row = ct.table.rows[index];
     if (row) return { ct, index, row };
+  }
+  return null;
+}
+
+/** A selected physical wire identifies its own row even when a cavity is shared. */
+function wireEndRow(tables: readonly CavityTable[], end: End, wire?: PhysicalWire): Found | null {
+  if (!wire) return rowOf(tables, end);
+  if (!end.cavity) return null;
+  for (const { tableId, row: index } of wire.sources ?? []) {
+    const ct = tables.find((c) => c.table.id === tableId && c.owner === end.connector);
+    const row = ct?.table.rows[index];
+    if (ct && row && cell(row, ct.cols.cavity) === end.cavity) return { ct, index, row };
   }
   return null;
 }
@@ -173,7 +182,8 @@ export type Prefer = "start" | "target";
 
 /** What is being done to a wire: one of its ends is moved, or a new wire starts at a cavity. */
 export type WireOp =
-  { kind: "move"; ends: readonly [string, string]; moving: 0 | 1 } | { kind: "new"; from: string };
+  | { kind: "move"; ends: readonly [string, string]; moving: 0 | 1; wireId?: string }
+  | { kind: "new"; from: string };
 
 export interface DetailDifference {
   /** the column's heading, as the start's table writes it */
@@ -214,9 +224,7 @@ interface Detail {
 }
 
 /** The colour and size the wire has: those of the end that stays, or of the one it leaves if that has none. */
-function wireDetails(tables: readonly CavityTable[], kept: End, old: End | null): Record<Prop, Detail> {
-  const fk = rowOf(tables, kept);
-  const fo = old ? rowOf(tables, old) : null;
+function wireDetails(fk: Found | null, fo: Found | null): Record<Prop, Detail> {
   const out = {} as Record<Prop, Detail>;
   for (const prop of PROPS) {
     const own = fk ? cell(fk.row, fk.ct.cols[prop]) : "";
@@ -242,11 +250,16 @@ export function detailsConflict(doc: HarnessDoc, op: WireOp, to: string): Detail
   const { kept, old } = endsOfOp(op);
   const target = parseEnd(to);
   if (!kept || !target?.cavity) return null;
+  const wireId = op.kind === "move" ? op.wireId : undefined;
+  const wire = doc.wires?.find((w) => w.id === wireId);
+  if (wireId !== undefined && doc.wires && !wire) return null;
   const tables = cavityTables(doc);
   const ft = rowOf(tables, target);
   if (!ft) return null;
-  const mine = wireDetails(tables, kept, old);
-  const fk = rowOf(tables, kept) ?? (old ? rowOf(tables, old) : null);
+  const keptRow = wireEndRow(tables, kept, wire);
+  const oldRow = old ? wireEndRow(tables, old, wire) : null;
+  const mine = wireDetails(keptRow, oldRow);
+  const fk = keptRow ?? oldRow;
   const unit = wireUnitOf(doc);
   const differences: DetailDifference[] = [];
   for (const prop of PROPS) {
@@ -295,18 +308,33 @@ function occupant(f: Found | null, other: End): string | null {
   return dest && dest !== endLabel(other) ? dest : null;
 }
 
+/** A new drop must not replace a wire hidden behind the first row of a shared cavity. */
+function occupiedDestination(tables: readonly CavityTable[], end: End): string | null {
+  if (!end.cavity) return null;
+  for (const ct of tables) {
+    if (ct.owner !== end.connector) continue;
+    for (const [index, row] of ct.table.rows.entries()) {
+      if (cell(row, ct.cols.cavity) !== end.cavity) continue;
+      const dest = destText({ ct, index, row });
+      if (dest) return dest;
+    }
+  }
+  return pointedAt(tables, end);
+}
+
 /**
  * A cavity that some other cavity already sends its wire to, though its own row
  * says nothing (a wire written on one side only). Returns that other cavity.
  */
-function pointedAt(tables: readonly CavityTable[], end: End, besides: End): string | null {
+function pointedAt(tables: readonly CavityTable[], end: End, besides?: End): string | null {
   if (!end.cavity) return null;
+  const excluded = besides && endLabel(besides);
   for (const ct of tables) {
     for (const row of ct.table.rows) {
       const dest = resolveDest(row, ct.cols);
       if (dest?.connector !== end.connector || dest.cavity !== end.cavity) continue;
       const from = `${ct.owner}.${cell(row, ct.cols.cavity)}`;
-      if (from !== endLabel(besides)) return from;
+      if (from !== excluded) return from;
     }
   }
   return null;
@@ -352,8 +380,11 @@ function settle(doc: HarnessDoc, start: End, target: End, prefer: Prefer): void 
   const tables = cavityTables(doc);
   const fs = rowOf(tables, start);
   const ft = rowOf(tables, target);
+  settleRows(fs, ft, prefer, wireUnitOf(doc));
+}
+
+function settleRows(fs: Found | null, ft: Found | null, prefer: Prefer, unit: WireUnit): void {
   if (!fs || !ft) return;
-  const unit = wireUnitOf(doc);
   if (prefer === "start") adopt(fs, ft, unit);
   else adopt(ft, fs, unit);
 }
@@ -365,13 +396,29 @@ function settle(doc: HarnessDoc, start: End, target: End, prefer: Prefer): void 
  * size, type, function, notes) stays, so that putting the wire back, or another one
  * in its place, does not start from an empty row.
  *
- * Returns how many rows were cleared, zero when the tables hold no such wire.
+ * Returns how many rows were cleared, or one for a physical wire without rows.
+ * Zero means no matching wire was found.
  */
-export function disconnectWire(doc: HarnessDoc, ends: readonly [string, string]): number {
+export function disconnectWire(doc: HarnessDoc, ends: readonly [string, string], wireId?: string): number {
+  const tables = cavityTables(doc);
+  if (wireId !== undefined && doc.wires) {
+    const wireIndex = doc.wires.findIndex((w) => w.id === wireId);
+    const wire = doc.wires[wireIndex];
+    if (!wire) return 0;
+    let cleared = 0;
+    for (const { tableId, row: index } of wire.sources ?? []) {
+      const ct = tables.find((c) => c.table.id === tableId);
+      const row = ct?.table.rows[index];
+      if (!ct || !row) continue;
+      clearEnd({ ct, index, row }, true);
+      cleared++;
+    }
+    doc.wires.splice(wireIndex, 1);
+    return cleared || 1;
+  }
   const a = parseEnd(ends[0]);
   const b = parseEnd(ends[1]);
   if (!a || !b) return 0;
-  const tables = cavityTables(doc);
   let cleared = 0;
   for (const [mine, other] of [
     [a, b],
@@ -445,6 +492,7 @@ export function moveWireEnd(
   moving: 0 | 1,
   to: string,
   prefer?: Prefer,
+  wireId?: string,
 ): RewireOutcome {
   const kept = parseEnd(ends[moving === 0 ? 1 : 0]);
   const old = parseEnd(ends[moving]);
@@ -453,30 +501,62 @@ export function moveWireEnd(
   if (endLabel(target) === endLabel(old)) return { ok: false, reason: "unchanged" };
   if (target.connector === kept.connector) return { ok: false, reason: "same-connector" };
 
+  const wire = doc.wires?.find((w) => w.id === wireId);
+  if (wireId !== undefined && doc.wires && !wire) return { ok: false, reason: "no-end" };
   const tables = cavityTables(doc);
-  const busy = occupant(rowOf(tables, target), kept) ?? pointedAt(tables, target, kept);
+  const targetRow = rowOf(tables, target);
+  const busy = wire
+    ? occupiedDestination(tables, target)
+    : (occupant(targetRow, kept) ?? pointedAt(tables, target, kept));
   if (busy) return { ok: false, reason: "occupied", other: busy };
 
-  const fk = rowOf(tables, kept);
+  if (wire && !wire.sources?.length) {
+    // A model-only wire has no table row to rewrite. Move its contact reference
+    // directly and preserve the physical wire's identity and properties.
+    const contact = doc.contacts?.find((c) => contactLabel(c) === endLabel(target));
+    if (!contact) return { ok: false, reason: "no-end" };
+    if (target.cavity) {
+      const other = doc.wires?.find(
+        (w) => w.id !== wire.id && (w.from === contact.id || w.to === contact.id),
+      );
+      if (other) {
+        const opposite = doc.contacts?.find(
+          (c) => c.id === (other.from === contact.id ? other.to : other.from),
+        );
+        return { ok: false, reason: "occupied", other: opposite ? contactLabel(opposite) : to };
+      }
+    }
+    if (moving === 0) wire.from = contact.id;
+    else {
+      wire.to = contact.id;
+      delete wire.toDisplay;
+    }
+    return { ok: true };
+  }
+
+  const fk = wireEndRow(tables, kept, wire);
   // with no row on the end that stays, the wire has to be kept on the new end
   if (!fk && !hasTable(tables, target)) return { ok: false, reason: "no-table" };
 
-  const fo = rowOf(tables, old);
-  const props = wireDetails(tables, kept, old);
+  const fo = wireEndRow(tables, old, wire);
+  if (wire && !fk && !fo) return { ok: false, reason: "no-end" };
+  const props = wireDetails(fk, fo);
   const unit = wireUnitOf(doc);
 
   if (fo) clearEnd(fo);
 
+  let far: Found | null;
   if (fk) {
     writeEnd(fk, target);
     for (const prop of PROPS) fill(fk, prop, props[prop], unit);
     autoLinkRow(doc, fk.ct.table.id, fk.index);
     // the far end fills in by linking, which leaves a dash where one was typed
-    const far = rowOf(cavityTables(doc), target);
+    far = rowOf(cavityTables(doc), target);
     if (far) for (const prop of PROPS) fill(far, prop, props[prop], unit);
   } else {
     const row = rowOrNew(tables, target);
     if (!row) return { ok: false, reason: "no-table" };
+    far = row;
     writeEnd(row, kept);
     // the end that stays is a splice, which has no row: its side of the question is
     // the wire's own details, those of the cavity being left, which the window showed
@@ -485,7 +565,15 @@ export function moveWireEnd(
       else fill(row, prop, props[prop], unit);
     }
   }
-  if (prefer) settle(doc, kept, target, prefer);
+  if (prefer) settleRows(fk, far, prefer, unit);
+  if (wire) {
+    // A one-way move can replace the only source row. Keep the new row with
+    // the selected ID before the store reconciles the document.
+    const sources: NonNullable<PhysicalWire["sources"]> = [];
+    if (fk) sources.push({ tableId: fk.ct.table.id, row: fk.index });
+    if (far && destText(far) === endLabel(kept)) sources.push({ tableId: far.ct.table.id, row: far.index });
+    wire.sources = sources;
+  }
   return { ok: true };
 }
 
@@ -510,20 +598,25 @@ export function connectViaSplice(
   if (old && endLabel(target) === endLabel(old)) return { ok: false, reason: "unchanged" };
   if (target.connector === kept.connector) return { ok: false, reason: "same-connector" };
 
+  const wireId = op.kind === "move" ? op.wireId : undefined;
+  const wire = doc.wires?.find((w) => w.id === wireId);
+  if (wireId !== undefined && doc.wires && !wire) return { ok: false, reason: "no-end" };
   const tables = cavityTables(doc);
-  const fk = rowOf(tables, kept);
+  const fk = wireEndRow(tables, kept, wire);
   const ft = rowOf(tables, target);
   if (!fk || !ft) return { ok: false, reason: "no-table" };
   // the cavity that stays has its wire only when that wire is the one being moved
-  const taken =
-    destText(ft) || (op.kind === "new" ? destText(fk) : "") || (pointedAt(tables, target, kept) ?? "");
+  const taken = wire
+    ? occupiedDestination(tables, target)
+    : destText(ft) || (op.kind === "new" ? destText(fk) : "") || pointedAt(tables, target, kept);
   if (taken) return { ok: false, reason: "occupied", other: taken };
 
-  const fo = old ? rowOf(tables, old) : null;
+  const fo = old ? wireEndRow(tables, old, wire) : null;
   const { name: splice, split } = addSpliceBetween(doc, kept.connector, target.connector);
   if (fo) clearEnd(fo);
   writeEnd(fk, { connector: splice });
   writeEnd(ft, { connector: splice });
+  if (wire) wire.sources = [{ tableId: fk.ct.table.id, row: fk.index }];
   // the wire to the cavity dropped on is new, and so is the other one unless it
   // is a wire being moved, which keeps the cells it has as any moved wire does
   applyBirthDefaults(doc, ft.ct.table.id, ft.index);

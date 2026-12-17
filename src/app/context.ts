@@ -218,6 +218,8 @@ export interface FileApi {
   readonly name: string | null;
   /** edits reach the file as they are made */
   readonly autosaving: boolean;
+  /** a migrated source stays read-only until saved as a new copy */
+  readonly requiresNewCopy?: boolean;
   /** something else changed the file since this window last read it */
   readonly stale: boolean;
   /** called whenever any of the above changes; returns the unsubscribe */

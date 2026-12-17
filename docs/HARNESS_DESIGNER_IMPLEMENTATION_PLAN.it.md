@@ -19,7 +19,7 @@ Il file di riferimento è `wire-harness.json`, in un repository separato. Coinci
 - [x] Correggere la verifica dei riferimenti di ritorno.
 - [x] Correggere la modifica del colore sui contatti condivisi.
 - [x] Rendere facoltativa la regola dei due capi.
-- [ ] Aggiungere contatti e fili con ID stabili e migrare i documenti precedenti.
+- [x] Aggiungere contatti e fili con ID stabili e migrare i documenti precedenti.
 - [ ] Aggiungere l’editor dei fili e l’importazione di CSV e TSV.
 - [ ] Aggiungere percorsi manuali e lunghezze di lavorazione.
 
@@ -37,7 +37,7 @@ I moduli principali sono `src/core/validate.ts`, `wireends.ts`, `wirecolor.ts`, 
 2. Derivare dal modello le tabelle dei contatti, lo schema, i percorsi e la distinta. Rappresentare esplicitamente la continuità attraverso connettori accoppiati e giunzioni elettriche. Le pieghe e i punti di diramazione descrivono il percorso fisico.
 3. Scrivere i test di migrazione prima di introdurre la nuova versione JSON. Unire le registrazioni speculari solo quando la corrispondenza è univoca. Segnalare le coppie ambigue e conservare i dati originali per la verifica.
 4. Conservare metadati, coordinate, geometria dei rami, posizioni e nomi delle tabelle, disposizione manuale dello schema, note, dati di catalogo, colonne personalizzate e testo originale dei percorsi.
-5. Migrare in memoria. Proteggere il file sorgente collegato dalle scritture finché l’utente sceglie esplicitamente «Salva con nome». Verificare apertura, ricaricamento, annullamento dopo il ricaricamento e riapertura della copia salvata. [Sessione file](../src/io/filesession.ts) · [Changelog](../CHANGELOG.md)
+5. Migrare in memoria e proteggere il file sorgente collegato dalle scritture. Con «Salva con nome», chiedere all’utente di scegliere una cartella, creare un file con un nome libero e collegare il salvataggio automatico alla nuova copia. Verificare apertura, ricaricamento, annullamento dopo il ricaricamento e riapertura della copia salvata. [Sessione file](../src/io/filesession.ts) · [Changelog](../CHANGELOG.md)
 
 I moduli principali sono `src/core/types.ts`, `doc.ts`, `store.ts`, `catalog.ts`, `schematic.ts`, `routing.ts`, `wirelist.ts`, `src/io/filesession.ts` e i test di compatibilità.
 

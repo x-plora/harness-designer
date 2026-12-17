@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ToastApi } from "@/app/context";
 import { Store } from "@/core/store";
+import { DOC_VERSION } from "@/core/types";
 import type { Translate } from "@/i18n";
 import type { FileHandleLike } from "@/io/diskfile";
 import { createFileSession } from "@/io/filesession";
@@ -55,7 +56,9 @@ function memoryFile(initial: string, name = "harness.json") {
   return { state, handle, outside, title };
 }
 
-const drawing = (title: string): string => JSON.stringify({ meta: { title } });
+const drawing = (title: string): string => JSON.stringify({ version: DOC_VERSION, meta: { title } });
+const legacyDrawing = (title: string): string =>
+  JSON.stringify({ version: DOC_VERSION - 1, meta: { title } });
 
 const t = ((key: string) => key) as Translate;
 
@@ -65,6 +68,18 @@ function setup(options: { permission?: PermissionState } = {}) {
   if (options.permission) file.state.permission = options.permission;
   const second = memoryFile(drawing("other file"), "second.json");
   const pickers = { open: file.handle, save: second.handle };
+  const folder = new Map<string, ReturnType<typeof memoryFile>>();
+  const getFileHandle = vi.fn((name: string, opts?: { create: boolean }) => {
+    const existing = folder.get(name);
+    if (existing) return Promise.resolve(existing.handle);
+    if (!opts?.create) return Promise.reject(new DOMException("not found", "NotFoundError"));
+    const created = memoryFile("", name);
+    folder.set(name, created);
+    return Promise.resolve(created.handle);
+  });
+  const showDirectoryPicker = vi.fn(() => Promise.resolve({ getFileHandle }));
+  const showSaveFilePicker = vi.fn(() => Promise.resolve(pickers.save));
+  const documentHandlers = new Map<string, () => void>();
 
   vi.stubGlobal("window", {
     setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
@@ -74,9 +89,14 @@ function setup(options: { permission?: PermissionState } = {}) {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
     showOpenFilePicker: () => Promise.resolve([pickers.open]),
-    showSaveFilePicker: () => Promise.resolve(pickers.save),
+    showSaveFilePicker,
+    showDirectoryPicker,
   });
-  vi.stubGlobal("document", { addEventListener: () => undefined, visibilityState: "visible" });
+  const page = {
+    addEventListener: (name: string, cb: () => void) => documentHandlers.set(name, cb),
+    visibilityState: "visible",
+  };
+  vi.stubGlobal("document", page);
 
   const toast = { show: vi.fn(), error: vi.fn() } satisfies ToastApi;
   const dialogs = {
@@ -98,6 +118,11 @@ function setup(options: { permission?: PermissionState } = {}) {
   return {
     file,
     second,
+    pickers,
+    folder,
+    getFileHandle,
+    showDirectoryPicker,
+    showSaveFilePicker,
     store,
     session,
     toast,
@@ -106,6 +131,10 @@ function setup(options: { permission?: PermissionState } = {}) {
     shown: (key: string): number => toast.show.mock.calls.filter((c) => c[0] === key).length,
     edit: (title: string): void => void store.edit((d) => void (d.meta.title = title)),
     screen: (): string => store.doc.meta.title ?? "",
+    hide: () => {
+      page.visibilityState = "hidden";
+      documentHandlers.get("visibilitychange")?.();
+    },
     /** time passes: long enough for an autosave, and for the watcher to look */
     pass: async (ms = 1000): Promise<void> => {
       await vi.advanceTimersByTimeAsync(ms);
@@ -131,6 +160,7 @@ async function reloaded(s: Setup): Promise<void> {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -460,5 +490,257 @@ describe("Save", () => {
     await s.session.save();
     expect(s.dialogs.confirm).toHaveBeenCalledTimes(1);
     expect(s.file.title()).toBe("mine again");
+  });
+});
+
+describe("saving a migrated drawing", () => {
+  async function openedLegacy(text = legacyDrawing("mine")): Promise<Setup> {
+    const s = setup();
+    s.file.outside(text);
+    await s.session.open();
+    return s;
+  }
+
+  it.each([legacyDrawing("mine"), JSON.stringify({ meta: { title: "mine" } })])(
+    "keeps the original bytes with edits, background autosave and direct Save (%s)",
+    async (source) => {
+      const s = await openedLegacy(source);
+      expect(s.screen()).toBe("mine");
+      expect(s.session.attached).toBe(true);
+      expect(s.session.autosaving).toBe(false);
+      s.edit("edited");
+      s.hide();
+      await s.pass(2500);
+      await s.session.save();
+      expect(s.file.state.text).toBe(source);
+      expect(s.file.state.writes).toBe(0);
+      expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+      expect(s.showDirectoryPicker).not.toHaveBeenCalled();
+      expect(s.toast.error).toHaveBeenCalledWith("file.error.migratedSaveAs");
+    },
+  );
+
+  it("uses a unique name in the selected folder and sends later autosaves only there", async () => {
+    const s = await openedLegacy();
+    const uuid = "00000000-0000-4000-8000-000000000001";
+    vi.spyOn(crypto, "randomUUID").mockReturnValue(uuid);
+    const occupied = `mine-${uuid}.json`;
+    const unique = `mine-${uuid}-2.json`;
+    const existing = memoryFile(drawing("other"), occupied);
+    s.folder.set(occupied, existing);
+    await s.session.saveAs();
+    expect(s.showDirectoryPicker).toHaveBeenCalledWith({ mode: "readwrite" });
+    expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(s.session.name).toBe(unique);
+    expect(s.session.autosaving).toBe(true);
+    expect(s.folder.get(unique)?.title()).toBe("mine");
+    expect(JSON.parse(s.folder.get(unique)!.state.text)).toMatchObject({ version: DOC_VERSION });
+    expect(existing.state.writes).toBe(0);
+    s.edit("after");
+    await s.pass();
+    expect(s.folder.get(unique)?.title()).toBe("after");
+    expect(s.file.state.text).toBe(legacyDrawing("mine"));
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("checks whether a newly obtained entry aliases the protected source", async () => {
+    const s = await openedLegacy();
+    const alias = {
+      ...s.file.handle,
+      isSameEntry: (other: FileHandleLike) => Promise.resolve(other === s.file.handle),
+    };
+    s.getFileHandle.mockRejectedValueOnce(new DOMException("not found", "NotFoundError"));
+    s.getFileHandle.mockResolvedValueOnce(alias);
+    await s.session.saveAs();
+    expect(s.session.name).toMatch(/^mine-[a-f\d-]{36}-2\.json$/i);
+    expect(s.file.state.text).toBe(legacyDrawing("mine"));
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("autosaves edits made while the new copy is being written once the copy is linked", async () => {
+    const s = await openedLegacy();
+    const copy = memoryFile("", "mine.json");
+    const createWritable = copy.handle.createWritable;
+    let finishWrite!: () => void;
+    copy.handle.createWritable = vi.fn(async () => {
+      await new Promise<void>((resolve) => (finishWrite = resolve));
+      return createWritable();
+    });
+    s.getFileHandle.mockRejectedValueOnce(new DOMException("not found", "NotFoundError"));
+    s.getFileHandle.mockResolvedValueOnce(copy.handle);
+    const saving = s.session.saveAs();
+    await s.pass(0);
+    expect(copy.handle.createWritable).toHaveBeenCalledTimes(1);
+    s.edit("while saving");
+    copy.handle.createWritable = createWritable;
+    finishWrite();
+    await saving;
+    expect(copy.title()).toBe("mine");
+    await s.pass();
+    expect(copy.title()).toBe("while saving");
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("reports unavailable folder selection without falling back to the truncating picker", async () => {
+    const s = await openedLegacy();
+    Object.assign(window, { showDirectoryPicker: undefined });
+    await s.session.saveAs();
+    expect(s.toast.error).toHaveBeenCalledWith("toast.saveFailed");
+    expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("keeps the source protected if the folder picker is dismissed or writing the copy fails", async () => {
+    const s = await openedLegacy();
+    s.showDirectoryPicker.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));
+    await s.session.saveAs();
+    expect(s.toast.error).not.toHaveBeenCalled();
+    expect(s.session.name).toBe("harness.json");
+    expect(s.session.autosaving).toBe(false);
+    const failed = memoryFile("", "mine.json");
+    failed.state.failWrites = true;
+    s.getFileHandle.mockRejectedValueOnce(new DOMException("not found", "NotFoundError"));
+    s.getFileHandle.mockResolvedValueOnce(failed.handle);
+    await s.session.saveAs();
+    expect(s.toast.error.mock.calls[0]?.[0]).toBe("toast.saveFailed");
+    expect(s.session.name).toBe("harness.json");
+    expect(s.session.autosaving).toBe(false);
+    expect(s.file.state.text).toBe(legacyDrawing("mine"));
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("protects the source through Reload and undo even after another app upgrades its contents", async () => {
+    const s = await openedLegacy();
+    s.file.outside(drawing("from outside"));
+    await s.session.reload();
+    expect(s.screen()).toBe("from outside");
+    s.store.undo();
+    expect(s.screen()).toBe("mine");
+    s.edit("after");
+    await s.pass(3000);
+    await s.session.save();
+    expect(s.file.state.text).toBe(drawing("from outside"));
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("does not retarget a pending confirmed Save to a newly opened legacy file", async () => {
+    const s = await opened();
+    s.file.outside(drawing("changed"));
+    await s.pass(2100);
+    let confirm!: (confirmed: boolean) => void;
+    s.dialogs.confirm.mockImplementationOnce(() => new Promise((resolve) => (confirm = resolve)));
+    const saving = s.session.save();
+    await s.pass(0);
+    expect(s.dialogs.confirm).toHaveBeenCalledTimes(1);
+    s.second.outside(legacyDrawing("other file"));
+    s.pickers.open = s.second.handle;
+    await s.session.open();
+    confirm(true);
+    await saving;
+    await s.pass();
+    expect(s.session.name).toBe("second.json");
+    expect(s.second.state.text).toBe(legacyDrawing("other file"));
+    expect(s.second.state.writes).toBe(0);
+  });
+
+  it("reloads a legacy replacement before a pending save can overwrite it", async () => {
+    const s = await opened();
+    s.file.outside(drawing("changed"));
+    await s.pass(2100);
+    let confirm!: (confirmed: boolean) => void;
+    s.dialogs.confirm.mockImplementationOnce(() => new Promise((resolve) => (confirm = resolve)));
+    const saving = s.session.save();
+    await s.pass(0);
+    expect(s.dialogs.confirm).toHaveBeenCalledTimes(1);
+    s.file.outside(legacyDrawing("from outside"));
+    await s.session.reload();
+    confirm(true);
+    await saving;
+    expect(s.file.state.text).toBe(legacyDrawing("from outside"));
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("keeps a failed Open from routing the next Save to the unread legacy file", async () => {
+    const s = await opened();
+    const source = legacyDrawing("legacy source");
+    s.second.outside(source);
+    const read = s.second.handle.getFile;
+    s.second.handle.getFile = vi.fn().mockRejectedValueOnce(new Error("locked")).mockImplementation(read);
+    s.pickers.open = s.second.handle;
+    await s.session.open();
+    expect(s.dialogs.alert).toHaveBeenCalledTimes(1);
+    expect(s.screen()).toBe("mine");
+    expect(s.session.name).toBe("harness.json");
+    s.edit("current drawing");
+    await s.session.save();
+    expect(s.file.title()).toBe("current drawing");
+    expect(s.second.state.text).toBe(source);
+    expect(s.second.state.writes).toBe(0);
+  });
+
+  it.each([false, true])("ignores an old Reload after New, including read failures: %s", async (fails) => {
+    const s = await openedLegacy();
+    let finish!: () => void;
+    const read = vi.fn(
+      () =>
+        new Promise<File>((resolve, reject) => {
+          finish = () => {
+            if (fails) reject(new Error("locked"));
+            else resolve(new File([legacyDrawing("from disk")], "harness.json"));
+          };
+        }),
+    );
+    s.file.handle.getFile = read;
+    const reloading = s.session.reload();
+    await s.pass(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    s.session.detach();
+    s.store.load({ version: DOC_VERSION, meta: { title: "new drawing" } });
+    finish();
+    await reloading;
+    expect(s.screen()).toBe("new drawing");
+    expect(s.session.attached).toBe(false);
+    expect(s.shown("toast.reloaded")).toBe(0);
+    expect(s.dialogs.alert).not.toHaveBeenCalled();
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("keeps simultaneous copies from separate sessions distinct in the same folder", async () => {
+    const s = await openedLegacy();
+    const otherStore = new Store();
+    const other = createFileSession({
+      store: otherStore,
+      toast: s.toast,
+      dialogs: s.dialogs,
+      t,
+      openWithoutLink: vi.fn(),
+    });
+    s.second.outside(legacyDrawing("mine"));
+    s.pickers.open = s.second.handle;
+    await other.open();
+    s.store.edit((doc) => void (doc.meta.description = "first copy"));
+    otherStore.edit((doc) => void (doc.meta.description = "second copy"));
+    const getFileHandle = s.getFileHandle.getMockImplementation()!;
+    let checks = 0;
+    let checkedBoth!: () => void;
+    const both = new Promise<void>((resolve) => (checkedBoth = resolve));
+    s.getFileHandle.mockImplementation(async (name, opts) => {
+      if (!opts?.create) {
+        if (++checks === 2) checkedBoth();
+        await both;
+      }
+      return getFileHandle(name, opts);
+    });
+
+    await Promise.all([s.session.saveAs(), other.saveAs()]);
+    expect(s.session.name).not.toBe(other.name);
+    expect(s.folder.size).toBe(2);
+    expect(JSON.parse(s.folder.get(s.session.name!)!.state.text)).toMatchObject({
+      meta: { description: "first copy" },
+    });
+    expect(JSON.parse(s.folder.get(other.name!)!.state.text)).toMatchObject({
+      meta: { description: "second copy" },
+    });
+    expect(s.file.state.writes + s.second.state.writes).toBe(0);
   });
 });

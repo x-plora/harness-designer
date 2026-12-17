@@ -13,7 +13,9 @@ import {
   parseEnd,
 } from "@/core/rewire";
 import { routeWires } from "@/core/routing";
+import { Store } from "@/core/store";
 import type { HarnessDoc } from "@/core/types";
+import { syncWiringFromTables } from "@/core/wiring";
 
 const HEAD = ["Cavity", "To", "Function", "Colour", "Section", "Wire type"];
 const SPLIT = ["Cavity", "Dest", "PIN", "Function", "Colour", "Section", "Wire type"];
@@ -79,6 +81,14 @@ const harness = (): HarnessDoc =>
 
 const rowOf = (doc: HarnessDoc, table: string, cavity: string): string[] =>
   doc.tables.find((t) => t.id === table)?.rows.find((r) => r[0] === cavity) ?? [];
+
+const parallel = (): HarnessDoc => {
+  const doc = harness();
+  doc.tables[0]!.rows.push(["1", "B.1", "Sense", "Blue", "0.75", "TXL"]);
+  doc.tables[1]!.rows.push(["1", "A.1", "Sense", "Blue", "0.75", "TXL"]);
+  syncWiringFromTables(doc);
+  return doc;
+};
 
 describe("parseEnd", () => {
   it("reads a cavity and a bare name", () => {
@@ -173,6 +183,110 @@ describe("connectEnds", () => {
 });
 
 describe("moveWireEnd", () => {
+  const loadModelOnlyWire = (): Store => {
+    const doc = harness();
+    syncWiringFromTables(doc);
+    delete doc.wires![0]!.sources;
+    rowOf(doc, "ta", "1")[1] = "";
+    rowOf(doc, "tb", "1")[1] = "";
+    const store = new Store();
+    store.load(doc);
+    return store;
+  };
+
+  it("moves a model-only wire to an existing free contact and keeps its ID through undo and redo", () => {
+    const store = loadModelOnlyWire();
+    const wire = structuredClone(store.doc.wires![0]!);
+    const contact = store.doc.contacts!.find((c) => c.owner === "C" && c.cavity === "1")!;
+    const before = structuredClone(store.doc.tables);
+
+    expect(
+      store.edit((doc) => {
+        expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, wire.id)).toEqual({ ok: true });
+      }),
+    ).toBe(true);
+    expect(store.doc.wires).toEqual([{ ...wire, to: contact.id }]);
+    expect(store.doc.tables).toEqual(before);
+    expect(store.undo()).toBe(true);
+    expect(store.doc.wires).toEqual([wire]);
+    expect(store.redo()).toBe(true);
+    expect(store.doc.wires).toEqual([{ ...wire, to: contact.id }]);
+  });
+
+  it("keeps a model-only wire unchanged when the target is unknown or occupied", () => {
+    const { doc } = loadModelOnlyWire();
+    const wire = doc.wires![0]!;
+    const contact = doc.contacts!.find((c) => c.owner === "C" && c.cavity === "1")!;
+    doc.wires!.push({ ...wire, id: "another-wire", to: contact.id });
+    const before = structuredClone(doc);
+
+    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, wire.id)).toEqual({
+      ok: false,
+      reason: "occupied",
+      other: "A.1",
+    });
+    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.99", undefined, wire.id)).toEqual({
+      ok: false,
+      reason: "no-end",
+    });
+    expect(doc).toEqual(before);
+  });
+
+  it("moves only the selected parallel wire and carries its own details", () => {
+    const doc = parallel();
+    const blue = doc.wires!.find((w) => w.color === "Blue")!;
+    const red = doc.wires!.find((w) => w.color === "Red")!;
+    const before = structuredClone(doc);
+    const op = { kind: "move", ends: ["A.1", "B.1"], moving: 1, wireId: blue.id } as const;
+    rowOf(doc, "tc", "1")[3] = "Green";
+    expect(detailsConflict(doc, op, "C.1")?.differences[0]).toMatchObject({
+      start: "Blue",
+      target: "Green",
+    });
+
+    expect(moveWireEnd(doc, op.ends, op.moving, "C.1", "start", blue.id)).toEqual({ ok: true });
+    expect(rowOf(doc, "ta", "1").slice(1, 4)).toEqual(["B.1", "Power", "Red"]);
+    expect(rowOf(doc, "tb", "1").slice(1, 4)).toEqual(["A.1", "Power", "Red"]);
+    expect(doc.tables[0]!.rows.at(-1)?.slice(1, 4)).toEqual(["C.1", "Sense", "Blue"]);
+    expect(doc.tables[1]!.rows.at(-1)?.[1]).toBe("");
+    expect(rowOf(doc, "tc", "1").slice(1, 4)).toEqual(["A.1", "Sense", "Blue"]);
+    syncWiringFromTables(doc, before);
+    expect(doc.wires!.map((w) => w.id)).toEqual(expect.arrayContaining([red.id, blue.id]));
+  });
+
+  it("does not move into a shared target with an occupied row after a blank one", () => {
+    const doc = parallel();
+    doc.tables[2]!.rows.push(["1", "S1", "Earth", "Black", "1.5", "GXL"]);
+    syncWiringFromTables(doc, structuredClone(doc));
+    const blue = doc.wires!.find((w) => w.color === "Blue")!;
+    const before = structuredClone(doc);
+    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, blue.id)).toEqual({
+      ok: false,
+      reason: "occupied",
+      other: "S1",
+    });
+    expect(doc).toEqual(before);
+  });
+
+  it("keeps the ID when a one-way wire changes its only source row", () => {
+    const doc = harness();
+    rowOf(doc, "ta", "1")[1] = "S1";
+    rowOf(doc, "tb", "1")[3] = "Blue";
+    syncWiringFromTables(doc);
+    const blue = doc.wires!.find((w) => w.color === "Blue")!;
+    const before = structuredClone(doc);
+
+    expect(moveWireEnd(doc, ["B.1", "A.1"], 0, "C.1", undefined, blue.id)).toEqual({ ok: true });
+    expect(rowOf(doc, "ta", "1").slice(1, 4)).toEqual(["S1", "Power", "Red"]);
+    expect(rowOf(doc, "tb", "1")[1]).toBe("");
+    expect(rowOf(doc, "tc", "1").slice(1, 4)).toEqual(["A.1", "", "Blue"]);
+    syncWiringFromTables(doc, before);
+    expect(doc.wires!.find((w) => w.id === blue.id)).toMatchObject({
+      color: "Blue",
+      sources: [{ tableId: "tc", row: 0 }],
+    });
+  });
+
   it("moves the far end to another cavity", () => {
     const doc = harness();
     expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "B.2")).toEqual({ ok: true });
@@ -326,6 +440,17 @@ describe("targetAt", () => {
 });
 
 describe("disconnectWire", () => {
+  it("disconnects only the rows identified by the selected parallel wire", () => {
+    const doc = parallel();
+    const blue = doc.wires!.find((w) => w.color === "Blue")!;
+    expect(disconnectWire(doc, ["A.1", "B.1"], blue.id)).toBe(2);
+    expect(rowOf(doc, "ta", "1")[1]).toBe("B.1");
+    expect(rowOf(doc, "tb", "1")[1]).toBe("A.1");
+    expect(doc.tables[0]!.rows.at(-1)?.slice(1, 4)).toEqual(["", "Sense", "Blue"]);
+    expect(doc.tables[1]!.rows.at(-1)?.slice(1, 4)).toEqual(["", "Sense", "Blue"]);
+    expect(doc.wires!.some((w) => w.id === blue.id)).toBe(false);
+  });
+
   it("lets go of the wire at both ends and keeps what each cavity says about it", () => {
     const doc = harness();
     expect(disconnectWire(doc, ["A.1", "B.1"])).toBe(2);
@@ -490,6 +615,18 @@ describe("a wire joining cavities that disagree about it", () => {
     const routed = routeWires(doc).filter((w) => `${w.wire.from} ${w.wire.to}`.includes("S2"));
     expect(routed.length).toBeGreaterThan(0);
     expect(routed.every((w) => !w.unreachable)).toBe(true);
+  });
+
+  it("splices only the selected parallel wire", () => {
+    const doc = parallel();
+    const blue = doc.wires!.find((w) => w.color === "Blue")!;
+    const op = { kind: "move", ends: ["A.1", "B.1"], moving: 1, wireId: blue.id } as const;
+    expect(connectViaSplice(doc, op, "C.1")).toEqual({ ok: true, splice: "S2" });
+    expect(rowOf(doc, "ta", "1").slice(1, 4)).toEqual(["B.1", "Power", "Red"]);
+    expect(rowOf(doc, "tb", "1").slice(1, 4)).toEqual(["A.1", "Power", "Red"]);
+    expect(doc.tables[0]!.rows.at(-1)?.slice(1, 4)).toEqual(["S2", "Sense", "Blue"]);
+    expect(doc.tables[1]!.rows.at(-1)?.[1]).toBe("");
+    expect(rowOf(doc, "tc", "1")[1]).toBe("S2");
   });
 
   it("puts a junction in the first branch when there is none on the way", () => {

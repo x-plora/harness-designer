@@ -19,7 +19,7 @@ The reference file is `wire-harness.json` from the separate repository. It match
 - [x] Correct back-reference validation.
 - [x] Correct colour editing on shared contacts.
 - [x] Make the wire-ends rule optional.
-- [ ] Add stable contacts and wires, and migrate legacy documents.
+- [x] Add stable contacts and wires, and migrate legacy documents.
 - [ ] Add the wire editor and CSV/TSV import.
 - [ ] Add manual routing and production lengths.
 
@@ -37,7 +37,7 @@ Main modules include `src/core/validate.ts`, `wireends.ts`, `wirecolor.ts`, `src
 2. Derive contact tables, the schematic, routes, and the wire list from that model. Represent connectivity through mated connectors and splices explicitly. Bends and branch points describe physical routing.
 3. Write migration tests before introducing the new JSON version. Merge mirrored records only when the match is unambiguous. Report ambiguous pairs and preserve their source data for review.
 4. Preserve metadata, coordinates, branch geometry, table positions and names, manually placed schematic elements, notes, catalogue properties, custom columns, and original route text.
-5. Migrate in memory. Protect the linked source file from writes until the user explicitly chooses Save As. Test Open, Reload, undo after Reload, and reopening the saved copy. [File session](../src/io/filesession.ts) · [Changelog](../CHANGELOG.md)
+5. Migrate in memory and protect the linked source file from writes. For Save As, ask the user to select a folder, create a file with an unused name, and link autosave to the new copy. Test Open, Reload, undo after Reload, and reopening the saved copy. [File session](../src/io/filesession.ts) · [Changelog](../CHANGELOG.md)
 
 Main modules include `src/core/types.ts`, `doc.ts`, `store.ts`, `catalog.ts`, `schematic.ts`, `routing.ts`, `wirelist.ts`, `src/io/filesession.ts`, and compatibility tests.
 

@@ -350,6 +350,8 @@ export const it = {
   "validate.unknownTarget": "{from} → {dest}: «{name}» non esiste nello schema",
   "validate.missingCavity": "{from} → {dest}: cavità {cavity} assente nella tabella {owner}",
   "validate.crossMismatch": "Incrocio errato: {from} → {dest}, ma {dest} → {back}",
+  "validate.wireMigrationAmbiguous":
+    "Non è stato possibile abbinare con certezza le righe originali di {from} ↔ {to}. Le righe sono state conservate per la verifica.",
   "validate.oneWay": "{from} → {dest}, ma {dest} non indica alcuna destinazione",
   "validate.colorMismatch": "Filo {from} ↔ {dest}: colore discorde ({a} / {b})",
   "validate.sectionMismatch": "Filo {from} ↔ {dest}: sezione discorde ({a} / {b})",
@@ -601,6 +603,10 @@ export const it = {
     "Il file è cambiato sul disco. Il salvataggio automatico è in pausa: Ricarica per caricare le modifiche, oppure Salva per sovrascriverle.",
   "file.error.permission": "il permesso di scrivere sul file non è stato dato",
   "file.error.noFile": "nessun file è collegato a questo disegno",
+  "file.error.migratedSaveAs":
+    "Questo file usa un formato precedente. Scegli «Salva con nome…» per salvare una nuova copia.",
+  "file.error.folderUnavailable":
+    "Questo browser non permette di scegliere una cartella in cui salvare la copia.",
   "toast.saveFailed": "Impossibile salvare sul file: {error}",
   "toast.undoReload":
     "Annulla ha riportato il disegno di prima di Ricarica. Il salvataggio automatico è in pausa per non sostituire il file: Ricarica per riprendere il file, oppure Salva per sovrascriverlo.",
@@ -741,11 +747,11 @@ export const it = {
     "{n} cavità hanno un terminale di questa tabella, in {owners}. Resteranno senza terminale prima che la tabella sia eliminata.",
   "toast.cavitiesAdded": "Righe di cavità aggiunte per adeguarsi all'alloggiamento: {n}",
   "toast.cavitiesRemoved": "Righe di cavità vuote tolte per adeguarsi all'alloggiamento: {n}",
-  "toast.cavitiesOver": "{name} ha {rows} righe in uso e l'alloggiamento ha {n} cavità",
+  "toast.cavitiesOver": "{name} usa {rows} posizioni di contatto. L'alloggiamento ha {n} cavità",
   "validate.cavitiesOver":
-    "{name} ha {rows} righe di cavità, ma il suo alloggiamento {housing} ha solo {n} cavità",
+    "{name} indica {rows} posizioni di contatto. L'alloggiamento {housing} ha solo {n} cavità",
   "validate.cavitiesUnder":
-    "{name} ha {rows} righe di cavità, ma il suo alloggiamento {housing} ha {n} cavità",
+    "{name} indica {rows} posizioni di contatto. L'alloggiamento {housing} ha {n} cavità",
   "validate.pinsAndSockets": "{name} usa pin e socket nello stesso alloggiamento",
   "menu.drawnAs": "Disegnato come",
 } as const;

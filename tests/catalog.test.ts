@@ -428,6 +428,17 @@ describe("a housing's cavities", () => {
     expect(table.rows.every((r) => r.length === 4)).toBe(true);
   });
 
+  it("counts a position shared by two wires once when fitting a housing", () => {
+    const table = tableOf([
+      ["1", "", "B", "1"],
+      ["1", "", "C", "1"],
+    ]);
+    expect(fitCavityRows(table, 2)).toEqual({ added: 1, removed: 0, over: 0 });
+    expect(table.rows.map((row) => row[0])).toEqual(["1", "1", "2"]);
+    expect(fitCavityRows(table, 1)).toEqual({ added: 0, removed: 1, over: 0 });
+    expect(table.rows.map((row) => row[2])).toEqual(["B", "C"]);
+  });
+
   it("shrinks it by empty rows from the end only", () => {
     const table = tableOf(cavityRows(6));
     expect(fitCavityRows(table, 4)).toEqual({ added: 0, removed: 2, over: 0 });
@@ -483,7 +494,7 @@ describe("what the consistency check says about housings", () => {
     const found = about(withRows(7), "c2");
     expect(found).toHaveLength(1);
     expect(found[0]?.severity).toBe("error");
-    expect(found[0]?.message).toContain("7 cavity rows");
+    expect(found[0]?.message).toContain("7 contact positions");
     expect(found[0]?.message).toContain("only 5 cavities");
   });
 
@@ -491,7 +502,7 @@ describe("what the consistency check says about housings", () => {
     const found = about(withRows(3), "c2");
     expect(found).toHaveLength(1);
     expect(found[0]?.severity).toBe("warning");
-    expect(found[0]?.message).toContain("3 cavity rows");
+    expect(found[0]?.message).toContain("3 contact positions");
   });
 
   it("does not look at a table with no housing", () => {

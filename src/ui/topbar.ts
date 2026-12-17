@@ -644,9 +644,11 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
         ? t("topbar.file.none.tip")
         : file.stale
           ? t("topbar.reload.stale")
-          : file.autosaving
-            ? t("topbar.file.linked.tip", { name: file.name ?? "" })
-            : t("topbar.file.readonly.tip", { name: file.name ?? "" }),
+          : file.requiresNewCopy
+            ? t("file.error.migratedSaveAs")
+            : file.autosaving
+              ? t("topbar.file.linked.tip", { name: file.name ?? "" })
+              : t("topbar.file.readonly.tip", { name: file.name ?? "" }),
     );
   };
 

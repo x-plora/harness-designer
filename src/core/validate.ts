@@ -111,7 +111,7 @@ const duplicateTables: ValidationRule = {
  */
 const duplicateCavities: ValidationRule = {
   id: "duplicate-cavities",
-  run({ tables, t }) {
+  run({ doc, tables, t }) {
     const issues: Issue[] = [];
     for (const { table, cols, owner } of tables) {
       const byCavity = new Map<string, string[]>();
@@ -128,11 +128,12 @@ const duplicateCavities: ValidationRule = {
       for (const [cavity, dests] of byCavity) {
         if (dests.length < 2) continue;
         const distinct = new Set(dests.filter(Boolean));
-        const allDistinct = distinct.size === dests.length;
+        const sharedContact =
+          distinct.size === dests.length || (doc.wires !== undefined && dests.every(Boolean));
         issues.push({
           rule: "duplicate-cavities",
-          severity: allDistinct ? "warning" : "error",
-          message: t(allDistinct ? "validate.multiWireCavity" : "validate.duplicateCavity", {
+          severity: sharedContact ? "warning" : "error",
+          message: t(sharedContact ? "validate.multiWireCavity" : "validate.duplicateCavity", {
             owner,
             cavity,
             n: dests.length,
@@ -155,9 +156,14 @@ const crossReferences: ValidationRule = {
   run({ doc, t, tables, byOwner, jointed }) {
     const issues: Issue[] = [];
     const unit = wireUnitOf(doc);
+    const sourceWires = new Map(
+      doc.wires?.flatMap((wire) =>
+        (wire.sources ?? []).map(({ tableId, row }) => [`${tableId}\u0000${row}`, wire] as const),
+      ),
+    );
     for (const source of tables) {
       const { table, cols, owner } = source;
-      for (const row of table.rows) {
+      for (const [index, row] of table.rows.entries()) {
         const cavity = cell(row, cols.cavity);
         if (!cavity) continue;
         const resolved = resolveDest(row, cols);
@@ -181,19 +187,23 @@ const crossReferences: ValidationRule = {
           continue;
         }
 
-        // A shared cavity has a row per wire. Keep the first row for the existing
-        // diagnostics when none of the rows points back to this wire.
-        let targetRow: string[] | undefined;
-        let bm: Destination | null = null;
-        for (const candidate of target.table.rows) {
-          if (cell(candidate, target.cols.cavity) !== targetCavity) continue;
-          const backRef = resolveDest(candidate, target.cols);
-          const matches = backRef?.connector === owner && backRef.cavity === cavity;
-          if (!targetRow || matches) {
-            targetRow = candidate;
-            bm = backRef;
+        const wire = sourceWires.get(`${table.id}\u0000${index}`);
+        if (wire?.ambiguous) continue;
+        const mirror = wire?.sources?.find(({ tableId }) => tableId === target.table.id);
+        let targetRow = mirror ? target.table.rows[mirror.row] : undefined;
+        let bm: Destination | null = resolveDest(targetRow, target.cols);
+        if (!targetRow) {
+          // Legacy or one-way declarations may have no recorded mirror.
+          for (const candidate of target.table.rows) {
+            if (cell(candidate, target.cols.cavity) !== targetCavity) continue;
+            const backRef = resolveDest(candidate, target.cols);
+            const matches = backRef?.connector === owner && backRef.cavity === cavity;
+            if (!targetRow || matches) {
+              targetRow = candidate;
+              bm = backRef;
+            }
+            if (matches) break;
           }
-          if (matches) break;
         }
         if (!targetRow) {
           issues.push({
@@ -294,6 +304,33 @@ const crossReferences: ValidationRule = {
           }
         }
       }
+    }
+    return issues;
+  },
+};
+
+const migrationAmbiguities: ValidationRule = {
+  id: "wire-migration",
+  run({ doc, t }) {
+    const issues: Issue[] = [];
+    const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
+    const label = (id: string): string => {
+      const contact = contacts.get(id);
+      return contact ? [contact.owner, contact.cavity].filter(Boolean).join(".") : id;
+    };
+    const reported = new Set<string>();
+    for (const wire of doc.wires ?? []) {
+      if (!wire.ambiguous) continue;
+      const key = [wire.from, wire.to].sort().join("|");
+      if (reported.has(key)) continue;
+      reported.add(key);
+      const source = wire.sources?.[0];
+      issues.push({
+        rule: "wire-migration",
+        severity: "warning",
+        message: t("validate.wireMigrationAmbiguous", { from: label(wire.from), to: label(wire.to) }),
+        ...(source ? { target: { type: "table" as const, id: source.tableId } } : {}),
+      });
     }
     return issues;
   },
@@ -509,14 +546,19 @@ const housings: ValidationRule = {
       const target = { type: "table", id: table.id } as const;
 
       const cavities = table.housing ? housingCavities(doc, table.housing) : undefined;
-      if (table.housing && cavities !== undefined && table.rows.length !== cavities) {
-        const over = table.rows.length > cavities;
+      const cavity = byTable.get(table.id)?.cols.cavity;
+      const placed =
+        doc.contacts && cavity !== undefined
+          ? new Set(table.rows.map((row) => cell(row, cavity)).filter(Boolean)).size
+          : table.rows.length;
+      if (table.housing && cavities !== undefined && placed !== cavities) {
+        const over = placed > cavities;
         issues.push({
           rule: "housings",
           severity: over ? "error" : "warning",
           message: t(over ? "validate.cavitiesOver" : "validate.cavitiesUnder", {
             name,
-            rows: table.rows.length,
+            rows: placed,
             housing: table.housing,
             n: cavities,
           }),
@@ -543,6 +585,7 @@ export const builtinRules: ValidationRule[] = [
   duplicateTables,
   duplicateCavities,
   crossReferences,
+  migrationAmbiguities,
   wireEnds,
   wireRouting,
   jointCavities,

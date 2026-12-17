@@ -109,10 +109,20 @@ export function usageMap(doc: HarnessDoc, kind: CatalogKind): Map<string, Usage>
       if (table.housing) note(table.housing, ownerLabel(doc, table));
       continue;
     }
-    const col = tableColumns(table).termination;
-    if (col === undefined) continue;
+    const cols = tableColumns(table);
+    if (cols.termination === undefined) continue;
     const owner = ownerLabel(doc, table);
-    for (const row of table.rows) note(cell(row, col), owner);
+    const usedCavities = new Set<string>();
+    for (const row of table.rows) {
+      const name = cell(row, cols.termination);
+      if (!name) continue;
+      const cavity = doc.contacts ? cell(row, cols.cavity) : "";
+      if (cavity) {
+        if (usedCavities.has(cavity)) continue;
+        usedCavities.add(cavity);
+      }
+      note(name, owner);
+    }
   }
   return out;
 }
@@ -313,17 +323,13 @@ export function housingCavities(doc: HarnessDoc, name: string): number | undefin
 export interface Fitted {
   added: number;
   removed: number;
-  /** rows still over the count, because something is written in them */
+  /** cavity positions still over the count, because something is written in them */
   over: number;
 }
 
 /**
- * Makes a cavity table as long as its housing has cavities.
- *
- * Short, it grows, numbering the new rows on from the last. Long, it loses
- * rows from the end for as long as they are empty, and stops at the first one
- * with anything in it: a cavity somebody has wired is theirs to take out, and
- * `over` says how many rows are left past the housing's count.
+ * Fits the physical cavity positions to the housing. Several wire rows can
+ * share one position, and only empty rows may be removed.
  */
 export function fitCavityRows(table: Table, count: number): Fitted {
   const cavity = tableColumns(table).cavity;
@@ -332,22 +338,35 @@ export function fitCavityRows(table: Table, count: number): Fitted {
 
   const width = Math.max(table.head?.length ?? 0, ...table.rows.map((r) => r.length), 1);
   const empty = (row: string[]): boolean => row.every((c, i) => i === cavity || c.trim() === "");
+  const positions = new Map<string, number>();
+  for (const row of table.rows) {
+    const name = cell(row, cavity);
+    if (name) positions.set(name, (positions.get(name) ?? 0) + 1);
+  }
 
   let added = 0;
-  while (table.rows.length < count) {
+  let next = 1;
+  while (positions.size < count) {
+    while (positions.has(String(next))) next++;
     const row = new Array<string>(width).fill("");
-    row[cavity] = String(table.rows.length + 1);
+    const name = String(next++);
+    row[cavity] = name;
+    positions.set(name, 1);
     table.rows.push(row);
     added++;
   }
   let removed = 0;
-  while (table.rows.length > count) {
+  while (positions.size > count) {
     const last = table.rows[table.rows.length - 1];
     if (!last || !empty(last)) break;
+    const name = cell(last, cavity);
+    const used = positions.get(name) ?? 0;
+    if (used > 1) positions.set(name, used - 1);
+    else positions.delete(name);
     table.rows.pop();
     removed++;
   }
-  return { added, removed, over: Math.max(0, table.rows.length - count) };
+  return { added, removed, over: Math.max(0, positions.size - count) };
 }
 
 /**

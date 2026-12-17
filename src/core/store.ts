@@ -1,6 +1,7 @@
 import { syncCatalogs } from "./catalog";
-import { cloneDoc, emptyDoc, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
+import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
 import type { HarnessDoc, Selection, Viewport } from "./types";
+import { projectWiringToTables, syncWiringFromTables } from "./wiring";
 
 export type ToolName = "select" | "branch";
 
@@ -22,6 +23,14 @@ type Listener<K extends keyof StoreEvents> = (payload: StoreEvents[K]) => void;
 const HISTORY_LIMIT = 120;
 /** Memory ceiling for the history: past it, the oldest states are dropped. */
 const HISTORY_BYTES = 24 * 1024 * 1024;
+
+function wiringInput(doc: HarnessDoc): string {
+  const nodes = doc.nodes.map(({ id, name, kind, style, mate }) => ({ id, name, kind, style, mate }));
+  const tables = doc.tables
+    .filter(isCavityTable)
+    .map(({ id, head, node, rows, title, spliced }) => ({ id, head, node, rows, title, spliced }));
+  return JSON.stringify([doc.wireUnit, nodes, tables]);
+}
 
 /**
  * Application state. Every change to the document goes through here, so that
@@ -85,14 +94,28 @@ export class Store {
   edit(mutate: (doc: HarnessDoc) => void, reason = "edit"): boolean {
     const before = JSON.stringify(this.doc);
     mutate(this.doc);
-    normalizeConnectors(this.doc);
-    normalizeMates(this.doc);
-    syncCatalogs(this.doc);
-    const after = JSON.stringify(this.doc);
-    if (before === after) return false;
+    if (!this.finishEdit(before)) return false;
     this.pushHistory(before);
     this.afterChange(reason);
     return true;
+  }
+
+  private finishEdit(before: string): boolean {
+    normalizeConnectors(this.doc);
+    normalizeMates(this.doc);
+    if (before !== JSON.stringify(this.doc)) {
+      const previous = JSON.parse(before) as HarnessDoc;
+      // Reconcile edits submitted through the old table interface. Geometry and
+      // model-only edits must preserve canonical wire data.
+      if (!this.doc.wires || wiringInput(this.doc) !== wiringInput(previous)) {
+        syncWiringFromTables(this.doc, previous);
+      }
+      if (JSON.stringify(previous.wires) !== JSON.stringify(this.doc.wires)) {
+        projectWiringToTables(this.doc);
+      }
+    }
+    syncCatalogs(this.doc);
+    return before !== JSON.stringify(this.doc);
   }
 
   /** Start of a continuous edit: a drag, or typing into a field. */
@@ -111,10 +134,7 @@ export class Store {
     const before = this.liveSnapshot;
     this.liveSnapshot = null;
     if (before === null) return false;
-    normalizeConnectors(this.doc);
-    normalizeMates(this.doc);
-    syncCatalogs(this.doc);
-    if (before === JSON.stringify(this.doc)) return false;
+    if (!this.finishEdit(before)) return false;
     this.pushHistory(before);
     this.afterChange(reason);
     return true;
@@ -210,6 +230,8 @@ export class Store {
   /** Replaces the document: file opened, new, or sample. */
   load(input: unknown, options: { resetHistory?: boolean; reason?: string } = {}): void {
     const next = normalizeDoc(input);
+    if (!next.contacts || !next.wires) syncWiringFromTables(next);
+    syncCatalogs(next);
     if (options.resetHistory !== false) {
       this.undoStack = [];
       this.redoStack = [];

@@ -241,6 +241,47 @@ describe("wires", () => {
     expect(wire?.to).toEqual({ box: "B", pin: 0 });
   });
 
+  it("draws parallel physical wires separately on one port per contact", () => {
+    const doc = tHarness({
+      a: [
+        ["2", "", "Reserve", "", ""],
+        ["1", "B.1", "Feed", "rosso", ""],
+        ["1", "B.1", "Feed", "blu", ""],
+      ],
+      b: [
+        ["1", "A.1", "Feed", "rosso", ""],
+        ["1", "A.1", "Feed", "blu", ""],
+      ],
+    });
+    doc.schematic = { A: { x: 45, y: 80 } };
+    doc.contacts = [
+      { id: "a1", owner: "A", cavity: "1", nodeId: "a", tableId: "ta" },
+      { id: "a2", owner: "A", cavity: "2", nodeId: "a", tableId: "ta" },
+      { id: "b1", owner: "B", cavity: "1", nodeId: "b", tableId: "tb" },
+    ];
+    doc.wires = [
+      { id: "w1", from: "a1", to: "b1", label: "Feed", color: "rosso", section: "", func: "Feed" },
+      { id: "w2", from: "a1", to: "b1", label: "Feed", color: "blu", section: "", func: "Feed" },
+    ];
+
+    const model = buildSchematic(doc);
+    expect(model.byName.get("A")).toMatchObject({
+      x: 45,
+      y: 80,
+      pins: [
+        { contactId: "a2", row: 0 },
+        { contactId: "a1", row: 1 },
+      ],
+    });
+    expect(model.byName.get("B")?.pins.map((pin) => pin.contactId)).toEqual(["b1"]);
+    expect(model.wires.map((wire) => [wire.id, wire.from.pin, wire.to.pin])).toEqual([
+      ["w1", 1, 0],
+      ["w2", 1, 0],
+    ]);
+    expect(model.wires[0]?.points[0]).not.toEqual(model.wires[1]?.points[0]);
+    expect([...boardHighlight(model, "w2").segments]).toEqual(["s1", "s2"]);
+  });
+
   it("attaches to the box itself when the destination names no cavity", () => {
     const doc = tHarness({ a: [["1", "B", "Massa", "nero", ""]] });
     const wire = buildSchematic(doc).wires[0];

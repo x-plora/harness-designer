@@ -11,10 +11,12 @@
  *   the next autosave would replace the file with something unrelated;
  * - undoing past a Reload, however it is done, does not write the drawing it
  *   replaced back over the file;
+ * - the source of a migrated drawing stays read-only until saved as a new copy;
  * - writes go one at a time, in order, and a failed Save says so.
  */
 import type { DialogsApi, FileApi, ToastApi } from "@/app/context";
 import type { Store } from "@/core/store";
+import { DOC_VERSION } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { DiskFile, DiskFileError } from "./diskfile";
 import { documentFileName, saveDocToFile, serializeDoc } from "./file";
@@ -34,6 +36,7 @@ export interface FileSessionOptions {
 }
 
 export interface FileSession extends FileApi {
+  readonly requiresNewCopy: boolean;
   /** called after every change to the drawing */
   queueAutosave(): void;
 }
@@ -56,8 +59,9 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   const flush = (): Promise<void> => {
     window.clearTimeout(timer);
     timer = undefined;
+    const revision = disk.attachmentVersion;
     return queue(async () => {
-      if (!disk.canAutosave) return;
+      if (revision !== disk.attachmentVersion || !disk.canAutosave) return;
       if (guard.wouldRevert(store.historyPosition)) {
         holdForUndo();
         return;
@@ -102,6 +106,11 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   /** Loads text read from the file as the drawing; throws if it is not a drawing. */
   const adopt = (text: string, reason: "open" | "reload"): void => {
     const parsed: unknown = JSON.parse(text);
+    const version =
+      typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined;
+    if (typeof version !== "number" || version < DOC_VERSION) disk.protectOriginal();
+    window.clearTimeout(timer);
+    timer = undefined;
     const before = serializeDoc(store.doc);
     // `load` raises an autosave, which would find the guard still tripped by the undo
     // that the Reload or Open is putting right, and put the file straight back on hold
@@ -126,8 +135,18 @@ export function createFileSession(options: FileSessionOptions): FileSession {
 
   /** What went wrong, in the person's language where it is a case we know. */
   const describe = (err: unknown): string => {
-    if (err instanceof DiskFileError)
-      return t(err.problem === "permission" ? "file.error.permission" : "file.error.noFile");
+    if (err instanceof DiskFileError) {
+      switch (err.problem) {
+        case "permission":
+          return t("file.error.permission");
+        case "no-file":
+          return t("file.error.noFile");
+        case "migrated-save-as":
+          return t("file.error.migratedSaveAs");
+        case "folder-unavailable":
+          return t("file.error.folderUnavailable");
+      }
+    }
     return err instanceof Error ? err.message : String(err);
   };
 
@@ -155,13 +174,16 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     get autosaving() {
       return disk.canAutosave;
     },
+    get requiresNewCopy() {
+      return disk.requiresNewCopy;
+    },
     get stale() {
       return disk.isStale;
     },
     onChange: (fn) => disk.onChange(fn),
 
     queueAutosave(): void {
-      if (!disk.attached || loading) return;
+      if (!disk.attached || loading || disk.requiresNewCopy) return;
       // asked at every change, not when the write is due: an edit made after an
       // undo past a Reload would otherwise bring the position back up in time
       if (guard.wouldRevert(store.historyPosition)) {
@@ -184,18 +206,17 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         options.openWithoutLink();
         return;
       }
-      let text: string | null;
+      const startingRevision = disk.attachmentVersion;
+      let loadedRevision: number | undefined;
       try {
-        text = await disk.pick();
+        const text = await disk.pick((contents) => {
+          loadedRevision = disk.attachmentVersion;
+          adopt(contents, "open");
+        });
+        if (text === null) return;
       } catch (err) {
-        await complain(t("topbar.open"), err);
-        return;
-      }
-      if (text === null) return;
-      try {
-        adopt(text, "open");
-      } catch (err) {
-        disk.detach();
+        if ((loadedRevision ?? startingRevision) !== disk.attachmentVersion) return;
+        if (loadedRevision !== undefined) disk.detach();
         await complain(t("topbar.open"), err);
         return;
       }
@@ -207,7 +228,13 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       timer = undefined;
       try {
         if (disk.attached) {
+          if (disk.requiresNewCopy) {
+            toast.error(t("file.error.migratedSaveAs"));
+            return;
+          }
+          const revision = disk.attachmentVersion;
           if (disk.isStale || guard.wouldRevert(store.historyPosition) || (await disk.check())) {
+            if (revision !== disk.attachmentVersion) return;
             const ok = await dialogs.confirm({
               title: t("dialog.overwrite.title"),
               body: t("dialog.overwrite.body", { name: base() }),
@@ -218,7 +245,12 @@ export function createFileSession(options: FileSessionOptions): FileSession {
             if (!ok) return;
           }
           // what is on screen when the turn comes, not what was when Save was pressed
-          await queue(() => disk.write(serializeDoc(store.doc), true));
+          const saved = await queue(async () => {
+            if (revision !== disk.attachmentVersion) return false;
+            await disk.write(serializeDoc(store.doc), true);
+            return true;
+          });
+          if (!saved) return;
           guard.clear();
           toast.show(t("toast.saved"));
           return;
@@ -239,11 +271,16 @@ export function createFileSession(options: FileSessionOptions): FileSession {
           toast.show(t("toast.saved"));
           return;
         }
-        const ok = await queue(() =>
-          disk.pickToSave(documentFileName(store.doc, "json"), serializeDoc(store.doc)),
-        );
+        const migrating = disk.requiresNewCopy;
+        const ok = migrating
+          ? await disk.pickFolderToSaveCopy(documentFileName(store.doc, "json"), () =>
+              serializeDoc(store.doc),
+            )
+          : await queue(() => disk.pickToSave(documentFileName(store.doc, "json"), serializeDoc(store.doc)));
         if (ok) {
           guard.clear();
+          // Edits can follow the snapshot while the migrated copy is being written.
+          if (migrating) session.queueAutosave();
           toast.show(t("toast.savedFile", { name: base() }));
         }
       } catch (err) {
@@ -255,9 +292,12 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       if (!disk.attached) return;
       window.clearTimeout(timer);
       timer = undefined;
+      const revision = disk.attachmentVersion;
       try {
-        adopt(await disk.readText(), "reload");
+        const text = await disk.readText((contents) => adopt(contents, "reload"));
+        if (text === null) return;
       } catch (err) {
+        if (revision !== disk.attachmentVersion) return;
         // read, but not usable: keep what is on screen, and keep the file safe from autosave
         disk.flagChanged();
         await complain(t("topbar.reload"), err);

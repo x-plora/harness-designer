@@ -137,7 +137,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   const outcomeOf = (op: WireDrag["op"], to: string): RewireOutcome => {
     const copy = cloneDoc(store.doc);
     return op.kind === "move"
-      ? moveWireEnd(copy, endsOf(op.wire), op.moving, to)
+      ? moveWireEnd(copy, endsOf(op.wire), op.moving, to, undefined, op.wire.id)
       : connectEnds(copy, op.from, to);
   };
 
@@ -233,7 +233,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     if (d.op.kind === "new" && to === d.op.from) return;
     const op: WireOp =
       d.op.kind === "move"
-        ? { kind: "move", ends: endsOf(d.op.wire), moving: d.op.moving }
+        ? { kind: "move", ends: endsOf(d.op.wire), moving: d.op.moving, wireId: d.op.wire.id }
         : { kind: "new", from: d.op.from };
 
     // the drawing is asked first, on a copy: a drop it would refuse is not worth a question
@@ -254,7 +254,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     const prefer = choice === "splice" ? undefined : choice;
     store.edit((doc) => {
       if (choice === "splice") outcome = connectViaSplice(doc, op, to);
-      else if (op.kind === "move") outcome = moveWireEnd(doc, op.ends, op.moving, to, prefer);
+      else if (op.kind === "move") outcome = moveWireEnd(doc, op.ends, op.moving, to, prefer, op.wireId);
       else outcome = connectEnds(doc, op.from, to, prefer);
     }, "rewire");
 
@@ -271,9 +271,10 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       if (outcome.split) opts.notify?.(t("toast.branchSplit", { len: outcome.split }), "info");
       return;
     }
-    const made = schematic
-      .model()
-      .wires.find(
+    const wires = schematic.model().wires;
+    const made =
+      (op.kind === "move" ? wires.find((w) => w.id === op.wireId) : undefined) ??
+      wires.find(
         (w) => (w.fromLabel === kept && w.toLabel === to) || (w.fromLabel === to && w.toLabel === kept),
       );
     focusWire(made?.id ?? null);
@@ -401,7 +402,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   const setColor = (wire: SchemWire, value: string): void => {
     let cells = 0;
     store.edit((doc) => {
-      cells = setWireColor(doc, [wire.fromLabel, wire.toLabel], value);
+      cells = setWireColor(doc, [wire.fromLabel, wire.toLabel], value, wire.id);
     }, "wire-color");
     // the cells are counted whether or not they changed: picking the colour a wire has is not an error
     if (!cells && value) opts.notify?.(t("toast.wireColorNone"), "error");
@@ -411,7 +412,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   const deleteWire = (wire: SchemWire): void => {
     let cleared = 0;
     store.edit((doc) => {
-      cleared = disconnectWire(doc, endsOf(wire));
+      cleared = disconnectWire(doc, endsOf(wire), wire.id);
     }, "delete-wire");
     focusWire(null);
     if (!cleared) {

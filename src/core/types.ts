@@ -5,7 +5,7 @@
  */
 
 /** Format version. Documents without the field are accepted as they are. */
-export const DOC_VERSION = 1;
+export const DOC_VERSION = 2;
 
 export type NodeKind = "junction" | "connector";
 
@@ -140,6 +140,34 @@ export interface DocMeta {
   date: string;
 }
 
+/** An electrical contact. A bare terminal or splice has an empty cavity label. */
+export interface WireContact {
+  id: string;
+  owner: string;
+  cavity: string;
+  nodeId?: string;
+  tableId?: string;
+  unconfirmed?: true;
+}
+
+/** One physical wire, keyed by its own ID and connected to two contact IDs. */
+export interface PhysicalWire {
+  id: string;
+  from: string;
+  to: string;
+  label: string;
+  color: string;
+  section: string;
+  func: string;
+  type?: string;
+  /** Original text for a destination annotated in a legacy table. */
+  toDisplay?: string;
+  /** The legacy rows that declare this wire, with zero-based row indices. */
+  sources?: { tableId: string; row: number }[];
+  /** A legacy parallel reference whose mirror could not be matched uniquely. */
+  ambiguous?: true;
+}
+
 export interface HarnessDoc {
   version: number;
   meta: DocMeta;
@@ -147,6 +175,9 @@ export interface HarnessDoc {
   segments: Segment[];
   inlines: Inline[];
   tables: Table[];
+  /** Canonical wiring in v2. Absent on table-only drawings before migration. */
+  contacts?: WireContact[];
+  wires?: PhysicalWire[];
   /**
    * Where the boxes sit in the schematic view, keyed by connector name.
    *
@@ -237,6 +268,8 @@ export interface Issue {
 
 /** One row of the wire list. */
 export interface WireRow {
+  id?: string;
+  label?: string;
   index: number;
   from: string;
   to: string;

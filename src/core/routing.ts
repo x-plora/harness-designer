@@ -186,6 +186,9 @@ function jumpsJoint(doc: HarnessDoc, from: string, path: readonly string[]): boo
  */
 export function routeWires(doc: HarnessDoc): RoutedWire[] {
   const byName = namedNodes(doc);
+  const byId = new Map(doc.nodes.map((node) => [node.id, node]));
+  const wiresById = new Map(doc.wires?.map((wire) => [wire.id, wire]));
+  const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
   const attached = new Set<string>();
   for (const s of doc.segments) {
     attached.add(s.a);
@@ -193,8 +196,11 @@ export function routeWires(doc: HarnessDoc): RoutedWire[] {
   }
 
   return buildWireList(doc).map((wire) => {
-    const a = byName.get(endpointConnector(wire.from));
-    const b = byName.get(endpointConnector(wire.to));
+    const physical = wire.id ? wiresById.get(wire.id) : undefined;
+    const from = physical ? contacts.get(physical.from)?.nodeId : undefined;
+    const to = physical ? contacts.get(physical.to)?.nodeId : undefined;
+    const a = from ? byId.get(from) : byName.get(endpointConnector(wire.from));
+    const b = to ? byId.get(to) : byName.get(endpointConnector(wire.to));
     const idle = { wire, path: [] as string[], lengthMm: null, unreachable: false, jointed: false };
     if (!a || !b) return idle;
     if (!attached.has(a.id) || !attached.has(b.id)) return idle;
