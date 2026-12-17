@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyDoc } from "@/core/doc";
+import { emptyDoc, splitSegment } from "@/core/doc";
 import type { HarnessDoc, HNode } from "@/core/types";
 import { t } from "@/i18n";
 import { routeProtectionLabels } from "@/render/route-protection";
@@ -82,18 +82,22 @@ describe("protection labels on the formboard", () => {
     ]);
   });
 
-  it("joins runs across the arbitrary start of a protected ring", () => {
+  it("joins runs across an arbitrary ring start but keeps them separate after an explicit split", () => {
     const doc = emptyDoc();
     doc.nodes = [node("J1", 0, 0), node("J2", 100, 0), node("J3", 100, 100)];
     doc.segments = [
-      { id: "a", a: "J1", b: "J2", len: "", refs: "", protection: ["4P907"] },
-      { id: "b", a: "J2", b: "J3", len: "", refs: "", protection: ["tape"] },
-      { id: "c", a: "J3", b: "J1", len: "", refs: "", protection: ["4P907"] },
+      { id: "c", a: "J3", b: "J1", len: "", refs: "", protection: ["tape"] },
+      { id: "a", a: "J1", b: "J2", len: "", refs: "", protection: ["tape"] },
+      { id: "b", a: "J2", b: "J3", len: "", refs: "", protection: ["4P904"] },
     ];
-    expect(
+    const captions = () =>
       routeProtectionLabels(doc, t)
         .map(({ caption }) => caption)
-        .sort(),
-    ).toEqual(["4P907", t("routeProtection.tape")].sort());
+        .sort();
+    const tape = t("routeProtection.tape");
+    expect(captions()).toEqual(["4P904", tape].sort());
+
+    expect(splitSegment(doc, doc.segments[1]!, 0.5, "both")?.protectionBoundary).toBe(true);
+    expect(captions()).toEqual(["4P904", tape, tape].sort());
   });
 });

@@ -104,6 +104,23 @@ Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `28
 - [x] Save the layers in JSON, apply changes in one undo step and display the material names on the formboard.
 - [x] Use a copy of the reference harness to check a route with bends, two layers, undo, and JSON reopening. Run the standard and standalone builds.
 
+### Editing protected routes
+
+- [x] Choose which parts keep their layers when splitting a protected route. Preserve the layers on both parts during internal splits.
+- [x] When merging routes with different layers, choose an existing set or build a new set before committing the change. Cancelling leaves the routes separate.
+
+### Branch fittings
+
+- [ ] Assign a catalogue fitting at a branch node and display it on the formboard. Match its outlets to connected routes when the choice is unique. Check outlet references and conduit diameters.
+
+### Terminals and connector protection
+
+- [ ] Assign catalogue terminals to contacts on housingless ends. Show boots on the connector or a contact. Allow heat shrink on the entire terminal or on selected physical wires at that terminal.
+
+### Protection quantities
+
+- [ ] Count terminals and individual protection products, calculate conduit from route length and allowance, and calculate tape from route length and a consumption rate. Flag missing lengths or input quantities in the material list.
+
 ## P1.5. Electron desktop application
 
 - **Platforms.** Prepare local builds for macOS 27 on Apple Silicon and Windows 10 and 11 on x64.

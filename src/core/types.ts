@@ -25,6 +25,8 @@ export interface HNode {
   style: ConnectorStyle;
   /** Note references, e.g. "[1, 5]". */
   refs: string;
+  /** A junction at which the adjoining protection routes were explicitly separated. */
+  protectionBoundary?: true;
   /**
    * The connector this one mates with, if any. Always reciprocal: the other
    * node names this one back, and `normalizeDoc` drops a link that does not.

@@ -181,11 +181,12 @@ export function routeProtectionLabels(doc: HarnessDoc, t: Translate): Protection
       const first = runs[0]![0]!;
       const last = runs.at(-1)!.at(-1)!;
       const seam = [first.a, first.b].find((id) => id === last.a || id === last.b);
+      const seamNode = seam ? findNode(doc, seam) : undefined;
       if (
-        seam &&
         sameLayers(first, last) &&
-        findNode(doc, seam)?.kind === "junction" &&
-        nodeDegree(doc, seam) === 2
+        seamNode?.kind === "junction" &&
+        !seamNode.protectionBoundary &&
+        nodeDegree(doc, seamNode.id) === 2
       ) {
         runs[0] = [...runs.pop()!, ...runs[0]!];
       }

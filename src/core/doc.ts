@@ -6,7 +6,8 @@ import { normalizeExemptColors } from "./exempt";
 import { normalizeConnectorTypes } from "./connector-types";
 import { seedIds, uid } from "./ids";
 import { T_MAX, T_MIN, alongPolyline, clamp, dist, polylineLength, projectPolyline } from "./geometry";
-import { hasRouteProtectionMergeConflict } from "./protection";
+import { resolveRouteProtectionMerge, routeProtectionSplitState, setRouteProtection } from "./protection";
+import type { RouteProtectionSplitChoice } from "./protection";
 import { normalizeWiring } from "./wiring";
 
 /* ============================ Construction ============================ */
@@ -112,6 +113,7 @@ export function normalizeDoc(input: unknown): HarnessDoc {
     };
     const mate = str(src.mate);
     if (mate && mate !== id) node.mate = mate;
+    if (src.protectionBoundary === true) node.protectionBoundary = true;
     if ((FACINGS as readonly string[]).includes(str(src.facing))) node.facing = src.facing;
     doc.nodes.push(node);
   }
@@ -881,13 +883,24 @@ export function removeBend(seg: Segment, index: number): boolean {
  * junction is put where it is easy to draw, not where it sits on the real
  * harness, so neither half of the number would be true. Callers that want the
  * person told read `seg.len` first.
+ * A protection choice records a boundary, and can clear protection on either side.
  */
-export function splitSegment(doc: HarnessDoc, seg: Segment, t: number): HNode | null {
+export function splitSegment(
+  doc: HarnessDoc,
+  seg: Segment,
+  t: number,
+  protection?: RouteProtectionSplitChoice,
+): HNode | null {
   const path = segmentPath(doc, seg);
   if (!path) return null;
+  if (protection) {
+    const state = routeProtectionSplitState(doc, seg.id);
+    if (!state || (state.closed && protection !== "both")) return null;
+  }
   const total = polylineLength(path);
   const cut = alongPolyline(path, t).point;
   const mid = createJunction(doc, cut.x, cut.y);
+  if (protection) mid.protectionBoundary = true;
 
   // the bends are shared out by which side of the cut they fall on
   const before: Point[] = [];
@@ -928,6 +941,8 @@ export function splitSegment(doc: HarnessDoc, seg: Segment, t: number): HNode | 
   if (before.length) seg.points = before;
   else delete seg.points;
   normalizeConnectors(doc);
+  if (protection === "a") setRouteProtection(doc, tail.id, []);
+  if (protection === "b") setRouteProtection(doc, seg.id, []);
   return mid;
 }
 
@@ -950,14 +965,21 @@ export function splitSegment(doc: HarnessDoc, seg: Segment, t: number): HNode | 
  * an unnamed junction into a connector must not cost the connector its
  * identity, and doing it the other way round must not throw the name away.
  *
- * Returns how many nodes disappeared.
+ * Returns how many nodes disappeared. Protection conflicts need a complete
+ * choice for each group before any changes are made.
  */
-export function mergeNodes(doc: HarnessDoc, ids: readonly string[], intoId: string): number {
+export function mergeNodes(
+  doc: HarnessDoc,
+  ids: readonly string[],
+  intoId: string,
+  protectionChoices?: ReadonlyMap<string, readonly string[]>,
+): number {
   const survivor = findNode(doc, intoId);
   if (!survivor) return 0;
-  if (hasRouteProtectionMergeConflict(doc, ids, intoId)) return 0;
   const gone = new Set(ids.filter((id) => id !== intoId && findNode(doc, id)));
   if (!gone.size) return 0;
+  const protection = resolveRouteProtectionMerge(doc, ids, intoId, protectionChoices);
+  if (!protection) return 0;
 
   // the survivor may be about to inherit an identity, so read it while the
   // nodes it could come from are still there
@@ -980,6 +1002,14 @@ export function mergeNodes(doc: HarnessDoc, ids: readonly string[], intoId: stri
   }
   doc.segments = doc.segments.filter((s) => !dropped.has(s.id));
   doc.inlines = doc.inlines.filter((i) => !dropped.has(i.seg));
+  for (const segment of doc.segments) {
+    const layers = protection.layers.get(segment.id);
+    if (!layers) continue;
+    if (layers.length) segment.protection = [...layers];
+    else delete segment.protection;
+  }
+  if (protection.keepBoundary) survivor.protectionBoundary = true;
+  else delete survivor.protectionBoundary;
 
   if (!survivor.name.trim() && donor) {
     survivor.name = donor.name;

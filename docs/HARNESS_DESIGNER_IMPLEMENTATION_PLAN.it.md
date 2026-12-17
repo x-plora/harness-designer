@@ -104,6 +104,23 @@ Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300
 - [x] Salvare gli strati nel JSON, applicare le modifiche con un solo annullamento e mostrare i materiali sul foglio di montaggio.
 - [x] Usare una copia del cablaggio di riferimento per verificare curve, due strati, annullamento e riapertura del JSON. Verificare le build standard e autonoma.
 
+### Modifica dei percorsi protetti
+
+- [x] Scegliere quali parti mantengono gli strati quando si divide un percorso protetto. Le divisioni interne conservano gli strati su entrambe le parti.
+- [x] Quando si uniscono percorsi con strati diversi, scegliere un insieme esistente o crearne uno prima di applicare la modifica. Annullando, i percorsi restano separati.
+
+### Raccordi di diramazione
+
+- [ ] Assegnare un raccordo di catalogo alla diramazione e mostrarlo sul foglio di montaggio. Abbinare le uscite ai percorsi collegati quando la scelta è univoca. Controllare i riferimenti delle uscite e i diametri delle guaine.
+
+### Terminali e protezione dei connettori
+
+- [ ] Assegnare terminali di catalogo ai contatti delle estremità senza corpo. Mostrare le cuffie sul connettore o sul contatto. Applicare la guaina termorestringente all’intero terminale o ai singoli fili selezionati.
+
+### Quantità dei materiali di protezione
+
+- [ ] Contare i terminali e i componenti di protezione, calcolare la guaina dalla lunghezza del percorso e dalla maggiorazione, e calcolare il nastro dalla lunghezza e dal consumo per metro. Segnalare le lunghezze e i parametri mancanti nella distinta.
+
 ## P1.5. Applicazione desktop con Electron
 
 - **Piattaforme.** Preparare build locali per macOS 27 su Apple Silicon e Windows 10 e 11 su x64.

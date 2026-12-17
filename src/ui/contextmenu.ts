@@ -38,7 +38,12 @@ import { connectionCount, deleteConnector } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
 import { projectT, snapTo } from "@/core/geometry";
 import { setUnconfirmedLength } from "@/core/length";
-import { hasRouteProtectionMergeConflict } from "@/core/protection";
+import {
+  protectedRouteSegments,
+  routeProtectionMergeState,
+  routeProtectionSplitState,
+} from "@/core/protection";
+import type { RouteProtectionSplitChoice } from "@/core/protection";
 import { visibleConnectorSymbols } from "@/render/connectors";
 import { heldClipping, pasteHeldAt } from "./clipboard";
 import {
@@ -56,7 +61,12 @@ import type { MenuItem } from "./menu";
 import { parseCsv } from "@/core/wirelist";
 import { TITLE_ROW } from "@/render/tables";
 import { placeTable, tellPlacedFar } from "./insert";
-import { openRouteProtection } from "./route-protection";
+import {
+  chooseMergeProtection,
+  chooseSplitProtection,
+  openRouteProtection,
+  protectionSnapshot,
+} from "./route-protection";
 import { editOnSheet } from "./sheet-edit";
 import { assignConnectorFromCatalogue, insertConnectorFromCatalogue } from "./connector-types";
 import type { SchematicMenuTarget } from "./schematic";
@@ -214,9 +224,10 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
   // about how to reach the tenth.
   const group = selectedNodes(app, id);
   if (group.length > 1) {
+    const opened = app.doc;
     items.push({
       label: t("menu.mergeNodes", { n: group.length }),
-      run: () => mergeSelectedNodes(app, group, id),
+      run: () => void mergeSelectedNodes(app, group, id, opened),
     });
   }
   if (group.length === 2) {
@@ -341,14 +352,30 @@ function mateFlow(app: AppContext, a: string, b: string): void {
   app.toast.show(app.t("toast.mated", { a: name(a), b: name(b) }));
 }
 
-function mergeSelectedNodes(app: AppContext, ids: readonly string[], intoId: string): void {
-  if (hasRouteProtectionMergeConflict(app.doc, ids, intoId)) {
-    app.toast.error(app.t("routeProtection.mergeConflict"));
+async function mergeSelectedNodes(
+  app: AppContext,
+  ids: readonly string[],
+  intoId: string,
+  opened: HarnessDoc,
+): Promise<void> {
+  if (app.doc !== opened) {
+    app.toast.error(app.t("routeProtection.stale"));
     return;
   }
+  const state = routeProtectionMergeState(opened, ids, intoId);
+  let choices: ReadonlyMap<string, readonly string[]> | undefined;
+  if (state?.groups.length) {
+    const resolution = await chooseMergeProtection(app, ids, intoId, state);
+    if (!resolution) return;
+    if (!resolution.stillCurrent()) {
+      app.toast.error(app.t("routeProtection.stale"));
+      return;
+    }
+    choices = resolution.choices;
+  }
   let merged = 0;
-  editDoc(app, (doc) => (merged = mergeNodes(doc, ids, intoId)), "merge-nodes");
-  if (!merged) return;
+  const changed = editDoc(app, (doc) => (merged = mergeNodes(doc, ids, intoId, choices)), "merge-nodes");
+  if (!changed || !merged) return;
   // the group is gone, and what is left is the one node it became
   app.store.select({ type: "node", id: intoId });
   app.toast.show(app.t("toast.nodesMerged", { n: merged + 1 }));
@@ -580,7 +607,7 @@ function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: num
     { separator: true },
     ...bendItems(app, id, world, bendIndex),
     { label: t("menu.addInline"), run: () => addInlineAt(app, id, world) },
-    { label: t("menu.splitSegment"), run: () => splitAt(app, id, world) },
+    { label: t("menu.splitSegment"), run: () => void splitAt(app, id, world, opened) },
     { separator: true },
     { label: t("menu.deleteSegment"), danger: true, run: () => removeEntity(app, "segment", id) },
   ];
@@ -688,8 +715,34 @@ function addInlineAt(app: AppContext, segmentId: string, world: Point): void {
   if (changed && created) app.store.select({ type: "inline", id: created });
 }
 
-function splitAt(app: AppContext, segmentId: string, world: Point): void {
+async function splitAt(app: AppContext, segmentId: string, world: Point, opened: HarnessDoc): Promise<void> {
+  if (app.doc !== opened) {
+    app.toast.error(app.t("routeProtection.stale"));
+    return;
+  }
   const pos = positionOn(app, segmentId, world);
+  const state = routeProtectionSplitState(opened, segmentId);
+  let protection: RouteProtectionSplitChoice | undefined;
+  if (state?.hasProtection) {
+    const signature = (split: typeof state | null): string => {
+      const segment = findSegment(opened, segmentId);
+      return JSON.stringify([
+        split,
+        protectionSnapshot(protectedRouteSegments(opened, segmentId)),
+        segment && segmentPath(opened, segment),
+        segment && [findNode(opened, segment.a), findNode(opened, segment.b)],
+        split && [findNode(opened, split.a), findNode(opened, split.b)],
+      ]);
+    };
+    const before = signature(state);
+    const choice = await chooseSplitProtection(app, state, segmentId);
+    if (choice === null) return;
+    if (app.doc !== opened || signature(routeProtectionSplitState(opened, segmentId)) !== before) {
+      app.toast.error(app.t("routeProtection.stale"));
+      return;
+    }
+    protection = choice;
+  }
   let created = "";
   let len = "";
   const changed = editDoc(
@@ -698,7 +751,7 @@ function splitAt(app: AppContext, segmentId: string, world: Point): void {
       const segment = findSegment(doc, segmentId);
       if (!segment) return;
       len = segment.len.trim();
-      created = splitSegment(doc, segment, pos)?.id ?? "";
+      created = splitSegment(doc, segment, pos, protection)?.id ?? "";
     },
     "split",
   );

@@ -404,6 +404,20 @@ export const en = {
   "routeProtection.mixed":
     "Segments have different layers. Applying will use the layers shown here for the whole route.",
   "routeProtection.add": "Add layer",
+  "routeProtection.splitTitle": "Split protected route",
+  "routeProtection.splitBody": "Choose which side keeps the protection layers.",
+  "routeProtection.splitBoth": "Keep layers on both sides",
+  "routeProtection.splitClosed":
+    "This route is a closed loop. Both new segments will keep their protection layers.",
+  "routeProtection.splitSide": "Keep layers only toward {end}",
+  "routeProtection.mergeTitle": "Merge protected routes",
+  "routeProtection.mergeGroup": "Route {number} of {total}",
+  "routeProtection.mergeConfirm": "Merge routes",
+  "routeProtection.mergeBody":
+    "These routes have different protection layers. Choose which layers to use on the merged route.",
+  "routeProtection.mergeLayers": "Layers for the merged route",
+  "routeProtection.mergeNew": "Build a new set of layers",
+  "routeProtection.mergeKeepSeparate": "Keep separate",
   "routeProtection.startLayers": "Starting layers",
   "routeProtection.mergeConflict": "The overlapping segments have different protection layers.",
   "routeProtection.layer": "Layer {number}",

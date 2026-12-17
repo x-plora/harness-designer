@@ -410,6 +410,20 @@ export const it = {
   "routeProtection.mixed":
     "I segmenti hanno strati diversi. Applica gli strati qui indicati a tutto il percorso.",
   "routeProtection.add": "Aggiungi strato",
+  "routeProtection.splitTitle": "Dividi percorso protetto",
+  "routeProtection.splitBody": "Scegli su quale lato conservare gli strati di protezione.",
+  "routeProtection.splitBoth": "Mantieni gli strati su entrambi i lati",
+  "routeProtection.splitClosed":
+    "Il percorso è un anello chiuso. Entrambi i nuovi segmenti mantengono gli strati di protezione.",
+  "routeProtection.splitSide": "Mantieni gli strati solo verso {end}",
+  "routeProtection.mergeTitle": "Unisci percorsi protetti",
+  "routeProtection.mergeGroup": "Percorso {number} di {total}",
+  "routeProtection.mergeConfirm": "Unisci percorsi",
+  "routeProtection.mergeBody":
+    "I percorsi hanno strati di protezione diversi. Scegli quali strati usare nel percorso risultante.",
+  "routeProtection.mergeLayers": "Strati per il percorso risultante",
+  "routeProtection.mergeNew": "Componi un nuovo insieme di strati",
+  "routeProtection.mergeKeepSeparate": "Mantieni separati",
   "routeProtection.startLayers": "Strati di partenza",
   "routeProtection.mergeConflict": "I segmenti sovrapposti hanno strati di protezione diversi.",
   "routeProtection.layer": "Strato {number}",
