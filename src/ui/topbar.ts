@@ -335,6 +335,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
       { label: t("export.svg"), run: run(app, "export.svg") },
       { label: t("export.png"), run: run(app, "export.png") },
       { label: t("export.csv"), run: run(app, "export.csv") },
+      { label: t("protectionSpec.title"), run: run(app, "export.protectionSpecification") },
       { label: t("export.print"), run: run(app, "export.print") },
     ];
     // exporters added by plugins

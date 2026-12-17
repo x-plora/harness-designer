@@ -41,14 +41,14 @@ const productIds = new Set(ROUTE_PROTECTION_CATALOGUE.map(({ id }) => id));
 
 export type RouteProtectionSplitChoice = "both" | "a" | "b";
 
-interface ProtectionRoute {
+export interface ProtectionRoute {
   segments: Segment[];
   a: string;
   b: string;
   closed: boolean;
 }
 
-function routeLookup(doc: HarnessDoc) {
+export function physicalRouteInfoLookup(doc: HarnessDoc): (segmentId: string) => ProtectionRoute | null {
   const junctions = new Set(
     doc.nodes
       .filter(({ kind, protectionBoundary }) => kind === "junction" && !protectionBoundary)
@@ -97,7 +97,7 @@ function routeLookup(doc: HarnessDoc) {
 
 /** Index the current topology once when looking up several routes. */
 export function physicalRouteLookup(doc: HarnessDoc): (segmentId: string) => Segment[] {
-  const lookup = routeLookup(doc);
+  const lookup = physicalRouteInfoLookup(doc);
   return (segmentId) => lookup(segmentId)?.segments ?? [];
 }
 
@@ -105,7 +105,7 @@ export function physicalRouteLookup(doc: HarnessDoc): (segmentId: string) => Seg
 export function physicalRouteEndLookup(
   doc: HarnessDoc,
 ): (segmentId: string) => Pick<ProtectionRoute, "a" | "b"> | null {
-  const lookup = routeLookup(doc);
+  const lookup = physicalRouteInfoLookup(doc);
   return (segmentId) => {
     const route = lookup(segmentId);
     return route ? { a: route.a, b: route.b } : null;
@@ -121,7 +121,7 @@ export function routeProtectionSplitState(
   doc: HarnessDoc,
   segmentId: string,
 ): { a: string; b: string; closed: boolean; hasProtection: boolean } | null {
-  const route = routeLookup(doc)(segmentId);
+  const route = physicalRouteInfoLookup(doc)(segmentId);
   if (!route) return null;
   const { a, b, closed, segments } = route;
   return { a, b, closed, hasProtection: segments.some(({ protection }) => !!protection?.length) };

@@ -38,6 +38,13 @@ export interface ConnectorEndProtection {
   contacts: EndContactProtection[];
 }
 
+export interface ProtectionSpecificationSettings {
+  /** Additional millimetres of conduit to cut for each contiguous piece. */
+  conduitAllowanceMm?: number;
+  /** Metres of tape used per metre of protected route, per tape layer. */
+  tapeMetresPerMetre?: number;
+}
+
 export interface HNode {
   id: string;
   x: number;
@@ -253,6 +260,7 @@ export interface HarnessDoc {
   tables: Table[];
   /** Snapshots of the specific connector types used on this drawing. */
   connectorTypes?: ConnectorTypeDefinition[];
+  protectionSpecification?: ProtectionSpecificationSettings;
   /** Canonical wiring in v2. Absent on table-only drawings before migration. */
   contacts?: WireContact[];
   wires?: PhysicalWire[];

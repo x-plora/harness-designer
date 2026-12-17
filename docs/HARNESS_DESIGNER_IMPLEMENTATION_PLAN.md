@@ -119,7 +119,9 @@ Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `28
 
 ### Protection quantities
 
-- [ ] Count terminals and individual protection products, calculate conduit from route length and allowance, and calculate tape from route length and a consumption rate. Flag missing lengths or input quantities in the material list.
+- [x] Count terminals and individual protection products, calculate conduit from route length and allowance, and calculate tape from route length and a consumption rate. Flag missing lengths or input quantities in the material list.
+
+Open **File → Protection materials (CSV)** and enter the conduit allowance in millimetres per continuous piece and tape consumption in metres per metre of route. The drawing stores these values for future exports. The manufacturing quantities use the physical lengths entered on the sheet. The CSV identifies missing lengths or rates and marks estimates and unconfirmed lengths.
 
 ## P1.5. Electron desktop application
 

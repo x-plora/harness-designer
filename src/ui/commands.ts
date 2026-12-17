@@ -39,6 +39,7 @@ import { insertTable, viewCenter } from "@/ui/insert";
 import { openFind } from "@/ui/find";
 import { openDefaults } from "@/ui/defaults";
 import { openCommandPalette } from "@/ui/palette";
+import { openProtectionSpecification } from "@/ui/protection-specification";
 import { separateOverlaps, widenTables } from "@/ui/separate";
 import { cycleViewMode, setViewMode, showsBoard, showsSchematic } from "@/ui/viewmode";
 import { openWireEditor } from "@/ui/wire-editor";
@@ -699,6 +700,11 @@ export function registerBuiltinCommands(app: AppContext): void {
     { id: "export.png", titleKey: "cmd.exportPng", run: (a) => exportPngFile(a) },
     { id: "export.csv", titleKey: "cmd.exportCsv", run: (a) => exportWireCsv(a) },
     { id: "export.cutList", titleKey: "export.cutList", run: (a) => exportCutList(a) },
+    {
+      id: "export.protectionSpecification",
+      titleKey: "protectionSpec.title",
+      run: openProtectionSpecification,
+    },
     { id: "export.print", titleKey: "cmd.print", shortcut: "Ctrl+P", run: (a) => printDrawing(a) },
 
     /* ---- applicazione ---- */

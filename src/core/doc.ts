@@ -1,5 +1,14 @@
 import { DOC_VERSION } from "./types";
-import type { DocMeta, HarnessDoc, HNode, Inline, Point, Segment, Table } from "./types";
+import type {
+  DocMeta,
+  HarnessDoc,
+  HNode,
+  Inline,
+  Point,
+  ProtectionSpecificationSettings,
+  Segment,
+  Table,
+} from "./types";
 import { CATALOG_KINDS, catalogWidth, syncCatalogs } from "./catalog";
 import { normalizeDefaults } from "./defaults";
 import { normalizeExemptColors } from "./exempt";
@@ -66,6 +75,23 @@ const num = (v: unknown, fallback = 0): number => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+export function normalizeProtectionSpecificationSettings(
+  value: unknown,
+): ProtectionSpecificationSettings | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { conduitAllowanceMm, tapeMetresPerMetre } = value as Partial<ProtectionSpecificationSettings>;
+  const settings: ProtectionSpecificationSettings = {};
+  if (
+    typeof conduitAllowanceMm === "number" &&
+    Number.isFinite(conduitAllowanceMm) &&
+    conduitAllowanceMm >= 0
+  )
+    settings.conduitAllowanceMm = conduitAllowanceMm;
+  if (typeof tapeMetresPerMetre === "number" && Number.isFinite(tapeMetresPerMetre) && tapeMetresPerMetre > 0)
+    settings.tapeMetresPerMetre = tapeMetresPerMetre;
+  return Object.keys(settings).length ? settings : undefined;
+}
+
 /**
  * Turns any incoming object into a usable document: fills in missing fields,
  * drops invalid elements and restores the invariants. This is the barrier that
@@ -89,6 +115,8 @@ export function normalizeDoc(input: unknown): HarnessDoc {
   if (exemptColors) doc.exemptColors = exemptColors;
   const connectorTypes = normalizeConnectorTypes(raw.connectorTypes);
   if (connectorTypes.length) doc.connectorTypes = connectorTypes;
+  const protectionSpecification = normalizeProtectionSpecificationSettings(raw.protectionSpecification);
+  if (protectionSpecification) doc.protectionSpecification = protectionSpecification;
 
   const meta = (typeof raw.meta === "object" && raw.meta !== null ? raw.meta : {}) as Partial<DocMeta>;
   doc.meta = {

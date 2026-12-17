@@ -47,9 +47,9 @@ export const END_INSULATOR_CATALOGUE: readonly EndInsulatorProduct[] = [
   { id: "G156-insulator", partNumber: "", terminalId: "G156" },
 ];
 
-const terminals = new Set(END_TERMINAL_CATALOGUE.map(({ id }) => id));
-const boots = new Set(END_BOOT_CATALOGUE.map(({ id }) => id));
-const insulators = new Map(END_INSULATOR_CATALOGUE.map(({ id, terminalId }) => [id, terminalId]));
+const terminals = new Map(END_TERMINAL_CATALOGUE.map((product) => [product.id, product]));
+const boots = new Map(END_BOOT_CATALOGUE.map((product) => [product.id, product]));
+const insulators = new Map(END_INSULATOR_CATALOGUE.map((product) => [product.id, product]));
 
 export interface ConnectorEndWire {
   id: string;
@@ -107,6 +107,60 @@ export function connectorEndCanAssignTerminal(doc: HarnessDoc, nodeId: string): 
   if (findNode(doc, nodeId)?.kind !== "connector") return false;
   const table = tableForNode(doc, nodeId);
   return !table?.housing && !table?.connectorTypeId;
+}
+
+export interface ActiveEndContactProtection {
+  contactId: string;
+  label: string;
+  terminal?: EndTerminalProduct;
+  insulator?: EndInsulatorProduct;
+  heatShrink?: EndContactProtection["heatShrink"];
+}
+
+/** Project only currently applicable parts for the board and specification. */
+export function activeConnectorEndProtection(
+  doc: HarnessDoc,
+  node: HNode,
+): {
+  boot?: EndProduct;
+  contacts: readonly ActiveEndContactProtection[];
+  conflictingContactIds: ReadonlySet<string>;
+} {
+  const active: ActiveEndContactProtection[] = [];
+  const conflictingContactIds = new Set<string>();
+  const protection = node.endProtection;
+  if (!protection || node.kind !== "connector") return { contacts: active, conflictingContactIds };
+  const boot = protection.bootId ? boots.get(protection.bootId) : undefined;
+  const seen = new Set<string>();
+  for (const { contactId } of protection.contacts) {
+    if (seen.has(contactId)) conflictingContactIds.add(contactId);
+    seen.add(contactId);
+  }
+  const targets = new Map(
+    protection.contacts.length
+      ? connectorEndTargets(doc, node.id).map((target) => [target.contactId, target])
+      : [],
+  );
+  const terminalAllowed = protection.contacts.length > 0 && connectorEndCanAssignTerminal(doc, node.id);
+  for (const item of protection.contacts) {
+    const target = targets.get(item.contactId);
+    if (!target || conflictingContactIds.has(item.contactId)) continue;
+    const contact: ActiveEndContactProtection = { contactId: item.contactId, label: target.label };
+    const terminal = terminalAllowed && item.terminalId ? terminals.get(item.terminalId) : undefined;
+    if (terminal) {
+      contact.terminal = terminal;
+      const insulator = item.insulatorId ? insulators.get(item.insulatorId) : undefined;
+      if (insulator?.terminalId === terminal.id) contact.insulator = insulator;
+    }
+    if (item.heatShrink?.mode === "terminal") contact.heatShrink = { mode: "terminal" };
+    if (item.heatShrink?.mode === "wires") {
+      const live = new Set(target.wires.map(({ id }) => id));
+      const wireIds = [...new Set(item.heatShrink.wireIds.filter((id) => live.has(id)))];
+      if (wireIds.length) contact.heatShrink = { mode: "wires", wireIds };
+    }
+    active.push(contact);
+  }
+  return { ...(boot ? { boot } : {}), contacts: active, conflictingContactIds };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -197,7 +251,7 @@ function protectionProblems(
     if (insulatorId) {
       const matching = insulators.get(insulatorId);
       if (!matching) add("checkPart", { part: insulatorId }, [contactId, "insulator"]);
-      else if (terminalId !== matching)
+      else if (terminalId !== matching.terminalId)
         add("checkInsulator", { contact, part: insulatorId }, [contactId, terminalId]);
     }
     if (heatShrink?.mode === "wires") {

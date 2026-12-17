@@ -2,8 +2,7 @@ import {
   END_BOOT_CATALOGUE,
   END_INSULATOR_CATALOGUE,
   END_TERMINAL_CATALOGUE,
-  connectorEndCanAssignTerminal,
-  connectorEndTargets,
+  activeConnectorEndProtection,
 } from "@/core/connector-end-protection";
 import { clamp, inflate, rectUnion } from "@/core/geometry";
 import { freeSpot, overlaps } from "@/core/overlap";
@@ -99,36 +98,19 @@ export function layoutConnectorEndProtection(
   const occupied = [...reserved, ...anchors.flatMap((anchor) => [bodyBounds(anchor), ...anchor.nameBounds])];
   for (const anchor of anchors) {
     const { node, angle } = anchor;
-    const protection = node.endProtection;
-    if (!protection) continue;
+    if (!node.endProtection) continue;
 
+    const { boot, contacts } = activeConnectorEndProtection(doc, node);
     const rows: string[] = [];
-    const boot = protection.bootId ? boots.get(protection.bootId) : undefined;
     if (boot) rows.push(`${t("connectorEnd.boot")} ${boot.partNumber}`);
-    const targets = new Map(
-      protection.contacts.length
-        ? connectorEndTargets(doc, node.id).map((target) => [target.contactId, target])
-        : [],
-    );
-    const assignments = new Map<string, number>();
-    for (const { contactId } of protection.contacts) {
-      assignments.set(contactId, (assignments.get(contactId) ?? 0) + 1);
-    }
-    const canAssignTerminal = protection.contacts.length > 0 && connectorEndCanAssignTerminal(doc, node.id);
-    for (const item of protection.contacts) {
-      const target = targets.get(item.contactId);
-      if (!target || assignments.get(item.contactId) !== 1) continue;
+    for (const { label, terminal, insulator, heatShrink } of contacts) {
       const parts: string[] = [];
-      const terminal = canAssignTerminal && item.terminalId ? terminals.get(item.terminalId) : undefined;
       if (terminal) parts.push(terminal.partNumber);
-      const insulator = terminal && item.insulatorId ? insulators.get(item.insulatorId) : undefined;
-      if (insulator && insulator.terminalId === terminal?.id)
+      if (insulator)
         parts.push(`${t("connectorEnd.insulator")} ${insulator.partNumber || insulator.terminalId}`);
-      if (item.heatShrink?.mode === "terminal")
-        parts.push(t("connectorEndProtection.sheet.heatShrinkTerminal"));
-      if (item.heatShrink?.mode === "wires") {
-        const live = new Set(target.wires.map(({ id }) => id));
-        const count = new Set(item.heatShrink.wireIds.filter((id) => live.has(id))).size;
+      if (heatShrink?.mode === "terminal") parts.push(t("connectorEndProtection.sheet.heatShrinkTerminal"));
+      if (heatShrink?.mode === "wires") {
+        const count = heatShrink.wireIds.length;
         if (count > 0) {
           parts.push(
             t(
@@ -140,7 +122,7 @@ export function layoutConnectorEndProtection(
           );
         }
       }
-      if (parts.length) rows.push([target.label, ...parts].filter(Boolean).join(" · "));
+      if (parts.length) rows.push([label, ...parts].filter(Boolean).join(" · "));
     }
     if (!rows.length) continue;
 

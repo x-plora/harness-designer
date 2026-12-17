@@ -119,7 +119,9 @@ Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300
 
 ### Quantità dei materiali di protezione
 
-- [ ] Contare i terminali e i componenti di protezione, calcolare la guaina dalla lunghezza del percorso e dalla maggiorazione, e calcolare il nastro dalla lunghezza e dal consumo per metro. Segnalare le lunghezze e i parametri mancanti nella distinta.
+- [x] Contare i terminali e i componenti di protezione, calcolare la guaina dalla lunghezza del percorso e dalla maggiorazione, e calcolare il nastro dalla lunghezza e dal consumo per metro. Segnalare le lunghezze e i parametri mancanti nella distinta.
+
+Aprire **File → Materiali di protezione (CSV)** e indicare la maggiorazione per la guaina in millimetri per pezzo continuo e il consumo del nastro in metri per metro di percorso. Il disegno conserva questi valori per le esportazioni successive. Il calcolo usa le lunghezze fisiche riportate sul foglio. Il CSV segnala i valori mancanti, le stime e le lunghezze da confermare.
 
 ## P1.5. Applicazione desktop con Electron
 

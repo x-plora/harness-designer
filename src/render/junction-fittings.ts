@@ -120,9 +120,11 @@ export function layoutJunctionFittings(
     const assignment = node.junctionProtection;
     const product = assignment && products.get(assignment.productId);
     if (node.kind !== "junction" || !assignment || !product) continue;
+    const segments = segmentsOf(doc, node.id);
+    if (segments.length !== 3) continue;
 
     const mouths: Mouth[] = [];
-    for (const segment of segmentsOf(doc, node.id)) {
+    for (const segment of segments) {
       const direction = branchDirection(doc, segment, node.id);
       const path = segmentPath(doc, segment);
       if (!direction || !path) continue;

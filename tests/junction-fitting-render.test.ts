@@ -67,5 +67,18 @@ describe("junction fitting artwork", () => {
       expect(bounds.x + bounds.w).toBeLessThanOrEqual(model.bounds.x + model.bounds.w);
       expect(bounds.y + bounds.h).toBeLessThanOrEqual(model.bounds.y + model.bounds.h);
     }
+
+    // A three-way still shows its fitting when an outlet needs to be assigned.
+    delete body.junctionProtection.outletSegments.B;
+    expect(layoutJunctionFittings(doc, []).has(body.id)).toBe(true);
+    body.junctionProtection.outletSegments.B = "branch";
+
+    body.kind = "connector";
+    expect(layoutJunctionFittings(doc, []).has(body.id)).toBe(false);
+    body.kind = "junction";
+
+    doc.segments.pop();
+    expect(layoutJunctionFittings(doc, []).has(body.id)).toBe(false);
+    expect(body.junctionProtection.outletSegments.B).toBe("branch");
   });
 });
