@@ -1,0 +1,492 @@
+import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import * as nodeFs from "node:fs/promises";
+import path from "node:path";
+
+const ARG_COUNTS = {
+  pickOpen: [0],
+  pickSave: [1],
+  pickFolder: [0],
+  child: [3],
+  read: [1],
+  write: [3],
+  sameEntry: [2],
+  release: [1],
+  protect: [1],
+  bind: [1, 2],
+};
+export const FILE_OPERATIONS = Object.freeze(Object.keys(ARG_COUNTS));
+export const FILE_CHANNEL_PREFIX = "harness:files:";
+
+const MISSING_REVISION = "missing";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const REVISION = /^(?:missing|[0-9a-f]{64})$/;
+const DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
+const ERROR_MESSAGES = {
+  stale: "The selected file changed.",
+  "not-found": "The selected file or folder is missing.",
+  exists: "A file with that name already exists.",
+  permission: "The selected file or folder cannot be written or accessed.",
+  invalid: "The file operation was not authorized or its arguments were invalid.",
+  io: "The file operation failed.",
+};
+
+class FileFailure extends Error {
+  constructor(code) {
+    super(ERROR_MESSAGES[code]);
+    this.code = code;
+  }
+}
+
+function failure(error) {
+  let code = error instanceof FileFailure ? error.code : "io";
+  if (!(error instanceof FileFailure)) {
+    switch (error?.code) {
+      case "ENOENT":
+      case "ENOTDIR":
+        code = "not-found";
+        break;
+      case "EEXIST":
+        code = "exists";
+        break;
+      case "EACCES":
+      case "EPERM":
+      case "EROFS":
+        code = "permission";
+        break;
+      case "ELOOP":
+      case "EISDIR":
+      case "ENAMETOOLONG":
+      case "EINVAL":
+        code = "invalid";
+        break;
+      case "ESTALE":
+        code = "stale";
+        break;
+    }
+  }
+  return { ok: false, code, message: ERROR_MESSAGES[code] };
+}
+
+function validFilename(name) {
+  if (
+    typeof name !== "string" ||
+    !name ||
+    /[\\/:*?"<>|]/.test(name) ||
+    /[. ]$/.test(name) ||
+    DEVICE_NAME.test(name)
+  ) {
+    return false;
+  }
+  for (const character of name) {
+    const code = character.charCodeAt(0);
+    if (code < 32 || code === 127) return false;
+  }
+  return true;
+}
+
+function pathKey(file) {
+  return process.platform === "win32" ? path.normalize(file).toLowerCase() : path.normalize(file);
+}
+
+function identity(info) {
+  return info.ino === 0n ? undefined : `${info.dev}:${info.ino}`;
+}
+
+function fileStamp(info) {
+  return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+}
+
+function contentHash(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function isLegacyDrawing(text) {
+  try {
+    const parsed = JSON.parse(text);
+    // Keep this aligned with DOC_VERSION in core/types.ts and FileSession.adopt.
+    return typeof parsed?.version !== "number" || parsed.version < 2;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Main-process capability broker. The picker supplies paths only after native
+ * user interaction; all renderer arguments use owner-scoped opaque tokens.
+ * The file system argument is injectable for failure-path tests.
+ */
+export function createFileService(pickers, fs = nodeFs) {
+  const owners = new Map();
+  const protectedPaths = new Set();
+  const protectedIdentities = new Set();
+  const writes = new Map();
+
+  async function lstatOrMissing(file) {
+    try {
+      return await fs.lstat(file, { bigint: true });
+    } catch (error) {
+      if (error?.code === "ENOENT") return null;
+      throw error;
+    }
+  }
+
+  async function canonicalFolder(selected) {
+    if (typeof selected !== "string" || !path.isAbsolute(selected)) throw new FileFailure("invalid");
+    const file = await fs.realpath(selected);
+    const info = await fs.lstat(file, { bigint: true });
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new FileFailure("invalid");
+    return { kind: "folder", path: file, identity: identity(info) };
+  }
+
+  async function checkFolder(folder) {
+    const current = await canonicalFolder(folder.path);
+    if (
+      pathKey(current.path) !== pathKey(folder.path) ||
+      (folder.identity && current.identity !== folder.identity)
+    ) {
+      throw new FileFailure("stale");
+    }
+  }
+
+  async function currentFile(entry) {
+    await checkFolder(entry.parent);
+    const info = await lstatOrMissing(entry.path);
+    if (info && (!info.isFile() || info.isSymbolicLink())) throw new FileFailure("invalid");
+    return info;
+  }
+
+  async function snapshotAt(entry) {
+    const before = await currentFile(entry);
+    if (!before) {
+      if (!entry.newTarget) throw new FileFailure("not-found");
+      return { snapshot: { text: "", size: 0, lastModified: 0, revision: MISSING_REVISION } };
+    }
+
+    // Verify the identity of the open file as well as the current directory
+    // entry. This rejects replacements or symlink changes during a read.
+    const handle = await fs.open(entry.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const stamp = fileStamp(before);
+      if (fileStamp(await handle.stat({ bigint: true })) !== stamp) throw new FileFailure("stale");
+      const bytes = await handle.readFile();
+      const after = await handle.stat({ bigint: true });
+      const named = await currentFile(entry);
+      if (!named || !after.isFile() || fileStamp(after) !== stamp || fileStamp(named) !== stamp) {
+        throw new FileFailure("stale");
+      }
+      const digest = contentHash(bytes);
+      const revision = createHash("sha256").update(stamp).update("\0").update(digest).digest("hex");
+      return {
+        snapshot: {
+          // Match File.text(), including a possible UTF-8 byte order mark.
+          text: new TextDecoder().decode(bytes),
+          size: bytes.length,
+          lastModified: Number(after.mtimeMs),
+          revision,
+        },
+        identity: identity(after),
+        mode: Number(after.mode & 0o777n),
+        digest,
+      };
+    } finally {
+      await handle.close();
+    }
+  }
+
+  function fileEntry(file, parent, newTarget = false) {
+    return { kind: "file", path: file, parent, newTarget, observed: new Set() };
+  }
+
+  function protectEntry(entry) {
+    protectedPaths.add(pathKey(entry.path));
+    if (entry.identity) protectedIdentities.add(entry.identity);
+  }
+
+  function isProtected(entry, currentIdentity = entry.identity) {
+    return (
+      protectedPaths.has(pathKey(entry.path)) ||
+      (!!currentIdentity && protectedIdentities.has(currentIdentity))
+    );
+  }
+
+  function observe(entry, result) {
+    const revision = result.snapshot.revision;
+    entry.identity = result.identity;
+    entry.lastObserved = revision;
+    entry.observed.add(revision);
+    // Recent observed snapshots may be accepted explicitly even if a watcher
+    // has read a newer revision in the meantime.
+    if (entry.observed.size > 16) entry.observed.delete(entry.observed.values().next().value);
+    if (protectedPaths.has(pathKey(entry.path)) && result.identity) protectedIdentities.add(result.identity);
+    return result.snapshot;
+  }
+
+  async function pickedFile(selected, save) {
+    if (typeof selected !== "string" || !path.isAbsolute(selected)) throw new FileFailure("invalid");
+    let file;
+    try {
+      file = await fs.realpath(selected);
+    } catch (error) {
+      if (!save || error?.code !== "ENOENT") throw error;
+      const name = path.basename(selected);
+      if (!validFilename(name)) throw new FileFailure("invalid");
+      const parent = await canonicalFolder(path.dirname(selected));
+      const candidate = path.join(parent.path, name);
+      // Do not turn a dangling symlink into a writable new-file capability.
+      if (await lstatOrMissing(candidate)) throw new FileFailure("invalid");
+      const entry = fileEntry(candidate, parent, true);
+      const selectedSnapshot = await snapshotAt(entry);
+      if (selectedSnapshot.snapshot.revision !== MISSING_REVISION) throw new FileFailure("stale");
+      entry.firstRevision = observe(entry, selectedSnapshot).revision;
+      return entry;
+    }
+    const entry = fileEntry(file, await canonicalFolder(path.dirname(file)));
+    const snapshot = observe(entry, await snapshotAt(entry));
+    if (save) entry.firstRevision = snapshot.revision;
+    else if (isLegacyDrawing(snapshot.text)) protectEntry(entry);
+    return entry;
+  }
+
+  function grant(owner, state, entry) {
+    if (owners.get(owner) !== state) throw new FileFailure("invalid");
+    const token = randomUUID();
+    state.tokens.set(token, entry);
+    return { token, name: path.basename(entry.path) };
+  }
+
+  function requireToken(state, token, kind) {
+    if (typeof token !== "string" || !UUID.test(token)) throw new FileFailure("invalid");
+    const entry = state.tokens.get(token);
+    if (!entry || (kind && entry.kind !== kind)) throw new FileFailure("invalid");
+    return entry;
+  }
+
+  function exclusive(entry, job) {
+    const key = pathKey(entry.path);
+    const task = (writes.get(key) ?? Promise.resolve()).then(job);
+    const settled = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    writes.set(key, settled);
+    void settled.then(() => {
+      if (writes.get(key) === settled) writes.delete(key);
+    });
+    return task;
+  }
+
+  function checkWrite(entry, current, expectedRevision) {
+    if (isProtected(entry, current.identity)) throw new FileFailure("permission");
+    if (
+      current.snapshot.revision !== expectedRevision ||
+      (entry.firstRevision && entry.firstRevision !== expectedRevision)
+    ) {
+      throw new FileFailure("stale");
+    }
+  }
+
+  async function writeFile(entry, text, expectedRevision) {
+    const previous = await snapshotAt(entry);
+    checkWrite(entry, previous, expectedRevision);
+    if (expectedRevision !== MISSING_REVISION) await fs.access(entry.path, constants.W_OK);
+    const temp = path.join(entry.parent.path, `.harness-${randomUUID()}.tmp`);
+    const handle = await fs.open(temp, "wx", 0o600);
+    const bytes = Buffer.from(text, "utf8");
+    let closed = false;
+    try {
+      await handle.writeFile(bytes);
+      if (previous.mode !== undefined) await handle.chmod(previous.mode);
+      await handle.sync();
+      let writtenIdentity = identity(await handle.stat({ bigint: true }));
+      await handle.close();
+      closed = true;
+
+      // A file can change during the write to the temporary copy. Check
+      // immediately before committing it to the selected directory entry.
+      const current = await snapshotAt(entry);
+      checkWrite(entry, current, expectedRevision);
+      if (expectedRevision === MISSING_REVISION) {
+        try {
+          // A hard link publishes the complete file exclusively. A competing
+          // creation cannot be overwritten by this first Save.
+          await fs.link(temp, entry.path);
+        } catch (error) {
+          if (error?.code === "EEXIST") throw new FileFailure("stale");
+          if (!["ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV"].includes(error?.code)) throw error;
+          // Some removable filesystems do not support hard links. Exclusive
+          // creation is still required; an existing file must stay untouched.
+          checkWrite(entry, await snapshotAt(entry), expectedRevision);
+          try {
+            await fs.copyFile(temp, entry.path, constants.COPYFILE_EXCL);
+          } catch (copyError) {
+            if (copyError?.code === "EEXIST") throw new FileFailure("stale");
+            throw copyError;
+          }
+          const created = await currentFile(entry);
+          if (!created) throw new FileFailure("stale");
+          writtenIdentity = identity(created);
+        }
+        // Removing the temporary hard link can update the target's ctime.
+        // Record its revision only after the remaining single link is final.
+        await fs.unlink(temp);
+      } else {
+        await fs.rename(temp, entry.path);
+      }
+      entry.newTarget = false;
+      delete entry.firstRevision;
+      const committed = await snapshotAt(entry);
+      if (
+        committed.digest !== contentHash(bytes) ||
+        (writtenIdentity && writtenIdentity !== committed.identity)
+      ) {
+        throw new FileFailure("stale");
+      }
+      return observe(entry, committed);
+    } finally {
+      if (!closed) await handle.close().catch(() => undefined);
+      await fs.unlink(temp).catch((error) => {
+        if (error?.code !== "ENOENT") throw error;
+      });
+    }
+  }
+
+  const operations = {
+    async pickOpen(owner, state) {
+      const selected = await pickers.pickOpen(owner);
+      return selected === null ? null : grant(owner, state, await pickedFile(selected, false));
+    },
+    async pickSave(owner, state, name) {
+      if (!validFilename(name)) throw new FileFailure("invalid");
+      const selected = await pickers.pickSave(owner, name);
+      return selected === null ? null : grant(owner, state, await pickedFile(selected, true));
+    },
+    async pickFolder(owner, state) {
+      const selected = await pickers.pickFolder(owner);
+      return selected === null ? null : grant(owner, state, await canonicalFolder(selected));
+    },
+    async child(owner, state, token, name, create) {
+      const folder = requireToken(state, token, "folder");
+      if (!validFilename(name) || typeof create !== "boolean") throw new FileFailure("invalid");
+      await checkFolder(folder);
+      const file = path.join(folder.path, name);
+      const entry = fileEntry(file, folder);
+      let createdIdentity;
+      if (create) {
+        const handle = await fs.open(file, "wx", 0o600);
+        try {
+          createdIdentity = identity(await handle.stat({ bigint: true }));
+        } finally {
+          await handle.close();
+        }
+      }
+      const selectedSnapshot = await snapshotAt(entry);
+      if (
+        create &&
+        (selectedSnapshot.snapshot.size !== 0 ||
+          (createdIdentity && createdIdentity !== selectedSnapshot.identity))
+      ) {
+        throw new FileFailure("stale");
+      }
+      const snapshot = observe(entry, selectedSnapshot);
+      if (create) entry.firstRevision = snapshot.revision;
+      return grant(owner, state, entry);
+    },
+    async read(_owner, state, token) {
+      const entry = requireToken(state, token, "file");
+      return observe(entry, await snapshotAt(entry));
+    },
+    async write(_owner, state, token, text, expectedRevision) {
+      const entry = requireToken(state, token, "file");
+      if (
+        typeof text !== "string" ||
+        typeof expectedRevision !== "string" ||
+        !REVISION.test(expectedRevision)
+      ) {
+        throw new FileFailure("invalid");
+      }
+      const written = await exclusive(entry, () => writeFile(entry, text, expectedRevision));
+      entry.accepted = written.revision;
+      if (state.bound?.token === token) state.bound.revision = written.revision;
+      return written;
+    },
+    async sameEntry(_owner, state, first, second) {
+      const a = requireToken(state, first);
+      const b = requireToken(state, second);
+      if (a.kind !== b.kind) return false;
+      if (pathKey(a.path) === pathKey(b.path)) return true;
+      if (a.kind === "folder") {
+        await Promise.all([checkFolder(a), checkFolder(b)]);
+        return !!a.identity && a.identity === b.identity;
+      }
+      const [aInfo, bInfo] = await Promise.all([currentFile(a), currentFile(b)]);
+      return !!aInfo && !!bInfo && !!identity(aInfo) && identity(aInfo) === identity(bInfo);
+    },
+    release(_owner, state, token) {
+      requireToken(state, token);
+      state.tokens.delete(token);
+      if (state.bound?.token === token) state.bound = null;
+      return null;
+    },
+    protect(_owner, state, token) {
+      protectEntry(requireToken(state, token, "file"));
+      return null;
+    },
+    bind(_owner, state, token, revision) {
+      if (revision !== undefined && (typeof revision !== "string" || !REVISION.test(revision))) {
+        throw new FileFailure("invalid");
+      }
+      if (token === null) {
+        if (revision !== undefined) throw new FileFailure("invalid");
+        state.bound = null;
+        return null;
+      }
+      const entry = requireToken(state, token, "file");
+      const accepted = revision ?? entry.lastObserved;
+      if (
+        !accepted ||
+        accepted === MISSING_REVISION ||
+        (!entry.observed.has(accepted) && accepted !== entry.accepted)
+      ) {
+        throw new FileFailure("invalid");
+      }
+      entry.accepted = accepted;
+      state.bound = { token, revision: accepted };
+      return null;
+    },
+  };
+
+  return {
+    registerOwner(owner) {
+      if (!owners.has(owner)) owners.set(owner, { tokens: new Map(), bound: null });
+    },
+    revokeOwner(owner) {
+      owners.delete(owner);
+    },
+    async invoke(owner, method, ...args) {
+      const state = owners.get(owner);
+      if (!state || !FILE_OPERATIONS.includes(method) || !ARG_COUNTS[method].includes(args.length)) {
+        return failure(new FileFailure("invalid"));
+      }
+      try {
+        const value = await operations[method](owner, state, ...args);
+        return { ok: true, value };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    boundState(owner) {
+      const state = owners.get(owner);
+      const bound = state?.bound;
+      if (!bound) return null;
+      const entry = state.tokens.get(bound.token);
+      return entry ? { path: entry.path, revision: bound.revision, protected: isProtected(entry) } : null;
+    },
+    get hasPendingWrites() {
+      return writes.size > 0;
+    },
+    async drain() {
+      while (writes.size) await Promise.all(writes.values());
+    },
+  };
+}

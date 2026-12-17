@@ -1,7 +1,7 @@
 import "./styles/app.css";
 
 import { APP_VERSION } from "./app/version";
-import { isDesktop } from "./app/desktop";
+import { desktopBridge, isDesktop } from "./app/desktop";
 import type { AppContext, SidebarSection } from "./app/context";
 import { Store } from "./core/store";
 import { normalizeDoc } from "./core/doc";
@@ -29,6 +29,7 @@ import { DOC_KEY, adoptAutosaveFrom, safeGet, safeSet } from "./io/storage";
 import { announceDocSaved, watchOtherTabs } from "./io/tabs";
 import { readDocFile } from "./io/file";
 import { createFileSession } from "./io/filesession";
+import { createDesktopFilePlatform } from "./io/desktop-files";
 import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanels } from "./ui/panel";
 import { closeInlineEditor, initInlineEdit, isInlineEditing } from "./ui/inline-edit";
 import { editOnSheet, editTargetFrom } from "./ui/sheet-edit";
@@ -97,6 +98,7 @@ const file = createFileSession({
   toast,
   dialogs,
   t,
+  platform: desktopBridge?.files && createDesktopFilePlatform(desktopBridge.files),
   openWithoutLink: () => fileInput.click(),
 });
 

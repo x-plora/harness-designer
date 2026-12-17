@@ -138,10 +138,12 @@ Defer the decision on third-party plugin support.
 P1.5 implementation order:
 
 - [x] Electron shell, shared editor startup and dedicated profile.
-- [ ] Native file operations, autosave and protection of migrated documents.
+- [x] Native file operations, autosave and protection of migrated documents.
 - [ ] Tabs, switching to an open file and session restoration.
 - [ ] Native menus and docked toolbar.
 - [ ] Windows x64 and macOS arm64 builds, offline and file compatibility checks.
+
+The file layer writes to a temporary file and checks the content revision before atomically replacing an existing destination. An external process can change the file during the short interval between the final check and the operating system replacement. A migrated drawing is saved under a unique name with an exclusive existence check.
 
 ## Production documentation
 

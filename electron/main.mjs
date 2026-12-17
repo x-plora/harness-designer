@@ -1,6 +1,7 @@
-import { app, BaseWindow, dialog, protocol, session, WebContentsView } from "electron";
+import { app, BaseWindow, dialog, ipcMain, protocol, session, WebContentsView } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createFileService, FILE_CHANNEL_PREFIX, FILE_OPERATIONS } from "./files.mjs";
 import { APP_SCHEME, APP_URL, serveBundle } from "./protocol.mjs";
 
 protocol.registerSchemesAsPrivileged([
@@ -9,6 +10,64 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow;
 let editorSession;
+const fileOwners = new Map();
+const jsonFilters = [{ name: "Harness drawing", extensions: ["json"] }];
+
+function ownerWindow(owner) {
+  const win = fileOwners.get(owner)?.window;
+  if (!win || win.isDestroyed()) throw new Error("Editor window is closed");
+  return win;
+}
+
+const fileService = createFileService({
+  async pickOpen(owner) {
+    const result = await dialog.showOpenDialog(ownerWindow(owner), {
+      properties: ["openFile"],
+      filters: jsonFilters,
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  },
+  async pickSave(owner, name) {
+    const result = await dialog.showSaveDialog(ownerWindow(owner), {
+      defaultPath: name,
+      filters: jsonFilters,
+      properties: ["showOverwriteConfirmation"],
+    });
+    return result.canceled ? null : result.filePath || null;
+  },
+  async pickFolder(owner) {
+    const result = await dialog.showOpenDialog(ownerWindow(owner), { properties: ["openDirectory"] });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  },
+});
+
+function trustedFileSender(event) {
+  const owner = fileOwners.get(event.sender.id);
+  if (!owner || owner.contents !== event.sender || event.sender.isDestroyed()) return false;
+  try {
+    const frame = event.senderFrame;
+    if (!frame || frame !== event.sender.mainFrame) return false;
+    const url = new URL(frame.url);
+    return (
+      url.protocol === `${APP_SCHEME}:` &&
+      url.host === "app" &&
+      !url.username &&
+      !url.password &&
+      (url.pathname === "/" || url.pathname === "/index.html")
+    );
+  } catch {
+    return false;
+  }
+}
+
+for (const operation of FILE_OPERATIONS) {
+  ipcMain.handle(FILE_CHANNEL_PREFIX + operation, (event, ...args) => {
+    if (!trustedFileSender(event)) {
+      return { ok: false, code: "invalid", message: "Invalid file operation." };
+    }
+    return fileService.invoke(event.sender.id, operation, ...args);
+  });
+}
 
 function protectContents(contents) {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -50,6 +109,13 @@ async function createMainWindow() {
   });
   mainWindow = win;
   protectContents(editor.webContents);
+  const contentsId = editor.webContents.id;
+  fileOwners.set(contentsId, { contents: editor.webContents, window: win });
+  fileService.registerOwner(contentsId);
+  editor.webContents.once("destroyed", () => {
+    fileOwners.delete(contentsId);
+    fileService.revokeOwner(contentsId);
+  });
   win.contentView.addChildView(editor);
   const resize = () => {
     const { width, height } = win.getContentBounds();
@@ -81,6 +147,12 @@ function reportStartupFailure(error) {
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
+});
+
+app.on("before-quit", (event) => {
+  if (!fileService.hasPendingWrites) return;
+  event.preventDefault();
+  void fileService.drain().then(() => app.quit());
 });
 
 void app

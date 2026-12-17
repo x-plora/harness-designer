@@ -19,6 +19,7 @@ import type { Store } from "@/core/store";
 import { DOC_VERSION } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { DiskFile, DiskFileError } from "./diskfile";
+import type { FileHandleLike, FilePlatform } from "./diskfile";
 import { documentFileName, saveDocToFile, serializeDoc } from "./file";
 import { ReloadGuard } from "./reloadguard";
 import { createWriteQueue } from "./writequeue";
@@ -31,6 +32,7 @@ export interface FileSessionOptions {
   toast: ToastApi;
   dialogs: DialogsApi;
   t: Translate;
+  platform?: FilePlatform;
   /** how a document is opened where the browser cannot keep a link to the file */
   openWithoutLink(): void;
 }
@@ -39,11 +41,13 @@ export interface FileSession extends FileApi {
   readonly requiresNewCopy: boolean;
   /** called after every change to the drawing */
   queueAutosave(): void;
+  flush(): Promise<void>;
+  openHandle(handle: FileHandleLike): Promise<void>;
 }
 
 export function createFileSession(options: FileSessionOptions): FileSession {
   const { store, toast, dialogs, t } = options;
-  const disk = new DiskFile();
+  const disk = new DiskFile(options.platform);
   const guard = new ReloadGuard();
   const queue = createWriteQueue();
   // what the file is asked at any other moment waits behind the writes
@@ -156,6 +160,26 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     toast.error(t("toast.saveFailed", { error: describe(err) }));
   };
 
+  const openWith = async (
+    read: (receive: (contents: string) => void) => Promise<string | null>,
+  ): Promise<void> => {
+    const startingRevision = disk.attachmentVersion;
+    let loadedRevision: number | undefined;
+    try {
+      const text = await read((contents) => {
+        loadedRevision = disk.attachmentVersion;
+        adopt(contents, "open");
+      });
+      if (text === null) return;
+    } catch (err) {
+      if ((loadedRevision ?? startingRevision) !== disk.attachmentVersion) return;
+      if (loadedRevision !== undefined) disk.detach();
+      await complain(t("topbar.open"), err);
+      return;
+    }
+    toast.show(t("toast.openedFile", { name: base() }));
+  };
+
   // a tab that goes to the background is the last chance to write before it may be discarded
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden" && timer !== undefined) void flush();
@@ -169,7 +193,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       return disk.name;
     },
     get supported() {
-      return DiskFile.supported();
+      return DiskFile.supported(options.platform);
     },
     get autosaving() {
       return disk.canAutosave;
@@ -181,6 +205,8 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       return disk.isStale;
     },
     onChange: (fn) => disk.onChange(fn),
+    flush,
+    openHandle: (handle) => openWith((receive) => disk.attach(handle, receive)),
 
     queueAutosave(): void {
       if (!disk.attached || loading || disk.requiresNewCopy) return;
@@ -200,27 +226,13 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     },
 
     async open(): Promise<void> {
-      if (!DiskFile.supported()) {
+      if (!DiskFile.supported(options.platform)) {
         // the plain file input cannot give back a file to write to
         disk.detach();
         options.openWithoutLink();
         return;
       }
-      const startingRevision = disk.attachmentVersion;
-      let loadedRevision: number | undefined;
-      try {
-        const text = await disk.pick((contents) => {
-          loadedRevision = disk.attachmentVersion;
-          adopt(contents, "open");
-        });
-        if (text === null) return;
-      } catch (err) {
-        if ((loadedRevision ?? startingRevision) !== disk.attachmentVersion) return;
-        if (loadedRevision !== undefined) disk.detach();
-        await complain(t("topbar.open"), err);
-        return;
-      }
-      toast.show(t("toast.openedFile", { name: base() }));
+      await openWith((receive) => disk.pick(receive));
     },
 
     async save(): Promise<void> {
@@ -233,8 +245,9 @@ export function createFileSession(options: FileSessionOptions): FileSession {
             return;
           }
           const revision = disk.attachmentVersion;
-          if (disk.isStale || guard.wouldRevert(store.historyPosition) || (await disk.check())) {
-            if (revision !== disk.attachmentVersion) return;
+          const decision = await disk.prepareSave();
+          if (revision !== disk.attachmentVersion) return;
+          if (decision.stale || guard.wouldRevert(store.historyPosition)) {
             const ok = await dialogs.confirm({
               title: t("dialog.overwrite.title"),
               body: t("dialog.overwrite.body", { name: base() }),
@@ -247,8 +260,12 @@ export function createFileSession(options: FileSessionOptions): FileSession {
           // what is on screen when the turn comes, not what was when Save was pressed
           const saved = await queue(async () => {
             if (revision !== disk.attachmentVersion) return false;
-            await disk.write(serializeDoc(store.doc), true);
-            return true;
+            const result = await disk.write(serializeDoc(store.doc), true, decision.expectedRevision);
+            if (result === "stale") {
+              pausedTold = true;
+              toast.show(t("toast.fileChanged"), { duration: 8000 });
+            }
+            return result === "written";
           });
           if (!saved) return;
           guard.clear();
@@ -263,10 +280,12 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     },
 
     async saveAs(): Promise<void> {
+      const hadPendingAutosave = timer !== undefined;
+      const revision = disk.attachmentVersion;
       window.clearTimeout(timer);
       timer = undefined;
       try {
-        if (!DiskFile.supported()) {
+        if (!DiskFile.supported(options.platform)) {
           saveDocToFile(store.doc);
           toast.show(t("toast.saved"));
           return;
@@ -280,11 +299,16 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         if (ok) {
           guard.clear();
           // Edits can follow the snapshot while the migrated copy is being written.
-          if (migrating) session.queueAutosave();
+          if (migrating || options.platform) session.queueAutosave();
           toast.show(t("toast.savedFile", { name: base() }));
         }
       } catch (err) {
         reportSaveFailure(err);
+      } finally {
+        // A cancelled or failed native Save as leaves edits with the old file.
+        if (options.platform && hadPendingAutosave && revision === disk.attachmentVersion) {
+          session.queueAutosave();
+        }
       }
     },
 

@@ -17,27 +17,41 @@
 /** What is used of a writable stream: the real one has far more. */
 interface WritableLike {
   write(data: string): Promise<void>;
-  close(): Promise<void>;
+  close(): Promise<FileSnapshot | void>;
+}
+
+/** The part of a browser File or native snapshot this module reads. */
+export interface FileSnapshot {
+  size: number;
+  lastModified: number;
+  revision?: string;
+  text(): Promise<string>;
 }
 
 /** The part of `FileSystemFileHandle` this module relies on. */
 export interface FileHandleLike {
   readonly name: string;
-  getFile(): Promise<File>;
-  createWritable(): Promise<WritableLike>;
+  readonly capability?: string;
+  getFile(): Promise<FileSnapshot>;
+  createWritable(options?: { expectedRevision: string }): Promise<WritableLike>;
   isSameEntry?(other: FileHandleLike): Promise<boolean>;
   queryPermission?(descriptor: { mode: "read" | "readwrite" }): Promise<PermissionState>;
   requestPermission?(descriptor: { mode: "read" | "readwrite" }): Promise<PermissionState>;
+  bind?(revision?: string): Promise<void>;
+  protect?(): Promise<void>;
+  release?(): Promise<void>;
 }
 
-interface FolderHandleLike {
+export interface FolderHandleLike {
   getFileHandle(name: string, options?: { create: boolean }): Promise<FileHandleLike>;
+  release?(): Promise<void>;
 }
 
-interface PickerWindow {
+export interface FilePlatform {
   showOpenFilePicker?: (options?: object) => Promise<FileHandleLike[]>;
   showSaveFilePicker?: (options?: object) => Promise<FileHandleLike>;
   showDirectoryPicker?: (options: { mode: "readwrite" }) => Promise<FolderHandleLike>;
+  unbind?(): Promise<void>;
 }
 
 const JSON_TYPES = [{ description: "Harness drawing", accept: { "application/json": [".json"] } }];
@@ -48,24 +62,41 @@ const WATCH_MS = 2000;
 /** The user closed the picker: not an error, and nothing worth telling them. */
 const isCancel = (err: unknown): boolean => err instanceof DOMException && err.name === "AbortError";
 
-const stampOf = (file: File): string => `${file.lastModified}:${file.size}`;
+const stampOf = (file: FileSnapshot): string => file.revision ?? `${file.lastModified}:${file.size}`;
 
 /**
  * The cases a person can be told about in their own language: the caller turns
  * the code into a message, since this module knows no language.
  */
-export type DiskFileProblem = "permission" | "no-file" | "migrated-save-as" | "folder-unavailable";
+export type DiskFileProblem =
+  | "permission"
+  | "no-file"
+  | "migrated-save-as"
+  | "folder-unavailable"
+  | "stale"
+  | "not-found"
+  | "exists"
+  | "invalid"
+  | "io";
 
 const problemMessage: Record<DiskFileProblem, string> = {
   permission: "write permission was not granted",
   "no-file": "no file is attached",
   "migrated-save-as": "the source of a migrated drawing is read-only",
   "folder-unavailable": "the browser cannot pick a folder",
+  stale: "the file changed before it could be saved",
+  "not-found": "the file no longer exists",
+  exists: "a file with that name already exists",
+  invalid: "the file operation is invalid",
+  io: "the file operation failed",
 };
 
 export class DiskFileError extends Error {
-  constructor(readonly problem: DiskFileProblem) {
-    super(problemMessage[problem]);
+  constructor(
+    readonly problem: DiskFileProblem,
+    message = problemMessage[problem],
+  ) {
+    super(message);
   }
 }
 
@@ -78,6 +109,8 @@ export class DiskFile {
   private protectedSource = false;
   /** modification time and size as of the last time this tab read or wrote the file */
   private stamp = "";
+  private savedRevision: string | undefined;
+  private observedRevision: string | undefined;
   /** the file's contents as of that same moment */
   private fileText = "";
   /** the drawing as last written or loaded: writing the same thing again is skipped */
@@ -87,6 +120,12 @@ export class DiskFile {
   private timer: number | undefined;
   private listeners = new Set<() => void>();
   private exclusive: Exclusive = (job) => job();
+
+  constructor(
+    private readonly platform: FilePlatform = typeof window === "undefined"
+      ? {}
+      : (window as unknown as FilePlatform),
+  ) {}
 
   /**
    * Makes the reads that nobody asked for at a given moment (the timer, the
@@ -98,8 +137,8 @@ export class DiskFile {
   }
 
   /** True where the browser can open and save files in place. */
-  static supported(): boolean {
-    const w = typeof window === "undefined" ? undefined : (window as unknown as PickerWindow);
+  static supported(platform?: FilePlatform): boolean {
+    const w = platform ?? (typeof window === "undefined" ? undefined : (window as unknown as FilePlatform));
     return typeof w?.showOpenFilePicker === "function" && typeof w.showSaveFilePicker === "function";
   }
 
@@ -111,6 +150,9 @@ export class DiskFile {
   }
   get attachmentVersion(): number {
     return this.revision;
+  }
+  get acceptedRevision(): string | undefined {
+    return this.handle ? this.savedRevision : undefined;
   }
   get requiresNewCopy(): boolean {
     return this.protectedSource;
@@ -136,7 +178,7 @@ export class DiskFile {
 
   /** Shows the open dialog. Resolves to the file's text, or null if it was dismissed. */
   async pick(receive?: (text: string) => void): Promise<string | null> {
-    const w = window as unknown as PickerWindow;
+    const w = this.platform;
     if (!w.showOpenFilePicker) return null;
     const revision = this.revision;
     let handles: FileHandleLike[];
@@ -147,7 +189,12 @@ export class DiskFile {
       throw err;
     }
     const handle = handles[0];
-    return handle && revision === this.revision ? this.attach(handle, receive) : null;
+    if (!handle) return null;
+    if (revision !== this.revision) {
+      await this.release(handle);
+      return null;
+    }
+    return this.attach(handle, receive);
   }
 
   /**
@@ -156,8 +203,9 @@ export class DiskFile {
    */
   async pickToSave(suggestedName: string, text: string): Promise<boolean> {
     if (this.protectedSource) throw new DiskFileError("migrated-save-as");
-    const w = window as unknown as PickerWindow;
+    const w = this.platform;
     if (!w.showSaveFilePicker) return false;
+    const revision = this.revision;
     let handle: FileHandleLike;
     try {
       handle = await w.showSaveFilePicker({ suggestedName, types: JSON_TYPES });
@@ -165,16 +213,24 @@ export class DiskFile {
       if (isCancel(err)) return false;
       throw err;
     }
-    this.useHandle(handle, true);
-    await this.write(text, true);
-    return true;
+    let linked = false;
+    try {
+      if (revision !== this.revision) return false;
+      if (!(await this.askToWrite(handle))) throw new DiskFileError("permission");
+      const before = await handle.getFile();
+      if (revision !== this.revision) return false;
+      linked = await this.saveNewHandle(handle, text, before.revision, revision);
+      return linked;
+    } finally {
+      if (!linked) await this.release(handle);
+    }
   }
 
   /** A save-file picker can truncate an existing file before returning its handle. */
   async pickFolderToSaveCopy(suggestedName: string, getText: () => string): Promise<boolean> {
     const source = this.requireHandle();
     const revision = this.revision;
-    const w = window as unknown as PickerWindow;
+    const w = this.platform;
     if (!w.showDirectoryPicker) throw new DiskFileError("folder-unavailable");
     let folder: FolderHandleLike;
     try {
@@ -191,7 +247,7 @@ export class DiskFile {
       for (let number = 1; revision === this.revision; number++) {
         const name = `${basename}${number === 1 ? "" : `-${number}`}.json`;
         try {
-          await folder.getFileHandle(name);
+          await this.release(await folder.getFileHandle(name));
           continue;
         } catch (err) {
           if (!(err instanceof DOMException)) throw err;
@@ -199,37 +255,87 @@ export class DiskFile {
           if (err.name !== "NotFoundError") throw err;
         }
 
-        const copy = await folder.getFileHandle(name, { create: true });
-        if (copy === source || (await (copy.isSameEntry?.(source) ?? source.isSameEntry?.(copy)))) continue;
-        if ((await copy.getFile()).size !== 0) continue;
-        if (revision !== this.revision) return false;
-        const text = getText();
-        await this.writeText(copy, text);
-        const file = await copy.getFile();
-        const savedText = await file.text();
-        if (revision !== this.revision) return false;
-        this.useHandle(copy, true);
-        // A concurrent external edit must still be detected by the next check.
-        if (savedText === text) this.stamp = stampOf(file);
-        this.fileText = text;
-        this.docText = text;
-        return true;
+        let copy: FileHandleLike;
+        try {
+          copy = await folder.getFileHandle(name, { create: true });
+        } catch (err) {
+          if (err instanceof DiskFileError && err.problem === "exists") continue;
+          throw err;
+        }
+        let linked = false;
+        try {
+          if (copy === source || (await (copy.isSameEntry?.(source) ?? source.isSameEntry?.(copy)))) continue;
+          const before = await copy.getFile();
+          if (before.size !== 0) continue;
+          if (revision !== this.revision) return false;
+          linked = await this.saveNewHandle(copy, getText(), before.revision, revision);
+          return linked;
+        } finally {
+          if (!linked && copy !== source) await this.release(copy);
+        }
       }
       return false;
+    }).finally(async () => {
+      try {
+        await folder.release?.();
+      } catch (err) {
+        console.error("[harness] failed to release native folder", err);
+      }
     });
+  }
+
+  /** Keep the previous binding until the new selection has really been written. */
+  private async saveNewHandle(
+    handle: FileHandleLike,
+    text: string,
+    expectedRevision: string | undefined,
+    revision: number,
+  ): Promise<boolean> {
+    const written = await this.writeText(handle, text, expectedRevision);
+    const file = written ?? (await handle.getFile());
+    const matches = (await file.text()) === text;
+    if (revision !== this.revision) return false;
+    if (matches) await handle.bind?.(file.revision);
+    if (revision !== this.revision) return false;
+    const previous = this.handle;
+    this.useHandle(handle, true);
+    this.docText = text;
+    this.fileText = text;
+    if (matches) {
+      this.stamp = stampOf(file);
+      this.savedRevision = this.observedRevision = file.revision;
+    } else {
+      this.flagChanged();
+    }
+    if (previous !== handle) await this.release(previous);
+    return true;
   }
 
   /** Attaches a handle and returns what the file holds. */
   attach(handle: FileHandleLike, receive?: (text: string) => void): Promise<string | null> {
     const revision = this.revision;
     return this.exclusive(async () => {
-      if (revision !== this.revision) return null;
-      const writable = await this.askToWrite(handle);
-      const contents = await this.readContents(handle, revision);
-      if (!contents || revision !== this.revision) return null;
-      // Replacing the binding is safe only once the selected entry has been read.
-      this.useHandle(handle, writable);
-      return this.acceptRead(contents, receive);
+      let linked = false;
+      try {
+        if (revision !== this.revision) return null;
+        const writable = await this.askToWrite(handle);
+        const contents = await this.readContents(handle, revision);
+        if (!contents || revision !== this.revision) return null;
+        const previous = this.handle;
+        // Replacing the binding is safe only once the selected entry has been read.
+        this.useHandle(handle, writable);
+        linked = true;
+        const attachedRevision = this.revision;
+        try {
+          const text = this.acceptRead(contents, receive);
+          await this.bindAccepted(handle, contents.file.revision);
+          return attachedRevision === this.revision ? text : null;
+        } finally {
+          if (previous !== handle) await this.release(previous);
+        }
+      } finally {
+        if (!linked) await this.release(handle);
+      }
     });
   }
 
@@ -240,6 +346,8 @@ export class DiskFile {
     this.protectedSource = false;
     this.changed = false;
     this.stamp = "";
+    this.savedRevision = undefined;
+    this.observedRevision = undefined;
     this.fileText = "";
     this.docText = "";
     this.startWatching();
@@ -259,6 +367,7 @@ export class DiskFile {
   detach(): void {
     this.revision++;
     if (!this.handle) return;
+    const handle = this.handle;
     this.handle = null;
     this.canWrite = false;
     this.protectedSource = false;
@@ -267,6 +376,28 @@ export class DiskFile {
     this.timer = undefined;
     window.removeEventListener("focus", this.onFocus);
     this.emit();
+    if (this.platform.unbind || handle.release) {
+      void this.exclusive(async () => {
+        try {
+          await this.platform.unbind?.();
+        } finally {
+          await this.release(handle);
+        }
+      }).catch((err: unknown) => console.error("[harness] failed to unlink native file", err));
+    }
+  }
+
+  private async release(handle: FileHandleLike | null): Promise<void> {
+    try {
+      await handle?.release?.();
+    } catch (err) {
+      console.error("[harness] failed to release native file", err);
+    }
+  }
+
+  private async bindAccepted(handle: FileHandleLike, revision: string | undefined): Promise<void> {
+    if (this.protectedSource) await handle.protect?.();
+    await handle.bind?.(revision);
   }
 
   /* ---------------- reading ---------------- */
@@ -276,15 +407,19 @@ export class DiskFile {
     const revision = this.revision;
     return this.exclusive(async () => {
       if (revision !== this.revision) return null;
-      const contents = await this.readContents(this.requireHandle(), revision);
-      return contents && revision === this.revision ? this.acceptRead(contents, receive) : null;
+      const handle = this.requireHandle();
+      const contents = await this.readContents(handle, revision);
+      if (!contents || revision !== this.revision) return null;
+      const text = this.acceptRead(contents, receive);
+      await this.bindAccepted(handle, contents.file.revision);
+      return revision === this.revision ? text : null;
     });
   }
 
   private async readContents(
     handle: FileHandleLike,
     revision: number,
-  ): Promise<{ file: File; text: string } | null> {
+  ): Promise<{ file: FileSnapshot; text: string } | null> {
     if (revision !== this.revision) return null;
     try {
       const file = await handle.getFile();
@@ -296,8 +431,12 @@ export class DiskFile {
     }
   }
 
-  private acceptRead({ file, text }: { file: File; text: string }, receive?: (text: string) => void): string {
+  private acceptRead(
+    { file, text }: { file: FileSnapshot; text: string },
+    receive?: (text: string) => void,
+  ): string {
     this.stamp = stampOf(file);
+    this.savedRevision = this.observedRevision = file.revision;
     this.fileText = text;
     this.docText = "";
     const wasStale = this.changed;
@@ -343,8 +482,13 @@ export class DiskFile {
    * somebody else has changed in the meantime: that is checked first, here, so
    * that no caller can forget to.
    */
-  async write(text: string, force = false): Promise<"written" | "skipped" | "stale"> {
+  async write(
+    text: string,
+    force = false,
+    expectedRevision?: string,
+  ): Promise<"written" | "skipped" | "stale"> {
     const handle = this.requireHandle();
+    const revision = this.revision;
     if (this.protectedSource) {
       if (force) throw new DiskFileError("migrated-save-as");
       return "skipped";
@@ -353,23 +497,45 @@ export class DiskFile {
       if (!this.canWrite) return "skipped";
       if (text === this.docText) return "skipped";
       if (await this.checkNow()) return "stale";
+      expectedRevision = this.observedRevision;
+    }
+    if (revision !== this.revision) return "skipped";
+    if (handle.capability !== undefined && expectedRevision === undefined) {
+      this.flagChanged();
+      return "stale";
     }
     if (!(await this.askToWrite(handle))) {
+      if (revision !== this.revision) return "skipped";
       this.canWrite = false;
       this.emit();
       throw new DiskFileError("permission");
     }
+    if (revision !== this.revision) return "skipped";
     this.canWrite = true;
-    await this.writeText(handle, text);
-    const file = await handle.getFile();
+    let file: FileSnapshot;
+    try {
+      file = (await this.writeText(handle, text, expectedRevision)) ?? (await handle.getFile());
+    } catch (err) {
+      if (err instanceof DiskFileError && err.problem === "stale") {
+        if (revision === this.revision) this.flagChanged();
+        return "stale";
+      }
+      throw err;
+    }
+    if (revision !== this.revision) return "skipped";
     // another program may have written between our close and this read: its
     // stamp is not ours to take, or the watcher would take its change for ours
-    if (file.size !== new TextEncoder().encode(text).length || (await file.text()) !== text) {
+    const matches = file.size === new TextEncoder().encode(text).length && (await file.text()) === text;
+    if (revision !== this.revision) return "skipped";
+    if (!matches) {
       this.docText = text;
       await this.checkNow();
       return "written";
     }
+    await handle.bind?.(file.revision);
+    if (revision !== this.revision) return "skipped";
     this.stamp = stampOf(file);
+    this.savedRevision = this.observedRevision = file.revision;
     this.fileText = text;
     this.docText = text;
     if (this.changed) {
@@ -379,13 +545,21 @@ export class DiskFile {
     return "written";
   }
 
-  private async writeText(handle: FileHandleLike, text: string): Promise<void> {
-    const out = await handle.createWritable();
+  private async writeText(
+    handle: FileHandleLike,
+    text: string,
+    expectedRevision?: string,
+  ): Promise<FileSnapshot | undefined> {
+    const out = await handle.createWritable(
+      expectedRevision === undefined ? undefined : { expectedRevision },
+    );
+    let closed: FileSnapshot | void;
     try {
       await out.write(text);
     } finally {
-      await out.close();
+      closed = await out.close();
     }
+    return closed ?? undefined;
   }
 
   /* ---------------- watching ---------------- */
@@ -401,18 +575,30 @@ export class DiskFile {
     return this.exclusive(() => this.checkNow());
   }
 
+  /** Captures the revision presented for explicit overwrite confirmation. */
+  prepareSave(): Promise<{ stale: boolean; expectedRevision?: string }> {
+    return this.exclusive(async () => {
+      const stale = await this.checkNow();
+      return { stale, expectedRevision: this.observedRevision };
+    });
+  }
+
   /** `check` for when the turn is already ours: a write looks first. */
   private async checkNow(): Promise<boolean> {
     const handle = this.handle;
     if (!handle) return false;
     const revision = this.revision;
-    let file: File;
+    let file: FileSnapshot;
     try {
       file = await handle.getFile();
     } catch {
-      return revision === this.revision && this.changed; // moved, deleted or locked
+      if (revision !== this.revision) return false;
+      this.observedRevision = undefined;
+      if (handle.capability !== undefined) this.flagChanged();
+      return this.changed; // moved, deleted or locked
     }
     if (revision !== this.revision) return false;
+    this.observedRevision = file.revision;
     const stamp = stampOf(file);
     if (stamp === this.stamp) return this.changed;
     let text: string;
