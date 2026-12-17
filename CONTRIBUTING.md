@@ -1,5 +1,7 @@
 # Contributing
 
+[Italiano](CONTRIBUTING.it.md) · [Русский](CONTRIBUTING.ru.md)
+
 Thanks for taking a look. This file covers how to run the project and the
 handful of conventions that keep it coherent.
 
@@ -66,6 +68,12 @@ variable names, never a literal. The drawing has its own palette in
 `render/palette.ts`, and `palette()` must be read on every stroke rather than
 cached in a module constant. `withPaper(...)` forces white paper for export and
 print: a harness drawing is printed on a white sheet, and that constraint stays.
+
+## Documentation
+
+Maintain all project documentation in English, Italian and Russian. Keep the three versions in the same directory and use a shared base name. For example, use `README.md` for English, `README.it.md` for Italian and `README.ru.md` for Russian. Link to the other two versions at the top of each document.
+
+When you add a document or change its content, update all three versions in the same change. Check that the instructions, examples and links agree across languages.
 
 ## Before opening a pull request
 

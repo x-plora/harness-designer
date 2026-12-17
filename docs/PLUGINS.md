@@ -1,3 +1,5 @@
+[Italiano](PLUGINS.it.md) · [Русский](PLUGINS.ru.md)
+
 ## What a plugin is
 
 A plugin is an **ES module** (a `.js` file) that the application loads through a dynamic `import()` and

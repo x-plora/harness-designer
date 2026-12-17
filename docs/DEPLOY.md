@@ -1,3 +1,5 @@
+[Italiano](DEPLOY.it.md) · [Русский](DEPLOY.ru.md)
+
 Harness Designer is a **static site**: HTML, CSS, JavaScript and nothing else. No PHP, no database, no server-side configuration. Any shared host works (Hostinger, Altervista, Aruba, Netsons…), as does GitHub Pages or even a folder on a local network.
 
 ## 1. Build

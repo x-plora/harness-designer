@@ -1,0 +1,247 @@
+# Architecture
+
+[Italiano](ARCHITECTURE.it.md) · [Русский](ARCHITECTURE.ru.md)
+
+This guide is for contributors working on the code. The [README](../README.md) describes the editor's features. This guide explains how the editor is built and why.
+
+The project uses **strict** TypeScript with `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters` and `noImplicitOverride`. It has **zero runtime dependencies**. Imports starting with `@/` resolve to `src/`, and all user-facing text goes through `t("key")`.
+
+---
+
+## 1. Overview
+
+Dependencies between layers point downwards.
+
+```
+  ui/  ─────────────┐          plugins/  (user extensions)
+  (toolbar, panels,│              │
+   menus, keyboard)│              ▼
+        │           └────────►  app/context.ts   ← service contracts
+        ▼                          ▲
+  render/  (SVG from the document) │
+        │                          │
+        ▼                          │
+  core/  (document, store, rules, geometry) ──── i18n/
+        ▲
+        │
+  io/   (localStorage, files, exports)
+```
+
+- **`core/`** contains the data, pure functions and `Store`. It can be tested without a browser because it is independent of the DOM.
+- **`render/`** reads the document and produces SVG. The document is read-only to the renderer.
+- **`ui/`** handles user events and translates them into calls to `Store`.
+- **`io/`** handles `localStorage`, files, the system clipboard and printing.
+- **`app/context.ts`** defines the **interfaces** for services such as dialogs, messages, commands, plugins and drawing. The interfaces let modules work together without importing each other.
+
+---
+
+## 2. Module map
+
+### `src/core/` model and logic independent of the DOM
+
+| File           | Contents                                                                                                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `types.ts`     | The data model, including `HarnessDoc`, `HNode`, `Segment`, `Inline`, `Table`, `DocMeta`, `Selection`, `Issue`, `WireRow` and `DOC_VERSION`                                                                                          |
+| `ids.ts`       | `uid(prefix)` generates unique identifiers. `seedIds(n)` starts beyond the highest identifier found in an opened document                                                                                                            |
+| `geometry.ts`  | Grid spacing, `clamp`/`snapTo`, distances, points along segments, parametric projection, angles that keep text readable and union of bounding boxes                                                                                  |
+| `colors.ts`    | Converts Italian and English colour names and `#hex` values into wire colour swatches, including bands for two-colour wires. Plugins can register new names                                                                          |
+| `doc.ts`       | Document construction, **normalisation** and queries. Creates nodes and branches, splits branches, propagates renames to tables, recognises columns and cavity tables, and handles deletions and their effects                       |
+| `catalog.ts`   | **Housing** and **termination** tables, usage lookups, and renames and deletions that update cavity tables. `syncCatalogs` updates quantities and usage after each edit and chooses each connector's symbol                          |
+| `store.ts`     | The `Store` handles edits, undo and redo history, selection, the view, the active tool and events                                                                                                                                    |
+| `validate.ts`  | Consistency rules in a registry that plugins can extend                                                                                                                                                                              |
+| `wirelist.ts`  | Builds the wire list from cavity tables, counting mirrored pairs once, and reads and exports CSV                                                                                                                                     |
+| `factories.ts` | Templates for cavity, notes and revision tables and the title block, with headings in the active language                                                                                                                            |
+| `sample.ts`    | The sample document loaded on first startup                                                                                                                                                                                          |
+| `schematic.ts` | Derives the schematic from the document. It creates a box per connector with its cavities and a wire per wire-list row, arranges boxes in columns to reduce crossings, routes each wire orthogonally and maps entities between views |
+
+### `src/render/` converts the document to SVG
+
+| File            | Contents                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `svg.ts`        | Helpers for creating elements in the SVG namespace and for drawing, measuring and truncating text                                                       |
+| `connectors.ts` | Registry of termination symbols (`plug`, `ring`, `faston`, `pin`, `splice`, `none`), extensible by plugins                                              |
+| `tables.ts`     | Renders tables and the title block, calculating column widths                                                                                           |
+| `boot.ts`       | The junction boot symbol                                                                                                                                |
+| `renderer.ts`   | The `Renderer` clears `#world` and redraws it, manages the view and bounding boxes, finds nearby nodes and produces standalone SVG for export and print |
+| `schematic.ts`  | Draws schematic boxes, coloured wires and highlights. It maintains its own viewport so the two views can move independently when shown side by side     |
+
+### `src/ui/` handles the interface
+
+| File              | Contents                                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `interaction.ts`  | Selection, dragging, panning, zooming and branch drawing on the sheet. **Pointer Events** also support touch and pen input            |
+| `schematic.ts`    | Pointer interaction in the schematic, including box and wire selection, box dragging, panning and zooming                             |
+| `menu.ts`         | Generic popup menu with entries, separators, headings and keyboard navigation                                                         |
+| `contextmenu.ts`  | Chooses which menu entries to show for a right-click target, including plugin entries                                                 |
+| `commands.ts`     | Command registry and built-in commands. Each action is defined here and shared by the toolbar, command palette and keyboard shortcuts |
+| `keyboard.ts`     | Global shortcuts. Matches events against the shortcuts declared by commands                                                           |
+| `palette.ts`      | The `Ctrl+K` command palette, which searches the available commands                                                                   |
+| `topbar.ts`       | Toolbar buttons, _Insert_ and _Export_ menus, language, plugins and undo and redo state                                               |
+| `viewmode.ts`     | Tracks whether the sheet, the schematic or both are shown. The choice is saved, like the theme and language                           |
+| `sheet-edit.ts`   | Opens the editor for an element on the sheet and runs automatic linking when a cavity row changes                                     |
+| `report.ts`       | Consistency report in a floating panel. Each entry takes you to the element it refers to                                              |
+| `catalog.ts`      | Picks a housing or termination from a table, adds one with _+ New_ and asks before deleting one in use                                |
+| `dialogs.ts`      | The application's own confirmations, text prompts and alerts, in place of native `alert`/`confirm`/`prompt` dialogs                   |
+| `toast.ts`        | Temporary messages at the bottom of the screen                                                                                        |
+| `pluginsPanel.ts` | Lists installed plugins and lets users install, activate and remove them                                                              |
+
+### `src/io/` handles files and browser services
+
+| File           | Contents                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `storage.ts`   | `localStorage` access with `try/catch`, distinguishing unavailable storage from a full quota |
+| `file.ts`      | Downloads and reads `.json` files and derives the filename from the title block              |
+| `tabs.ts`      | Listens for `storage` events to detect the same drawing in another tab                       |
+| `exporters.ts` | Built-in exporters for SVG, PNG rendered from SVG at 2× scale, wire-list CSV and print       |
+
+### `src/plugins/` manages extensions
+
+| File      | Contents                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `api.ts`  | Public contract for plugin authors (`HarnessPlugin`, `PluginAPI`)                                                      |
+| `host.ts` | Loads, activates and deactivates plugins. Every contribution is **revocable** and every call is wrapped in `try/catch` |
+
+### `src/i18n/` manages languages
+
+| File       | Contents                                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- |
+| `index.ts` | `t()` with `{name}` interpolation, persistence and notifications for the active language, and plugin dictionaries |
+| `it.ts`    | Italian dictionary, where all keys are first defined                                                              |
+| `en.ts`    | English dictionary                                                                                                |
+
+### Other files
+
+| File                 | Contents                                                                                                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`        | Startup. Creates the store, renderer and services, assembles `AppContext`, connects events and loads the document and plugins                                                     |
+| `src/app/context.ts` | Service interfaces. **Read this first** before adding a feature                                                                                                                   |
+| `src/app/version.ts` | Application version                                                                                                                                                               |
+| `src/styles/app.css` | The single stylesheet. Its header lists the classes that UI modules rely on                                                                                                       |
+| `index.html`         | DOM structure with `#topbar`, `#svg` containing `#world`, `#overlay` for in-place editing, `#panels`, `#hint`, `#zoomLabel`, `#toasts` and two hidden `input[type=file]` elements |
+| `public/`            | Files copied as-is into the build, including the manifest, service worker and bundled plugins                                                                                     |
+
+---
+
+## 3. How an edit flows through the application
+
+Every document edit follows this path.
+
+```
+user action
+      │  (click, key, panel field)
+      ▼
+store.edit(doc => { … })            ← the entry point for edits
+      │  1. Capture the document as JSON
+      │  2. Apply the mutation
+      │  3. Restore invariants with normalizeConnectors(doc)
+      │  4. Return false here if nothing changed
+      │  5. Push the previous state onto the undo stack
+      │  6. Call the persister to autosave to localStorage
+      ▼
+emit("doc")
+      │
+      ├──► drawViews()     → schedule a redraw for the visible views
+      └──► topbar         → refresh toolbar state
+```
+
+- **`edit()` is atomic.** Each edit that changes the document adds one undo step. An unchanged document produces no history entry.
+- **Continuous edits**, such as dragging a node or typing in a field, go through `beginLive()`, as many `live(…)` calls as needed, and `endLive()`. The display redraws during the drag. The history gets one undo step at the end. `cancelLive()` restores the initial state, for example when the user presses `Esc`.
+- **Redraws are deferred.** `requestRedraw()` coalesces requests into a single redraw on the next `requestAnimationFrame`. Even a hundred pointer events per second produce at most one redraw per frame. Use `redrawNow()` when the result is needed immediately, for example to measure or export it.
+- **Selection goes through `store.select`.** It emits both `selection` and `doc`, and the drawing redraws with the new highlight.
+- **Undo and redo** swap complete snapshots. A selection pointing to an element removed by the swap is cleared.
+- **Replacing the document** when opening a file or choosing _New_ or _Sample_ uses `store.load(input)`. This calls `normalizeDoc` and clears history by default.
+
+---
+
+## 4. Data model and invariants
+
+The entire drawing state is a single serialisable object, `HarnessDoc`. It is the `.json` file format, the contents of the autosave and the unit of undo. **Keep it serialisable with `JSON.stringify`** using plain objects, arrays and primitive values. `Map`, `Set`, functions, circular references and classes are excluded.
+
+```ts
+doc = {
+  version,                    // documents without the field are still accepted
+  meta,                       // title block with title, description, part number, revision, company, author and date
+  nodes:    [{ id, x, y, kind: "junction"|"connector", name, style, refs }],
+  segments: [{ id, a, b, len, refs }],     // a and b are node IDs
+  inlines:  [{ id, seg, t, text, color }], // t is the position along the segment
+  tables:   [{ id, x, y, kind: "table"|"title", title?, head?, rows, node? }],
+}
+```
+
+`normalizeDoc()` enforces these invariants on open, and `normalizeConnectors()` restores them after each edit.
+
+1. **Identifiers are unique** within each collection. Duplicates are discarded.
+2. **References resolve.** A segment needs both of its nodes to exist. An inline label needs its segment, and `table.node` can only point to an existing node.
+3. **Segments connect distinct nodes.** Each pair of nodes can have at most one segment between them.
+4. **Connectors are allowed only at branch ends.** A node with `kind: "connector"` can have at most one branch. Drawing a branch through a termination turns it back into a junction. This is why a splice in the middle of a bundle gets its own short branch.
+5. **Rows are rectangular.** Every row has as many cells as the header.
+6. **There is at most one title block.** Only one table can have `kind: "title"`.
+7. **An inline label's `t`** stays in `[0.05, 0.95]` to keep it clear of the nodes.
+
+With these guarantees enforced at the entry point, the renderer and other modules can assume that references such as a segment's endpoints resolve.
+
+Several conventions are implemented by functions outside the type definitions. The **To** column contains `NAME.cavity` values such as `C13.4`, used for validation and the wire list. The `refs` fields contain note references such as `[1, 5]`. The `len` field and table cells are **free text**, so users can write lengths such as `12 ft` or `30 cm`.
+
+### Backwards compatibility
+
+`normalizeDoc()` accepts any object, including `.json` files produced by the single-file version. Keep existing fields and their names when extending the model. Give each new field a sensible default for older files that lack it. This keeps older files readable and lets older copies of the editor open newer files.
+
+---
+
+## 5. Design decisions
+
+### Full redraws
+
+On each change, `#world` is cleared and rebuilt from `doc`. The screen is derived from the document, so there is no intermediate rendering state to keep in sync and no stale copy of an element to update.
+
+A harness drawing has hundreds of elements, and `requestRedraw()` caps the work at **one redraw per frame**. If drawing needs to be faster, `Renderer.redrawNow()` is the place to optimise it.
+
+### Snapshot-based undo
+
+History stores JSON strings of the whole document. This uses more memory than reversible commands and saves each editing action from having to define and maintain its own inverse. A function can support undo by going through `store.edit`.
+
+History is limited to 120 steps and 24 MB total. The oldest states are discarded when a limit is exceeded. Snapshot equality also detects unchanged edits, for which `edit()` returns `false`.
+
+### Hit-testing with `data-ent` / `data-id`
+
+Every clickable SVG element has `data-ent` (`node`, `segment`, `inline`, `table`) and `data-id` attributes. The pointer handler uses `ev.target.closest("[data-ent]")` to identify the target.
+
+**The browser handles the geometry.** Hit targets follow the SVG, so the editor can use the shapes it already draws without computing distances or maintaining spatial indexes. Thin branches have wider invisible hit areas underneath so they are easy to tap.
+
+### A single entry point for edits
+
+All edits go through the `Store`. Calling `edit()` manages undo history, autosave, invariants and redraws. Direct mutations to `doc` bypass these steps and can leave the display stale.
+
+### Commands define actions once
+
+The toolbar, palette, keyboard shortcuts and plugins register or invoke commands. Each command declares an i18n title key, a shortcut, an enabled condition and an action. A new command becomes searchable with `Ctrl+K` and can declare a shortcut without changes to the other entry points.
+
+Check modifiers when matching shortcuts. Testing only `key === "f"` would trigger _Zoom to fit_ on `Ctrl+F` and intercept browser search.
+
+### User-facing text goes through `t()`
+
+Each user-facing string has a translation key. The language can change at runtime, a test reports missing dictionary keys and plugins can add a language without changing the app. New keys are defined first in `it.ts`, the reference dictionary.
+
+### Revocable plugin contributions
+
+Each registration function for commands, rules, exporters, symbols, menu entries and plugin panel sections returns a function that **undoes** the registration. The host collects these functions and calls them all when a plugin is deactivated, removing the extension without reloading. Plugins run in the page's context and share its permissions, as the application tells the user. The host isolates **errors** by wrapping loading, activation and each contribution call in `try/catch`.
+
+### Zero runtime dependencies and a relative base
+
+Shipping without runtime libraries avoids their security updates and keeps the distribution small and usable over time. The build's `base: "./"` lets `dist/` work from a subdirectory and lets the single-file build open from disk with a double click.
+
+---
+
+## 6. Where to make changes
+
+| To add                                       | Change                                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| An action with a shortcut and palette search | A command in `ui/commands.ts` and a `cmd.*` key in `i18n/it.ts` and `en.ts`                                  |
+| A context-menu entry                         | `ui/contextmenu.ts` or `menu.contribute` from a plugin                                                       |
+| A consistency check                          | A `ValidationRule` in `core/validate.ts` or `validation.addRule` from a plugin                               |
+| An export format                             | An `Exporter` in `io/exporters.ts` or `exporters.register` from a plugin                                     |
+| A termination symbol                         | `render/connectors.ts` or `symbols.registerConnector` from a plugin                                          |
+| A way to edit something on the sheet         | `ui/sheet-edit.ts` to choose an editor and `ui/inline-edit.ts` for the field                                 |
+| A field in the data model                    | `core/types.ts` and the default in `core/doc.ts` (`normalizeDoc`), then its drawing and editing on the sheet |
+| A language                                   | A new dictionary in `src/i18n/` or `i18n.add` from a plugin                                                  |
+| A style                                      | `src/styles/app.css`, reusing the classes listed in its header                                               |

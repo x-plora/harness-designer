@@ -1,5 +1,7 @@
 # Security
 
+[Italiano](SECURITY.it.md) · [Русский](SECURITY.ru.md)
+
 ## What this application is
 
 Harness Designer is a static site. There is no backend, no account, no database

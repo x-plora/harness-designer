@@ -1,7 +1,8 @@
 # Guida ai plugin / Plugin guide
 
-> Italiano prima, English below. Il contratto di riferimento è `src/plugins/api.ts`.
-> Italian first, English below. The reference contract is `src/plugins/api.ts`.
+[English](PLUGINS.md) · [Русский](PLUGINS.ru.md)
+
+> Il contratto di riferimento è `src/plugins/api.ts`.
 
 ---
 
@@ -309,4 +310,3 @@ Cosa mostra: **simbolo di connettore**, **il suo posto nella tabella degli allog
   scritta `ge/sw` produce lo stesso campione a due bande di `giallo/nero`.
 
 ---
-

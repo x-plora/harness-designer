@@ -6,7 +6,7 @@ verifica di coerenza e distinta fili.
 [![CI](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml/badge.svg)](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml)
 [![Licenza: MIT](https://img.shields.io/badge/Licenza-MIT-blue.svg)](LICENSE)
 
-**[Demo dal vivo](https://0xdevdav.github.io/harness-designer/)** · [English](README.md)
+**[Demo dal vivo](https://0xdevdav.github.io/harness-designer/)** · [English](README.md) · [Русский](README.ru.md)
 
 È un sito statico: nessun backend, nessun account, nessuna registrazione, nessun dato che esce dal browser.
 Il disegno vive nel tuo computer e si archivia in un file `.json` che resta tuo.
@@ -120,9 +120,9 @@ Ne trovi due di esempio in `public/plugins/`: il metraggio dei rami raggruppato 
 di connettore tondo DIN con le relative sigle colore.
 
 > **Nota.** I plugin girano con gli stessi permessi della pagina. Quelli esterni vengono caricati solo da
-> `https:`. Vedi [SECURITY.md](SECURITY.md).
+> `https:`. Vedi [SECURITY.it.md](SECURITY.it.md).
 
-API completa: **[docs/PLUGINS.md](docs/PLUGINS.md)**
+API completa: **[docs/PLUGINS.it.md](docs/PLUGINS.it.md)**
 
 Plugin della comunità e un modello da cui partire: **[harness-designer-plugins](https://github.com/0xDevDav/harness-designer-plugins)**
 
@@ -134,7 +134,7 @@ dominio sia in una sottocartella, senza configurare nulla.
 Con la build a file unico, `dist-standalone/index.html` è l'intero programma: lo passi su una chiavetta e
 si apre con un doppio clic.
 
-Passo per passo: **[docs/DEPLOY.md](docs/DEPLOY.md)**
+Passo per passo: **[docs/DEPLOY.it.md](docs/DEPLOY.it.md)**
 
 ## Struttura del progetto
 
@@ -154,13 +154,15 @@ harness-designer/
 └── docs/                 # architettura, pubblicazione, API dei plugin
 ```
 
-Scelte di progetto e motivazioni: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**
+Scelte di progetto e motivazioni: **[docs/ARCHITECTURE.it.md](docs/ARCHITECTURE.it.md)**
 
 ## Licenza
 
 MIT: vedi **[LICENSE](LICENSE)**.
 
-Per contribuire: **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+Per contribuire: **[CONTRIBUTING.it.md](CONTRIBUTING.it.md)**.
+
+[Registro delle modifiche](CHANGELOG.it.md)
 
 ## Crediti
 

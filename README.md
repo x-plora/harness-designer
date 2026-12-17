@@ -6,7 +6,7 @@ consistency checks and wire lists.
 [![CI](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml/badge.svg)](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**[Live demo](https://0xdevdav.github.io/harness-designer/)** · [Italiano](README.it.md)
+**[Live demo](https://0xdevdav.github.io/harness-designer/)** · [Italiano](README.it.md) · [Русский](README.ru.md)
 
 A static site: no backend, no account, no sign-up, nothing leaving the browser. Your drawing lives on your
 own computer and is archived as a `.json` file you own.
@@ -162,6 +162,8 @@ Design notes and the reasoning behind the decisions: **[docs/ARCHITECTURE.md](do
 MIT: see **[LICENSE](LICENSE)**.
 
 To contribute: **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+[Changelog](CHANGELOG.md)
 
 ## Credits
 

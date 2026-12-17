@@ -1,6 +1,6 @@
 # Pubblicazione / Deployment
 
-[Italiano](#italiano) · [English](#english)
+[English](DEPLOY.md) · [Русский](DEPLOY.ru.md)
 
 ---
 
@@ -139,4 +139,3 @@ Due dettagli tecnici che rendono possibile l'apertura da disco, da non rimuovere
 | Un plugin da URL non si carica                             | L'indirizzo deve essere `https://` e servito con gli header CORS che ne consentono l'importazione come modulo                                             |
 
 ---
-

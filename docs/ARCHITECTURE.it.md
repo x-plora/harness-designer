@@ -1,6 +1,8 @@
 # Architettura
 
-Guida per chi mette le mani nel codice. Il [README](../README.md) racconta cosa fa il programma; qui si spiega **com'è fatto e perché**.
+[English](ARCHITECTURE.md) · [Русский](ARCHITECTURE.ru.md)
+
+Guida per chi mette le mani nel codice. Il [README](../README.it.md) racconta cosa fa il programma; qui si spiega **com'è fatto e perché**.
 
 Regole valide ovunque: TypeScript **strict** (con `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`), **zero dipendenze** a runtime, alias di importazione `@/…` = `src/…`, ogni testo mostrato all'utente passa da `t("chiave")`.
 
@@ -76,7 +78,7 @@ Cinque livelli, con le dipendenze sempre rivolte verso il basso:
 | `palette.ts`      | La palette `Ctrl+K`: ricerca fra i comandi disponibili                                                                                             |
 | `topbar.ts`       | Barra superiore: pulsanti, menù _Inserisci_ ed _Esporta_, lingua, plugin, stato annulla/ripristina                                                 |
 | `viewmode.ts`     | Quale vista è a schermo (foglio, schema o entrambe), ricordata come il tema e la lingua                                                            |
-| `props.ts`        | Pannello proprietà: ricostruito da zero a ogni cambio di selezione                                                                                 |
+| `sheet-edit.ts`   | Apre l'editor per un elemento sul foglio e aggiorna i collegamenti quando cambia una riga di cavità                                                |
 | `report.ts`       | Rapporto della verifica nel pannello flottante; ogni voce porta al colpevole                                                                       |
 | `catalog.ts`      | Scegliere un alloggiamento o un terminale dalla tabella (con «+ Nuovo»), aggiungerne uno, chiedere prima di eliminarne uno in uso                  |
 | `dialogs.ts`      | Conferme, richieste di testo e avvisi dell'applicazione (mai `alert`/`confirm`/`prompt` nativi)                                                    |
@@ -138,8 +140,8 @@ store.edit(doc => { … })            ← unica porta d'ingresso alle modifiche
       ▼
 emit("doc")
       │
-      ├──► renderer.requestRedraw()  → un solo ridisegno al prossimo frame
-      └──► topbar / props            → pulsanti e campi si riallineano
+      ├──► drawViews()     → programma il ridisegno delle viste visibili
+      └──► topbar         → aggiorna lo stato della barra
 ```
 
 Punti che vale la pena conoscere:
