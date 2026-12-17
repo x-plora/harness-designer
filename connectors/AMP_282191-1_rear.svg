@@ -1,0 +1,32 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="265" viewBox="-5 -5 320 265">
+  <g id="rear-view" stroke="#20252a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M29 5 Q155 -1 281 5 Q307 7 307 32 V228 Q307 249 283 249 H27 Q3 249 3 228 V32 Q3 7 29 5Z" fill="#f1f3f5" />
+    <path d="M31 7 Q155 2 279 7 L272 17 Q155 12 38 17Z" fill="#d5dade" stroke-width="1.6" />
+    <path d="M29 5 Q4 5 3 33 V232 Q3 249 20 249 H31 Q43 249 43 234 V202 H267 V234 Q267 249 279 249 H290 Q307 249 307 232 V33 Q306 5 281 5 Q254 5 254 33 V58 Q254 65 245 68 L218 53 H207 Q198 53 198 65 V77 H112 V65 Q112 53 103 53 H92 L65 68 Q56 65 56 58 V33 Q56 5 29 5Z" fill="#ffffff" />
+    <path d="M61 65 H100 Q109 65 109 75 V88 H51 V76 Q51 65 61 65Z" fill="#f1f3f5" stroke-width="1.8" />
+    <path d="M210 65 H249 Q259 65 259 76 V88 H201 V75 Q201 65 210 65Z" fill="#f1f3f5" stroke-width="1.8" />
+    <path d="M109 65 H201 V94 H109Z" fill="#ffffff" stroke-width="1.8" />
+    <rect x="29" y="83" width="252" height="147" rx="10" fill="#ffffff" />
+    <path d="M29 136 H24 V176 H29 M281 136 H286 V176 H281" fill="none" stroke-width="1.8" />
+    <path d="M127 230 H183 V245 Q183 255 173 255 H137 Q127 255 127 245Z" fill="#ffffff" />
+    <ellipse cx="155" cy="153" rx="116" ry="69" fill="#ffffff" />
+    <ellipse cx="155" cy="153" rx="108" ry="61" fill="none" stroke-width="1.5" />
+    <rect x="131" y="104" width="48" height="13" fill="#f1f3f5" stroke-width="1.8" />
+    <path d="M49 135 H75 V151 H48 M262 135 H235 V151 H262" fill="#f1f3f5" stroke-width="1.8" />
+    <path d="M105 201 V198 H205 V201" fill="none" stroke-width="1.8" />
+    <path d="M105 195 H205 V212 Q155 226 105 212Z" fill="#ffffff" stroke-width="1.8" />
+    <g id="cavity-3" transform="translate(104 154)">
+      <path d="M-23 -16 Q0 -42 23 -16 V16 Q0 42 -23 16Z" fill="#e6e9ec" />
+      <text x="0" y="0" dominant-baseline="central" text-anchor="middle" stroke="none" fill="#20252a" font-family="Arial, sans-serif" font-size="25" font-weight="700">3</text>
+    </g>
+    <g id="cavity-2" transform="translate(155 154)">
+      <path d="M-23 -16 Q0 -42 23 -16 V16 Q0 42 -23 16Z" fill="#e6e9ec" />
+      <text x="0" y="0" dominant-baseline="central" text-anchor="middle" stroke="none" fill="#20252a" font-family="Arial, sans-serif" font-size="25" font-weight="700">2</text>
+    </g>
+    <g id="cavity-1" transform="translate(206 154)">
+      <path d="M-23 -16 Q0 -42 23 -16 V16 Q0 42 -23 16Z" fill="#e6e9ec" />
+      <text x="0" y="0" dominant-baseline="central" text-anchor="middle" stroke="none" fill="#20252a" font-family="Arial, sans-serif" font-size="25" font-weight="700">1</text>
+    </g>
+  </g>
+</svg>

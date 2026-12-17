@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="265" height="316" viewBox="0 0 308 367" role="img">
+  <metadata>Delphi / Aptiv 15300027, Metri-Pack 280 female 2-way. Top (latch-side) view, wire entry at the top, mating face at the bottom. Based on Delphi drawing 12129929 rev 04 and part photograph. Cavity B left, A right. Schematic; separate TPA not depicted.</metadata>
+  <g id="top-view" stroke="#20252a" stroke-width="2.9" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Twin rear wire-entry barrels and their common locating wings. -->
+    <path d="M46 10 H262 Q299 39 301 89 L282 86 V101 Q282 120 262 120 H46 Q26 120 26 101 V86 L8 89 Q10 39 46 10Z" fill="#ffffff"/>
+    <path d="M60 10 V101 M249 10 V101 M150 10 V103 M157 10 V103" fill="none" stroke-width="1.8"/>
+    <g stroke="none" fill="#20252a" font-family="Arial, sans-serif" text-anchor="middle" font-size="28" font-weight="700">
+      <text x="106" y="56" id="top-cavity-B">B</text>
+      <text x="200" y="56" id="top-cavity-A">A</text>
+    </g>
+
+    <!-- Narrow front receptacle, rear shoulder and perimeter seal. -->
+    <path d="M46 101 H263 V229 H246 V352 Q246 358 240 358 H69 Q63 358 63 352 V229 H46Z" fill="#ffffff"/>
+    <path d="M46 101 H263 V133 H46Z" fill="#e6e9ec"/>
+    <path d="M45 145 Q45 133 57 133 H252 Q263 133 263 145 V221 Q263 231 252 231 H57 Q45 231 45 221Z" fill="#f1f3f5" stroke-width="1.8"/>
+    <rect x="31" y="151" width="246" height="10" rx="5" fill="#e6e9ec" stroke-width="2"/>
+    <rect x="31" y="181" width="246" height="10" rx="5" fill="#e6e9ec" stroke-width="2"/>
+    <rect x="31" y="211" width="246" height="10" rx="5" fill="#e6e9ec" stroke-width="2"/>
+    <path d="M94 229 V352 M216 229 V352 M63 349 H246" fill="none" stroke-width="1.8"/>
+
+    <!-- Two long latch arms and ribbed release paddle. -->
+    <path d="M88 79 H132 V288 H177 V79 H221 V288 H215 V314 H94 V288 H88Z" fill="#ffffff"/>
+    <path d="M92 84 H128 V124 H92Z M181 84 H217 V124 H181Z" fill="#f1f3f5" stroke-width="1.8"/>
+    <path d="M88 124 H132 M177 124 H221 M94 266 H132 M177 266 H215" fill="none" stroke-width="1.8"/>
+    <path d="M94 288 H215 V314 H94Z" fill="#e6e9ec" stroke-width="2"/>
+    <path d="M97 294 H212 M97 300 H212 M97 306 H212" fill="none" stroke-width="1.8"/>
+  </g>
+</svg>

@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="380" viewBox="-5 -5 320 380">
+  <g id="top-view" stroke="#20252a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M131 7 V0 H179 V7 M42 23 L61 10 H79 L93 23 M217 23 L231 10 H249 L268 23" fill="#f1f3f5" stroke-width="2" />
+    <path d="M43 13 Q155 4 267 13 Q281 15 281 29 V35 Q281 48 267 48 H43 Q29 48 29 35 V29 Q29 15 43 13Z" fill="#e6e9ec" />
+    <path d="M49 48 H261 V67 H49Z" fill="#ffffff" />
+    <rect x="34" y="66" width="242" height="30" rx="12" fill="#e6e9ec" />
+    <path d="M55 96 H255 L246 160 H64Z" fill="#ffffff" />
+    <path d="M104 96 Q79 96 79 110 V160 H129 V110 Q129 96 104 96Z" fill="#f1f3f5" stroke-width="1.8" />
+    <path d="M155 96 Q130 96 130 110 V160 H180 V110 Q180 96 155 96Z" fill="#ffffff" stroke-width="1.8" />
+    <path d="M206 96 Q181 96 181 110 V160 H231 V110 Q231 96 206 96Z" fill="#f1f3f5" stroke-width="1.8" />
+    <g fill="#20252a" stroke="none" font-family="Arial, sans-serif" font-size="21" font-weight="700" text-anchor="middle">
+      <text x="104" y="138" id="top-cavity-1">1</text>
+      <text x="155" y="138" id="top-cavity-2">2</text>
+      <text x="206" y="138" id="top-cavity-3">3</text>
+    </g>
+    <path d="M48 154 H262 Q271 154 276 165 L300 200 Q307 211 307 224 V352 Q307 365 294 365 H16 Q3 365 3 352 V224 Q3 211 10 200 L34 165 Q39 154 48 154Z" fill="#ffffff" />
+    <path d="M37 163 V334 H273 V163 M3 335 H307" fill="none" stroke-width="1.6" />
+    <path d="M54 174 H83 Q93 174 93 184 V243 H54Z M227 174 H256 V243 H217 V184 Q217 174 227 174Z" fill="#e6e9ec" stroke-width="1.8" />
+    <path d="M8 315 V213 Q8 192 29 192 H281 Q302 192 302 213 V315" fill="none" stroke="#20252a" stroke-width="8" />
+    <path d="M8 315 V213 Q8 192 29 192 H281 Q302 192 302 213 V315" fill="none" stroke="#b6c0c9" stroke-width="4" />
+    <path d="M39 219 L52 259 H72 L88 224 M271 219 L258 259 H238 L222 224" fill="none" stroke-width="2" />
+    <path d="M3 335 H307 V352 Q307 365 294 365 H16 Q3 365 3 352Z" fill="#e6e9ec" />
+    <path d="M128 365 V370 H182 V365" fill="#ffffff" stroke-width="1.8" />
+  </g>
+</svg>

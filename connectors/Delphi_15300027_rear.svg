@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="271" height="268" viewBox="0 0 315 312" role="img">
+  <metadata>Delphi / Aptiv 15300027, Metri-Pack 280 female 2-way. Rear (wire entry) view, latch up. Based on Delphi drawing 12129929 rev 04 and part photograph. Cavity A left, B right. Schematic; separate TPA not depicted.</metadata>
+  <g id="rear-view" stroke="#20252a" stroke-width="2.9" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Mating sleeve and perimeter seal, visible behind the rear cavity housing. -->
+    <rect x="32" y="134" width="249" height="166" rx="64" fill="#f1f3f5"/>
+    <rect x="38" y="140" width="237" height="154" rx="59" fill="#ffffff" stroke-width="1.8"/>
+    <rect x="46" y="148" width="221" height="138" rx="52" fill="#e6e9ec" stroke-width="1.8"/>
+
+    <!-- Primary latch, seen end-on. -->
+    <path d="M96 11 H216 V64 H179 V109 H134 V64 H96Z" fill="#ffffff"/>
+    <rect x="134" y="110" width="45" height="17" fill="#e6e9ec" stroke-width="2"/>
+    <path d="M134 127 H179 V169 L157 189 L134 169Z" fill="#ffffff" stroke-width="2"/>
+    <path d="M93 82 Q113 76 132 82 V169 Q111 161 93 170Z" fill="#ffffff"/>
+    <path d="M181 82 Q201 76 220 82 V170 Q201 161 181 169Z" fill="#ffffff"/>
+    <path d="M93 123 H132 M181 123 H220" fill="none" stroke-width="1.8"/>
+    <path d="M99 81 H126 M187 81 H214" fill="none" stroke-width="2.2"/>
+
+    <!-- Two-lobed rear housing with locating wings. -->
+    <path d="M62 205 C69 180 89 165 111 165 C131 165 148 176 157 188 C167 176 182 165 203 165 C225 165 245 180 252 205 H303 V228 H252 C245 251 232 263 220 268 V290 Q220 301 208 301 H106 Q94 301 94 290 V268 C80 263 68 251 62 228 H10 V205Z" fill="#ffffff"/>
+    <path d="M10 217 H61 M253 217 H303" fill="none" stroke-width="1.6"/>
+    <circle cx="111" cy="217" r="44" fill="#ffffff"/>
+    <circle cx="111" cy="217" r="36.5" fill="#f1f3f5" stroke-width="1.8"/>
+    <circle cx="203" cy="217" r="44" fill="#ffffff"/>
+    <circle cx="203" cy="217" r="36.5" fill="#f1f3f5" stroke-width="1.8"/>
+    <!-- Actual cavity IDs, presented legibly inside the wire openings. -->
+    <g id="cavity-A">
+      <rect x="87" y="189" width="48" height="56" rx="3" fill="#e6e9ec" stroke-width="1.8"/>
+      <text x="111" y="217" dominant-baseline="central" text-anchor="middle" stroke="none" fill="#20252a" font-family="Arial, sans-serif" font-size="29" font-weight="700">A</text>
+    </g>
+    <g id="cavity-B">
+      <rect x="179" y="189" width="48" height="56" rx="3" fill="#e6e9ec" stroke-width="1.8"/>
+      <text x="203" y="217" dominant-baseline="central" text-anchor="middle" stroke="none" fill="#20252a" font-family="Arial, sans-serif" font-size="29" font-weight="700">B</text>
+    </g>
+  </g>
+</svg>
