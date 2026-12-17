@@ -1,0 +1,7 @@
+{
+    "taskExplorer.hiddenCategories": [
+        "CMake",
+        "npm",
+        "tsc"
+    ]
+}
