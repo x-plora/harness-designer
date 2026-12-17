@@ -98,6 +98,12 @@ Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300
   - Quando si divide un percorso, proporre di mantenere la protezione su entrambe le parti o solo su quella scelta. Quando si uniscono percorsi con protezioni diverse, proporre di mantenere una delle due serie di protezioni, definirne una nuova o lasciare i percorsi separati.
   - Mostrare la protezione assegnata sul disegno di montaggio. Includere nella distinta materiali il numero di terminali e protezioni. Calcolare la lunghezza della guaina corrugata dalla lunghezza del percorso con una maggiorazione e il consumo di nastro isolante in base alla quantità prevista per metro di percorso.
 
+### Strati di protezione dei percorsi
+
+- [x] Seguire il percorso fisico tra connettori o diramazioni, comprese le curve e i nodi intermedi con due tratti collegati. Assegnare gli strati dall’interno verso l’esterno. Offrire DKC `4P904`, `4P907`, `4P910` e nastro isolante nel menu contestuale del percorso.
+- [x] Salvare gli strati nel JSON, applicare le modifiche con un solo annullamento e mostrare i materiali sul foglio di montaggio.
+- [x] Usare una copia del cablaggio di riferimento per verificare curve, due strati, annullamento e riapertura del JSON. Verificare le build standard e autonoma.
+
 ## P1.5. Applicazione desktop con Electron
 
 - **Piattaforme.** Preparare build locali per macOS 27 su Apple Silicon e Windows 10 e 11 su x64.

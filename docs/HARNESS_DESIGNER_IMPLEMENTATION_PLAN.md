@@ -98,6 +98,12 @@ Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `28
   - When splitting a route, offer to keep the protection on both parts or only on the chosen part. When joining routes with different protection, offer to keep either set of protection, define a new set or leave the routes separate.
   - Show the assigned protection on the assembly drawing. Include terminal and protective part counts in the bill of materials. Calculate conduit length from the route length plus an allowance, and tape consumption from the rate per metre of route.
 
+### Route protection layers
+
+- [x] Follow the physical route between connectors or junctions, through bends and intermediate nodes with two connected segments. Assign layers in order from the inside out. Offer DKC `4P904`, `4P907`, `4P910` and electrical tape in the route context menu.
+- [x] Save the layers in JSON, apply changes in one undo step and display the material names on the formboard.
+- [x] Use a copy of the reference harness to check a route with bends, two layers, undo, and JSON reopening. Run the standard and standalone builds.
+
 ## P1.5. Electron desktop application
 
 - **Platforms.** Prepare local builds for macOS 27 on Apple Silicon and Windows 10 and 11 on x64.

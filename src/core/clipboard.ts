@@ -144,6 +144,7 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
     if (!a || !b) continue;
     const copy: Segment = { ...seg, id: uid("s"), a, b };
     if (seg.points?.length) copy.points = seg.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+    if (seg.protection) copy.protection = [...seg.protection];
     idOf.set(seg.id, copy.id);
     doc.segments.push(copy);
     made.push({ type: "segment", id: copy.id });

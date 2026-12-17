@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { emptyDoc } from "@/core/doc";
+import type { HarnessDoc, HNode } from "@/core/types";
+import { t } from "@/i18n";
+import { routeProtectionLabels } from "@/render/route-protection";
+
+const node = (id: string, x: number, y: number, kind: HNode["kind"] = "junction"): HNode => ({
+  id,
+  name: id,
+  x,
+  y,
+  kind,
+  style: "plug",
+  refs: "",
+});
+
+function bend(): HarnessDoc {
+  const doc = emptyDoc();
+  doc.nodes = [node("C1", 0, 0, "connector"), node("J1", 90, 0), node("C2", 320, 100, "connector")];
+  doc.segments = [
+    { id: "short", a: "C1", b: "J1", len: "150 mm", refs: "", protection: ["4P907", "tape"] },
+    {
+      id: "long",
+      a: "C2",
+      b: "J1",
+      len: "350 mm",
+      refs: "",
+      points: [{ x: 90, y: 100 }],
+      protection: ["4P907", "tape"],
+    },
+  ];
+  return doc;
+}
+
+describe("protection labels on the formboard", () => {
+  it("labels a whole bent physical route once beside its longest straight span", () => {
+    const doc = bend();
+    const [label, ...otherLabels] = routeProtectionLabels(doc, t);
+    expect(otherLabels).toEqual([]);
+    expect(label).toMatchObject({ segmentId: "long", caption: `4P907 + ${t("routeProtection.tape")}` });
+    expect(label?.point.x).toBeCloseTo(205);
+    expect(label?.angle).toBeCloseTo(0);
+    expect(label?.bounds.y).toBeGreaterThan(100);
+    expect(label?.leader).toBeUndefined();
+  });
+
+  it("keeps both protection labels clear at a short T junction", () => {
+    const doc = emptyDoc();
+    doc.nodes = [
+      node("J1", 0, 0),
+      node("C1", -30, 0, "connector"),
+      node("C2", 30, 0, "connector"),
+      node("C3", 0, 90, "connector"),
+    ];
+    doc.segments = [
+      { id: "left", a: "C1", b: "J1", len: "30 mm", refs: "", protection: ["4P904", "tape"] },
+      { id: "right", a: "J1", b: "C2", len: "30 mm", refs: "", protection: ["4P910", "tape"] },
+      { id: "stem", a: "J1", b: "C3", len: "90 mm", refs: "" },
+    ];
+    const labels = routeProtectionLabels(doc, t);
+    const [left, right] = labels;
+    expect(labels.map(({ segmentId }) => segmentId)).toEqual(["left", "right"]);
+    expect(left!.bounds.x + left!.bounds.w).toBeLessThan(0);
+    expect(right!.bounds.x).toBeGreaterThan(0);
+    expect(left!.bounds.y).toBeGreaterThan(0);
+    expect(right!.bounds.y).toBeGreaterThan(0);
+    expect(left?.leader?.from.x).toBeCloseTo(-15);
+    expect(right?.leader?.from.x).toBeCloseTo(15);
+    expect(routeProtectionLabels(doc, t)).toEqual(labels);
+  });
+
+  it("draws different layer orders and unknown ids, leaving other segments unmarked", () => {
+    const doc = bend();
+    doc.segments[0]!.protection = ["tape", "4P907"];
+    doc.segments[1]!.protection = ["4P907", "tape", "CUSTOM"];
+    doc.nodes.push(node("C3", 320, -140, "connector"));
+    doc.segments.push({ id: "plain", a: "C2", b: "C3", len: "140 mm", refs: "" });
+    const labels = routeProtectionLabels(doc, t);
+    expect(labels.map(({ segmentId, caption }) => [segmentId, caption])).toEqual([
+      ["short", `${t("routeProtection.tape")} + 4P907`],
+      ["long", `4P907 + ${t("routeProtection.tape")} + CUSTOM`],
+    ]);
+  });
+
+  it("joins runs across the arbitrary start of a protected ring", () => {
+    const doc = emptyDoc();
+    doc.nodes = [node("J1", 0, 0), node("J2", 100, 0), node("J3", 100, 100)];
+    doc.segments = [
+      { id: "a", a: "J1", b: "J2", len: "", refs: "", protection: ["4P907"] },
+      { id: "b", a: "J2", b: "J3", len: "", refs: "", protection: ["tape"] },
+      { id: "c", a: "J3", b: "J1", len: "", refs: "", protection: ["4P907"] },
+    ];
+    expect(
+      routeProtectionLabels(doc, t)
+        .map(({ caption }) => caption)
+        .sort(),
+    ).toEqual(["4P907", t("routeProtection.tape")].sort());
+  });
+});

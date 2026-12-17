@@ -38,6 +38,7 @@ import { connectionCount, deleteConnector } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
 import { projectT, snapTo } from "@/core/geometry";
 import { setUnconfirmedLength } from "@/core/length";
+import { hasRouteProtectionMergeConflict } from "@/core/protection";
 import { visibleConnectorSymbols } from "@/render/connectors";
 import { heldClipping, pasteHeldAt } from "./clipboard";
 import {
@@ -55,6 +56,7 @@ import type { MenuItem } from "./menu";
 import { parseCsv } from "@/core/wirelist";
 import { TITLE_ROW } from "@/render/tables";
 import { placeTable, tellPlacedFar } from "./insert";
+import { openRouteProtection } from "./route-protection";
 import { editOnSheet } from "./sheet-edit";
 import { assignConnectorFromCatalogue, insertConnectorFromCatalogue } from "./connector-types";
 import type { SchematicMenuTarget } from "./schematic";
@@ -340,6 +342,10 @@ function mateFlow(app: AppContext, a: string, b: string): void {
 }
 
 function mergeSelectedNodes(app: AppContext, ids: readonly string[], intoId: string): void {
+  if (hasRouteProtectionMergeConflict(app.doc, ids, intoId)) {
+    app.toast.error(app.t("routeProtection.mergeConflict"));
+    return;
+  }
   let merged = 0;
   editDoc(app, (doc) => (merged = mergeNodes(doc, ids, intoId)), "merge-nodes");
   if (!merged) return;
@@ -536,6 +542,7 @@ function createCavityTable(app: AppContext, id: string): void {
 
 function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: number): MenuItem[] {
   const t = app.t;
+  const opened = app.doc;
   return [
     {
       label: t("menu.length"),
@@ -562,6 +569,13 @@ function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: num
             if (segment) segment.refs = value.trim();
           },
         ),
+    },
+    {
+      label: t("routeProtection.title"),
+      run: () => {
+        if (app.doc === opened) void openRouteProtection(app, id);
+        else app.toast.error(t("routeProtection.stale"));
+      },
     },
     { separator: true },
     ...bendItems(app, id, world, bendIndex),

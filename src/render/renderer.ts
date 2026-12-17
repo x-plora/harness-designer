@@ -24,6 +24,7 @@ import type { HarnessDoc, HNode, Inline, Point, Rect, Segment, Selection, Viewpo
 import type { Translate } from "@/i18n";
 import { drawJunctionBoot } from "./boot";
 import { connectorSymbol } from "./connectors";
+import { drawRouteProtectionLabels, routeProtectionLabels } from "./route-protection";
 import { drawTable, tableSize } from "./tables";
 import type { FoundMarks } from "./tables";
 import { checkWireEnds } from "@/core/wireends";
@@ -194,6 +195,7 @@ export class Renderer implements RendererApi {
 
     // layer order is the visual contract: whatever comes later covers
     const gTables = el("g", {}, world);
+    const gProtection = el("g", {}, world);
     const gSegOuter = el("g", {}, world);
     const gSegInner = el("g", {}, world);
     const gBoot = el("g", {}, world);
@@ -226,6 +228,7 @@ export class Renderer implements RendererApi {
         connectorTypeForTable(doc, table, conflictingTableIds),
       );
     }
+    drawRouteProtectionLabels(routeProtectionLabels(doc, this.t), gProtection);
     for (const seg of doc.segments) this.drawSegment(doc, seg, gSegOuter, gSegInner, gSegLabels);
     this.drawBends(doc, gSegOuter, gSegInner);
     if (!exporting) drawWirePreview(doc, this.store.selection, gStrands, this.sight());
@@ -991,6 +994,14 @@ export class Renderer implements RendererApi {
     for (const node of doc.nodes) add(node.x, node.y);
     // a branch can bend well outside the box its two ends make
     for (const seg of doc.segments) for (const p of seg.points ?? []) add(p.x, p.y);
+    for (const { bounds, leader } of routeProtectionLabels(doc, this.t)) {
+      add(bounds.x, bounds.y);
+      add(bounds.x + bounds.w, bounds.y + bounds.h);
+      if (leader) {
+        add(leader.from.x, leader.from.y);
+        add(leader.to.x, leader.to.y);
+      }
+    }
     const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
     for (const table of doc.tables) {
       const { w, h } = tableSize(

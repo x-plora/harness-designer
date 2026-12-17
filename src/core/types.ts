@@ -56,6 +56,8 @@ export interface Segment {
   /** Source of the length when it has been classified. */
   lengthSource?: "measured" | "estimated";
   refs: string;
+  /** Catalogue IDs of the protective layers, from the bundle outward. */
+  protection?: string[];
   /**
    * Points the branch bends through on its way from `a` to `b`, in order.
    *

@@ -1067,6 +1067,16 @@ body {
   align-items: baseline;
   gap: 6px;
 }
+.route-protection__layer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.route-protection__layer .field {
+  margin-bottom: 0;
+}
 
 /* ---------------- picking from a catalogue ---------------- */
 

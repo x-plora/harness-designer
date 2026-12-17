@@ -6,6 +6,7 @@ import { normalizeExemptColors } from "./exempt";
 import { normalizeConnectorTypes } from "./connector-types";
 import { seedIds, uid } from "./ids";
 import { T_MAX, T_MIN, alongPolyline, clamp, dist, polylineLength, projectPolyline } from "./geometry";
+import { hasRouteProtectionMergeConflict } from "./protection";
 import { normalizeWiring } from "./wiring";
 
 /* ============================ Construction ============================ */
@@ -137,6 +138,10 @@ export function normalizeDoc(input: unknown): HarnessDoc {
     if (src.lengthSource === "measured" || src.lengthSource === "estimated") {
       segment.lengthSource = src.lengthSource;
     }
+    const protection = asArray(src.protection).filter(
+      (layer): layer is string => typeof layer === "string" && layer.trim() !== "",
+    );
+    if (protection.length) segment.protection = protection;
     // a bend that is not a pair of finite numbers is not a bend
     const bends = asArray(src.points)
       .filter((p): p is Point => typeof p === "object" && p !== null)
@@ -895,6 +900,7 @@ export function splitSegment(doc: HarnessDoc, seg: Segment, t: number): HNode | 
 
   const tail: Segment = { id: uid("s"), a: mid.id, b: seg.b, len: "", refs: "" };
   if (after.length) tail.points = after;
+  if (seg.protection?.length) tail.protection = [...seg.protection];
   doc.segments.push(tail);
 
   // labels past the cut point move to the new stretch
@@ -949,6 +955,7 @@ export function splitSegment(doc: HarnessDoc, seg: Segment, t: number): HNode | 
 export function mergeNodes(doc: HarnessDoc, ids: readonly string[], intoId: string): number {
   const survivor = findNode(doc, intoId);
   if (!survivor) return 0;
+  if (hasRouteProtectionMergeConflict(doc, ids, intoId)) return 0;
   const gone = new Set(ids.filter((id) => id !== intoId && findNode(doc, id)));
   if (!gone.size) return 0;
 

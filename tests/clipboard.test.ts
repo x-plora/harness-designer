@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { copySelection, countOf, isEmptyClipping, pasteClipping } from "@/core/clipboard";
 import { cavityTables, findNode, findSegment, findTable, mateConnectors, normalizeDoc } from "@/core/doc";
+import { Store } from "@/core/store";
 import type { HarnessDoc, Selection } from "@/core/types";
 
 const CAV_HEAD = ["Cavità", "Verso", "Colore", "Sezione"];
@@ -112,6 +113,30 @@ describe("pasteClipping", () => {
     expect(copy!.b).not.toBe("n2");
     expect(findNode(doc, copy!.a)).toBeDefined();
     expect(findNode(doc, copy!.b)).toBeDefined();
+  });
+
+  it("keeps layers independent when a plugin edits a pasted branch", () => {
+    const original = twoEndDoc();
+    findSegment(original, "s1")!.protection = ["4P904", "tape"];
+    const store = new Store();
+    store.load(original);
+    const clip = copySelection(store.doc, [sel("segment", "s1")]);
+
+    store.edit((doc) => {
+      pasteClipping(doc, clip, at(0, 400), false);
+      pasteClipping(doc, clip, at(0, 600), false);
+    });
+    store.edit((doc) => {
+      doc.segments[1]!.protection!.push("4P910");
+    }, "plugin:test");
+    store.edit((doc) => pasteClipping(doc, clip, at(0, 800), false));
+
+    expect(store.doc.segments.map(({ protection }) => protection)).toEqual([
+      ["4P904", "tape"],
+      ["4P904", "tape", "4P910"],
+      ["4P904", "tape"],
+      ["4P904", "tape"],
+    ]);
   });
 
   it("keeps two connectors copied together plugged into each other", () => {
