@@ -84,6 +84,11 @@ Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300
 - [x] Mostrare entrambe le viste sotto il titolo della normale tabella dei contatti sul foglio di montaggio. Usare lo stesso disegno dell’anteprima e dello schema, tenendo conto delle viste nelle dimensioni della tabella e nella modifica delle celle.
 - [x] Verificare l’assegnazione sui fili già collegati, l’abbinamento manuale, i contatti condivisi, l’annullamento e la riapertura del JSON. Controllare la modifica della tabella, l’esportazione SVG e la stampa nella build standard e in quella autonoma.
 
+#### Dati dei fili nella finestra di abbinamento
+
+- [x] Leggere i fili fisici di ogni contatto esistente in `src/core/connector-types.ts`. In `src/ui/connector-types.ts` mostrare una riga per filo con il colore e la sezione nell’unità del disegno, con entrambi i colori dei fili bicolore. Usare un selettore di posizione per contatto.
+- [x] Controllare i contatti W04 e W28 su una copia del cablaggio di riferimento. Verificare i contatti condivisi, i fili bicolore e l’uso della finestra con uno schermo basso. Controllare le build standard e autonoma.
+
 ## P1. Banco di montaggio e documentazione di produzione
 
 - **Banco di montaggio.** Aggiungere una foto di sfondo locale, una calibrazione con riferimento piano, coordinate del disegno distinte dalle dimensioni fisiche e una dima quotata in scala 1:1. Le misure stimate dalla foto restano provvisorie fino alla conferma.

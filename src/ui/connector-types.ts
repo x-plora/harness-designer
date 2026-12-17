@@ -1,20 +1,25 @@
 import type { AppContext } from "@/app/context";
+import { colorsOf } from "@/core/colors";
 import {
   assignTypedConnector,
   connectorAssignmentPins,
+  connectorAssignmentWires,
   connectorTypeChoices,
   placeTypedConnector,
 } from "@/core/connector-types";
+import type { ConnectorAssignmentWire } from "@/core/connector-types";
 import { findNode, tableForNode } from "@/core/doc";
 import { GRID, snapTo } from "@/core/geometry";
 import { freeSpot } from "@/core/overlap";
 import { buildSchematic } from "@/core/schematic";
-import type { ConnectorTypeDefinition, Point } from "@/core/types";
+import type { ConnectorTypeDefinition, Point, WireUnit } from "@/core/types";
+import { nearestSize, parseSize, sizeForCell, unitLabel, wireUnitOf } from "@/core/wiresize";
 import {
   CONNECTOR_PROJECTIONS_HEIGHT,
   CONNECTOR_PROJECTIONS_WIDTH,
   drawConnectorProjections,
 } from "@/render/connector-projections";
+import { swatch } from "./colorpicker";
 import { openDialog } from "./dialogs";
 import { viewCenter } from "./insert";
 import { settleNewTable } from "./separate";
@@ -147,13 +152,23 @@ function chooseType(
 
 type AssignmentPins = NonNullable<ReturnType<typeof connectorAssignmentPins>>;
 
+function assignmentSection(section: string, unit: WireUnit): string {
+  const size = parseSize(section, unit);
+  const display = sizeForCell(section, unit, undefined);
+  if (!size?.unit || size.unit === unit) return display;
+  const converted = nearestSize(size.area, unit);
+  return `≈ ${converted.label} ${unitLabel(unit)} (${display})`;
+}
+
 function choosePinMapping(
   app: AppContext,
   pins: AssignmentPins,
   definition: ConnectorTypeDefinition,
   choices: Map<string, string>,
+  wiresByCavity: ReadonlyMap<string, readonly ConnectorAssignmentWire[]>,
 ): Promise<ReadonlyMap<string, string> | null> {
   const { t } = app;
+  const unit = wireUnitOf(app.doc);
   const valid = (): boolean =>
     new Set(choices.values()).size === choices.size &&
     pins.every(({ label, required, fixed }) => {
@@ -175,7 +190,7 @@ function choosePinMapping(
       const preview = previewSvg(app);
       drawConnectorProjections(preview, definition, t);
       const table = document.createElement("table");
-      table.className = "dialog__compare";
+      table.className = "dialog__compare connector-assignment";
       const header = table.createTHead().insertRow();
       for (const key of ["connectorTypes.assignmentSource", "connectorTypes.assignmentPin"]) {
         const heading = document.createElement("th");
@@ -202,6 +217,31 @@ function choosePinMapping(
         row.append(heading);
         const select = document.createElement("select");
         select.setAttribute("aria-label", `${t("connectorTypes.assignmentPin")} · ${name}`);
+        const wires = wiresByCavity.get(label);
+        if (wires?.length) {
+          const list = document.createElement("ul");
+          list.className = "connector-assignment__wires";
+          list.id = `${body.id}-wires-${row.rowIndex}`;
+          list.setAttribute("role", "list");
+          for (const wire of wires) {
+            const item = document.createElement("li");
+            item.dataset.wireId = wire.id;
+            if (colorsOf(wire.color)) {
+              const sample = swatch(wire.color, 22, 12);
+              sample.setAttribute("aria-hidden", "true");
+              item.append(sample);
+            }
+            const details = document.createElement("span");
+            const wireLabel = wire.label === label ? "" : wire.label;
+            details.textContent =
+              [wireLabel, wire.color, assignmentSection(wire.section, unit)].filter(Boolean).join(" · ") ||
+              "—";
+            item.append(details);
+            list.append(item);
+          }
+          heading.append(list);
+          select.setAttribute("aria-describedby", list.id);
+        }
         select.add(new Option(t("catalog.none"), ""));
         for (const pin of definition.pins) select.add(new Option(pin, pin));
         select.value = choices.get(label) ?? "";
@@ -261,7 +301,10 @@ export async function assignConnectorFromCatalogue(app: AppContext, nodeId: stri
   const chosenPins = new Set(choice.pins);
   const direct = new Map<string, string>();
   for (const { label } of pins) if (chosenPins.has(label)) direct.set(label, label);
-  const mappings = direct.size === pins.length ? direct : await choosePinMapping(app, pins, choice, direct);
+  const mappings =
+    direct.size === pins.length
+      ? direct
+      : await choosePinMapping(app, pins, choice, direct, connectorAssignmentWires(opened, owner));
   if (!mappings) return;
   if (!stillCurrent()) {
     app.toast.error(app.t("connectorTypes.assignmentUnavailable"));

@@ -3,6 +3,7 @@ import { addEntry, catalogOf, entryRow, fieldColumn, removeEntry } from "@/core/
 import {
   assignTypedConnector,
   connectorAssignmentPins,
+  connectorAssignmentWires,
   connectorTypeChoices,
   connectorTypeConflicts,
   connectorTypeForTable,
@@ -66,6 +67,37 @@ function existingHarness(
 }
 
 describe("assigning a housing to a placed connector", () => {
+  it("lists physical wires from either end of a shared contact without merging identical properties", () => {
+    const doc = existingHarness([["W13"], ["W14"]], [["1"]], [["1"]]).snapshot();
+    const contactId = (owner: string, cavity: string) =>
+      doc.contacts!.find((contact) => contact.owner === owner && contact.cavity === cavity)!.id;
+    const shared = contactId("E1", "W13");
+    const far = contactId("E20", "1");
+    const other = contactId("E26", "1");
+    const properties = { label: "W13", color: "White/Blue", section: "0.5", func: "" };
+    doc.wires = [
+      { ...properties, id: "forward", from: shared, to: far },
+      { ...properties, id: "reverse", from: far, to: shared },
+      { id: "empty", from: other, to: shared, label: "", color: "", section: "", func: "" },
+      { ...properties, id: "unrelated", from: far, to: other },
+    ];
+
+    expect(connectorAssignmentWires(doc, "E1")).toEqual(
+      new Map([
+        [
+          "W13",
+          [
+            { id: "forward", label: "W13", color: "White/Blue", section: "0.5" },
+            { id: "reverse", label: "W13", color: "White/Blue", section: "0.5" },
+            { id: "empty", label: "", color: "", section: "" },
+          ],
+        ],
+      ]),
+    );
+    expect(connectorAssignmentWires(doc, "unknown").size).toBe(0);
+    expect(connectorAssignmentWires({ ...doc, wires: [] }, "E1").size).toBe(0);
+  });
+
   it("can drop positions marked as not connected and keeps the selected rows", () => {
     const store = existingHarness([["1", " NC ", "n.c."], ["2", "—", "/"], ["3", "n/a", "–"], [""]], [], []);
     expect(store.doc.wires).toEqual([]);
@@ -245,6 +277,11 @@ describe("assigning a housing to a placed connector", () => {
     const before = store.snapshot();
     const bare = before.contacts?.find((contact) => contact.owner === "E1");
     expect(connectorAssignmentPins(store.doc, "E1")).toEqual([{ label: "", required: true }]);
+    expect(
+      connectorAssignmentWires(before, "E1")
+        .get("")
+        ?.map(({ color }) => color),
+    ).toEqual(["red", "blue"]);
     expect(
       store.edit((doc) => {
         expect(assignTypedConnector(doc, t, "E1", first(doc), new Map([["", "B"]]))).toBe(true);

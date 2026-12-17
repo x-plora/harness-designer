@@ -21,6 +21,7 @@ import type {
   ConnectorTypeDefinition,
   HarnessDoc,
   HNode,
+  PhysicalWire,
   Point,
   Table,
   WireContact,
@@ -314,6 +315,8 @@ export interface ConnectorAssignmentPin {
   fixed?: boolean;
 }
 
+export type ConnectorAssignmentWire = Pick<PhysicalWire, "id" | "label" | "color" | "section">;
+
 function connected(cellValue: string): boolean {
   return cellValue !== "" && !NOT_CONNECTED_RE.test(cellValue);
 }
@@ -406,6 +409,30 @@ function collectAssignmentPins(
 export function connectorAssignmentPins(doc: HarnessDoc, owner: string): ConnectorAssignmentPin[] | null {
   const target = assignmentTarget(doc, owner);
   return target ? collectAssignmentPins(doc, target) : null;
+}
+
+export function connectorAssignmentWires(
+  doc: HarnessDoc,
+  owner: string,
+): ReadonlyMap<string, readonly ConnectorAssignmentWire[]> {
+  const target = assignmentTarget(doc, owner);
+  if (!target || !doc.wires?.length) return new Map();
+
+  const cavities = new Map(target.contacts.map(({ id, cavity }) => [id, cavity]));
+  const byCavity = new Map<string, Map<string, ConnectorAssignmentWire>>();
+  for (const { id, from, to, label, color, section } of doc.wires) {
+    for (const contact of [from, to]) {
+      const cavity = cavities.get(contact);
+      if (cavity === undefined) continue;
+      let wires = byCavity.get(cavity);
+      if (!wires) {
+        wires = new Map();
+        byCavity.set(cavity, wires);
+      }
+      wires.set(id, { id, label, color, section });
+    }
+  }
+  return new Map([...byCavity].map(([cavity, wires]) => [cavity, [...wires.values()]]));
 }
 
 /** Reassign a housing in one store edit, preserving the placed node and its wire ends. */

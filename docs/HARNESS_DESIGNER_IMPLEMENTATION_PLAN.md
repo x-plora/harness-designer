@@ -84,6 +84,11 @@ Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `28
 - [x] Draw both projections beneath the title of the standard cavity table on the formboard. Use the same rendering as the preview and schematic, and account for the projections when sizing the table and editing cells.
 - [x] Verify assignment for existing connected wires, manual contact mapping, shared contacts, undo and JSON reopening. Check table editing, SVG export and the printed view in the standard and standalone builds.
 
+#### Wire details in Match contacts
+
+- [x] Read the physical wires at each existing contact in `src/core/connector-types.ts`. In `src/ui/connector-types.ts`, show one line per wire with its colour and size in the drawing’s units, including both colours for a striped wire. Keep one pin selector per contact.
+- [x] Check the actual W04 and W28 contacts on a copy of the reference harness. Verify that shared contacts and striped wires are easy to tell apart, the dialog remains usable at a short viewport height, and the standard and standalone builds pass.
+
 ## P1. Assembly board and production documentation
 
 - **Assembly board.** Add a local photo underlay, calibration against a planar reference, separate drawing coordinates and physical dimensions, and a dimensioned 1:1 template. Treat measurements estimated from a photo as provisional until confirmed.
