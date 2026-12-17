@@ -147,7 +147,10 @@ export function totalUsage(doc: HarnessDoc, kind: CatalogKind): Usage {
 export function unassignEntry(doc: HarnessDoc, kind: CatalogKind, name: string): void {
   for (const table of cavityLike(doc)) {
     if (kind === "housings") {
-      if (table.housing && same(table.housing, name)) delete table.housing;
+      if (table.housing && same(table.housing, name)) {
+        delete table.housing;
+        delete table.connectorTypeId;
+      }
       continue;
     }
     const col = tableColumns(table).termination;
@@ -264,13 +267,29 @@ function symbolOf(table: Table, name: string): string | undefined {
  * left alone, though: that cell is what somebody typed, and quietly emptying it
  * would lose it. It simply counts for nothing.
  */
-export function syncCatalogs(doc: HarnessDoc): void {
+export function syncCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
   const housings = catalogOf(doc, "housings");
   for (const table of cavityLike(doc)) {
     if (table.housing === undefined) continue;
     const at = housings ? entryRow(housings, table.housing) : -1;
-    if (at < 0) delete table.housing;
-    else table.housing = (housings?.rows[at]?.[0] ?? "").trim();
+    if (at < 0) {
+      // Keep a broken saved assignment for repair. Removing a known entry in
+      // the current edit, on the other hand, explicitly detaches its housing.
+      if (table.connectorTypeId) {
+        const old = previous?.tables.find((candidate) => candidate.id === table.id);
+        const catalog = previous && catalogOf(previous, "housings");
+        if (
+          !old?.housing ||
+          !same(old.housing, table.housing) ||
+          !catalog ||
+          entryRow(catalog, old.housing) < 0
+        ) {
+          continue;
+        }
+      }
+      delete table.housing;
+      delete table.connectorTypeId;
+    } else table.housing = (housings?.rows[at]?.[0] ?? "").trim();
   }
 
   for (const kind of CATALOG_KINDS) {

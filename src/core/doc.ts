@@ -3,6 +3,7 @@ import type { DocMeta, HarnessDoc, HNode, Inline, Point, Segment, Table } from "
 import { CATALOG_KINDS, catalogWidth, syncCatalogs } from "./catalog";
 import { normalizeDefaults } from "./defaults";
 import { normalizeExemptColors } from "./exempt";
+import { normalizeConnectorTypes } from "./connector-types";
 import { seedIds, uid } from "./ids";
 import { T_MAX, T_MIN, alongPolyline, clamp, dist, polylineLength, projectPolyline } from "./geometry";
 import { normalizeWiring } from "./wiring";
@@ -78,6 +79,8 @@ export function normalizeDoc(input: unknown): HarnessDoc {
   if (raw.wireEndsWarning === true) doc.wireEndsWarning = true;
   const exemptColors = normalizeExemptColors(raw.exemptColors);
   if (exemptColors) doc.exemptColors = exemptColors;
+  const connectorTypes = normalizeConnectorTypes(raw.connectorTypes);
+  if (connectorTypes.length) doc.connectorTypes = connectorTypes;
 
   const meta = (typeof raw.meta === "object" && raw.meta !== null ? raw.meta : {}) as Partial<DocMeta>;
   doc.meta = {
@@ -198,6 +201,9 @@ export function normalizeDoc(input: unknown): HarnessDoc {
     if (node && seenNodeIds.has(node)) table.node = node;
     if (src.autoLink === false) table.autoLink = false;
     if (kind === "table" && str(src.housing).trim()) table.housing = str(src.housing).trim();
+    if (kind === "table" && typeof src.connectorTypeId === "string" && src.connectorTypeId.trim()) {
+      table.connectorTypeId = src.connectorTypeId.trim();
+    }
     if (kind === "table" && str(src.spliced).trim()) table.spliced = str(src.spliced).trim();
     const symbols =
       kind === "housings" || kind === "terminations" ? normalizeSymbols(src.symbols) : undefined;

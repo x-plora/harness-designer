@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { normalizeDoc } from "@/core/doc";
-import { boardHighlight, buildSchematic, schematicHighlight } from "@/core/schematic";
+import {
+  boardHighlight,
+  buildSchematic,
+  CONNECTOR_PROJECTIONS_HEIGHT,
+  CONNECTOR_PROJECTIONS_WIDTH,
+  HEAD_H,
+  portOffset,
+  schematicHighlight,
+  targetAt,
+} from "@/core/schematic";
 import type { HarnessDoc, Point } from "@/core/types";
 
 const HEAD = ["Cavità", "Verso", "Funzione", "Colore", "Sezione"];
@@ -96,6 +105,56 @@ describe("boxes", () => {
         expect(overlaps(a, b)).toBe(false);
       }
     }
+  });
+
+  it("adds the connector projections above the real ports and includes them in the layout", () => {
+    const doc = wired();
+    const plain = buildSchematic(doc).byName.get("A")!;
+    const view = {
+      outlines: [
+        [
+          { x: 10, y: 20 },
+          { x: 90, y: 20 },
+          { x: 90, y: 80 },
+          { x: 10, y: 80 },
+        ],
+      ],
+      contacts: [
+        { label: "1", x: 35, y: 50 },
+        { label: "2", x: 65, y: 50 },
+      ],
+    };
+    doc.connectorTypes = [
+      {
+        id: "two-pin",
+        name: "Sample housing",
+        manufacturer: "Sample",
+        series: "Series",
+        partNumber: "123",
+        pins: ["1", "2"],
+        wireSide: view,
+        latchSide: view,
+      },
+    ];
+    doc.tables[0]!.connectorTypeId = "two-pin";
+
+    const schematic = buildSchematic(normalizeDoc(doc));
+    const typed = schematic.byName.get("A")!;
+    const generic = schematic.byName.get("B")!;
+    expect(typed.connectorType?.id).toBe("two-pin");
+    expect(generic.connectorType).toBeUndefined();
+    expect(typed.pins).toEqual(plain.pins);
+    expect(typed.h).toBe(plain.h + CONNECTOR_PROJECTIONS_HEIGHT);
+    expect(typed.w).toBeGreaterThanOrEqual(CONNECTOR_PROJECTIONS_WIDTH);
+    expect(overlaps(typed, generic)).toBe(false);
+    expect(schematic.bbox.y + schematic.bbox.h).toBeGreaterThan(typed.y + typed.h);
+
+    const y = typed.y + portOffset(typed, 0);
+    const x = typed.x + typed.w / 2;
+    expect(portOffset(typed, 0)).toBe(portOffset(plain, 0) + CONNECTOR_PROJECTIONS_HEIGHT);
+    expect(targetAt(schematic, { x, y: typed.y + HEAD_H + 30 })).toBeNull();
+    expect(targetAt(schematic, { x, y })).toEqual({ box: typed, pin: 0 });
+    expect(schematic.wires.find((wire) => wire.fromLabel === "A.1")?.points[0]?.y).toBe(y);
   });
 });
 

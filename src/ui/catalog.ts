@@ -422,6 +422,7 @@ export async function assignHousing(app: AppContext, tableId: string): Promise<v
     const target = findTable(doc, tableId);
     if (!target) return;
     if (entry) far = putEntry(app, doc, "housings", entry);
+    if (target.housing?.trim().toLowerCase() !== name?.trim().toLowerCase()) delete target.connectorTypeId;
     if (name === null) {
       delete target.housing;
       return;

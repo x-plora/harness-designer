@@ -34,6 +34,7 @@ import { wireListRows } from "@/core/wirelist";
 import { getLocale, locales, setLocale } from "@/i18n";
 import { exportCutList, exportPngFile, exportSvgFile, exportWireCsv, printDrawing } from "@/io/exporters";
 import { deleteCatalogFlow, insertCatalog, startingCatalogs } from "@/ui/catalog";
+import { insertConnectorFromCatalogue } from "@/ui/connector-types";
 import { insertTable, viewCenter } from "@/ui/insert";
 import { openFind } from "@/ui/find";
 import { openDefaults } from "@/ui/defaults";
@@ -620,6 +621,7 @@ export function registerBuiltinCommands(app: AppContext): void {
     },
 
     /* ---- inserting ---- */
+    { id: "insert.connectorType", titleKey: "connectorTypes.insert", run: insertConnectorFromCatalogue },
     {
       id: "insert.cavity",
       titleKey: "cmd.insertCavity",

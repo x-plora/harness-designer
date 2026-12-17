@@ -1,4 +1,5 @@
 import { contactGenders, housingCavities } from "./catalog";
+import { connectorTypeConflicts } from "./connector-types";
 import {
   cavityTables,
   cell,
@@ -583,6 +584,29 @@ const housings: ValidationRule = {
   },
 };
 
+const typedConnectors: ValidationRule = {
+  id: "connector-types",
+  run({ doc, t }) {
+    const issues: Issue[] = [];
+    const seen = new Set<string>();
+    for (const { kind, name, part, tableId, pin } of connectorTypeConflicts(doc)) {
+      const key = JSON.stringify([tableId, kind, pin]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      issues.push({
+        rule: "connector-types",
+        severity: "error",
+        message:
+          kind === "pin"
+            ? t("connectorTypes.pinMismatch", { name, part, pin: pin || "?" })
+            : t("connectorTypes.housingMismatch", { name, part }),
+        target: { type: "table", id: tableId },
+      });
+    }
+    return issues;
+  },
+};
+
 export const builtinRules: ValidationRule[] = [
   noteReferences,
   duplicateTables,
@@ -593,6 +617,7 @@ export const builtinRules: ValidationRule[] = [
   wireRouting,
   jointCavities,
   housings,
+  typedConnectors,
   drawingHygiene,
 ];
 

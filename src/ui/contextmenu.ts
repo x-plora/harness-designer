@@ -56,6 +56,7 @@ import { parseCsv } from "@/core/wirelist";
 import { TITLE_ROW } from "@/render/tables";
 import { placeTable, tellPlacedFar } from "./insert";
 import { editOnSheet } from "./sheet-edit";
+import { insertConnectorFromCatalogue } from "./connector-types";
 import type { SchematicMenuTarget } from "./schematic";
 import type { AppContext } from "@/app/context";
 import type { EntityType, HarnessDoc, Point, Selection } from "@/core/types";
@@ -140,7 +141,10 @@ function itemsForTarget(
 export function schematicMenuItems(app: AppContext, target: SchematicMenuTarget): MenuItem[] {
   const t = app.t;
   if (target.kind === "background") {
-    return [{ label: t("menu.zoomToFit"), shortcut: "F", run: () => app.schematic.fitView() }];
+    return [
+      { label: t("menu.zoomToFit"), shortcut: "F", run: () => app.schematic.fitView() },
+      { label: t("connectorTypes.insert"), run: () => void insertConnectorFromCatalogue(app, target.at) },
+    ];
   }
   const node = target.nodeId ? findNode(app.doc, target.nodeId) : undefined;
   // a name with no node on the sheet is a splice unless it has a cavity table to be the connector's
@@ -944,7 +948,7 @@ async function importCsvFlow(app: AppContext, id: string): Promise<void> {
     return;
   }
   const [head, ...body] = rows;
-  app.store.edit((doc) => {
+  const changed = app.store.edit((doc) => {
     const table = findTable(doc, id);
     if (!table || !head) return;
     table.head = head;
@@ -952,7 +956,7 @@ async function importCsvFlow(app: AppContext, id: string): Promise<void> {
     const width = head.length;
     for (const row of table.rows) while (row.length < width) row.push("");
   }, "table.csv");
-  app.toast.show(app.t("toast.csvImported", { n: Math.max(0, rows.length - 1) }));
+  if (changed) app.toast.show(app.t("toast.csvImported", { n: body.length }));
 }
 
 /** Choosing the connector to tie the cavity table to. */

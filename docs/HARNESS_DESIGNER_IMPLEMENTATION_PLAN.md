@@ -65,6 +65,19 @@ Place the shared importer in `src/core/` and `src/ui/`. Keep the source spreadsh
 
 Main modules include `src/core/routing.ts`, `length.ts`, `wirelist.ts`, and `src/io/exporters.ts`.
 
+## P0.5. Place specific connector types on the schematic
+
+The [initial harness component nomenclature](HARNESS_COMPONENT_NOMENCLATURE.md) records the selected housings, other components, and drawing references.
+
+Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `282191-1`, as JSON data. Store a copy of each used definition in the drawing so the projections can be restored on another machine and in the standalone build.
+
+- [x] Let users choose a housing from the existing catalogue when adding a connector to the schematic. Show the manufacturer, series, part number, and cavity count when available so similar entries can be distinguished.
+- [x] Show both projections of the selected housing in the catalogue before confirming placement. Update the preview when the selection changes. Use the same drawing code for the preview and the schematic.
+- [x] Create a connector instance with its own designator. Use the selected housing’s contact positions and numbers to initialise its contact table, and retain the housing assignment when the document is saved and reopened.
+- [x] Draw each connector in two schematic views: from the wire-entry side and from above on the latch or key side. Show the latch or key in the top view and label the contact positions with the selected housing’s pin numbers. Use the same numbers in the views and the contact table.
+- [x] Keep the contact labels and catalogue details consistent with the assigned housing. Reject edits that introduce a conflict and report existing conflicts from opened drawings while preserving their wiring data.
+- [x] Verify placement and wiring for two housing types with different cavity counts. Check both views, latch or key orientation, and pin numbering against the housing data. Check undo and verify that saving and reopening preserve both views, housing assignments, and wiring.
+
 ## P1. Assembly board and production documentation
 
 - **Assembly board.** Add a local photo underlay, calibration against a planar reference, separate drawing coordinates and physical dimensions, and a dimensioned 1:1 template. Treat measurements estimated from a photo as provisional until confirmed.

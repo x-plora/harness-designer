@@ -297,6 +297,10 @@ const fitViewsIfNeeded = (): void => {
 
 let wireEndsWarning = store.doc.wireEndsWarning;
 let exemptColors = store.doc.exemptColors?.slice();
+store.on("connectorTypeConflict", ({ kind, name, part, pin }) => {
+  if (kind === "housing") toast.error(t("connectorTypes.housingMismatch", { name, part }));
+  else toast.error(t("connectorTypes.pinMismatch", { name, part, pin: pin || "?" }));
+});
 store.on("doc", ({ reason }) => {
   // A redraw is not a rebuild. Panning, picking or changing tool alters nothing
   // the schematic is made of, and rebuilding it would route every wire in the

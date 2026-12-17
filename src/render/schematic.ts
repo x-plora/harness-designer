@@ -18,7 +18,6 @@ import {
   schematicHighlight,
   HEAD_H,
   PIN_H,
-  pinOffset,
   portOffset,
 } from "@/core/schematic";
 import type { Schematic, SchemBox, SchemJoint, SchemWire } from "@/core/schematic";
@@ -26,6 +25,7 @@ import { clamp } from "@/core/geometry";
 import type { Store } from "@/core/store";
 import type { Point, Rect, Viewport } from "@/core/types";
 import type { Translate } from "@/i18n";
+import { CONNECTOR_PROJECTIONS_WIDTH, drawConnectorProjections } from "./connector-projections";
 import { palette, wireHalo } from "./palette";
 import { sameView } from "./renderer";
 import { el, ellipsize, text, textWidth } from "./svg";
@@ -259,7 +259,7 @@ export class SchematicRenderer {
         "rect",
         {
           x: box.x,
-          y: whole ? box.y : box.y + HEAD_H + ghost.hot.pin * PIN_H,
+          y: whole ? box.y : box.y + portOffset(box, ghost.hot.pin) - PIN_H / 2,
           width: box.w,
           height: whole ? box.h : PIN_H,
           rx: whole ? 7 : 3,
@@ -360,8 +360,15 @@ export class SchematicRenderer {
       );
     }
 
+    if (box.connectorType) {
+      drawConnectorProjections(g, box.connectorType, this.t, {
+        x: (box.w - CONNECTOR_PROJECTIONS_WIDTH) / 2,
+        y: HEAD_H,
+      });
+    }
+
     box.pins.forEach((pin, index) => {
-      const y = pinOffset(index);
+      const y = portOffset(box, index);
       if (index) {
         el(
           "line",

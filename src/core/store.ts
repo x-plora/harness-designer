@@ -1,4 +1,6 @@
 import { syncCatalogs } from "./catalog";
+import { connectorTypeConflicts } from "./connector-types";
+import type { ConnectorTypeConflict } from "./connector-types";
 import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
 import type { HarnessDoc, Selection, Viewport } from "./types";
 import { projectWiringToTables, syncWiringFromTables } from "./wiring";
@@ -16,6 +18,8 @@ export interface StoreEvents {
   settings: Record<string, never>;
   /** the document was replaced (file opened, new, sample) */
   load: { doc: HarnessDoc; reason?: string };
+  /** an edit was rejected because it disagrees with a specific connector housing */
+  connectorTypeConflict: { kind: "pin" | "housing"; name: string; part: string; pin?: string };
 }
 
 type Listener<K extends keyof StoreEvents> = (payload: StoreEvents[K]) => void;
@@ -23,6 +27,8 @@ type Listener<K extends keyof StoreEvents> = (payload: StoreEvents[K]) => void;
 const HISTORY_LIMIT = 120;
 /** Memory ceiling for the history: past it, the oldest states are dropped. */
 const HISTORY_BYTES = 24 * 1024 * 1024;
+const connectorConflictKey = ({ kind, tableId, pin, wireId, housingField }: ConnectorTypeConflict): string =>
+  JSON.stringify([kind, tableId, pin, wireId, housingField]);
 
 function wiringInput(doc: HarnessDoc): string {
   const nodes = doc.nodes.map(({ id, name, kind, style, mate }) => ({ id, name, kind, style, mate }));
@@ -100,11 +106,11 @@ export class Store {
     return true;
   }
 
-  private finishEdit(before: string): boolean {
+  private finishEdit(before: string, live = false): boolean {
     normalizeConnectors(this.doc);
     normalizeMates(this.doc);
-    if (before !== JSON.stringify(this.doc)) {
-      const previous = JSON.parse(before) as HarnessDoc;
+    const previous = before !== JSON.stringify(this.doc) ? (JSON.parse(before) as HarnessDoc) : undefined;
+    if (previous) {
       // Reconcile edits submitted through the old table interface. Geometry and
       // model-only edits must preserve canonical wire data.
       if (!this.doc.wires || wiringInput(this.doc) !== wiringInput(previous)) {
@@ -114,8 +120,22 @@ export class Store {
         projectWiringToTables(this.doc);
       }
     }
-    syncCatalogs(this.doc);
-    return before !== JSON.stringify(this.doc);
+    syncCatalogs(this.doc, previous);
+    if (before === JSON.stringify(this.doc)) return false;
+    const conflicts = connectorTypeConflicts(this.doc);
+    if (conflicts.length) {
+      const original = previous ?? (JSON.parse(before) as HarnessDoc);
+      const known = new Set(connectorTypeConflicts(original).map(connectorConflictKey));
+      const conflict = conflicts.find((item) => !known.has(connectorConflictKey(item)));
+      if (conflict) {
+        this.doc = original;
+        const { kind, name, part, pin } = conflict;
+        this.emit("connectorTypeConflict", { kind, name, part, pin });
+        if (live) this.emit("doc", { reason: "cancel" });
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Start of a continuous edit: a drag, or typing into a field. */
@@ -134,7 +154,7 @@ export class Store {
     const before = this.liveSnapshot;
     this.liveSnapshot = null;
     if (before === null) return false;
-    if (!this.finishEdit(before)) return false;
+    if (!this.finishEdit(before, true)) return false;
     this.pushHistory(before);
     this.afterChange(reason);
     return true;

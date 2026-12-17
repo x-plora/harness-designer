@@ -20,9 +20,10 @@
 
 import { cavityTables, cell, isOrphanTable, nodeForTable, DEST_RE } from "./doc";
 import { colorsOf } from "./colors";
+import { connectorTypeConflicts, connectorTypeForTable } from "./connector-types";
 import { endpointConnector, routeWires } from "./routing";
 import type { RoutedWire } from "./routing";
-import type { HarnessDoc, Point, Rect, Selection, WireContact } from "./types";
+import type { ConnectorTypeDefinition, HarnessDoc, Point, Rect, Selection, WireContact } from "./types";
 
 /* ---------------- shape of a box ---------------- */
 
@@ -32,6 +33,9 @@ export const HEAD_H = 26;
 export const PIN_H = 18;
 /** Padding under the last row, so the box does not end on the text. */
 export const BOX_PAD = 6;
+/** Footprint shared by the embedded drawing and the catalogue preview. */
+export const CONNECTOR_PROJECTIONS_WIDTH = 256;
+export const CONNECTOR_PROJECTIONS_HEIGHT = 145;
 const MIN_W = 124;
 /**
  * How wide a box may get for its rows. The title is not held to it: a cavity
@@ -110,6 +114,7 @@ export interface SchemBox {
   nodeId?: string;
   /** its cavity table, when it has one */
   tableId?: string;
+  connectorType?: ConnectorTypeDefinition;
   /** physical contact for a splice or terminal named without a cavity */
   contactId?: string;
   pins: SchemPin[];
@@ -205,13 +210,16 @@ function boxWidth(title: string, pins: readonly SchemPin[]): number {
  * spliced together take the room to be shown as nine, and a box sized for one
  * would have them arriving in a bundle nobody could count.
  */
-const boxHeight = (pins: readonly SchemPin[], landings = 0): number =>
-  pins.length
-    ? HEAD_H + pins.length * PIN_H + BOX_PAD
-    : HEAD_H + Math.max(PIN_H, landings * PORT_LANE + 10) + BOX_PAD;
+const boxHeight = (pins: readonly SchemPin[], landings = 0, projectionHeight = 0): number =>
+  HEAD_H +
+  projectionHeight +
+  (pins.length ? pins.length * PIN_H : Math.max(PIN_H, landings * PORT_LANE + 10)) +
+  BOX_PAD;
 
-/** Middle of the body of a box: below the header, which carries the name. */
-const bodyCentre = (box: SchemBox): number => HEAD_H + (box.h - HEAD_H - BOX_PAD) / 2;
+const projectionsHeight = (box: SchemBox): number => (box.connectorType ? CONNECTOR_PROJECTIONS_HEIGHT : 0);
+const bodyTop = (box: SchemBox): number => HEAD_H + projectionsHeight(box);
+const bodyHeight = (box: SchemBox): number => box.h - bodyTop(box) - BOX_PAD;
+const bodyCentre = (box: SchemBox): number => bodyTop(box) + bodyHeight(box) / 2;
 
 /**
  * One box per connector.
@@ -224,6 +232,7 @@ const bodyCentre = (box: SchemBox): number => HEAD_H + (box.h - HEAD_H - BOX_PAD
 function buildBoxes(doc: HarnessDoc): SchemBox[] {
   const boxes = new Map<string, SchemBox>();
   const contacts = new Map<string, Map<string, WireContact>>();
+  const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
   for (const contact of doc.contacts ?? []) {
     let pins = contacts.get(contact.owner);
     if (!pins) {
@@ -270,6 +279,9 @@ function buildBoxes(doc: HarnessDoc): SchemBox[] {
     box.pins = pins;
     box.tableId = table.id;
     box.nodeId = nodeForTable(doc, table)?.id;
+    if (table.connectorTypeId || table.housing) {
+      box.connectorType = connectorTypeForTable(doc, table, conflictingTableIds);
+    }
     if (isOrphanTable(doc, table)) box.orphan = true;
     box.title = table.title?.trim() || owner;
     boxes.set(owner, box);
@@ -304,7 +316,8 @@ function buildBoxes(doc: HarnessDoc): SchemBox[] {
 
   for (const box of boxes.values()) {
     box.w = boxWidth(box.title, box.pins);
-    box.h = boxHeight(box.pins);
+    if (box.connectorType) box.w = Math.max(box.w, CONNECTOR_PROJECTIONS_WIDTH);
+    box.h = boxHeight(box.pins, 0, projectionsHeight(box));
   }
   return [...boxes.values()];
 }
@@ -571,7 +584,7 @@ export const pinOffset = (pin: number): number => (pin < 0 ? HEAD_H / 2 : HEAD_H
  * the top edge draws that point as though it were a heading.
  */
 export const portOffset = (box: SchemBox, pin: number): number =>
-  pin >= 0 ? pinOffset(pin) : box.pins.length ? HEAD_H / 2 : bodyCentre(box);
+  pin >= 0 ? pinOffset(pin) + projectionsHeight(box) : box.pins.length ? HEAD_H / 2 : bodyCentre(box);
 
 /** The point on a box a wire is attached to. */
 export function portPoint(box: SchemBox, pin: number, side: "left" | "right"): Point {
@@ -596,8 +609,10 @@ export function targetAt(model: Schematic, at: Point): SchemTarget | null {
   for (let i = model.boxes.length - 1; i >= 0; i--) {
     const box = model.boxes[i];
     if (!box || at.x < box.x || at.x > box.x + box.w || at.y < box.y || at.y > box.y + box.h) continue;
-    if (!box.pins.length) return { box, pin: -1 };
-    const pin = Math.floor((at.y - box.y - HEAD_H) / PIN_H);
+    if (!box.pins.length) {
+      return box.connectorType && at.y < box.y + bodyTop(box) ? null : { box, pin: -1 };
+    }
+    const pin = Math.floor((at.y - box.y - bodyTop(box)) / PIN_H);
     return pin >= 0 && pin < box.pins.length ? { box, pin } : null;
   }
   return null;
@@ -834,8 +849,7 @@ function spreadPorts(drafts: readonly Draft[]): void {
     // a splice has the whole depth of its box to fan the wires across, where a
     // cavity has only the height of its own row
     const { box, pin } = group[0]!;
-    const room =
-      pin >= 0 ? PIN_H / 2 - 1 : box.pins.length ? HEAD_H / 2 - 3 : (box.h - HEAD_H - BOX_PAD) / 2 - 4;
+    const room = pin >= 0 ? PIN_H / 2 - 1 : box.pins.length ? HEAD_H / 2 - 3 : bodyHeight(box) / 2 - 4;
     const step = Math.max(MIN_LANE - 1, Math.min(PORT_LANE, (room * 2) / (group.length - 1)));
     group.sort((p, q) => p.from - q.from);
     group.forEach((end, i) => {
@@ -934,7 +948,7 @@ export function buildSchematic(doc: HarnessDoc): Schematic {
     }
   }
   for (const box of boxes) {
-    if (!box.pins.length) box.h = boxHeight([], landings.get(box.id) ?? 0);
+    if (!box.pins.length) box.h = boxHeight([], landings.get(box.id) ?? 0, projectionsHeight(box));
   }
 
   // The whole schematic is arranged first, and only then does anything somebody

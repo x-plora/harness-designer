@@ -125,6 +125,8 @@ export interface Table {
    * goes back to when that housing is deleted from the table.
    */
   housing?: string;
+  /** Geometry and contact numbering of this specific connector housing. */
+  connectorTypeId?: string;
   /**
    * In a housing or termination table: the symbol each entry is drawn with,
    * keyed by its name. An entry with none is drawn with the generic one.
@@ -140,6 +142,23 @@ export interface DocMeta {
   company: string;
   drawnBy: string;
   date: string;
+}
+
+export interface ConnectorProjection {
+  /** Strokes in a unit square scaled to 0..100. */
+  outlines: Point[][];
+  contacts: { label: string; x: number; y: number }[];
+}
+
+export interface ConnectorTypeDefinition {
+  id: string;
+  name: string;
+  manufacturer: string;
+  series: string;
+  partNumber: string;
+  pins: string[];
+  wireSide: ConnectorProjection;
+  latchSide: ConnectorProjection;
 }
 
 /** An electrical contact. A bare terminal or splice has an empty cavity label. */
@@ -203,6 +222,8 @@ export interface HarnessDoc {
   segments: Segment[];
   inlines: Inline[];
   tables: Table[];
+  /** Snapshots of the specific connector types used on this drawing. */
+  connectorTypes?: ConnectorTypeDefinition[];
   /** Canonical wiring in v2. Absent on table-only drawings before migration. */
   contacts?: WireContact[];
   wires?: PhysicalWire[];

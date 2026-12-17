@@ -126,7 +126,7 @@ function replaceCurrent(app: AppContext): void {
 function replaceEverywhere(app: AppContext): void {
   if (!state.hits.length) return;
   let result: ReplaceResult = { changed: 0, held: 0 };
-  app.store.edit((doc) => {
+  const changed = app.store.edit((doc) => {
     result = replaceAll(doc, state.query, state.replacement, state.options);
   }, "replace-all");
   const { changed: n, held } = result;
@@ -134,6 +134,7 @@ function replaceEverywhere(app: AppContext): void {
     app.toast.error(app.t("find.refused"));
     return;
   }
+  if (!changed) return;
   if (held) {
     app.toast.show(app.t("find.replacedHeld", { n, held }));
     return;

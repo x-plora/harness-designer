@@ -71,7 +71,7 @@ interface PanState {
 
 /** What a right click landed on, other than a wire. */
 export type SchematicMenuTarget =
-  | { kind: "background" }
+  | { kind: "background"; at?: Point }
   /** `hasTable`: the name has a cavity table, which a splice does not */
   | { kind: "box"; name: string; nodeId?: string; hasTable?: boolean };
 
@@ -252,7 +252,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   const commitWire = (op: WireOp, to: string, choice?: Prefer | "splice"): void => {
     let outcome = { ok: false, reason: "no-end" } as RewireOutcome & { splice?: string; split?: string };
     const prefer = choice === "splice" ? undefined : choice;
-    store.edit((doc) => {
+    const changed = store.edit((doc) => {
       if (choice === "splice") outcome = connectViaSplice(doc, op, to);
       else if (op.kind === "move") outcome = moveWireEnd(doc, op.ends, op.moving, to, prefer, op.wireId);
       else outcome = connectEnds(doc, op.from, to, prefer);
@@ -264,6 +264,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       opts.notify?.(t(`toast.rewire.${outcome.reason}`, { to, other }), "error");
       return;
     }
+    if (!changed) return;
     const kept = op.kind === "move" ? op.ends[op.moving === 0 ? 1 : 0] : op.from;
     if (outcome.splice) {
       focusWire(null);
@@ -434,7 +435,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
             ...(box.nodeId ? { nodeId: box.nodeId } : {}),
             ...(box.tableId ? { hasTable: true } : {}),
           }
-        : { kind: "background" },
+        : { kind: "background", at: schematic.screenToWorld(ev) },
     );
     if (!items?.length) return;
     ev.preventDefault();

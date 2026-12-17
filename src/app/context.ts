@@ -65,6 +65,7 @@ export interface SchematicApi {
   invalidate(): void;
   fitView(): void;
   zoomBy(factor: number, pivotScreen?: Point): void;
+  screenToWorld(ev: { clientX: number; clientY: number }): Point;
   /** brings the box of a connector into the middle of the view */
   centerOnBox(name: string): boolean;
   /** branches and connectors the picked wire touches on the sheet */

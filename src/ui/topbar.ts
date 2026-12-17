@@ -385,6 +385,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
 
   const insertMenu = (ev: MouseEvent): void =>
     dropdown(ev.currentTarget as HTMLElement, [
+      { label: t("connectorTypes.insert"), run: run(app, "insert.connectorType") },
       { label: t("insert.cavity"), run: run(app, "insert.cavity") },
       { label: t("insert.housings"), run: run(app, "insert.housings") },
       { label: t("insert.terminations"), run: run(app, "insert.terminations") },

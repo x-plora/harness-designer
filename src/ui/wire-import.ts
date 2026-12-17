@@ -299,14 +299,14 @@ export function openWireImport(app: AppContext): void {
           return;
         }
         let imported = 0;
-        app.store.edit((doc) => {
+        const changed = app.store.edit((doc) => {
           imported = applyWireImport(doc, current.rows.filter(permitted));
         }, "wire-import");
         preview = prepare();
         message = null;
         renderPreview();
         if (hadFocus) show.focus();
-        if (imported) app.toast.show(t("wire.import.done", { n: imported }));
+        if (changed && imported) app.toast.show(t("wire.import.done", { n: imported }));
       });
       output.append(apply);
     };

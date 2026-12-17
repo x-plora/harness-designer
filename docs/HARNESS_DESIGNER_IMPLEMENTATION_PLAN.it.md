@@ -65,6 +65,19 @@ Collocare l’importatore comune in `src/core/` e `src/ui/`. Mantenere l’assoc
 
 I moduli principali sono `src/core/routing.ts`, `length.ts`, `wirelist.ts` e `src/io/exporters.ts`.
 
+## P0.5. Inserire tipi specifici di connettore nello schema
+
+La [nomenclatura iniziale dei componenti del cablaggio](HARNESS_COMPONENT_NOMENCLATURE.it.md) raccoglie i corpi selezionati, gli altri componenti e i riferimenti ai disegni.
+
+Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300027` e TE/AMP `282191-1`. Salvare nel disegno una copia di ogni definizione utilizzata per ripristinare le viste su un altro computer e nella versione autonoma.
+
+- [x] Consentire di scegliere un corpo dal catalogo esistente quando si aggiunge un connettore allo schema. Mostrare il produttore, la serie, il codice articolo e il numero di cavità, quando disponibili, per distinguere le voci simili.
+- [x] Mostrare nel catalogo entrambe le viste del corpo selezionato prima di confermare l’inserimento. Aggiornare l’anteprima quando cambia la selezione. Usare lo stesso codice di disegno per l’anteprima e per lo schema.
+- [x] Creare un connettore con una propria sigla. Usare le posizioni e i numeri dei contatti del corpo selezionato per inizializzare la tabella dei contatti e conservare l’assegnazione del corpo al salvataggio e alla riapertura del documento.
+- [x] Disegnare ogni connettore in due viste schematiche: dal lato di ingresso dei fili e dall’alto, dal lato della linguetta di blocco o della chiave di polarizzazione. Mostrare la linguetta o la chiave nella vista dall’alto e indicare le posizioni dei contatti con i numeri previsti per il corpo selezionato. Usare gli stessi numeri nelle viste e nella tabella dei contatti.
+- [x] Mantenere le sigle dei contatti e i dati di catalogo coerenti con il corpo assegnato. Rifiutare le modifiche che introducono un conflitto e segnalare quelli presenti nei disegni aperti, conservando i dati di cablaggio.
+- [x] Verificare l’inserimento e il cablaggio di due tipi di corpo con numeri di cavità diversi. Confrontare entrambe le viste, l’orientamento della linguetta o della chiave e la numerazione dei contatti con i dati del corpo. Controllare l’annullamento e verificare che il salvataggio e la riapertura conservino viste, assegnazioni e collegamenti.
+
 ## P1. Banco di montaggio e documentazione di produzione
 
 - **Banco di montaggio.** Aggiungere una foto di sfondo locale, una calibrazione con riferimento piano, coordinate del disegno distinte dalle dimensioni fisiche e una dima quotata in scala 1:1. Le misure stimate dalla foto restano provvisorie fino alla conferma.
