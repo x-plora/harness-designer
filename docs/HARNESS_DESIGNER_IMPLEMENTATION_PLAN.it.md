@@ -17,7 +17,7 @@ Il file di riferimento è `wire-harness.json`, in un repository separato. Coinci
 ## P0. Modifica dei fili e preparazione della distinta di taglio
 
 - [x] Correggere la verifica dei riferimenti di ritorno.
-- [ ] Correggere la modifica del colore sui contatti condivisi.
+- [x] Correggere la modifica del colore sui contatti condivisi.
 - [ ] Rendere facoltativa la regola dei due capi.
 - [ ] Aggiungere contatti e fili con ID stabili e migrare i documenti precedenti.
 - [ ] Aggiungere l’editor dei fili e l’importazione di CSV e TSV.

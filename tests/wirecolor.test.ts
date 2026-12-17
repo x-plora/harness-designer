@@ -50,6 +50,50 @@ describe("setWireColor", () => {
     expect(doc.tables[0]?.rows[1]?.[3]).toBe("");
   });
 
+  it.each([false, true])(
+    "colours only the selected wire on a shared cavity (reverse rows: %s)",
+    (reverse) => {
+      const doc = harness();
+      const table = doc.tables[0]!;
+      const selected = ["1", "B", "1", "Power", "Red", ""];
+      const other = ["1", "S1", "", "Gnd", "Black", ""];
+      table.head = ["Cavity", "To", "PIN", "Function", "Colour", "Section"];
+      table.rows = reverse ? [selected, other] : [other, selected];
+
+      expect(setWireColor(doc, ["A.1", "B.1"], "Blue")).toBe(2);
+      expect(selected[4]).toBe("Blue");
+      expect(other[4]).toBe("Black");
+      expect(doc.tables[1]?.rows[0]?.[3]).toBe("Blue");
+    },
+  );
+
+  it("colours the unique empty cavity for a one-way wire", () => {
+    const doc = harness();
+    doc.tables[1]!.rows[0]![1] = "";
+    expect(setWireColor(doc, ["A.1", "B.1"], "Blue")).toBe(2);
+    expect(doc.tables[1]?.rows[0]?.[3]).toBe("Blue");
+  });
+
+  it("leaves the opposite cavity alone when its row describes a different wire", () => {
+    const doc = harness();
+    const other = doc.tables[1]!.rows[0]!;
+    other[1] = "A.2";
+    other[3] = "Red";
+    expect(setWireColor(doc, ["A.1", "B.1"], "Blue")).toBe(1);
+    expect(doc.tables[0]?.rows[0]?.[3]).toBe("Blue");
+    expect(other[3]).toBe("Red");
+  });
+
+  it("retains the first matching row for a repeated legacy endpoint pair", () => {
+    const doc = harness();
+    const backup = ["1", "B.1", "Backup", "Black", ""];
+    doc.tables[0]!.rows.push(backup);
+    expect(setWireColor(doc, ["A.1", "B.1"], "Blue")).toBe(2);
+    expect(doc.tables[0]?.rows[0]?.[3]).toBe("Blue");
+    expect(doc.tables[1]?.rows[0]?.[3]).toBe("Blue");
+    expect(backup[3]).toBe("Black");
+  });
+
   it("colours the end that has a cavity when the other end is a splice", () => {
     const doc = harness();
     expect(setWireColor(doc, ["A.2", "S1"], "Black")).toBe(1);

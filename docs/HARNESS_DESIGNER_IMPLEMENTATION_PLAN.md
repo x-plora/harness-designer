@@ -17,7 +17,7 @@ The reference file is `wire-harness.json` from the separate repository. It match
 ## P0. Wire editing and cut-list preparation
 
 - [x] Correct back-reference validation.
-- [ ] Correct colour editing on shared contacts.
+- [x] Correct colour editing on shared contacts.
 - [ ] Make the wire-ends rule optional.
 - [ ] Add stable contacts and wires, and migrate legacy documents.
 - [ ] Add the wire editor and CSV/TSV import.
