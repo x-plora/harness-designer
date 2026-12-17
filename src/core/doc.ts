@@ -131,6 +131,9 @@ export function normalizeDoc(input: unknown): HarnessDoc {
     seenSegIds.add(id);
     seenPairs.add(pair);
     const segment: Segment = { id, a, b, len: str(src.len), refs: str(src.refs) };
+    if (src.lengthSource === "measured" || src.lengthSource === "estimated") {
+      segment.lengthSource = src.lengthSource;
+    }
     // a bend that is not a pair of finite numbers is not a bend
     const bends = asArray(src.points)
       .filter((p): p is Point => typeof p === "object" && p !== null)
@@ -901,6 +904,15 @@ export function splitSegment(doc: HarnessDoc, seg: Segment, t: number): HNode | 
 
   seg.b = mid.id;
   seg.len = "";
+  delete seg.lengthSource;
+  for (const wire of doc.wires ?? []) {
+    if (!wire.manualRoute?.some((step) => step.segmentId === seg.id)) continue;
+    wire.manualRoute = wire.manualRoute.flatMap((step) => {
+      if (step.segmentId !== seg.id) return [step];
+      const continuation = { ...step, segmentId: tail.id };
+      return step.direction === "forward" ? [step, continuation] : [continuation, step];
+    });
+  }
   if (before.length) seg.points = before;
   else delete seg.points;
   normalizeConnectors(doc);

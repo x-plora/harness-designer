@@ -950,6 +950,23 @@ body {
   background: var(--accent-soft);
 }
 
+.panel:has(.wire-routing) {
+  max-width: calc(100vw - 20px);
+}
+.wire-routing {
+  display: grid;
+  gap: 12px;
+}
+.wire-routing__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wire-routing__fields > .field {
+  flex: 1 1 125px;
+  min-width: 0;
+}
+
 .guide p {
   margin: 0 0 10px;
   line-height: 1.6;

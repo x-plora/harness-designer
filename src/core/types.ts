@@ -53,6 +53,8 @@ export interface Segment {
   b: string;
   /** Length as free text, e.g. "600 mm". */
   len: string;
+  /** Source of the length when it has been classified. */
+  lengthSource?: "measured" | "estimated";
   refs: string;
   /**
    * Points the branch bends through on its way from `a` to `b`, in order.
@@ -150,6 +152,24 @@ export interface WireContact {
   unconfirmed?: true;
 }
 
+export interface RouteStep {
+  segmentId: string;
+  direction: "forward" | "reverse";
+}
+
+export interface WireCutSettings {
+  startMm: number;
+  endMm: number;
+  extraMm: number;
+  roundUpMm?: number;
+}
+
+export interface WireCutApproval {
+  lengthMm: number;
+  /** Fingerprint of the route, measurements, and allowances at approval. */
+  basis: string;
+}
+
 /** One physical wire, keyed by its own ID and connected to two contact IDs. */
 export interface PhysicalWire {
   id: string;
@@ -164,6 +184,10 @@ export interface PhysicalWire {
   sourceRoute?: string;
   fromTermination?: string;
   toTermination?: string;
+  /** Ordered directed passes. Absent when the route is automatic. */
+  manualRoute?: RouteStep[];
+  cutSettings?: WireCutSettings;
+  cutApproval?: WireCutApproval;
   /** Original text for a destination annotated in a legacy table. */
   toDisplay?: string;
   /** The legacy rows that declare this wire, with zero-based row indices. */

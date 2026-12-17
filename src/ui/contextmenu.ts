@@ -37,6 +37,7 @@ import { catalogOf, isCatalog, isDerivedColumn, namesATermination } from "@/core
 import { connectionCount, deleteConnector } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
 import { projectT, snapTo } from "@/core/geometry";
+import { setUnconfirmedLength } from "@/core/length";
 import { visibleConnectorSymbols } from "@/render/connectors";
 import { heldClipping, pasteHeldAt } from "./clipboard";
 import {
@@ -525,7 +526,7 @@ function segmentItems(app: AppContext, id: string, world: Point): MenuItem[] {
           () => findSegment(app.doc, id)?.len ?? "",
           (doc, value) => {
             const segment = findSegment(doc, id);
-            if (segment) segment.len = value.trim();
+            if (segment) setUnconfirmedLength(segment, value.trim());
           },
         ),
     },

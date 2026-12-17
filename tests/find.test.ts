@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDoc } from "@/core/doc";
+import { findSegment, normalizeDoc } from "@/core/doc";
 import {
   DEFAULT_FIND_OPTIONS,
   cellKey,
@@ -126,6 +126,19 @@ describe("findAll", () => {
 });
 
 describe("replaceAt", () => {
+  it("clears the measured source when replacing the length text", () => {
+    const doc = harness();
+    const segment = findSegment(doc, "s1")!;
+    const target = { kind: "length", segment: segment.id } as const;
+    segment.lengthSource = "measured";
+
+    replaceAt(doc, target, "400", "400", opt());
+    expect(segment.lengthSource).toBe("measured");
+    expect(replaceAt(doc, target, "400", "450", opt())).toBe(true);
+    expect(segment.len).toBe("450 mm");
+    expect(segment.lengthSource).toBeUndefined();
+  });
+
   it("changes one cell and nothing else", () => {
     const doc = harness();
     const target = { kind: "cell", table: "ta", row: 0, col: 2 } as const;

@@ -448,11 +448,14 @@ const wireRouting: ValidationRule = {
   run({ doc, t }) {
     const issues: Issue[] = [];
     for (const route of routeWires(doc)) {
-      if (!route.unreachable) continue;
+      if (!route.routeError && !route.unreachable) continue;
       issues.push({
         rule: "wire-routing",
         severity: "error",
-        message: t("validate.wireUnreachable", { from: route.wire.from, to: route.wire.to }),
+        message: t(route.routeError ? "validate.wireManualRoute" : "validate.wireUnreachable", {
+          from: route.wire.from,
+          to: route.wire.to,
+        }),
       });
     }
     return issues;

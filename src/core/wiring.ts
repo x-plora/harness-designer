@@ -2,7 +2,7 @@ import { cavityTables, cell, nodeForTable, NOT_CONNECTED_RE, resolveDest, writeD
 import { wireColorKey } from "./colors";
 import { uid } from "./ids";
 import { columnUnit, sameSize, sizeForCell, unitLabel, wireUnitOf } from "./wiresize";
-import type { HarnessDoc, PhysicalWire, WireContact } from "./types";
+import type { HarnessDoc, PhysicalWire, RouteStep, WireContact } from "./types";
 
 type WireSource = NonNullable<PhysicalWire["sources"]>[number];
 
@@ -28,6 +28,38 @@ export const contactLabel = (contact: WireContact): string =>
 const cleanString = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+const validLength = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+function parseManualRoute(value: unknown): RouteStep[] {
+  const steps: RouteStep[] = [];
+  if (!Array.isArray(value)) return steps;
+  for (const step of value as unknown[]) {
+    if (!isRecord(step)) return [];
+    const segmentId = cleanString(step.segmentId);
+    const direction = step.direction;
+    if (!segmentId || (direction !== "forward" && direction !== "reverse")) return [];
+    steps.push({ segmentId, direction });
+  }
+  return steps;
+}
+
+function normalizeRoutingFields(wire: PhysicalWire, candidate: Record<string, unknown>): void {
+  if (candidate.manualRoute !== undefined) wire.manualRoute = parseManualRoute(candidate.manualRoute);
+  if (isRecord(candidate.cutSettings)) {
+    const { startMm, endMm, extraMm, roundUpMm } = candidate.cutSettings;
+    if (validLength(startMm) && validLength(endMm) && validLength(extraMm)) {
+      wire.cutSettings = { startMm, endMm, extraMm };
+      if (validLength(roundUpMm) && roundUpMm > 0) wire.cutSettings.roundUpMm = roundUpMm;
+    }
+  }
+  if (isRecord(candidate.cutApproval)) {
+    const { lengthMm, basis } = candidate.cutApproval;
+    if (validLength(lengthMm) && typeof basis === "string" && basis.trim()) {
+      wire.cutApproval = { lengthMm, basis };
+    }
+  }
+}
 
 function freshId(prefix: string, used: Set<string>): string {
   let id = uid(prefix);
@@ -89,6 +121,7 @@ export function normalizeWiring(doc: HarnessDoc, raw: Partial<HarnessDoc>): void
       const value = candidate[key];
       if (typeof value === "string" && value.trim()) wire[key] = key === "sourceRoute" ? value : value.trim();
     }
+    normalizeRoutingFields(wire, candidate);
     if (candidate.ambiguous === true) wire.ambiguous = true;
     if (Array.isArray(candidate.sources)) {
       const sources: WireSource[] = [];
@@ -608,6 +641,9 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
         }
         if (current.importKey !== undefined) wire.importKey = current.importKey;
         if (current.sourceRoute !== undefined) wire.sourceRoute = current.sourceRoute;
+        if (current.manualRoute !== undefined) wire.manualRoute = current.manualRoute;
+        if (current.cutSettings !== undefined) wire.cutSettings = current.cutSettings;
+        if (current.cutApproval !== undefined) wire.cutApproval = current.cutApproval;
         const priorReversed = prior?.from === wire.to && prior.to === wire.from;
         for (const key of ["fromTermination", "toTermination"] as const) {
           const other = key === "fromTermination" ? "toTermination" : "fromTermination";

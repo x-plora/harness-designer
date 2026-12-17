@@ -16,6 +16,7 @@ import {
 } from "@/core/doc";
 import type { TitleProblem } from "@/core/doc";
 import { lerpPoint } from "@/core/geometry";
+import { setUnconfirmedLength } from "@/core/length";
 import type { HarnessDoc, Point, Rect, Selection, Table } from "@/core/types";
 import { HEAD_ROW, ROW_H, TITLE_ROW, cellAt, cellRect, titleBlockLayout } from "@/render/tables";
 import { textWidth } from "@/render/svg";
@@ -488,7 +489,7 @@ function editSegment(app: AppContext, id: string): boolean {
     onCommit: (value) => {
       app.store.edit((d) => {
         const s = findSegment(d, id);
-        if (s) s.len = value.trim();
+        if (s) setUnconfirmedLength(s, value.trim());
       }, "segment");
     },
   });

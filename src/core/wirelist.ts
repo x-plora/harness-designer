@@ -109,10 +109,12 @@ export const wireListRows = (rows: WireRow[]): string[][] => rows.map(wireCells)
  * European Excel opens correctly on a double click.
  */
 export function wireListCsv(rows: WireRow[], headings: string[]): string {
-  const escape = (v: string): string => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const lines = [headings.map(escape).join(";")];
-  for (const r of rows) lines.push(wireCells(r).map(escape).join(";"));
-  return "\uFEFF" + lines.join("\r\n");
+  return csvRows(headings, wireListRows(rows));
+}
+
+export function csvRows(headings: string[], rows: string[][]): string {
+  const escape = (v: string): string => (/[;"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return "\uFEFF" + [headings, ...rows].map((row) => row.map(escape).join(";")).join("\r\n");
 }
 
 /** Reads a CSV (`;` or `,`) honouring quotes: used by the table import. */

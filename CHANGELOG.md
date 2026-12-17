@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Wires can follow a manual route through existing branches. The editor flags routes that need review. Each segment can record where its length came from. The route editor shows calculated and approved cut lengths separately and flags missing measurements and approvals that are out of date. The CSV cut list is marked as a draft until all cut lengths have current approvals.
 - The **Wires** panel supports searching, filtering and editing wires, including bulk edits. CSV and TSV import previews new wires, updates and conflicts before applying the batch in one undo step.
 
 ### Changed

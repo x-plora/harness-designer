@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DOC_VERSION } from "@/core/types";
-import type { HarnessDoc, Inline, Table } from "@/core/types";
+import type { HarnessDoc, Inline, PhysicalWire, Table } from "@/core/types";
+import { routeWires } from "@/core/routing";
 import {
   addInline,
   cavityTables,
@@ -389,6 +390,74 @@ describe("splitSegment", () => {
     seg.len = "500 mm";
     splitSegment(doc, seg, 0.5);
     expect(doc.segments.map((s) => s.len)).toEqual(["", ""]);
+  });
+
+  it("rebuilds manual routes across a split in both directions and clears the measurement", () => {
+    const doc = twoNodeDoc();
+    findNode(doc, "n1")!.name = "E1";
+    findNode(doc, "n2")!.name = "E2";
+    doc.contacts = [
+      { id: "c1", owner: "E1", cavity: "1", nodeId: "n1" },
+      { id: "c2", owner: "E2", cavity: "1", nodeId: "n2" },
+    ];
+    const wire: PhysicalWire = {
+      id: "w1",
+      label: "W1",
+      from: "c1",
+      to: "c2",
+      color: "R",
+      section: "1",
+      func: "",
+    };
+    doc.wires = [
+      { ...wire, manualRoute: [{ segmentId: "s1", direction: "forward" }] },
+      { ...wire, id: "w2", from: "c2", to: "c1", manualRoute: [{ segmentId: "s1", direction: "reverse" }] },
+    ];
+    const segment = findSegment(doc, "s1")!;
+    segment.len = "600 mm";
+    segment.lengthSource = "measured";
+    splitSegment(doc, segment, 0.5);
+    const tail = doc.segments.find(({ id }) => id !== "s1")!;
+    expect(doc.segments.map((seg) => [seg.len, seg.lengthSource])).toEqual([
+      ["", undefined],
+      ["", undefined],
+    ]);
+    expect(routeWires(doc).map(({ path, lengthMm, routeError }) => [path, lengthMm, routeError])).toEqual([
+      [["s1", tail.id], null, undefined],
+      [[tail.id, "s1"], null, undefined],
+    ]);
+  });
+
+  it("keeps manual routing and cut data on reload, including references to removed segments", () => {
+    const doc = twoNodeDoc();
+    findNode(doc, "n1")!.name = "E1";
+    findNode(doc, "n2")!.name = "E2";
+    doc.contacts = [
+      { id: "c1", owner: "E1", cavity: "1", nodeId: "n1" },
+      { id: "c2", owner: "E2", cavity: "1", nodeId: "n2" },
+    ];
+    const segment = findSegment(doc, "s1")!;
+    segment.len = "600 mm";
+    segment.lengthSource = "estimated";
+    doc.wires = [
+      {
+        id: "w1",
+        label: "W1",
+        from: "c1",
+        to: "c2",
+        color: "R",
+        section: "1",
+        func: "",
+        manualRoute: [{ segmentId: "removed", direction: "forward" }],
+        cutSettings: { startMm: 15, endMm: 25, extraMm: 10, roundUpMm: 5 },
+        cutApproval: { lengthMm: 650, basis: "previous route" },
+      },
+    ];
+
+    const reopened = normalizeDoc(JSON.parse(JSON.stringify(doc)) as HarnessDoc);
+    expect(reopened.wires).toEqual(doc.wires);
+    expect(reopened.segments[0]).toMatchObject({ len: "600 mm", lengthSource: "estimated" });
+    expect(routeWires(reopened)[0]).toMatchObject({ path: [], lengthMm: null, routeError: "segment" });
   });
 
   it("keeps the labels within the allowed bounds", () => {

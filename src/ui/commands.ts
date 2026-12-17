@@ -32,7 +32,7 @@ import { validateDoc } from "@/core/validate";
 import { wireRowsWithLength } from "@/core/routing";
 import { wireListRows } from "@/core/wirelist";
 import { getLocale, locales, setLocale } from "@/i18n";
-import { exportPngFile, exportSvgFile, exportWireCsv, printDrawing } from "@/io/exporters";
+import { exportCutList, exportPngFile, exportSvgFile, exportWireCsv, printDrawing } from "@/io/exporters";
 import { deleteCatalogFlow, insertCatalog, startingCatalogs } from "@/ui/catalog";
 import { insertTable, viewCenter } from "@/ui/insert";
 import { openFind } from "@/ui/find";
@@ -696,6 +696,7 @@ export function registerBuiltinCommands(app: AppContext): void {
     { id: "export.svg", titleKey: "cmd.exportSvg", run: (a) => exportSvgFile(a) },
     { id: "export.png", titleKey: "cmd.exportPng", run: (a) => exportPngFile(a) },
     { id: "export.csv", titleKey: "cmd.exportCsv", run: (a) => exportWireCsv(a) },
+    { id: "export.cutList", titleKey: "export.cutList", run: (a) => exportCutList(a) },
     { id: "export.print", titleKey: "cmd.print", shortcut: "Ctrl+P", run: (a) => printDrawing(a) },
 
     /* ---- applicazione ---- */

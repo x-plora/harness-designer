@@ -8,6 +8,7 @@ Qui sono raccolte le modifiche principali del progetto. Il formato segue [Keep a
 
 ### Aggiunto
 
+- I fili possono seguire un percorso manuale lungo i rami esistenti. L’editor segnala i percorsi da controllare. Per ogni segmento si può indicare la provenienza della lunghezza. L’editor dei percorsi mostra separatamente le lunghezze di taglio calcolate e approvate e segnala le misure mancanti e le approvazioni da rivedere. La distinta di taglio in CSV è contrassegnata come bozza finché tutte le lunghezze non hanno un’approvazione valida.
 - Nel pannello **Fili** puoi cercare, filtrare e modificare i fili, anche in gruppo. L’importazione di CSV e TSV mostra in anteprima nuovi fili, aggiornamenti e conflitti prima di applicare il gruppo con un solo passo di annullamento.
 
 ### Modificato

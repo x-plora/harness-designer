@@ -1,4 +1,5 @@
 import { findInline, findNode, findSegment, findTable, nodeForTable, renameNode, titleProblem } from "./doc";
+import { setUnconfirmedLength } from "./length";
 import type { DocMeta, HarnessDoc } from "./types";
 
 /**
@@ -103,7 +104,7 @@ function setText(doc: HarnessDoc, target: FindTarget, value: string): boolean {
     case "length": {
       const segment = findSegment(doc, target.segment);
       if (!segment) return false;
-      segment.len = value;
+      setUnconfirmedLength(segment, value);
       return true;
     }
     case "label": {

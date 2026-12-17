@@ -9,6 +9,7 @@ import {
 } from "@/core/wire-edit";
 import { contactLabel } from "@/core/wiring";
 import { openPanel } from "./panel";
+import { openWireRouting } from "./wire-routing";
 
 const PANEL = "wire-editor";
 const PROPERTIES = ["label", "color", "section", "func", "type"] as const;
@@ -90,7 +91,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
   }
 
   function updateActions(): void {
-    edit.disabled = !activeWire();
+    edit.disabled = route.disabled = !activeWire();
     batch.disabled = !selectedIds().length;
     remove.disabled = batch.disabled;
   }
@@ -394,6 +395,10 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     const wire = activeWire();
     if (wire) openSingleForm(edit, wire);
   });
+  const route = button("wire.route.title", () => {
+    const wire = activeWire();
+    if (wire) openWireRouting(app, wire.id);
+  });
   const batch = button("wire.editor.batch", openBatchForm);
   const remove = button("wire.editor.delete", () => void deleteSelected());
   const actions = document.createElement("div");
@@ -401,6 +406,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
   actions.append(
     add,
     edit,
+    route,
     batch,
     remove,
     button("wire.editor.import", () => app.commands.run("wire.import")),

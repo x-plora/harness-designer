@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 import { normalizeDoc } from "@/core/doc";
 import { formatLengthMm, parseLengthMm } from "@/core/length";
 import {
+  automaticRouteSteps,
   findPath,
   pathLengthMm,
   pathNodes,
   routeWires,
   segmentLoad,
   wireRowsWithLength,
+  validateManualRoute,
 } from "@/core/routing";
-import type { HarnessDoc } from "@/core/types";
+import { syncWiringFromTables } from "@/core/wiring";
+import type { HarnessDoc, RouteStep } from "@/core/types";
 
 const HEAD = ["Cavità", "Verso", "Funzione", "Colore", "Sezione"];
 
@@ -206,6 +209,80 @@ describe("segmentLoad", () => {
   });
 });
 
+describe("manual routes", () => {
+  const forward = (segmentId: string): RouteStep => ({ segmentId, direction: "forward" });
+  const reverse = (segmentId: string): RouteStep => ({ segmentId, direction: "reverse" });
+  const manualHarness = (): HarnessDoc => {
+    const doc = tHarness({ a: [["1", "B.1", "Power", "red", "0.5"]] });
+    syncWiringFromTables(doc);
+    return doc;
+  };
+
+  it("derives ordered directions from the automatic path, including a reverse leg", () => {
+    const doc = manualHarness();
+    const wire = doc.wires![0]!;
+    const s2 = doc.segments[1]!;
+    [s2.a, s2.b] = [s2.b, s2.a];
+    expect(automaticRouteSteps(doc, wire.id)).toEqual([forward("s1"), reverse("s2")]);
+    expect(validateManualRoute(doc, wire, [forward("s1"), reverse("s2")])).toEqual({ path: ["s1", "s2"] });
+  });
+
+  it("uses the chosen path and counts a repeated pass in the length and branch load", () => {
+    const doc = manualHarness();
+    const wire = doc.wires![0]!;
+    wire.manualRoute = [forward("s1"), forward("s3"), reverse("s3"), forward("s2")];
+    const [route] = routeWires(doc);
+    expect(route).toMatchObject({ path: ["s1", "s3", "s3", "s2"], lengthMm: 1400, unreachable: false });
+    expect(route?.routeError).toBeUndefined();
+    expect(segmentLoad([route!]).get("s3")).toBe(2);
+    expect(automaticRouteSteps(doc, wire.id)).toEqual([forward("s1"), forward("s2")]);
+  });
+
+  it("does not substitute an automatic path when a manual branch is missing", () => {
+    const doc = manualHarness();
+    const wire = doc.wires![0]!;
+    wire.manualRoute = [forward("s1"), forward("removed"), forward("s2")];
+    expect(automaticRouteSteps(doc, wire.id)).toEqual([forward("s1"), forward("s2")]);
+    expect(routeWires(doc)[0]).toMatchObject({
+      path: [],
+      lengthMm: null,
+      routeError: "segment",
+      unreachable: false,
+    });
+  });
+
+  it("reports wrong starts, discontinuous steps and wrong ends", () => {
+    const doc = manualHarness();
+    const wire = doc.wires![0]!;
+    expect(validateManualRoute(doc, wire, [reverse("s1"), forward("s2")]).error).toBe("continuity");
+    expect(validateManualRoute(doc, wire, [forward("s1"), reverse("s3")]).error).toBe("continuity");
+    expect(validateManualRoute(doc, wire, [forward("s1"), forward("s3")]).error).toBe("end");
+    wire.manualRoute = [];
+    expect(routeWires(doc)[0]?.routeError).toBe("end");
+  });
+
+  it("routes by the contact's stable node and rejects a contact that has no placed node", () => {
+    const doc = manualHarness();
+    const wire = doc.wires![0]!;
+    wire.manualRoute = [forward("s1"), forward("s2")];
+    const contact = doc.contacts?.find((contact) => contact.id === wire.from);
+    contact!.owner = "Outdated connector display";
+    expect(routeWires(doc)[0]?.path).toEqual(["s1", "s2"]);
+    delete contact!.nodeId;
+    expect(validateManualRoute(doc, wire, wire.manualRoute)).toEqual({ path: [], error: "endpoint" });
+    expect(routeWires(doc)[0]?.routeError).toBe("endpoint");
+    expect(automaticRouteSteps(doc, wire.id)).toBeNull();
+  });
+
+  it("keeps a valid manual route when a traversed segment length is unknown", () => {
+    const doc = manualHarness();
+    doc.wires![0]!.manualRoute = [forward("s1"), forward("s3"), reverse("s3"), forward("s2")];
+    doc.segments[2]!.len = "";
+    expect(routeWires(doc)[0]).toMatchObject({ path: ["s1", "s3", "s3", "s2"], lengthMm: null });
+    expect(routeWires(doc)[0]?.routeError).toBeUndefined();
+  });
+});
+
 describe("wireRowsWithLength", () => {
   it("puts the computed length on the row, and leaves it off when unknown", () => {
     const doc = tHarness({
@@ -281,6 +358,14 @@ describe("routing across a joint", () => {
     expect(routed[0]?.path).toEqual(["sa", "sb"]);
     // 300 + 400 would be the circuit, and the length of neither of its two wires
     expect(routed[0]?.lengthMm).toBeNull();
+  });
+
+  it("does not offer an automatic path across a mated gap as a manual route", () => {
+    const rows = { a: [["1", "B.1", "massa", "nero", "1.5"]] };
+    const doc = jointed(true, rows);
+    syncWiringFromTables(doc);
+    expect(routeWires(doc)[0]).toMatchObject({ path: ["sa", "sb"], jointed: true, lengthMm: null });
+    expect(automaticRouteSteps(doc, doc.wires![0]!.id)).toBeNull();
   });
 
   it("still adds up a route that stays on one side", () => {

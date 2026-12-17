@@ -1,16 +1,20 @@
 /**
  * Where each wire physically runs.
  *
- * The document already holds both halves of the answer without knowing it: the
- * segments say which branches join which nodes, and the cavity tables say which
- * cavity goes to which cavity. What was missing is the road between the two,
- * and it is derived rather than stored, so no file has to change and an old
- * `.json` gains the feature the moment it is opened.
+ * The physical segments connect drawing nodes. A wire follows either the
+ * automatically found path or its ordered, directed manual steps.
  */
 
 import { parseLengthMm } from "./length";
 import { buildWireList } from "./wirelist";
-import type { HarnessDoc, HNode, WireRow } from "./types";
+import type { HarnessDoc, HNode, PhysicalWire, RouteStep, Segment, WireRow } from "./types";
+
+export type RouteError = "endpoint" | "segment" | "continuity" | "end";
+
+interface ManualRoute {
+  path: string[];
+  error?: RouteError;
+}
 
 /** One wire and the branches it runs through. */
 export interface RoutedWire {
@@ -32,6 +36,8 @@ export interface RoutedWire {
    * two ends as descriptions of the same piece of wire.
    */
   jointed: boolean;
+  /** Why a saved manual path cannot be followed. */
+  routeError?: RouteError;
 }
 
 interface Link {
@@ -84,8 +90,11 @@ export const JOINT = "";
  * that is what `pathNodes` does, and what anything walking a route must do.
  */
 export function findPath(doc: HarnessDoc, from: string, to: string): string[] | null {
+  return findGraphPath(adjacency(doc), from, to);
+}
+
+function findGraphPath(graph: ReadonlyMap<string, Link[]>, from: string, to: string): string[] | null {
   if (from === to) return [];
-  const graph = adjacency(doc);
   const cameFrom = new Map<string, { node: string; seg: string }>();
   const seen = new Set<string>([from]);
   const queue: string[] = [from];
@@ -136,16 +145,85 @@ export function namedNodes(doc: HarnessDoc): Map<string, HNode> {
 export const endpointConnector = (endpoint: string): string =>
   /^\s*([A-Za-z0-9_+-]+)/.exec(endpoint)?.[1] ?? "";
 
+const segmentIndex = (doc: HarnessDoc): Map<string, Segment> =>
+  new Map(doc.segments.map((segment) => [segment.id, segment]));
+
 /** Sum of the branch lengths along a path, or `null` if any of them is unreadable. */
 export function pathLengthMm(doc: HarnessDoc, path: readonly string[]): number | null {
+  return lengthOfPath(segmentIndex(doc), path);
+}
+
+function lengthOfPath(segments: ReadonlyMap<string, Segment>, path: readonly string[]): number | null {
   let total = 0;
   for (const id of path) {
-    const seg = doc.segments.find((s) => s.id === id);
-    const mm = parseLengthMm(seg?.len);
+    const mm = parseLengthMm(segments.get(id)?.len);
     if (mm === null) return null;
     total += mm;
   }
   return total;
+}
+
+function manualPath(
+  from: string | undefined,
+  to: string | undefined,
+  steps: readonly RouteStep[],
+  segments: ReadonlyMap<string, Segment>,
+): ManualRoute {
+  if (!from || !to) return { path: [], error: "endpoint" };
+  const path: string[] = [];
+  let at = from;
+  for (const step of steps) {
+    const segment = segments.get(step.segmentId);
+    if (!segment) return { path: [], error: "segment" };
+    if (step.direction !== "forward" && step.direction !== "reverse") {
+      return { path: [], error: "continuity" };
+    }
+    const forward = step.direction === "forward";
+    if ((forward ? segment.a : segment.b) !== at) return { path: [], error: "continuity" };
+    at = forward ? segment.b : segment.a;
+    path.push(segment.id);
+  }
+  return at === to ? { path } : { path: [], error: "end" };
+}
+
+function placedWireNodes(doc: HarnessDoc, wire: PhysicalWire): [string, string] | null {
+  const from = doc.contacts?.find((contact) => contact.id === wire.from)?.nodeId;
+  const to = doc.contacts?.find((contact) => contact.id === wire.to)?.nodeId;
+  return from && to && doc.nodes.some((node) => node.id === from) && doc.nodes.some((node) => node.id === to)
+    ? [from, to]
+    : null;
+}
+
+/** Validate a physical wire's directed route against its placed contacts. */
+export function validateManualRoute(
+  doc: HarnessDoc,
+  wire: PhysicalWire,
+  steps: readonly RouteStep[],
+): ManualRoute {
+  const nodes = placedWireNodes(doc, wire);
+  return nodes ? manualPath(...nodes, steps, segmentIndex(doc)) : { path: [], error: "endpoint" };
+}
+
+/** Seed a manual route from the automatic path when every step is a physical segment. */
+export function automaticRouteSteps(doc: HarnessDoc, wireId: string): RouteStep[] | null {
+  const wire = doc.wires?.find((wire) => wire.id === wireId);
+  const nodes = wire && placedWireNodes(doc, wire);
+  if (!nodes) return null;
+  const [from, to] = nodes;
+  const path = findPath(doc, from, to);
+  if (!path) return null;
+
+  const segments = segmentIndex(doc);
+  const steps: RouteStep[] = [];
+  let at = from;
+  for (const id of path) {
+    const segment = segments.get(id);
+    if (!segment || (segment.a !== at && segment.b !== at)) return null;
+    const forward = segment.a === at;
+    steps.push({ segmentId: id, direction: forward ? "forward" : "reverse" });
+    at = forward ? segment.b : segment.a;
+  }
+  return at === to ? steps : null;
 }
 
 /**
@@ -156,13 +234,18 @@ export function pathLengthMm(doc: HarnessDoc, path: readonly string[]): number |
  * seam is found by asking the geometry instead: the branch it lands on does
  * not touch the node it left, and the two nodes are mated.
  */
-function jumpsJoint(doc: HarnessDoc, from: string, path: readonly string[]): boolean {
+function jumpsJoint(
+  nodes: ReadonlyMap<string, HNode>,
+  segments: ReadonlyMap<string, Segment>,
+  from: string,
+  path: readonly string[],
+): boolean {
   let at = from;
   for (const id of path) {
-    const seg = doc.segments.find((s) => s.id === id);
+    const seg = segments.get(id);
     if (!seg) return false;
     if (seg.a !== at && seg.b !== at) {
-      const mate = doc.nodes.find((n) => n.id === at)?.mate;
+      const mate = nodes.get(at)?.mate;
       if (!mate || (seg.a !== mate && seg.b !== mate)) return false;
       return true;
     }
@@ -189,6 +272,8 @@ export function routeWires(doc: HarnessDoc): RoutedWire[] {
   const byId = new Map(doc.nodes.map((node) => [node.id, node]));
   const wiresById = new Map(doc.wires?.map((wire) => [wire.id, wire]));
   const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
+  const segments = segmentIndex(doc);
+  let graph: Map<string, Link[]> | undefined;
   const attached = new Set<string>();
   for (const s of doc.segments) {
     attached.add(s.a);
@@ -199,23 +284,40 @@ export function routeWires(doc: HarnessDoc): RoutedWire[] {
     const physical = wire.id ? wiresById.get(wire.id) : undefined;
     const from = physical ? contacts.get(physical.from)?.nodeId : undefined;
     const to = physical ? contacts.get(physical.to)?.nodeId : undefined;
+    if (physical?.manualRoute) {
+      const { path, error } = manualPath(
+        from && byId.get(from)?.id,
+        to && byId.get(to)?.id,
+        physical.manualRoute,
+        segments,
+      );
+      return {
+        wire,
+        path,
+        lengthMm: error ? null : lengthOfPath(segments, path),
+        unreachable: false,
+        jointed: false,
+        ...(error ? { routeError: error } : {}),
+      };
+    }
+
     const a = from ? byId.get(from) : byName.get(endpointConnector(wire.from));
     const b = to ? byId.get(to) : byName.get(endpointConnector(wire.to));
     const idle = { wire, path: [] as string[], lengthMm: null, unreachable: false, jointed: false };
     if (!a || !b) return idle;
     if (!attached.has(a.id) || !attached.has(b.id)) return idle;
 
-    const path = findPath(doc, a.id, b.id);
+    const path = findGraphPath((graph ??= adjacency(doc)), a.id, b.id);
     if (!path) return { wire, path: [], lengthMm: null, unreachable: true, jointed: false };
     // A circuit written straight through a joint is two wires, one each side,
     // and the branches on both sides added together are not the length of
     // either. There is no single figure to cut to, so there is none to give:
     // an unknown length has to stay visibly unknown.
-    const jointed = jumpsJoint(doc, a.id, path);
+    const jointed = jumpsJoint(byId, segments, a.id, path);
     return {
       wire,
       path,
-      lengthMm: jointed ? null : pathLengthMm(doc, path),
+      lengthMm: jointed ? null : lengthOfPath(segments, path),
       unreachable: false,
       jointed,
     };
@@ -223,7 +325,8 @@ export function routeWires(doc: HarnessDoc): RoutedWire[] {
 }
 
 /**
- * How many wires run through each branch.
+ * How many times wires pass through each branch. A manual loop can add several
+ * passes of the same wire to a branch's load.
  *
  * This is what makes the drawing honest: today a branch carrying two wires is
  * drawn exactly as thick as one carrying forty.

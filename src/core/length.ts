@@ -4,6 +4,15 @@
  * make half the real documents unrepresentable.
  */
 
+import type { Segment } from "./types";
+
+/** Editing free text supplies a new length without confirming its source. */
+export function setUnconfirmedLength(segment: Segment, length: string): void {
+  if (segment.len === length) return;
+  segment.len = length;
+  delete segment.lengthSource;
+}
+
 /** Conversion factors to the millimetre, the drawing's unit. */
 const UNITS: Record<string, number> = {
   "": 1, // a bare number: the drawing is dimensioned in millimetres

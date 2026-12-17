@@ -7,8 +7,9 @@
  */
 import type { AppContext, Exporter } from "@/app/context";
 import { wireListHeadings } from "@/core/factories";
-import { wireRowsWithLength } from "@/core/routing";
-import { wireListCsv } from "@/core/wirelist";
+import { routeWires, wireRowsWithLength } from "@/core/routing";
+import { getWireCuts } from "@/core/wire-cut";
+import { csvRows, wireListCsv } from "@/core/wirelist";
 import { documentFileName, downloadBlob } from "@/io/file";
 
 /** The PNG comes out at twice the drawing size, so it stays readable zoomed in. */
@@ -109,6 +110,71 @@ export function exportWireCsv(app: AppContext): void {
   app.toast.show(app.t("toast.exported"));
 }
 
+export function exportCutList(app: AppContext): void {
+  const { doc, t } = app;
+  const routes = routeWires(doc);
+  const cuts = getWireCuts(doc, routes);
+  if (!cuts.size) {
+    app.toast.error(t("wirelist.empty"));
+    return;
+  }
+
+  const unit = t("wire.cut.unit");
+  const headings = [
+    t("wire.cut.id"),
+    t("wire.editor.label"),
+    t("wire.editor.from"),
+    t("wire.editor.to"),
+    t("wire.editor.color"),
+    t("wire.editor.section"),
+    t("wire.editor.type"),
+    `${t("wire.cut.routeLength")} (${unit})`,
+    `${t("wire.cut.cutLength")} (${unit})`,
+    `${t("wire.cut.approvedLength")} (${unit})`,
+    t("wire.route.startMm"),
+    t("wire.route.endMm"),
+    t("wire.route.extraMm"),
+    t("wire.route.roundUpMm"),
+    t("wire.cut.status"),
+  ];
+  const wires = new Map(doc.wires?.map((wire) => [wire.id, wire]));
+  const rows: string[][] = [];
+  let allApproved = true;
+  for (const { wire } of routes) {
+    if (!wire.id) continue;
+    const cut = cuts.get(wire.id);
+    if (!cut) continue;
+    const physicalWire = wires.get(wire.id);
+    const settings = physicalWire?.cutSettings;
+    const approved = cut.status === "approved";
+    allApproved &&= approved;
+    rows.push([
+      wire.id,
+      wire.label ?? "",
+      wire.from,
+      wire.to,
+      wire.color,
+      wire.section,
+      physicalWire?.type ?? "",
+      String(cut.routeLengthMm ?? ""),
+      String(cut.cutLengthMm ?? ""),
+      approved ? String(cut.approvedLengthMm ?? "") : "",
+      String(settings?.startMm ?? 0),
+      String(settings?.endMm ?? 0),
+      String(settings?.extraMm ?? 0),
+      String(settings?.roundUpMm ?? ""),
+      t(`wire.cut.status.${cut.status}`),
+    ]);
+  }
+  const suffix = t(allApproved ? "wire.cut.filename.approved" : "wire.cut.filename.draft");
+  const csv = csvRows(headings, rows);
+  downloadBlob(
+    new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    `${documentFileName(doc, "")}-${suffix}.csv`,
+  );
+  app.toast.show(t("toast.exported"));
+}
+
 /* ---------------- print ---------------- */
 
 /**
@@ -192,6 +258,7 @@ export function builtinExporters(): Exporter[] {
     { id: "export.svg", labelKey: "export.svg", run: (app) => exportSvgFile(app) },
     { id: "export.png", labelKey: "export.png", run: (app) => exportPngFile(app) },
     { id: "export.csv", labelKey: "export.csv", run: (app) => exportWireCsv(app) },
+    { id: "export.cutList", labelKey: "export.cutList", run: (app) => exportCutList(app) },
     { id: "export.print", labelKey: "export.print", run: (app) => printDrawing(app) },
   ];
 }

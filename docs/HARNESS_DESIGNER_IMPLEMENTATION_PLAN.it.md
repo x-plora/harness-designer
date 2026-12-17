@@ -21,7 +21,7 @@ Il file di riferimento è `wire-harness.json`, in un repository separato. Coinci
 - [x] Rendere facoltativa la regola dei due capi.
 - [x] Aggiungere contatti e fili con ID stabili e migrare i documenti precedenti.
 - [x] Aggiungere l’editor dei fili e l’importazione di CSV e TSV.
-- [ ] Aggiungere percorsi manuali e lunghezze di lavorazione.
+- [x] Aggiungere percorsi manuali e lunghezze di lavorazione.
 
 ### 1. Correggere verifiche e modifiche nel formato corrente
 
