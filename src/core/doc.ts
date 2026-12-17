@@ -4,6 +4,7 @@ import { CATALOG_KINDS, catalogWidth, syncCatalogs } from "./catalog";
 import { normalizeDefaults } from "./defaults";
 import { normalizeExemptColors } from "./exempt";
 import { normalizeConnectorTypes } from "./connector-types";
+import { hasConnectorEndMergeConflict, normalizeConnectorEndProtection } from "./connector-end-protection";
 import { seedIds, uid } from "./ids";
 import { T_MAX, T_MIN, alongPolyline, clamp, dist, polylineLength, projectPolyline } from "./geometry";
 import {
@@ -121,6 +122,8 @@ export function normalizeDoc(input: unknown): HarnessDoc {
     if (src.protectionBoundary === true) node.protectionBoundary = true;
     const junctionProtection = normalizeJunctionProtection(src.junctionProtection);
     if (junctionProtection) node.junctionProtection = junctionProtection;
+    const endProtection = normalizeConnectorEndProtection(src.endProtection);
+    if (endProtection) node.endProtection = endProtection;
     if ((FACINGS as readonly string[]).includes(str(src.facing))) node.facing = src.facing;
     doc.nodes.push(node);
   }
@@ -991,6 +994,7 @@ export function mergeNodes(
   const gone = new Set(ids.filter((id) => id !== intoId && findNode(doc, id)));
   if (!gone.size) return 0;
   if (hasJunctionFittingMergeConflict(doc, ids, intoId)) return 0;
+  if (hasConnectorEndMergeConflict(doc, ids, intoId)) return 0;
   const protection = resolveRouteProtectionMerge(doc, ids, intoId, protectionChoices);
   if (!protection) return 0;
 
@@ -999,6 +1003,8 @@ export function mergeNodes(
   const donor = doc.nodes.find((n) => gone.has(n.id) && n.name.trim());
   const inheritedFitting = doc.nodes.find((n) => gone.has(n.id) && n.junctionProtection)?.junctionProtection;
   if (inheritedFitting) survivor.junctionProtection = inheritedFitting;
+  const inheritedEndProtection = doc.nodes.find((n) => gone.has(n.id) && n.endProtection)?.endProtection;
+  if (inheritedEndProtection) survivor.endProtection = inheritedEndProtection;
 
   for (const s of doc.segments) {
     if (gone.has(s.a)) s.a = intoId;

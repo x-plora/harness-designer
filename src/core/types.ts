@@ -23,6 +23,21 @@ export interface JunctionFittingAssignment {
   outletSegments: JunctionOutletSegments;
 }
 
+export type EndHeatShrink = { mode: "terminal" } | { mode: "wires"; wireIds: string[] };
+
+export interface EndContactProtection {
+  /** Empty for the physical end of a connector with no numbered contact. */
+  contactId: string;
+  terminalId?: string;
+  insulatorId?: string;
+  heatShrink?: EndHeatShrink;
+}
+
+export interface ConnectorEndProtection {
+  bootId?: string;
+  contacts: EndContactProtection[];
+}
+
 export interface HNode {
   id: string;
   x: number;
@@ -36,6 +51,7 @@ export interface HNode {
   /** A junction at which the adjoining protection routes were explicitly separated. */
   protectionBoundary?: true;
   junctionProtection?: JunctionFittingAssignment;
+  endProtection?: ConnectorEndProtection;
   /**
    * The connector this one mates with, if any. Always reciprocal: the other
    * node names this one back, and `normalizeDoc` drops a link that does not.

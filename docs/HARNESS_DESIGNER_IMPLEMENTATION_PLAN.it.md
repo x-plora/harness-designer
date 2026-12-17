@@ -115,7 +115,7 @@ Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300
 
 ### Terminali e protezione dei connettori
 
-- [ ] Assegnare terminali di catalogo ai contatti delle estremità senza corpo. Mostrare le cuffie sul connettore o sul contatto. Applicare la guaina termorestringente all’intero terminale o ai singoli fili selezionati.
+- [x] Assegnare terminali di catalogo ai contatti delle estremità senza corpo. Mostrare le cuffie sul connettore o sul contatto. Applicare la guaina termorestringente all’intero terminale o ai singoli fili selezionati.
 
 ### Quantità dei materiali di protezione
 

@@ -23,6 +23,7 @@
  * the fault that makes half a harness look unreachable.
  */
 
+import { copyConnectorEndProtection } from "./connector-end-protection";
 import { nodeForTable } from "./doc";
 import { snapTo } from "./geometry";
 import { uid } from "./ids";
@@ -136,6 +137,11 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
     if (node.junctionProtection) {
       fittingCopies.set(copy, node.junctionProtection);
       delete copy.junctionProtection;
+    }
+    if (node.endProtection) {
+      const endProtection = copyConnectorEndProtection(node.endProtection);
+      if (endProtection) copy.endProtection = endProtection;
+      else delete copy.endProtection;
     }
     if (node.name.trim()) {
       copy.name = freeName(node.name);

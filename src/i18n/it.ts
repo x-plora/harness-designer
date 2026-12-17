@@ -438,6 +438,51 @@ export const it = {
     "Nodo {name}: verifica il ramo associato all’uscita {outlet} del raccordo {part}.",
   "junctionProtection.nwMismatch":
     "Nodo {name}: il tubo corrugato all’uscita {outlet} del raccordo {part} ha NW {nw}. L’uscita richiede NW {expected}.",
+  "connectorEnd.title": "Protezione delle estremità",
+  "connectorEnd.duplicateContact": "Per questo contatto sono salvate più configurazioni di protezione.",
+  "connectorEnd.checkNode": "La protezione delle estremità in {name} richiede un nodo terminale.",
+  "connectorEnd.checkContact":
+    "Il contatto {contact} è stato spostato o rimosso da {name}. Controlla la protezione salvata.",
+  "connectorEnd.checkPart":
+    "Il componente {part} nella protezione salvata per {name} è assente dal catalogo.",
+  "connectorEnd.checkHousing":
+    "Connettore {name}, contatto {contact}. Il terminale {part} è assegnato a un contatto con alloggiamento.",
+  "connectorEnd.checkInsulator":
+    "Connettore {name}, contatto {contact}. L’isolante {part} richiede un terminale compatibile.",
+  "connectorEnd.checkWire":
+    "Connettore {name}, contatto {contact}. Il filo {wire} risulta scollegato da questo contatto. Controlla la guaina termorestringente assegnata.",
+  "connectorEnd.checkDuplicate":
+    "Connettore {name}, contatto {contact}. Sono salvate più configurazioni di protezione.",
+  "connectorEndProtection.sheet.heatShrinkTerminal": "Guaina termorestringente sul terminale",
+  "connectorEndProtection.sheet.heatShrinkWire": "Guaina termorestringente su 1 filo",
+  "toast.connectorEndMergeConflict":
+    "Rimuovi la protezione da una delle due estremità prima di unire i nodi.",
+  "connectorEndProtection.sheet.heatShrinkWires": "Guaina termorestringente su {count} fili",
+  "connectorEnd.sideView": "Vista laterale",
+  "connectorEnd.topView": "Vista dall’alto",
+  "connectorEnd.openingView": "Vista dell’apertura",
+  "connectorEnd.clearContact": "Rimuovi la protezione del contatto",
+  "connectorEnd.wireSelectionRequired":
+    "Seleziona almeno un filo per ogni contatto impostato su Fili selezionati.",
+  "connectorEnd.noCompatibleInsulator": "Il catalogo non indica isolanti compatibili con questo terminale.",
+  "connectorEnd.invalid":
+    "Controlla i contatti e i componenti prima di applicare la protezione delle estremità.",
+  "connectorEnd.boot": "Cuffia del connettore",
+  "connectorEnd.contact": "Contatto",
+  "connectorEnd.bare": "Contatto senza nome",
+  "connectorEnd.terminal": "Terminale",
+  "connectorEnd.insulator": "Isolante del terminale",
+  "connectorEnd.heatShrink": "Guaina termorestringente",
+  "connectorEnd.wholeTerminal": "Intero terminale",
+  "connectorEnd.selectedWires": "Fili selezionati",
+  "connectorEnd.wires": "Fili su questo contatto",
+  "connectorEnd.noWires": "Nessun filo su questo contatto.",
+  "connectorEnd.housedTerminal":
+    "È assegnato un alloggiamento. Puoi mantenere o rimuovere il terminale attuale.",
+  "connectorEnd.unknown": "Componente sconosciuto {id}",
+  "connectorEnd.missingContact": "Contatto non disponibile {id}",
+  "connectorEnd.missingWire": "Filo non disponibile {id}",
+  "connectorEnd.stale": "Il connettore o i suoi fili sono cambiati. Riapri la finestra.",
   "routeProtection.add": "Aggiungi strato",
   "routeProtection.splitTitle": "Dividi percorso protetto",
   "routeProtection.splitBody": "Scegli su quale lato conservare gli strati di protezione.",

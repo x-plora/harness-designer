@@ -18,11 +18,13 @@ import {
   segmentsOf,
   tableForNode,
 } from "@/core/doc";
-import { alongPolyline, clamp, dist, readableAngle } from "@/core/geometry";
+import { alongPolyline, clamp, dist, inflate, readableAngle } from "@/core/geometry";
 import type { Store } from "@/core/store";
 import type { HarnessDoc, HNode, Inline, Point, Rect, Segment, Selection, Viewport } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { drawJunctionBoot } from "./boot";
+import { drawConnectorEndProtection, layoutConnectorEndProtection } from "./connector-end-protection";
+import type { ConnectorEndAnchor } from "./connector-end-protection";
 import { connectorSymbol } from "./connectors";
 import { drawJunctionFitting, layoutJunctionFittings } from "./junction-fittings";
 import { drawRouteProtectionLabels, routeProtectionLabels } from "./route-protection";
@@ -197,6 +199,7 @@ export class Renderer implements RendererApi {
     // layer order is the visual contract: whatever comes later covers
     const gTables = el("g", {}, world);
     const gProtection = el("g", {}, world);
+    const gEndProtection = el("g", {}, world);
     const gSegOuter = el("g", {}, world);
     const gSegInner = el("g", {}, world);
     const gBoot = el("g", {}, world);
@@ -238,6 +241,15 @@ export class Renderer implements RendererApi {
       doc,
       protectionLabels.map(({ bounds }) => bounds),
     );
+    const endProtection = this.connectorEndAnnotations(
+      doc,
+      [
+        ...protectionLabels.map(({ bounds }) => bounds),
+        ...Array.from(fittings.values(), ({ bounds }) => bounds),
+      ],
+      conflictingTableIds,
+    );
+    for (const annotation of endProtection) drawConnectorEndProtection(annotation, gEndProtection);
     for (const node of doc.nodes) {
       const fitting = fittings.get(node.id);
       if (fitting) drawJunctionFitting(fitting, gBoot);
@@ -695,12 +707,7 @@ export class Renderer implements RendererApi {
     // a line drawn through them.
     const tip = symbol?.tip ?? 40;
     const busy = mateOf(doc, node.id) || this.store.isSelected({ type: "node", id: node.id });
-    const at = busy
-      ? { x: node.x - Math.cos(angle) * tip * 0.4, y: node.y - Math.sin(angle) * tip * 0.4 - LABEL_LIFT }
-      : (() => {
-          const d = tip + 6 + textWidth(label, 12.5, true) / 2;
-          return { x: node.x - Math.cos(angle) * d, y: node.y - Math.sin(angle) * d };
-        })();
+    const at = connectorNameAt(node, angle, tip, textWidth(label, 12.5, true), !!busy);
 
     text(
       at.x,
@@ -717,6 +724,55 @@ export class Renderer implements RendererApi {
       },
       parent,
     );
+  }
+
+  private connectorEndAnnotations(
+    doc: HarnessDoc,
+    reserved: readonly Rect[],
+    conflictingTableIds: ReadonlySet<string>,
+  ) {
+    if (!doc.nodes.some((node) => node.kind === "connector" && node.endProtection)) return [];
+    const anchors: ConnectorEndAnchor[] = [];
+    for (const node of doc.nodes) {
+      if (node.kind !== "connector") continue;
+      const angle = this.attachAngle(doc, node);
+      const tip = connectorSymbol(node.style)?.tip ?? 40;
+      const name = [node.name, node.refs].filter(Boolean).join(" ");
+      const width = textWidth(name, 12.5, true);
+      // Reserve either name position so selection changes don't move the annotation.
+      const nameBounds = name
+        ? [false, true].map((busy) => {
+            const at = connectorNameAt(node, angle, tip, width, busy);
+            return { x: at.x - width / 2, y: at.y - 8, w: width, h: 16 };
+          })
+        : [];
+      anchors.push({ node, angle, tip, nameBounds });
+    }
+
+    const occupied = [...reserved];
+    for (const table of doc.tables) {
+      const { w, h } = tableSize(
+        table,
+        doc.meta,
+        this.t,
+        connectorTypeForTable(doc, table, conflictingTableIds),
+      );
+      occupied.push({ x: table.x, y: table.y, w, h });
+    }
+    for (const seg of doc.segments) {
+      const path = segmentPath(doc, seg) ?? [];
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1]!;
+        const b = path[i]!;
+        occupied.push(
+          inflate(
+            { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) },
+            9,
+          ),
+        );
+      }
+    }
+    return layoutConnectorEndProtection(doc, this.t, anchors, occupied);
   }
 
   /* ---------------- labels on the branch ---------------- */
@@ -1022,6 +1078,17 @@ export class Renderer implements RendererApi {
       add(bounds.x + bounds.w, bounds.y + bounds.h);
     }
     const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
+    for (const { bounds } of this.connectorEndAnnotations(
+      doc,
+      [
+        ...protectionLabels.map(({ bounds }) => bounds),
+        ...Array.from(fittings.values(), ({ bounds }) => bounds),
+      ],
+      conflictingTableIds,
+    )) {
+      add(bounds.x, bounds.y);
+      add(bounds.x + bounds.w, bounds.y + bounds.h);
+    }
     for (const table of doc.tables) {
       const { w, h } = tableSize(
         table,
@@ -1165,6 +1232,14 @@ export class Renderer implements RendererApi {
 /** Two views that are the same to the pixel, which is what "untouched" means. */
 export const sameView = (a: Viewport, b: Viewport): boolean =>
   Math.abs(a.k - b.k) < 1e-6 && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
+
+function connectorNameAt(node: HNode, angle: number, tip: number, width: number, busy: boolean): Point {
+  const distance = busy ? tip * 0.4 : tip + 6 + width / 2;
+  return {
+    x: node.x - Math.cos(angle) * distance,
+    y: node.y - Math.sin(angle) * distance - (busy ? LABEL_LIFT : 0),
+  };
+}
 
 /** Selection box of a node, taking in both symbol and label. */
 function nodeBox(node: HNode): Rect {

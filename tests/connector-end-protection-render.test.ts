@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import {
+  END_BOOT_CATALOGUE,
+  END_INSULATOR_CATALOGUE,
+  END_TERMINAL_CATALOGUE,
+} from "@/core/connector-end-protection";
+import { emptyDoc } from "@/core/doc";
+import { cavityTableFor } from "@/core/factories";
+import { overlaps } from "@/core/overlap";
+import type { HNode, PhysicalWire } from "@/core/types";
+import { t } from "@/i18n";
+import {
+  connectorEndProtectionPreview,
+  layoutConnectorEndProtection,
+} from "@/render/connector-end-protection";
+
+const connector = (id: string, x: number): HNode => ({
+  id,
+  x,
+  y: 0,
+  name: id,
+  kind: "connector",
+  style: "pin",
+  refs: "",
+});
+const wire = (id: string, from: string, to: string): PhysicalWire => ({
+  id,
+  from,
+  to,
+  label: id,
+  color: "",
+  section: "",
+  func: "",
+  type: "",
+});
+
+describe("connector end protection artwork", () => {
+  it("embeds the available projections for catalogue product IDs", () => {
+    for (const { id, kind } of END_TERMINAL_CATALOGUE) {
+      expect(connectorEndProtectionPreview(id)?.length).toBe(kind === "ferrule" ? undefined : 2);
+    }
+    for (const { id } of [...END_BOOT_CATALOGUE, ...END_INSULATOR_CATALOGUE]) {
+      const previews = connectorEndProtectionPreview(id);
+      expect(
+        previews?.every(
+          (url) => url.startsWith("data:image/svg+xml") && decodeURIComponent(url).includes("<svg"),
+        ),
+      ).toBe(true);
+    }
+    expect(connectorEndProtectionPreview("G155")).not.toEqual(
+      connectorEndProtectionPreview("G155-insulator"),
+    );
+    expect(connectorEndProtectionPreview("unknown")).toBeUndefined();
+  });
+
+  it("lays out distinct connector labels with contact numbers and heat shrink scope", () => {
+    const doc = emptyDoc();
+    const left = connector("C1", 0);
+    const right = connector("C2", 35);
+    left.endProtection = {
+      bootId: "RTI-102M",
+      contacts: [
+        {
+          contactId: "c1-a",
+          terminalId: "G155",
+          insulatorId: "G155-insulator",
+          heatShrink: { mode: "terminal" },
+        },
+        { contactId: "c1-b", heatShrink: { mode: "wires", wireIds: ["w1", "w2"] } },
+      ],
+    };
+    right.endProtection = {
+      contacts: [
+        { contactId: "c2-a", terminalId: "1/02497-06", heatShrink: { mode: "wires", wireIds: ["w3"] } },
+      ],
+    };
+    doc.nodes = [left, right];
+    doc.contacts = [
+      { id: "c1-a", owner: "C1", nodeId: left.id, cavity: "A" },
+      { id: "c1-b", owner: "C1", nodeId: left.id, cavity: "B" },
+      { id: "c2-a", owner: "C2", nodeId: right.id, cavity: "1" },
+    ];
+    doc.wires = [wire("w1", "c1-b", "c2-a"), wire("w2", "c1-b", "c2-a"), wire("w3", "c1-a", "c2-a")];
+    const names = [
+      { x: -40, y: 25, w: 30, h: 12 },
+      { x: 0, y: 25, w: 30, h: 12 },
+    ];
+    const anchors = doc.nodes.map((node, i) => ({ node, angle: 0, tip: 26, nameBounds: [names[i]!] }));
+    const [first, second] = layoutConnectorEndProtection(doc, t, anchors, []);
+    expect(first?.rows).toEqual([
+      `${t("connectorEnd.boot")} РТИ-102М`,
+      `A · DJ211-4A · ${t("connectorEnd.insulator")} G155 · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
+      `B · ${t("connectorEndProtection.sheet.heatShrinkWires", { count: 2 })}`,
+    ]);
+    expect(second?.rows).toEqual([`1 · 1/02497-06 · ${t("connectorEndProtection.sheet.heatShrinkWire")}`]);
+    expect(overlaps(first!.box, second!.box)).toBe(false);
+    expect(names.every((name) => !overlaps(name, first!.box) && !overlaps(name, second!.box))).toBe(true);
+    expect(first?.boot).toBe(true);
+    expect(second?.boot).toBe(false);
+    expect(Number.isFinite(first?.leader.from.x)).toBe(true);
+  });
+
+  it("only labels currently owned contacts and selected wires still attached to them", () => {
+    const doc = emptyDoc();
+    const body = connector("C1", 0);
+    doc.nodes = [body, connector("C2", 100)];
+    doc.contacts = [
+      { id: "bare", owner: "C1", nodeId: "C1", cavity: "" },
+      { id: "moved", owner: "C2", nodeId: "C2", cavity: "A" },
+    ];
+    doc.wires = [wire("selected", "bare", "moved"), wire("other", "bare", "moved")];
+    body.endProtection = {
+      contacts: [
+        {
+          contactId: "",
+          terminalId: "G155",
+          heatShrink: { mode: "wires", wireIds: ["selected", "selected"] },
+        },
+        { contactId: "moved", terminalId: "G156" },
+      ],
+    };
+    const anchors = [{ node: body, angle: 0, tip: 26, nameBounds: [] }];
+    expect(layoutConnectorEndProtection(doc, t, anchors, [])[0]?.rows).toEqual([
+      `DJ211-4A · ${t("connectorEndProtection.sheet.heatShrinkWire")}`,
+    ]);
+
+    doc.wires.shift();
+    expect(layoutConnectorEndProtection(doc, t, anchors, [])[0]?.rows).toEqual(["DJ211-4A"]);
+    expect(body.endProtection.contacts[0]?.heatShrink).toEqual({
+      mode: "wires",
+      wireIds: ["selected", "selected"],
+    });
+  });
+
+  it("keeps the boot and omits ambiguous assignments loaded for a single contact", () => {
+    const doc = emptyDoc();
+    const body = connector("C1", 0);
+    doc.nodes = [body];
+    body.endProtection = {
+      bootId: "RTI-102M",
+      contacts: [
+        { contactId: "", terminalId: "G155" },
+        { contactId: "", terminalId: "G156" },
+      ],
+    };
+    const [annotation] = layoutConnectorEndProtection(
+      doc,
+      t,
+      [{ node: body, angle: 0, tip: 26, nameBounds: [] }],
+      [],
+    );
+    expect(annotation?.rows).toEqual([`${t("connectorEnd.boot")} РТИ-102М`]);
+    expect(body.endProtection.contacts).toHaveLength(2);
+  });
+
+  it("keeps the boot and heat shrink when a formerly bare connector gains a housing", () => {
+    const doc = emptyDoc();
+    const body = connector("C1", 0);
+    const table = cavityTableFor(t, body);
+    doc.nodes = [body];
+    doc.tables = [table];
+    doc.contacts = [{ id: "b", owner: body.name, nodeId: body.id, tableId: table.id, cavity: "B" }];
+    body.endProtection = {
+      bootId: "RTI-102M",
+      contacts: [
+        {
+          contactId: "b",
+          terminalId: "G155",
+          insulatorId: "G155-insulator",
+          heatShrink: { mode: "terminal" },
+        },
+      ],
+    };
+    const anchors = [{ node: body, angle: 0, tip: 26, nameBounds: [] }];
+    const rows = () => layoutConnectorEndProtection(doc, t, anchors, [])[0]?.rows;
+    expect(rows()?.[1]).toContain("DJ211-4A");
+    expect(rows()?.[1]).toContain("G155");
+    const contactProtection = body.endProtection.contacts[0]!;
+    contactProtection.insulatorId = "G156-insulator";
+    expect(rows()?.[1]).toBe(`B · DJ211-4A · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`);
+    contactProtection.insulatorId = "G155-insulator";
+    table.connectorTypeId = "delphi-15300027";
+    expect(rows()).toEqual([
+      `${t("connectorEnd.boot")} РТИ-102М`,
+      `B · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
+    ]);
+    expect(body.endProtection.contacts[0]?.terminalId).toBe("G155");
+    expect(body.endProtection.contacts[0]?.insulatorId).toBe("G155-insulator");
+  });
+});

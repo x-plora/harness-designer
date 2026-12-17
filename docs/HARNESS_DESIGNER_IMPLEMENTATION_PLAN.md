@@ -115,7 +115,7 @@ Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `28
 
 ### Terminals and connector protection
 
-- [ ] Assign catalogue terminals to contacts on housingless ends. Show boots on the connector or a contact. Allow heat shrink on the entire terminal or on selected physical wires at that terminal.
+- [x] Assign catalogue terminals to contacts on housingless ends. Show boots on the connector or a contact. Allow heat shrink on the entire terminal or on selected physical wires at that terminal.
 
 ### Protection quantities
 

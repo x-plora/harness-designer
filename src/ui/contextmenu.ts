@@ -34,6 +34,7 @@ import {
   spliceNode,
 } from "@/core/doc";
 import { catalogOf, isCatalog, isDerivedColumn, namesATermination } from "@/core/catalog";
+import { hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
 import { connectionCount, deleteConnector } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
 import { projectT, snapTo } from "@/core/geometry";
@@ -70,6 +71,7 @@ import {
   protectionSnapshot,
 } from "./route-protection";
 import { editOnSheet } from "./sheet-edit";
+import { openConnectorEndProtection } from "./connector-end-protection";
 import { assignConnectorFromCatalogue, insertConnectorFromCatalogue } from "./connector-types";
 import type { SchematicMenuTarget } from "./schematic";
 import type { AppContext } from "@/app/context";
@@ -250,6 +252,14 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
     const opened = app.doc;
     items.push({ label: t("junctionFitting.title"), run: () => void openJunctionFitting(app, id, opened) });
   }
+  const connector = findNode(app.doc, id);
+  if (connector?.endProtection || (connector?.kind === "connector" && connector.style !== "splice")) {
+    const opened = app.doc;
+    items.push({
+      label: t("connectorEnd.title"),
+      run: () => void openConnectorEndProtection(app, id, opened),
+    });
+  }
   items.push({ separator: true });
 
   if (isTerminalNode(app.doc, id)) {
@@ -370,6 +380,10 @@ async function mergeSelectedNodes(
   }
   if (hasJunctionFittingMergeConflict(opened, ids, intoId)) {
     app.toast.error(app.t("toast.junctionProtectionMergeConflict"));
+    return;
+  }
+  if (hasConnectorEndMergeConflict(opened, ids, intoId)) {
+    app.toast.error(app.t("toast.connectorEndMergeConflict"));
     return;
   }
   const state = routeProtectionMergeState(opened, ids, intoId);

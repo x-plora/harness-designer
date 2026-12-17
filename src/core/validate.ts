@@ -1,5 +1,6 @@
 import { contactGenders, housingCavities } from "./catalog";
 import { connectorTypeConflicts } from "./connector-types";
+import { connectorEndProtectionProblems } from "./connector-end-protection";
 import {
   cavityTables,
   cell,
@@ -624,6 +625,22 @@ const junctionFittings: ValidationRule = {
   },
 };
 
+const connectorEndProtection: ValidationRule = {
+  id: "connector-end-protection",
+  run({ doc, t }) {
+    return connectorEndProtectionProblems(doc).map(({ nodeId, code, params }) => ({
+      rule: "connector-end-protection",
+      severity: "warning",
+      message: t(`connectorEnd.${code}`, {
+        name: findNode(doc, nodeId)?.name || nodeId,
+        ...params,
+        ...(params.contact === "" ? { contact: t("connectorEnd.bare") } : {}),
+      }),
+      target: { type: "node", id: nodeId },
+    }));
+  },
+};
+
 export const builtinRules: ValidationRule[] = [
   noteReferences,
   duplicateTables,
@@ -636,6 +653,7 @@ export const builtinRules: ValidationRule[] = [
   housings,
   typedConnectors,
   junctionFittings,
+  connectorEndProtection,
   drawingHygiene,
 ];
 

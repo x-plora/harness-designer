@@ -1,0 +1,287 @@
+import { findNode, tableForNode } from "./doc";
+import { contactLabel } from "./wiring";
+import type { ConnectorEndProtection, EndContactProtection, HarnessDoc, HNode } from "./types";
+
+interface EndProduct {
+  id: string;
+  partNumber: string;
+}
+
+export interface EndTerminalProduct extends EndProduct {
+  kind: "male" | "female" | "ring" | "ferrule";
+}
+
+export interface EndInsulatorProduct extends EndProduct {
+  terminalId: string;
+}
+
+export const END_TERMINAL_CATALOGUE: readonly EndTerminalProduct[] = [
+  { id: "G155", partNumber: "DJ211-4A", kind: "male" },
+  { id: "G156", partNumber: "DJ221-4A", kind: "female" },
+  ...["1/02497-06", "1/02505-02", "1/20608"].map((id): EndTerminalProduct => ({
+    id,
+    partNumber: id,
+    kind: "female",
+  })),
+  ...[
+    "4573738526",
+    "4573738527",
+    "4573738528",
+    "4573738529",
+    "4573738535",
+    "4573738536",
+    "4573738537",
+    "4573738538",
+    "4573738539",
+  ].map((id): EndTerminalProduct => ({ id, partNumber: id, kind: "ring" })),
+  ...["НШВИ 1,0-8", "НШВИ 2,5-8"].map((id): EndTerminalProduct => ({ id, partNumber: id, kind: "ferrule" })),
+];
+
+export const END_BOOT_CATALOGUE: readonly EndProduct[] = [
+  { id: "5903-3724242-01", partNumber: "5903-3724242-01" },
+  { id: "RTI-102M", partNumber: "РТИ-102М" },
+];
+
+export const END_INSULATOR_CATALOGUE: readonly EndInsulatorProduct[] = [
+  { id: "G155-insulator", partNumber: "", terminalId: "G155" },
+  { id: "G156-insulator", partNumber: "", terminalId: "G156" },
+];
+
+const terminals = new Set(END_TERMINAL_CATALOGUE.map(({ id }) => id));
+const boots = new Set(END_BOOT_CATALOGUE.map(({ id }) => id));
+const insulators = new Map(END_INSULATOR_CATALOGUE.map(({ id, terminalId }) => [id, terminalId]));
+
+export interface ConnectorEndWire {
+  id: string;
+  label: string;
+  color: string;
+  section: string;
+  destination?: string;
+}
+
+export interface ConnectorEndTarget {
+  contactId: string;
+  label: string;
+  wires: readonly ConnectorEndWire[];
+}
+
+export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly ConnectorEndTarget[] {
+  const node = findNode(doc, nodeId);
+  if (node?.kind !== "connector") return [];
+  const table = tableForNode(doc, nodeId);
+  const unambiguousName = node.name && doc.nodes.filter(({ name }) => name === node.name).length === 1;
+  const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
+  const owned = new Map<string, ConnectorEndWire[]>();
+  const targets = new Map<string, { contactId: string; label: string; wires: ConnectorEndWire[] }>();
+  for (const contact of contacts.values()) {
+    const belongs = contact.nodeId
+      ? contact.nodeId === nodeId
+      : contact.tableId
+        ? contact.tableId === table?.id
+        : unambiguousName && contact.owner === node.name;
+    if (!belongs || (contact.cavity && contact.unconfirmed)) continue;
+    const contactId = contact.cavity ? contact.id : "";
+    let target = targets.get(contactId);
+    if (!target) {
+      target = { contactId, label: contact.cavity, wires: [] };
+      targets.set(contactId, target);
+    }
+    owned.set(contact.id, target.wires);
+  }
+  if (!targets.size) return [{ contactId: "", label: "", wires: [] }];
+
+  for (const { id, from, to, label, color, section } of doc.wires ?? []) {
+    const a = owned.get(from);
+    const b = owned.get(to);
+    const add = (wires: ConnectorEndWire[], other: string): void => {
+      const peer = contacts.get(other);
+      wires.push({ id, label, color, section, ...(peer ? { destination: contactLabel(peer) } : {}) });
+    };
+    if (a) add(a, to);
+    if (b && b !== a) add(b, from);
+  }
+  return [...targets.values()];
+}
+
+export function connectorEndCanAssignTerminal(doc: HarnessDoc, nodeId: string): boolean {
+  if (findNode(doc, nodeId)?.kind !== "connector") return false;
+  const table = tableForNode(doc, nodeId);
+  return !table?.housing && !table?.connectorTypeId;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPartId(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+export function normalizeConnectorEndProtection(value: unknown): ConnectorEndProtection | undefined {
+  if (!isRecord(value)) return undefined;
+  const protection: ConnectorEndProtection = { contacts: [] };
+  if (isPartId(value.bootId)) protection.bootId = value.bootId;
+  if (Array.isArray(value.contacts)) {
+    for (const contact of value.contacts as unknown[]) {
+      if (!isRecord(contact) || typeof contact.contactId !== "string") continue;
+      const entry: EndContactProtection = { contactId: contact.contactId };
+      if (isPartId(contact.terminalId)) entry.terminalId = contact.terminalId;
+      if (isPartId(contact.insulatorId)) entry.insulatorId = contact.insulatorId;
+      const shrink = contact.heatShrink;
+      if (isRecord(shrink)) {
+        if (shrink.mode === "terminal") entry.heatShrink = { mode: "terminal" };
+        if (shrink.mode === "wires" && Array.isArray(shrink.wireIds)) {
+          const wireIds = [...new Set((shrink.wireIds as unknown[]).filter(isPartId))];
+          if (wireIds.length) entry.heatShrink = { mode: "wires", wireIds };
+        }
+      }
+      if (entry.terminalId || entry.insulatorId || entry.heatShrink) protection.contacts.push(entry);
+    }
+  }
+  return protection.bootId || protection.contacts.length ? protection : undefined;
+}
+
+type EndProblemCode =
+  | "checkNode"
+  | "checkContact"
+  | "checkPart"
+  | "checkHousing"
+  | "checkInsulator"
+  | "checkWire"
+  | "checkDuplicate";
+
+export interface ConnectorEndProblem {
+  code: EndProblemCode;
+  nodeId: string;
+  params: { contact?: string; part?: string; wire?: string };
+}
+
+interface TrackedProblem extends ConnectorEndProblem {
+  key: string;
+}
+
+function protectionProblems(
+  doc: HarnessDoc,
+  node: HNode,
+  protection: ConnectorEndProtection | undefined,
+): TrackedProblem[] {
+  if (!protection) return [];
+  const nodeId = node.id;
+  const issues: TrackedProblem[] = [];
+  const add = (code: EndProblemCode, params: ConnectorEndProblem["params"], subject: unknown): void => {
+    issues.push({ code, nodeId, params, key: JSON.stringify([code, subject, params]) });
+  };
+  if (node.kind !== "connector") {
+    add("checkNode", {}, protection);
+    return issues;
+  }
+  if (protection.bootId && !boots.has(protection.bootId))
+    add("checkPart", { part: protection.bootId }, "boot");
+  const targets = new Map(connectorEndTargets(doc, nodeId).map((target) => [target.contactId, target]));
+  const terminalAllowed = connectorEndCanAssignTerminal(doc, nodeId);
+  const seen = new Set<string>();
+  for (const entry of protection.contacts) {
+    const { contactId, terminalId, insulatorId, heatShrink } = entry;
+    const target = targets.get(contactId);
+    const contact = target?.label ?? contactId;
+    if (seen.has(contactId)) add("checkDuplicate", { contact }, entry);
+    seen.add(contactId);
+    if (!target) {
+      add("checkContact", { contact }, entry);
+      continue;
+    }
+    if (terminalId && !terminals.has(terminalId)) {
+      add("checkPart", { part: terminalId }, [contactId, "terminal"]);
+    }
+    if (terminalId && !terminalAllowed) add("checkHousing", { contact, part: terminalId }, contactId);
+    if (insulatorId) {
+      const matching = insulators.get(insulatorId);
+      if (!matching) add("checkPart", { part: insulatorId }, [contactId, "insulator"]);
+      else if (terminalId !== matching)
+        add("checkInsulator", { contact, part: insulatorId }, [contactId, terminalId]);
+    }
+    if (heatShrink?.mode === "wires") {
+      const wireIds = new Set(target.wires.map(({ id }) => id));
+      for (const wire of heatShrink.wireIds)
+        if (!wireIds.has(wire)) add("checkWire", { contact, wire }, contactId);
+    }
+  }
+  return issues;
+}
+
+export function connectorEndProtectionProblems(doc: HarnessDoc): ConnectorEndProblem[] {
+  return doc.nodes.flatMap((node) =>
+    protectionProblems(doc, node, node.endProtection).map(({ code, nodeId, params }) => ({
+      code,
+      nodeId,
+      params,
+    })),
+  );
+}
+
+/** Existing diagnostics may remain while the user clears or repairs other fields. */
+export function canSetConnectorEndProtection(
+  doc: HarnessDoc,
+  nodeId: string,
+  assignment: ConnectorEndProtection | null,
+): boolean {
+  const node = findNode(doc, nodeId);
+  if (!node) return false;
+  if (
+    assignment?.contacts.some(
+      ({ heatShrink }) => heatShrink?.mode === "wires" && !heatShrink.wireIds.some(isPartId),
+    )
+  ) {
+    return false;
+  }
+  const candidate = normalizeConnectorEndProtection(assignment);
+  if (!candidate) return true;
+  const current = new Map<string, number>();
+  for (const { key } of protectionProblems(doc, node, node.endProtection))
+    current.set(key, (current.get(key) ?? 0) + 1);
+  for (const { key } of protectionProblems(doc, node, candidate)) {
+    const count = current.get(key) ?? 0;
+    if (!count) return false;
+    current.set(key, count - 1);
+  }
+  return true;
+}
+
+export function setConnectorEndProtection(
+  doc: HarnessDoc,
+  nodeId: string,
+  assignment: ConnectorEndProtection | null,
+): boolean {
+  const node = findNode(doc, nodeId);
+  if (!node || !canSetConnectorEndProtection(doc, nodeId, assignment)) return false;
+  const protection = normalizeConnectorEndProtection(assignment);
+  if (JSON.stringify(protection) === JSON.stringify(node.endProtection)) return false;
+  if (protection) node.endProtection = protection;
+  else delete node.endProtection;
+  return true;
+}
+
+/** The clipboard copies physical parts but has no canonical contact or wire ID map. */
+export function copyConnectorEndProtection(
+  protection: ConnectorEndProtection,
+): ConnectorEndProtection | undefined {
+  return normalizeConnectorEndProtection({
+    bootId: protection.bootId,
+    contacts: protection.contacts
+      .filter(({ contactId }) => contactId === "")
+      .map((contact) => ({
+        ...contact,
+        heatShrink: contact.heatShrink?.mode === "terminal" ? contact.heatShrink : undefined,
+      })),
+  });
+}
+
+export function hasConnectorEndMergeConflict(
+  doc: HarnessDoc,
+  ids: readonly string[],
+  intoId: string,
+): boolean {
+  const merged = new Set(ids);
+  merged.add(intoId);
+  return doc.nodes.filter(({ id, endProtection }) => merged.has(id) && endProtection).length > 1;
+}
