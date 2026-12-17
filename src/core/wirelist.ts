@@ -41,7 +41,7 @@ export function buildWireList(doc: HarnessDoc): WireRow[] {
         id: wire.id,
         label: wire.label,
         from: contactLabel(from),
-        to: wire.toDisplay ?? contactLabel(to),
+        to: to.cavity ? contactLabel(to) : (wire.toDisplay ?? contactLabel(to)),
         func: wire.func,
         color: wire.color,
         section: wire.section,

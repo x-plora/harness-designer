@@ -56,7 +56,7 @@ import { parseCsv } from "@/core/wirelist";
 import { TITLE_ROW } from "@/render/tables";
 import { placeTable, tellPlacedFar } from "./insert";
 import { editOnSheet } from "./sheet-edit";
-import { insertConnectorFromCatalogue } from "./connector-types";
+import { assignConnectorFromCatalogue, insertConnectorFromCatalogue } from "./connector-types";
 import type { SchematicMenuTarget } from "./schematic";
 import type { AppContext } from "@/app/context";
 import type { EntityType, HarnessDoc, Point, Selection } from "@/core/types";
@@ -156,6 +156,9 @@ export function schematicMenuItems(app: AppContext, target: SchematicMenuTarget)
       danger: true,
       run: () => void deleteConnectorFlow(app, target.name, target.nodeId, splice, target.hasTable === true),
     },
+    ...(node?.kind === "connector" && !splice
+      ? [{ label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, node.id) }]
+      : []),
   ];
 }
 
@@ -285,6 +288,12 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
 
     // only a connector has a cavity table; a splice and a junction take none
     if (what === "connector") {
+      if (self?.name) {
+        items.push({
+          label: t("connectorTypes.assign"),
+          run: () => void assignConnectorFromCatalogue(app, id),
+        });
+      }
       const linked = tableForNode(app.doc, id);
       if (linked) {
         items.push({ label: t("menu.housing"), run: () => void assignHousing(app, linked.id) });

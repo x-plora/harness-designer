@@ -381,6 +381,21 @@ export const it = {
   "connectorTypes.insert": "Aggiungi connettore dal catalogo",
   "connectorTypes.catalogueTitle": "Catalogo connettori",
   "connectorTypes.preview": "Anteprima del connettore",
+  "connectorTypes.assign": "Assegna tipo di connettore",
+  "connectorTypes.assignmentCatalogueBody": "Scegli un tipo dal catalogo per questo connettore.",
+  "connectorTypes.assignmentMate":
+    "L’assegnazione del tipo conserva le etichette che collegano i due connettori accoppiati.",
+  "connectorTypes.assignmentTitle": "Associa contatti",
+  "connectorTypes.assignmentBody":
+    "Associa i contatti esistenti ai pin del connettore selezionato. Includi ogni contatto con fili collegati o dati nella tabella.",
+  "connectorTypes.assignmentSource": "Contatto esistente",
+  "connectorTypes.assignmentPin": "Pin del catalogo",
+  "connectorTypes.assignmentRequired": "{label} (obbligatorio)",
+  "connectorTypes.assignmentUnnamed": "Contatto senza etichetta",
+  "connectorTypes.assignmentConflict":
+    "Scegli un pin di catalogo diverso per ciascun contatto e associa tutti i contatti obbligatori.",
+  "connectorTypes.assignmentUnavailable":
+    "Il connettore è cambiato prima che fosse possibile assegnare il tipo.",
   "connectorTypes.pinMismatch": "Verifica il contatto {pin} nella piedinatura di {name} ({part}).",
   "connectorTypes.housingMismatch":
     "I dati di catalogo per {name} differiscono da quelli dell’alloggiamento assegnato {part}.",

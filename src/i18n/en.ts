@@ -377,6 +377,19 @@ export const en = {
   "connectorTypes.insert": "Add connector from catalogue",
   "connectorTypes.catalogueTitle": "Connector catalogue",
   "connectorTypes.preview": "Connector preview",
+  "connectorTypes.assign": "Assign connector type",
+  "connectorTypes.assignmentCatalogueBody": "Choose a catalogue type for this connector.",
+  "connectorTypes.assignmentMate": "Assigning a type keeps the labels that link the two mating connectors.",
+  "connectorTypes.assignmentTitle": "Match contacts",
+  "connectorTypes.assignmentBody":
+    "Match the existing contacts to the pins on the selected connector. Match every contact that has wiring or table data.",
+  "connectorTypes.assignmentSource": "Existing contact",
+  "connectorTypes.assignmentPin": "Catalogue pin",
+  "connectorTypes.assignmentRequired": "{label} (required)",
+  "connectorTypes.assignmentUnnamed": "Unlabelled contact",
+  "connectorTypes.assignmentConflict":
+    "Choose a different catalogue pin for each contact and match every required contact.",
+  "connectorTypes.assignmentUnavailable": "This connector changed before the type could be assigned.",
   "connectorTypes.pinMismatch": "Check contact {pin} against the pinout of {name} ({part}).",
   "connectorTypes.housingMismatch":
     "The catalogue details differ from the assigned housing {part} for {name}.",

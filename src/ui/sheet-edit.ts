@@ -1,6 +1,7 @@
 import type { AppContext } from "@/app/context";
 import { applyBirthDefaults, autoLinkRow, rowHasDestination } from "@/core/autolink";
 import { isCatalog, isDerivedColumn, nameIsFree, renameEntry } from "@/core/catalog";
+import { connectorTypeForTable } from "@/core/connector-types";
 import {
   findInline,
   findNode,
@@ -70,7 +71,8 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
 
   switch (selection.type) {
     case "table": {
-      const table = findTable(app.store.doc, selection.id);
+      const doc = app.store.doc;
+      const table = findTable(doc, selection.id);
       if (!table) return false;
 
       // the title block has no cells: the field is chosen from where the click landed
@@ -81,7 +83,7 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
       let { row, col } = target;
       // if the event does not carry the cell, work it out from the position
       if ((row === undefined || col === undefined) && target.world) {
-        const hit = cellAt(table, target.world);
+        const hit = cellAt(table, target.world, connectorTypeForTable(doc, table));
         if (hit) {
           row = hit.row;
           col = hit.col;
@@ -106,12 +108,13 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
 /* ---------------- tables ---------------- */
 
 function editTable(app: AppContext, id: string, row?: number, col?: number): boolean {
-  const table = findTable(app.store.doc, id);
+  const doc = app.store.doc;
+  const table = findTable(doc, id);
   if (!table) return false;
   if (table.kind === "title") return editTitleBlock(app, table, col ?? 0);
   if (row === undefined || col === undefined) return false;
 
-  const rect = cellRect(table, row, col);
+  const rect = cellRect(table, row, col, connectorTypeForTable(doc, table));
   if (!rect) return false;
 
   // quantity and where-used are worked out from the cavity tables, never typed

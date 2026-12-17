@@ -1,7 +1,12 @@
 import { tableColumns } from "@/core/doc";
 import { colorsOf } from "@/core/colors";
-import type { DocMeta, Table } from "@/core/types";
+import type { ConnectorTypeDefinition, DocMeta, Table } from "@/core/types";
 import type { Translate } from "@/i18n";
+import {
+  CONNECTOR_PROJECTIONS_HEIGHT,
+  CONNECTOR_PROJECTIONS_WIDTH,
+  drawConnectorProjections,
+} from "./connector-projections";
 import { el, ellipsize, text, textWidth } from "./svg";
 import { palette } from "./palette";
 
@@ -58,14 +63,32 @@ export function titleBlockLayout(
   return { X1, X2: X1 + middle, W: X1 + middle + right, H: ROW_H * 4 };
 }
 
-export function tableSize(table: Table, meta: DocMeta, t: Translate): { w: number; h: number } {
+function cellLayout(table: Table, connectorType?: ConnectorTypeDefinition) {
+  let widths = tableColumnWidths(table);
+  let w = widths.reduce((a, b) => a + b, 0);
+  if (connectorType && w < CONNECTOR_PROJECTIONS_WIDTH) {
+    const extra = (CONNECTOR_PROJECTIONS_WIDTH - w) / widths.length;
+    widths = widths.map((width) => width + extra);
+    w = CONNECTOR_PROJECTIONS_WIDTH;
+  }
+  const titleHeight = table.title ? ROW_H : 0;
+  const headY = titleHeight + (connectorType ? CONNECTOR_PROJECTIONS_HEIGHT : 0);
+  const bodyY = headY + (table.head?.length ? ROW_H : 0);
+  return { widths, w, h: bodyY + table.rows.length * ROW_H, titleHeight, headY, bodyY };
+}
+
+export function tableSize(
+  table: Table,
+  meta: DocMeta,
+  t: Translate,
+  connectorType?: ConnectorTypeDefinition,
+): { w: number; h: number } {
   if (table.kind === "title") {
     const layout = titleBlockLayout(meta, t);
     return { w: layout.W, h: layout.H };
   }
-  const w = tableColumnWidths(table).reduce((a, b) => a + b, 0);
-  const rows = (table.title ? 1 : 0) + (table.head?.length ? 1 : 0) + table.rows.length;
-  return { w, h: ROW_H * rows };
+  const { w, h } = cellLayout(table, connectorType);
+  return { w, h };
 }
 
 /**
@@ -92,6 +115,7 @@ export function drawTable(
   currentKey?: string,
   /** no connector on the sheet answers to this table */
   orphan = false,
+  connectorType?: ConnectorTypeDefinition,
 ): void {
   const g = el(
     "g",
@@ -108,11 +132,8 @@ export function drawTable(
     return;
   }
 
-  const widths = tableColumnWidths(table);
-  const W = widths.reduce((a, b) => a + b, 0);
-  const { h: H } = tableSize(table, meta, t);
+  const { widths, w: W, h: H, titleHeight, headY, bodyY } = cellLayout(table, connectorType);
   const colorCol = colorColumn(table);
-  let y = 0;
 
   /** Marks one cell Find matched; behind the text, so the text stays readable. */
   const mark = (key: string, x: number, top: number, w: number): void => {
@@ -203,7 +224,13 @@ export function drawTable(
         g,
       ).setAttribute("title", t("props.table.autoLinkOff"));
     }
-    y += ROW_H;
+  }
+
+  if (connectorType) {
+    drawConnectorProjections(g, connectorType, t, {
+      x: (W - CONNECTOR_PROJECTIONS_WIDTH) / 2,
+      y: titleHeight,
+    });
   }
 
   if (table.head?.length) {
@@ -211,7 +238,7 @@ export function drawTable(
       "rect",
       {
         x: 0,
-        y,
+        y: headY,
         width: W,
         height: ROW_H,
         fill: palette().tableHeadBg,
@@ -223,10 +250,10 @@ export function drawTable(
     let x = 0;
     table.head.forEach((heading, c) => {
       const w = widths[c] ?? MIN_COL;
-      mark(`h:${c}`, x, y, w);
+      mark(`h:${c}`, x, headY, w);
       text(
         x + 5,
-        y + ROW_H - 5,
+        headY + ROW_H - 5,
         ellipsize(heading, FONT, w - 9, true),
         {
           "font-size": FONT,
@@ -237,10 +264,10 @@ export function drawTable(
       );
       x += w;
     });
-    y += ROW_H;
   }
 
   const cellHits: { x: number; y: number; w: number; r: number; c: number }[] = [];
+  let y = bodyY;
 
   table.rows.forEach((row, rowIndex) => {
     let x = 0;
@@ -301,11 +328,7 @@ export function drawTable(
   let x = 0;
   for (let c = 0; c < widths.length - 1; c++) {
     x += widths[c] ?? MIN_COL;
-    el(
-      "line",
-      { x1: x, y1: table.title ? ROW_H : 0, x2: x, y2: y, stroke: palette().tableLine, "stroke-width": 0.7 },
-      g,
-    );
+    el("line", { x1: x, y1: headY, x2: x, y2: y, stroke: palette().tableLine, "stroke-width": 0.7 }, g);
   }
 
   // Per-cell hit areas, on top of everything else: they are what lets a cell be
@@ -331,7 +354,6 @@ export function drawTable(
   }
   // headers: same thing, with row -1 to tell them apart
   if (table.head?.length) {
-    const headY = table.title ? ROW_H : 0;
     let hx = 0;
     table.head.forEach((_h, c) => {
       const w = widths[c] ?? MIN_COL;
@@ -386,12 +408,15 @@ export const HEAD_ROW = -1;
  * the SVG elements are new objects by then and the event lands on the group
  * instead of the cell. Resolving by geometry does not care about DOM state.
  */
-export function cellAt(table: Table, point: { x: number; y: number }): { row: number; col: number } | null {
+export function cellAt(
+  table: Table,
+  point: { x: number; y: number },
+  connectorType?: ConnectorTypeDefinition,
+): { row: number; col: number } | null {
   if (table.kind === "title") return null;
-  const widths = tableColumnWidths(table);
-  const W = widths.reduce((a, b) => a + b, 0);
+  const { widths, w, titleHeight, headY, bodyY } = cellLayout(table, connectorType);
   const local = { x: point.x - table.x, y: point.y - table.y };
-  if (local.x < 0 || local.x > W || local.y < 0) return null;
+  if (local.x < 0 || local.x > w || local.y < 0) return null;
 
   let col = 0;
   let acc = 0;
@@ -404,16 +429,10 @@ export function cellAt(table: Table, point: { x: number; y: number }): { row: nu
     col = c;
   }
 
-  let y = 0;
-  if (table.title) {
-    if (local.y < ROW_H) return { row: TITLE_ROW, col };
-    y += ROW_H;
-  }
-  if (table.head?.length) {
-    if (local.y < y + ROW_H) return { row: HEAD_ROW, col };
-    y += ROW_H;
-  }
-  const row = Math.floor((local.y - y) / ROW_H);
+  if (local.y < titleHeight) return { row: TITLE_ROW, col };
+  if (local.y < headY) return null;
+  if (local.y < bodyY) return { row: HEAD_ROW, col };
+  const row = Math.floor((local.y - bodyY) / ROW_H);
   return row >= 0 && row < table.rows.length ? { row, col } : null;
 }
 
@@ -425,23 +444,20 @@ export function cellRect(
   table: Table,
   row: number,
   col: number,
+  connectorType?: ConnectorTypeDefinition,
 ): { x: number; y: number; w: number; h: number } | null {
   if (table.kind === "title") return null;
-  const widths = tableColumnWidths(table);
+  const { widths, w, headY, bodyY } = cellLayout(table, connectorType);
   const width = widths[col];
   if (width === undefined) return null;
 
-  const W = widths.reduce((a, b) => a + b, 0);
   let x = 0;
   for (let c = 0; c < col; c++) x += widths[c] ?? MIN_COL;
 
-  if (row === TITLE_ROW) return { x: table.x, y: table.y, w: W, h: ROW_H };
+  if (row === TITLE_ROW) return { x: table.x, y: table.y, w, h: ROW_H };
+  if (row === HEAD_ROW) return { x: table.x + x, y: table.y + headY, w: width, h: ROW_H };
 
-  const headOffset = table.title ? ROW_H : 0;
-  if (row === HEAD_ROW) return { x: table.x + x, y: table.y + headOffset, w: width, h: ROW_H };
-
-  const bodyOffset = headOffset + (table.head?.length ? ROW_H : 0);
-  return { x: table.x + x, y: table.y + bodyOffset + row * ROW_H, w: width, h: ROW_H };
+  return { x: table.x + x, y: table.y + bodyY + row * ROW_H, w: width, h: ROW_H };
 }
 
 export function drawTitleBlock(meta: DocMeta, t: Translate, g: Element): void {

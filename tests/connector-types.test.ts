@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { addEntry, catalogOf, entryRow, fieldColumn, removeEntry } from "@/core/catalog";
 import {
+  assignTypedConnector,
+  connectorAssignmentPins,
   connectorTypeChoices,
   connectorTypeConflicts,
   connectorTypeForTable,
@@ -12,7 +14,7 @@ import { catalogTable, cavityTable } from "@/core/factories";
 import { Store } from "@/core/store";
 import type { HarnessDoc } from "@/core/types";
 import { createPhysicalWire } from "@/core/wire-edit";
-import { parseCsv } from "@/core/wirelist";
+import { buildWireList, parseCsv } from "@/core/wirelist";
 import { validateDoc } from "@/core/validate";
 import { t } from "@/i18n";
 
@@ -20,6 +22,325 @@ const first = (doc: HarnessDoc) => connectorTypeChoices(doc).find((type) => type
 const second = (doc: HarnessDoc) => connectorTypeChoices(doc).find((type) => type.id === "te-282191-1")!;
 const boardAt = { x: 70, y: 120 };
 const schematicAt = { x: 380, y: 50 };
+
+function existingHarness(
+  ownRows: string[][] | undefined,
+  aRows: string[][],
+  bRows: string[][],
+  mated = false,
+): Store {
+  const head = ["Cavity", "To", "PIN", "Color", "Section", "Function", "Termination", "Notes"];
+  const tables = [
+    { id: "own", owner: "E1", rows: ownRows },
+    { id: "a", owner: "E20", rows: aRows },
+    { id: "b", owner: "E26", rows: bRows },
+  ].flatMap(({ id, owner, rows }) =>
+    rows ? [{ id, title: owner, node: `n-${owner}`, kind: "table", x: 25, y: 53, head, rows }] : [],
+  );
+  const store = new Store();
+  store.load({
+    version: 1,
+    nodes: [
+      {
+        id: "n-E1",
+        name: "E1",
+        kind: "connector",
+        style: "ring",
+        x: 0,
+        y: 0,
+        ...(mated ? { mate: "n-E20" } : {}),
+      },
+      { id: "j", name: "", kind: "junction", x: 100, y: 0 },
+      { id: "n-E20", name: "E20", kind: "connector", x: 150, y: 110, ...(mated ? { mate: "n-E1" } : {}) },
+      { id: "n-E26", name: "E26", kind: "connector", x: 200, y: 0 },
+    ],
+    segments: [
+      { id: "s1", a: "n-E1", b: "j", len: "400 mm" },
+      { id: "s2", a: "j", b: "n-E20", len: "300 mm" },
+      { id: "s3", a: "j", b: "n-E26", len: "600 mm" },
+    ],
+    tables,
+    schematic: { E1: { x: 425, y: 41 } },
+  });
+  return store;
+}
+
+describe("assigning a housing to a placed connector", () => {
+  it("can drop positions marked as not connected and keeps the selected rows", () => {
+    const store = existingHarness([["1", " NC ", "n.c."], ["2", "—", "/"], ["3", "n/a", "–"], [""]], [], []);
+    expect(store.doc.wires).toEqual([]);
+    expect(connectorAssignmentPins(store.doc, "E1")).toEqual([
+      { label: "1", required: false },
+      { label: "2", required: false },
+      { label: "3", required: false },
+    ]);
+
+    expect(
+      store.edit((doc) => {
+        expect(
+          assignTypedConnector(
+            doc,
+            t,
+            "E1",
+            first(doc),
+            new Map([
+              ["1", "A"],
+              ["2", "B"],
+            ]),
+          ),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    expect(store.doc.tables.find(({ id }) => id === "own")?.rows).toEqual([
+      ["A", " NC ", "n.c.", "", "", "", "", ""],
+      ["B", "—", "/", "", "", "", "", ""],
+      ["", "", "", "", "", "", "", ""],
+    ]);
+    expect(store.doc.wires).toEqual([]);
+  });
+
+  it("protects notes and destination text beyond the existing not-connected markers", () => {
+    const { doc } = existingHarness(
+      [
+        ["1", "NC", "", "", "", "", "", "NC"],
+        ["2", "NC", "NC pin"],
+      ],
+      [],
+      [],
+    );
+    expect(connectorAssignmentPins(doc, "E1")).toEqual([
+      { label: "1", required: true },
+      { label: "2", required: true },
+    ]);
+  });
+
+  it("keeps the node, both shared-contact wires, mirror rows and manual routes through save and undo", () => {
+    const store = existingHarness(
+      [
+        ["W13", "E20", "W13", "red", "0.5", "sensor", "", "keep first"],
+        ["unused"],
+        ["W13", "E26", "W13", "blue", "1.5", "signal", "", "keep second"],
+        ["W14", "", "", "", "", "", "spare terminal", "keep unused data"],
+      ],
+      [["W13", "E1", "W13", "red", "0.5"]],
+      [["W13", "E1", "W13", "blue", "1.5"]],
+    );
+    store.edit((doc) => {
+      doc.wires![0]!.manualRoute = [
+        { segmentId: "s1", direction: "forward" },
+        { segmentId: "s2", direction: "forward" },
+      ];
+      doc.wires![0]!.sourceRoute = "raw route note";
+    });
+    const original = store.snapshot();
+    const id = original.contacts?.find((contact) => contact.owner === "E1" && contact.cavity === "W13")?.id;
+    expect(connectorAssignmentPins(store.doc, "E1")).toEqual([
+      { label: "W13", required: true },
+      { label: "unused", required: false },
+      { label: "W14", required: true },
+    ]);
+
+    expect(
+      store.edit((doc) => {
+        expect(
+          assignTypedConnector(
+            doc,
+            t,
+            "E1",
+            first(doc),
+            new Map([
+              ["W13", "B"],
+              ["W14", "A"],
+            ]),
+          ),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    expect(store.doc.nodes.find((node) => node.id === "n-E1")).toMatchObject({ name: "E1", x: 0, y: 0 });
+    expect(store.doc.schematic).toEqual(original.schematic);
+    expect(store.doc.segments).toEqual(original.segments);
+    expect(store.doc.contacts?.find((contact) => contact.id === id)).toMatchObject({
+      owner: "E1",
+      cavity: "B",
+      nodeId: "n-E1",
+      tableId: "own",
+    });
+    const previousWires = new Map(original.wires?.map((wire) => [wire.id, wire]));
+    expect(store.doc.wires?.map((wire) => wire.id)).toEqual(original.wires?.map((wire) => wire.id));
+    for (const [index, wire] of (store.doc.wires ?? []).entries()) {
+      expect(wire).toMatchObject({
+        ...previousWires.get(wire.id),
+        sources: [
+          { tableId: "own", row: index },
+          { tableId: index === 0 ? "a" : "b", row: 0 },
+        ],
+      });
+    }
+    const table = store.doc.tables.find((candidate) => candidate.id === "own")!;
+    expect(table.rows.map((row) => [row[0], row[7]])).toEqual([
+      ["B", "keep first"],
+      ["B", "keep second"],
+      ["A", "keep unused data"],
+    ]);
+    expect(store.doc.tables.find(({ id }) => id === "a")?.rows[0]?.[2]).toBe("B");
+    expect(store.doc.tables.find(({ id }) => id === "b")?.rows[0]?.[2]).toBe("B");
+    expect(connectorTypeConflicts(store.doc)).toEqual([]);
+    expect(validateDoc(store.doc, (key) => key).filter((issue) => issue.rule === "cross-references")).toEqual(
+      [],
+    );
+    const after = store.snapshot();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(original);
+    const reopened = new Store();
+    reopened.load(JSON.parse(JSON.stringify(after)));
+    expect(reopened.doc.wires).toEqual(after.wires);
+    expect(reopened.doc.contacts).toEqual(after.contacts);
+    expect(reopened.doc.tables.find(({ id }) => id === "own")).toEqual(table);
+  });
+
+  it("swaps positions without cycling references or replacing either contact", () => {
+    const store = existingHarness(
+      [
+        ["B", "E20", "1", "red"],
+        ["A", "E26", "1", "blue"],
+      ],
+      [["1", "E1", "B", "red"]],
+      [["1", "E1", "A", "blue"]],
+    );
+    const before = store.snapshot();
+    expect(
+      store.edit((doc) => {
+        expect(
+          assignTypedConnector(
+            doc,
+            t,
+            "E1",
+            first(doc),
+            new Map([
+              ["A", "B"],
+              ["B", "A"],
+            ]),
+          ),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    for (const contact of before.contacts?.filter((item) => item.owner === "E1") ?? []) {
+      expect(store.doc.contacts?.find(({ id }) => id === contact.id)?.cavity).toBe(
+        contact.cavity === "A" ? "B" : "A",
+      );
+    }
+    expect(store.doc.wires?.map(({ id, from, to }) => [id, from, to])).toEqual(
+      before.wires?.map(({ id, from, to }) => [id, from, to]),
+    );
+    expect(store.doc.tables.find(({ id }) => id === "a")?.rows[0]?.[2]).toBe("A");
+    expect(store.doc.tables.find(({ id }) => id === "b")?.rows[0]?.[2]).toBe("B");
+  });
+
+  it("gives a formerly bare end a cavity and creates a reverse row for each of its wires", () => {
+    const store = existingHarness(
+      undefined,
+      [["1", "E1 (existing note)", "", "red"]],
+      [["1", "E1", "", "blue"]],
+    );
+    const before = store.snapshot();
+    const bare = before.contacts?.find((contact) => contact.owner === "E1");
+    expect(connectorAssignmentPins(store.doc, "E1")).toEqual([{ label: "", required: true }]);
+    expect(
+      store.edit((doc) => {
+        expect(assignTypedConnector(doc, t, "E1", first(doc), new Map([["", "B"]]))).toBe(true);
+      }),
+    ).toBe(true);
+    const assigned = store.doc.tables.find((table) => table.node === "n-E1")!;
+    expect(store.doc.contacts?.find((contact) => contact.id === bare?.id)).toMatchObject({
+      cavity: "B",
+      tableId: assigned.id,
+      nodeId: "n-E1",
+    });
+    expect(assigned.rows.map((row) => row[0])).toEqual(["B", "A", "B"]);
+    for (const wire of store.doc.wires ?? [])
+      expect(wire.sources?.some(({ tableId }) => tableId === assigned.id)).toBe(true);
+    const byId = new Map(store.doc.wires?.map((wire) => [wire.id, wire]));
+    expect(before.wires?.every((wire) => byId.get(wire.id)?.toDisplay === wire.toDisplay)).toBe(true);
+    const final = new Store();
+    final.load(JSON.parse(JSON.stringify(store.doc)));
+    expect(buildWireList(final.doc).map(({ to }) => to)).toEqual(["E1.B", "E1.B"]);
+    expect(validateDoc(final.doc, (key) => key).filter((issue) => issue.rule === "cross-references")).toEqual(
+      [],
+    );
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+  });
+
+  it("rejects incomplete or colliding mappings before changing anything", () => {
+    const { doc } = existingHarness(
+      [
+        ["B", "E20", "B"],
+        ["A", "", "", "", "", "", "", "required note"],
+      ],
+      [["B", "E1", "B"]],
+      [],
+    );
+    const before = JSON.stringify(doc);
+    for (const mappings of [
+      new Map([["B", "B"]]),
+      new Map([
+        ["B", "B"],
+        ["A", "B"],
+      ]),
+      new Map([
+        ["B", "B"],
+        ["A", "not present"],
+      ]),
+      new Map([
+        ["B", "B"],
+        ["A", "A"],
+        ["unknown input", "A"],
+      ]),
+    ]) {
+      expect(assignTypedConnector(doc, t, "E1", first(doc), mappings)).toBe(false);
+      expect(JSON.stringify(doc)).toBe(before);
+    }
+  });
+
+  it("requires the live positions at a mated connector to retain their labels", () => {
+    const store = existingHarness([["B", "E26", "1"], ["A"]], [["B"], ["A"]], [["1", "E1", "B"]], true);
+    const before = store.snapshot();
+    expect(connectorAssignmentPins(store.doc, "E1")).toEqual([
+      { label: "B", required: true, fixed: true },
+      { label: "A", required: true, fixed: true },
+    ]);
+    expect(
+      assignTypedConnector(
+        store.doc,
+        t,
+        "E1",
+        first(store.doc),
+        new Map([
+          ["B", "A"],
+          ["A", "B"],
+        ]),
+      ),
+    ).toBe(false);
+    expect(store.doc).toEqual(before);
+    expect(
+      store.edit((doc) => {
+        expect(
+          assignTypedConnector(
+            doc,
+            t,
+            "E1",
+            first(doc),
+            new Map([
+              ["B", "B"],
+              ["A", "A"],
+            ]),
+          ),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    expect(store.doc.nodes.find((node) => node.id === "n-E1")?.mate).toBe("n-E20");
+  });
+});
 
 describe("connector type snapshots", () => {
   it("uses the stored projections in preference to the bundled part", () => {

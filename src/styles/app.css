@@ -1019,6 +1019,20 @@ body {
   justify-content: flex-end;
   gap: 8px;
 }
+.dialog--scroll-body {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - clamp(16px, 6vw, 48px));
+}
+.dialog--scroll-body .dialog__title,
+.dialog--scroll-body .dialog__actions {
+  flex: none;
+}
+.dialog--scroll-body .dialog__body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 /* two things set side by side to be compared */
 .dialog__compare {
   width: 100%;

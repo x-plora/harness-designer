@@ -25,6 +25,10 @@ let idSeed = 0;
 export interface DialogConfig<T> {
   title: string;
   confirmLabel: string;
+  /** Optional form validity, reevaluated on input and change. */
+  canConfirm?(): boolean;
+  /** Keep the title and actions visible while a long body scrolls. */
+  scrollBody?: boolean;
   /** absent means a notice-only window, with the confirm button on its own */
   cancelLabel?: string;
   danger?: boolean;
@@ -65,7 +69,7 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     backdrop.className = "backdrop";
 
     const dialog = document.createElement("div");
-    dialog.className = "dialog";
+    dialog.className = config.scrollBody ? "dialog dialog--scroll-body" : "dialog";
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
     dialog.setAttribute("aria-labelledby", `dialog-title-${seq}`);
@@ -78,7 +82,7 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     const body = document.createElement("div");
     body.className = "dialog__body";
     body.id = `dialog-body-${seq}`;
-    const initialFocus = config.fillBody(body, () => close(config.confirmValue()));
+    const initialFocus = config.fillBody(body, submit);
     // The body describes the window only when it is prose: if it holds a
     // field, that field's label is already the useful part and repeating it is
     // just noise.
@@ -98,6 +102,11 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
       if (previous && previous.isConnected) previous.focus();
       resolve(value);
     };
+
+    function submit(): void {
+      if (config.canConfirm?.() === false) return;
+      close(config.confirmValue());
+    }
 
     if (config.cancelLabel !== undefined) {
       const cancelButton = document.createElement("button");
@@ -121,7 +130,15 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     confirmButton.type = "button";
     confirmButton.className = config.danger ? "btn btn--danger" : "btn btn--primary";
     confirmButton.textContent = config.confirmLabel;
-    confirmButton.addEventListener("click", () => close(config.confirmValue()));
+    confirmButton.addEventListener("click", submit);
+    if (config.canConfirm) {
+      const updateConfirm = (): void => {
+        confirmButton.disabled = config.canConfirm?.() === false;
+      };
+      body.addEventListener("input", updateConfirm);
+      body.addEventListener("change", updateConfirm);
+      updateConfirm();
+    }
     actions.append(confirmButton);
 
     dialog.addEventListener("keydown", (ev: KeyboardEvent) => {
@@ -137,7 +154,7 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
         const target = ev.target;
         if (target instanceof HTMLButtonElement || target instanceof HTMLTextAreaElement) return;
         ev.preventDefault();
-        close(config.confirmValue());
+        submit();
         return;
       }
       if (ev.key === "Tab") {
@@ -172,7 +189,8 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     backdrop.append(dialog);
     document.body.append(backdrop);
 
-    const toFocus = initialFocus ?? confirmButton;
+    const toFocus = initialFocus ?? (confirmButton.disabled ? focusableInside(dialog)[0] : confirmButton);
+    if (!toFocus) return;
     toFocus.focus();
     if (toFocus instanceof HTMLInputElement) toFocus.select();
     // A window opened from a pointer press, a double click on the sheet, has

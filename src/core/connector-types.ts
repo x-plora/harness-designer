@@ -1,9 +1,30 @@
 import { addEntry, catalogOf, entryRow, fieldColumn, nameIsFree } from "./catalog";
 import packedTypes from "./connector-types.json";
-import { cavityTables, cell, isCavityTable, nextName, ownerName, resolveDest, tableColumns } from "./doc";
+import {
+  cavityTables,
+  cell,
+  isCavityTable,
+  nextName,
+  NOT_CONNECTED_RE,
+  ownerName,
+  resolveDest,
+  tableColumns,
+  writeDest,
+} from "./doc";
+import type { CavityTable } from "./doc";
 import { catalogTable, cavityTableFor } from "./factories";
 import { uid } from "./ids";
-import type { ConnectorProjection, ConnectorTypeDefinition, HarnessDoc, HNode, Point, Table } from "./types";
+import { endpointConnector } from "./routing";
+import { projectWiringToTables } from "./wiring";
+import type {
+  ConnectorProjection,
+  ConnectorTypeDefinition,
+  HarnessDoc,
+  HNode,
+  Point,
+  Table,
+  WireContact,
+} from "./types";
 import type { Translate } from "@/i18n";
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -284,4 +305,213 @@ export function placeTypedConnector(
   doc.tables.push(table);
   (doc.schematic ??= {})[name] = { ...schematicAt };
   return { node, table };
+}
+
+export interface ConnectorAssignmentPin {
+  label: string;
+  required: boolean;
+  /** Changing this label would alter a mated connector's electrical connection. */
+  fixed?: boolean;
+}
+
+function connected(cellValue: string): boolean {
+  return cellValue !== "" && !NOT_CONNECTED_RE.test(cellValue);
+}
+
+function referenceTo(row: string[], cols: CavityTable["cols"], owner: string): string | undefined {
+  const resolved = resolveDest(row, cols);
+  if (resolved) return resolved.connector === owner ? resolved.cavity : undefined;
+  const raw = cell(row, cols.dest);
+  return connected(raw) && endpointConnector(raw) === owner ? "" : undefined;
+}
+
+function ownedContact(contact: WireContact, node: HNode, table: Table | undefined): boolean {
+  if (contact.nodeId) return contact.nodeId === node.id;
+  return (!!table && contact.tableId === table.id) || contact.owner === node.name;
+}
+
+function assignmentTarget(doc: HarnessDoc, owner: string) {
+  if (!owner.trim()) return null;
+  const nodes = doc.nodes.filter((node) => node.name === owner);
+  const node = nodes[0];
+  if (nodes.length !== 1 || !node || node.kind !== "connector" || node.style === "splice") return null;
+
+  const allTables = cavityTables(doc);
+  const candidates = allTables.filter((ct) => ct.owner === owner || ct.table.node === node.id);
+  if (candidates.length > 1) return null;
+  const current = candidates[0];
+  if (doc.tables.some((table) => table.node === node.id && table !== current?.table)) return null;
+  const contacts = (doc.contacts ?? []).filter((contact) => ownedContact(contact, node, current?.table));
+  if (new Set(contacts.map((contact) => contact.cavity)).size !== contacts.length) return null;
+  return { node, current, contacts, allTables };
+}
+
+function collectAssignmentPins(
+  doc: HarnessDoc,
+  { node, current, contacts, allTables }: NonNullable<ReturnType<typeof assignmentTarget>>,
+): ConnectorAssignmentPin[] {
+  const pins = new Map<string, ConnectorAssignmentPin>();
+  const live = new Set<string>();
+  const add = (label: string, required: boolean): void => {
+    const previous = pins.get(label);
+    if (previous) previous.required ||= required;
+    else pins.set(label, { label, required });
+  };
+  if (current) {
+    const { cols, table } = current;
+    for (const row of table.rows) {
+      const label = cell(row, cols.cavity);
+      const hasWire = connected(cell(row, cols.dest));
+      if (label || hasWire) {
+        const hasData = row.some((value, i) => {
+          if (i === cols.cavity) return false;
+          const trimmed = value.trim();
+          return i === cols.dest || i === cols.destPin ? connected(trimmed) : trimmed !== "";
+        });
+        add(label, hasData);
+      }
+      if (hasWire) live.add(label);
+    }
+  }
+  const wireEnds = new Set((doc.wires ?? []).flatMap((wire) => [wire.from, wire.to]));
+  for (const contact of contacts) {
+    const hasWire = wireEnds.has(contact.id);
+    if (contact.cavity || hasWire) add(contact.cavity, hasWire);
+    if (hasWire) live.add(contact.cavity);
+  }
+  for (const { table, cols } of allTables)
+    for (const row of table.rows) {
+      const label = referenceTo(row, cols, node.name);
+      if (label !== undefined) {
+        add(label, true);
+        live.add(label);
+      }
+    }
+  const mate = node.mate && doc.nodes.find((other) => other.id === node.mate);
+  if (mate) {
+    const mateTable = allTables.find((ct) => ct.owner === mate.name);
+    const matePins = new Set(mateTable?.table.rows.map((row) => cell(row, mateTable.cols.cavity)));
+    for (const contact of doc.contacts ?? []) {
+      if (ownedContact(contact, mate, mateTable?.table)) matePins.add(contact.cavity);
+    }
+    for (const pin of pins.values())
+      if (live.has(pin.label) || matePins.has(pin.label)) {
+        pin.required = true;
+        pin.fixed = true;
+      }
+  }
+  return [...pins.values()];
+}
+
+export function connectorAssignmentPins(doc: HarnessDoc, owner: string): ConnectorAssignmentPin[] | null {
+  const target = assignmentTarget(doc, owner);
+  return target ? collectAssignmentPins(doc, target) : null;
+}
+
+/** Reassign a housing in one store edit, preserving the placed node and its wire ends. */
+export function assignTypedConnector(
+  doc: HarnessDoc,
+  t: Translate,
+  owner: string,
+  definition: ConnectorTypeDefinition,
+  mappings: ReadonlyMap<string, string>,
+): boolean {
+  const target = assignmentTarget(doc, owner);
+  const saved = doc.connectorTypes?.find((type) => type.id === definition.id);
+  const snapshot = saved ?? normalizeType(definition);
+  if (!target || !snapshot) return false;
+  const pins = collectAssignmentPins(doc, target);
+  const byLabel = new Map(pins.map((pin) => [pin.label, pin]));
+  const options = new Set(snapshot.pins);
+  const assigned = new Set<string>();
+  for (const [label, next] of mappings) {
+    const pin = byLabel.get(label);
+    if (!pin || !options.has(next) || assigned.has(next) || (pin.fixed && label !== next)) return false;
+    assigned.add(next);
+  }
+  if (pins.some(({ label, required }) => required && !mappings.has(label))) return false;
+
+  const { node, current, contacts, allTables } = target;
+  const table = current?.table ?? cavityTableFor(t, node, doc.wireUnit);
+  const cavity = current?.cols.cavity ?? 0;
+  const rows: string[][] = [];
+  const kept = new Set<string>();
+  const newIndex = new Map<number, number>();
+  for (const [i, row] of (current?.table.rows ?? []).entries()) {
+    const label = cell(row, cavity);
+    const next = label || connected(cell(row, current?.cols.dest)) ? mappings.get(label) : undefined;
+    if (next === undefined && label) continue;
+    newIndex.set(i, rows.length);
+    if (next !== undefined) {
+      row[cavity] = next;
+      kept.add(next);
+    }
+    rows.push(row);
+  }
+  for (const label of snapshot.pins)
+    if (!kept.has(label)) {
+      const row = Array<string>(table.head?.length ?? 0).fill("");
+      row[cavity] = label;
+      rows.push(row);
+    }
+  table.node = node.id;
+  table.rows = rows;
+  if (!current) doc.tables.push(table);
+
+  for (const ct of allTables)
+    for (const row of ct.table.rows) {
+      const old = referenceTo(row, ct.cols, owner);
+      const label = old === undefined ? undefined : mappings.get(old);
+      if (label !== undefined && label !== old) writeDest(row, ct.cols, { connector: owner, cavity: label });
+    }
+
+  const dropped = new Set<string>();
+  for (const contact of contacts) {
+    const label = mappings.get(contact.cavity);
+    if (label === undefined) {
+      dropped.add(contact.id);
+      continue;
+    }
+    contact.cavity = label;
+    contact.owner = owner;
+    contact.nodeId = node.id;
+    contact.tableId = table.id;
+    delete contact.unconfirmed;
+  }
+  if (dropped.size && doc.contacts) doc.contacts = doc.contacts.filter((contact) => !dropped.has(contact.id));
+  for (const wire of doc.wires ?? []) {
+    for (const source of wire.sources ?? []) {
+      if (source.tableId !== table.id) continue;
+      const index = newIndex.get(source.row);
+      if (index !== undefined) source.row = index;
+    }
+  }
+
+  if (!current) {
+    // A formerly bare end had no reverse row. Allocate one declaration per
+    // physical wire in the new table, reusing spare positions where possible.
+    const byId = new Map(contacts.map((contact) => [contact.id, contact]));
+    const spare = new Map(rows.map((row, i) => [cell(row, cavity), i]));
+    for (const wire of doc.wires ?? []) {
+      const contact = byId.get(wire.from) ?? byId.get(wire.to);
+      if (!contact) continue;
+      let row = spare.get(contact.cavity);
+      if (row === undefined) {
+        row = rows.length;
+        const cells = Array<string>(table.head?.length ?? 0).fill("");
+        cells[cavity] = contact.cavity;
+        rows.push(cells);
+      } else {
+        spare.delete(contact.cavity);
+      }
+      const source = { tableId: table.id, row };
+      wire.sources = [...(wire.sources ?? []), source];
+      projectWiringToTables(doc, { wire, previous: wire, addedRows: [source] });
+    }
+  }
+
+  if (!saved) (doc.connectorTypes ??= []).push(snapshot);
+  table.housing = ensureHousing(doc, t, snapshot, node);
+  table.connectorTypeId = snapshot.id;
+  return true;
 }

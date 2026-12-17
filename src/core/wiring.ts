@@ -526,16 +526,21 @@ function findMovedRows(before: string[][], after: string[][]): Map<number, numbe
 }
 
 /** Match confirmed projections by source rows even after the table is reordered. */
-function knownRows(doc: HarnessDoc, previous?: HarnessDoc): Map<string, string> {
+function knownRows(
+  doc: HarnessDoc,
+  previous?: HarnessDoc,
+  relabelled?: ReadonlySet<string>,
+): Map<string, string> {
   const rows = new Map<string, string>();
   const moved = new Map<string, Map<number, number>>();
   const oldTables = new Map(previous?.tables.map((table) => [table.id, table]));
   const currentTables = new Map(doc.tables.map((table) => [table.id, table]));
   const oldWires = new Map(previous?.wires?.map((wire) => [wire.id, wire]));
   for (const wire of doc.wires ?? []) {
-    if (wire.ambiguous) continue;
+    const pinChanged = relabelled?.has(wire.from) || relabelled?.has(wire.to);
+    if (wire.ambiguous && !pinChanged) continue;
     const old = oldWires.get(wire.id);
-    const unchanged = old && JSON.stringify(old) === JSON.stringify(wire);
+    const unchanged = !pinChanged && old && JSON.stringify(old) === JSON.stringify(wire);
     for (const source of wire.sources ?? []) {
       let row: number | undefined = source.row;
       const oldTable = oldTables.get(source.tableId);
@@ -557,8 +562,14 @@ function knownRows(doc: HarnessDoc, previous?: HarnessDoc): Map<string, string> 
 
 /** Bring the canonical model up to date after opening or editing legacy contact rows. */
 export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): void {
-  const { contacts, get } = contactRegistry(doc, previous);
-  const drafts = physicalWires(legacyDeclarations(doc, get, knownRows(doc, previous)));
+  const oldPins = new Map(previous?.contacts?.map(({ id, cavity }) => [id, cavity]));
+  const relabelled = new Set(
+    doc.contacts
+      ?.filter(({ id, cavity }) => oldPins.has(id) && oldPins.get(id) !== cavity)
+      .map(({ id }) => id),
+  );
+  const { contacts, get } = contactRegistry(doc, relabelled.size ? doc : previous);
+  const drafts = physicalWires(legacyDeclarations(doc, get, knownRows(doc, previous, relabelled)));
   const oldWires = doc.wires ?? previous?.wires ?? [];
   const used = new Set(oldWires.map((wire) => wire.id));
   const currentWires = new Map(oldWires.map((wire) => [wire.id, wire]));
@@ -624,9 +635,12 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
       const prior = before.get(wire.id);
       if (current) {
         const previous = previousWires.get(wire.id);
-        retainCanonicalFields(wire, current, previous, prior);
+        const pinChanged = relabelled.has(current.from) || relabelled.has(current.to);
+        // A housing assignment changes endpoint labels, including table-derived
+        // labels, while the actual physical wire and its metadata stay put.
+        retainCanonicalFields(wire, current, pinChanged ? undefined : previous, prior);
         if (
-          !wire.toDisplay &&
+          (!wire.toDisplay || pinChanged) &&
           wire.from !== current.from &&
           wire.to !== current.to &&
           (wire.from === current.to || wire.to === current.from)
@@ -648,6 +662,7 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
         for (const key of ["fromTermination", "toTermination"] as const) {
           const other = key === "fromTermination" ? "toTermination" : "fromTermination";
           if (
+            pinChanged ||
             !previous ||
             current[key] !== previous[key] ||
             wire[key] === prior?.[priorReversed ? other : key]

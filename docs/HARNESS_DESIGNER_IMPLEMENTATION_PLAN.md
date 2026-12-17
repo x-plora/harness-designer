@@ -78,6 +78,12 @@ Bundle the first two housing definitions, Delphi/Aptiv `15300027` and TE/AMP `28
 - [x] Keep the contact labels and catalogue details consistent with the assigned housing. Reject edits that introduce a conflict and report existing conflicts from opened drawings while preserving their wiring data.
 - [x] Verify placement and wiring for two housing types with different cavity counts. Check both views, latch or key orientation, and pin numbering against the housing data. Check undo and verify that saving and reopening preserve both views, housing assignments, and wiring.
 
+### Assign a type to an existing connector
+
+- [x] Reuse the catalogue and its preview from the connector context menu. Match identical labels automatically and ask the user to map the remaining used contacts. Apply the assignment and all reference changes in one undo step. Keep the connector, wire and contact IDs, and keep wires that share a contact together.
+- [x] Draw both projections beneath the title of the standard cavity table on the formboard. Use the same rendering as the preview and schematic, and account for the projections when sizing the table and editing cells.
+- [x] Verify assignment for existing connected wires, manual contact mapping, shared contacts, undo and JSON reopening. Check table editing, SVG export and the printed view in the standard and standalone builds.
+
 ## P1. Assembly board and production documentation
 
 - **Assembly board.** Add a local photo underlay, calibration against a planar reference, separate drawing coordinates and physical dimensions, and a dimensioned 1:1 template. Treat measurements estimated from a photo as provisional until confirmed.

@@ -78,6 +78,12 @@ Includere in formato JSON le prime due definizioni di corpo, Delphi/Aptiv `15300
 - [x] Mantenere le sigle dei contatti e i dati di catalogo coerenti con il corpo assegnato. Rifiutare le modifiche che introducono un conflitto e segnalare quelli presenti nei disegni aperti, conservando i dati di cablaggio.
 - [x] Verificare l’inserimento e il cablaggio di due tipi di corpo con numeri di cavità diversi. Confrontare entrambe le viste, l’orientamento della linguetta o della chiave e la numerazione dei contatti con i dati del corpo. Controllare l’annullamento e verificare che il salvataggio e la riapertura conservino viste, assegnazioni e collegamenti.
 
+### Assegnare un tipo a un connettore esistente
+
+- [x] Riutilizzare il catalogo con l’anteprima dal menu contestuale del connettore. Abbinare automaticamente le sigle identiche e chiedere di associare gli altri contatti utilizzati. Applicare l’assegnazione e gli aggiornamenti dei riferimenti con una sola operazione annullabile. Conservare gli ID del connettore, dei fili e dei contatti, e mantenere insieme i fili che condividono un contatto.
+- [x] Mostrare entrambe le viste sotto il titolo della normale tabella dei contatti sul foglio di montaggio. Usare lo stesso disegno dell’anteprima e dello schema, tenendo conto delle viste nelle dimensioni della tabella e nella modifica delle celle.
+- [x] Verificare l’assegnazione sui fili già collegati, l’abbinamento manuale, i contatti condivisi, l’annullamento e la riapertura del JSON. Controllare la modifica della tabella, l’esportazione SVG e la stampa nella build standard e in quella autonoma.
+
 ## P1. Banco di montaggio e documentazione di produzione
 
 - **Banco di montaggio.** Aggiungere una foto di sfondo locale, una calibrazione con riferimento piano, coordinate del disegno distinte dalle dimensioni fisiche e una dima quotata in scala 1:1. Le misure stimate dalla foto restano provvisorie fino alla conferma.

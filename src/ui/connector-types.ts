@@ -1,5 +1,11 @@
 import type { AppContext } from "@/app/context";
-import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
+import {
+  assignTypedConnector,
+  connectorAssignmentPins,
+  connectorTypeChoices,
+  placeTypedConnector,
+} from "@/core/connector-types";
+import { findNode, tableForNode } from "@/core/doc";
 import { GRID, snapTo } from "@/core/geometry";
 import { freeSpot } from "@/core/overlap";
 import { buildSchematic } from "@/core/schematic";
@@ -14,9 +20,20 @@ import { viewCenter } from "./insert";
 import { settleNewTable } from "./separate";
 import { setViewMode, showsSchematic } from "./viewmode";
 
+function previewSvg(app: AppContext): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${CONNECTOR_PROJECTIONS_WIDTH} ${CONNECTOR_PROJECTIONS_HEIGHT}`);
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("height", String(CONNECTOR_PROJECTIONS_HEIGHT));
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", app.t("connectorTypes.preview"));
+  return svg;
+}
+
 function chooseType(
   app: AppContext,
   choices: readonly ConnectorTypeDefinition[],
+  assign = false,
 ): Promise<ConnectorTypeDefinition | null> {
   const { t } = app;
   const items = choices.map((type) => ({
@@ -34,13 +51,17 @@ function chooseType(
   let selected = 0;
   return openDialog<ConnectorTypeDefinition | null>({
     title: t("connectorTypes.catalogueTitle"),
-    confirmLabel: t("connectorTypes.insert"),
+    scrollBody: assign,
+    confirmLabel: t(assign ? "catalog.choose" : "connectorTypes.insert"),
     cancelLabel: t("dialog.cancel"),
+    canConfirm: () => visible.length > 0,
     confirmValue: () => visible[selected]?.type ?? null,
     cancelValue: () => null,
     fillBody: (body) => {
       const intro = document.createElement("p");
-      intro.textContent = t("connectorTypes.catalogueBody");
+      intro.textContent = t(
+        assign ? "connectorTypes.assignmentCatalogueBody" : "connectorTypes.catalogueBody",
+      );
       const field = document.createElement("div");
       field.className = "field";
       const search = document.createElement("input");
@@ -61,12 +82,7 @@ function chooseType(
       search.setAttribute("aria-controls", list.id);
 
       const preview = document.createElement("div");
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", `0 0 ${CONNECTOR_PROJECTIONS_WIDTH} ${CONNECTOR_PROJECTIONS_HEIGHT}`);
-      svg.setAttribute("width", "100%");
-      svg.setAttribute("height", String(CONNECTOR_PROJECTIONS_HEIGHT));
-      svg.setAttribute("role", "img");
-      svg.setAttribute("aria-label", t("connectorTypes.preview"));
+      const svg = previewSvg(app);
       preview.append(svg);
 
       const draw = (): void => {
@@ -127,6 +143,141 @@ function chooseType(
       return search;
     },
   });
+}
+
+type AssignmentPins = NonNullable<ReturnType<typeof connectorAssignmentPins>>;
+
+function choosePinMapping(
+  app: AppContext,
+  pins: AssignmentPins,
+  definition: ConnectorTypeDefinition,
+  choices: Map<string, string>,
+): Promise<ReadonlyMap<string, string> | null> {
+  const { t } = app;
+  const valid = (): boolean =>
+    new Set(choices.values()).size === choices.size &&
+    pins.every(({ label, required, fixed }) => {
+      const pin = choices.get(label);
+      return fixed ? pin === label : !required || pin !== undefined;
+    });
+
+  return openDialog<ReadonlyMap<string, string> | null>({
+    title: t("connectorTypes.assignmentTitle"),
+    scrollBody: true,
+    confirmLabel: t("connectorTypes.assign"),
+    cancelLabel: t("dialog.cancel"),
+    canConfirm: valid,
+    confirmValue: () => choices,
+    cancelValue: () => null,
+    fillBody: (body) => {
+      const intro = document.createElement("p");
+      intro.textContent = t("connectorTypes.assignmentBody");
+      const preview = previewSvg(app);
+      drawConnectorProjections(preview, definition, t);
+      const table = document.createElement("table");
+      table.className = "dialog__compare";
+      const header = table.createTHead().insertRow();
+      for (const key of ["connectorTypes.assignmentSource", "connectorTypes.assignmentPin"]) {
+        const heading = document.createElement("th");
+        heading.scope = "col";
+        heading.textContent = t(key);
+        header.append(heading);
+      }
+
+      const note = document.createElement("p");
+      note.className = "small";
+      note.setAttribute("role", "status");
+      const update = (): void => {
+        note.textContent = valid() ? "" : t("connectorTypes.assignmentConflict");
+      };
+      const rows = table.createTBody();
+      let focus: HTMLSelectElement | null = null;
+      for (const { label, required, fixed } of pins) {
+        const row = rows.insertRow();
+        const source = label || t("connectorTypes.assignmentUnnamed");
+        const name = required || fixed ? t("connectorTypes.assignmentRequired", { label: source }) : source;
+        const heading = document.createElement("th");
+        heading.scope = "row";
+        heading.textContent = name;
+        row.append(heading);
+        const select = document.createElement("select");
+        select.setAttribute("aria-label", `${t("connectorTypes.assignmentPin")} · ${name}`);
+        select.add(new Option(t("catalog.none"), ""));
+        for (const pin of definition.pins) select.add(new Option(pin, pin));
+        select.value = choices.get(label) ?? "";
+        select.disabled = fixed === true;
+        select.addEventListener("change", () => {
+          if (select.value) choices.set(label, select.value);
+          else choices.delete(label);
+          update();
+        });
+        row.insertCell().append(select);
+        if (!select.disabled && !focus) focus = select;
+      }
+      update();
+      body.append(intro, preview, table);
+      if (pins.some(({ fixed }) => fixed)) {
+        const mate = document.createElement("p");
+        mate.className = "small";
+        mate.textContent = t("connectorTypes.assignmentMate");
+        body.append(mate);
+      }
+      body.append(note);
+      return focus;
+    },
+  });
+}
+
+export async function assignConnectorFromCatalogue(app: AppContext, nodeId: string): Promise<void> {
+  const opened = app.doc;
+  const node = findNode(opened, nodeId);
+  if (!node || node.kind !== "connector" || node.style === "splice") return;
+  const owner = node.name;
+  const pins = connectorAssignmentPins(opened, owner);
+  if (!pins) {
+    app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
+    return;
+  }
+  const snapshot = (): string => {
+    const contacts =
+      opened.contacts?.filter((contact) => contact.nodeId === nodeId || contact.owner === owner) ?? [];
+    const ids = new Set(contacts.map((contact) => contact.id));
+    const wires = opened.wires?.filter((wire) => ids.has(wire.from) || ids.has(wire.to));
+    return JSON.stringify([findNode(opened, nodeId), tableForNode(opened, nodeId), contacts, wires]);
+  };
+  const before = snapshot();
+  // Both dialogs can outlive a Reload or an edit submitted through a plugin.
+  const stillCurrent = (): boolean =>
+    app.doc === opened &&
+    snapshot() === before &&
+    JSON.stringify(connectorAssignmentPins(opened, owner)) === JSON.stringify(pins);
+  const choice = await chooseType(app, connectorTypeChoices(opened), true);
+  if (!choice) return;
+  if (!stillCurrent()) {
+    app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
+    return;
+  }
+
+  const chosenPins = new Set(choice.pins);
+  const direct = new Map<string, string>();
+  for (const { label } of pins) if (chosenPins.has(label)) direct.set(label, label);
+  const mappings = direct.size === pins.length ? direct : await choosePinMapping(app, pins, choice, direct);
+  if (!mappings) return;
+  if (!stillCurrent()) {
+    app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
+    return;
+  }
+
+  let assigned = false;
+  app.store.edit((doc) => {
+    const tableCount = doc.tables.length;
+    assigned = assignTypedConnector(doc, app.t, owner, choice, mappings);
+    if (!assigned) return;
+    const added = doc.tables.slice(tableCount).find((table) => table.node === nodeId);
+    if (added) settleNewTable(doc, app.renderer, app.store.snapEnabled, added.id);
+  }, "assign-connector-type");
+  if (assigned) app.store.select({ type: "node", id: nodeId });
+  else app.toast.error(app.t("connectorTypes.assignmentConflict"));
 }
 
 function schematicCenter(app: AppContext): Point {

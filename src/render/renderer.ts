@@ -1,5 +1,6 @@
 import type { RendererApi } from "@/app/context";
 import { colorOf, isLightColor } from "@/core/colors";
+import { connectorTypeConflicts, connectorTypeForTable } from "@/core/connector-types";
 import {
   FACINGS,
   branchDirection,
@@ -210,6 +211,7 @@ export class Renderer implements RendererApi {
 
     // Share the optional rule's highlights across all tables for this draw.
     const wireWarnings = doc.wireEndsWarning === true ? checkWireEnds(doc).rowsByTable : undefined;
+    const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
     for (const table of doc.tables) {
       const current = this.found?.current;
       drawTable(
@@ -221,6 +223,7 @@ export class Renderer implements RendererApi {
         exporting ? undefined : this.found?.tables.get(table.id),
         current?.startsWith(table.id + "|") ? current.slice(table.id.length + 1) : undefined,
         !exporting && isOrphanTable(doc, table),
+        connectorTypeForTable(doc, table, conflictingTableIds),
       );
     }
     for (const seg of doc.segments) this.drawSegment(doc, seg, gSegOuter, gSegInner, gSegLabels);
@@ -931,7 +934,7 @@ export class Renderer implements RendererApi {
   private tableBox(doc: HarnessDoc, id: string): Rect | null {
     const table = findTable(doc, id);
     if (!table) return null;
-    const { w, h } = tableSize(table, doc.meta, this.t);
+    const { w, h } = tableSize(table, doc.meta, this.t, connectorTypeForTable(doc, table));
     return { x: table.x - 4, y: table.y - 4, w: w + 8, h: h + 8 };
   }
 
@@ -988,8 +991,14 @@ export class Renderer implements RendererApi {
     for (const node of doc.nodes) add(node.x, node.y);
     // a branch can bend well outside the box its two ends make
     for (const seg of doc.segments) for (const p of seg.points ?? []) add(p.x, p.y);
+    const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
     for (const table of doc.tables) {
-      const { w, h } = tableSize(table, doc.meta, this.t);
+      const { w, h } = tableSize(
+        table,
+        doc.meta,
+        this.t,
+        connectorTypeForTable(doc, table, conflictingTableIds),
+      );
       add(table.x, table.y);
       add(table.x + w, table.y + h);
     }
