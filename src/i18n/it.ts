@@ -403,6 +403,8 @@ export const it = {
   "connectorTypes.pinCount": "Contatti: {pins}",
   "schematic.connector.wireSide": "Lato fili",
   "schematic.connector.latchSide": "Lato fermo / chiave",
+  "schematic.connector.terminalsSide": "Morsetti",
+  "schematic.connector.socketSide": "Prese",
   "wire.route.title": "Percorso e lunghezza di taglio",
   "validate.wireManualRoute": "Controlla il percorso manuale: {from} → {to}",
   "export.cutList": "Distinta di taglio (CSV)",

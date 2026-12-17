@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="205" height="184" viewBox="-5 -5 205 184" role="img">
+  <metadata>Delphi / Aptiv 12162279, Metri-Pack 150.2 Pull-to-Seat, 3F. Rear view, latch up: A-B-C. Orientation follows GM service manual connector end view object 523620 (mating face C-B-A); cable seal profile is schematic, based on Delphi catalog, not a dimensioned rear drawing.</metadata>
+  <g id="rear-view" stroke="#20252a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Lock seen from the cable-entry end. -->
+    <path d="M38 2 H157 V55 L151 68 H44 L38 55Z" fill="#ffffff"/>
+    <path d="M38 2 H157 V18 H38Z" fill="#f1f3f5"/>
+    <rect x="67" y="23" width="61" height="17" rx="2" fill="#e6e9ec" stroke-width="1.8"/>
+    <path d="M42 53 H153 M44 59 H151" fill="none" stroke-width="1.6"/>
+    <!-- Oval body and rear multiple-cable seal. -->
+    <rect x="1" y="61" width="193" height="112" rx="56" fill="#ffffff"/>
+    <rect x="7" y="67" width="181" height="100" rx="50" fill="#f1f3f5" stroke-width="1.8"/>
+    <rect x="15" y="75" width="165" height="84" rx="42" fill="#ffffff" stroke-width="1.8"/>
+    <rect x="21" y="81" width="153" height="72" rx="36" fill="#e6e9ec" stroke-width="1.8"/>
+    <path d="M48 82 H147 M48 152 H147" fill="none" stroke-width="1.3"/>
+    <!-- Cable-seal positions; letters match the connector cavity IDs. -->
+    <g id="cavity-A">
+      <circle cx="62.5" cy="117" r="15.5" fill="#ffffff"/>
+      <circle cx="62.5" cy="117" r="12" fill="#f1f3f5" stroke-width="1.4"/>
+      <text x="62.5" y="117" dominant-baseline="central" text-anchor="middle" stroke="none" fill="#20252a" font-family="Arial, sans-serif" font-size="18" font-weight="700">A</text>
+    </g>
+    <g id="cavity-B">
+      <circle cx="97.5" cy="117" r="15.5" fill="#ffffff"/>
+      <circle cx="97.5" cy="117" r="12" fill="#f1f3f5" stroke-width="1.4"/>
+      <text x="97.5" y="117" dominant-baseline="central" text-anchor="middle" stroke="none" fill="#20252a" font-family="Arial, sans-serif" font-size="18" font-weight="700">B</text>
+    </g>
+    <g id="cavity-C">
+      <circle cx="132.5" cy="117" r="15.5" fill="#ffffff"/>
+      <circle cx="132.5" cy="117" r="12" fill="#f1f3f5" stroke-width="1.4"/>
+      <text x="132.5" y="117" dominant-baseline="central" text-anchor="middle" stroke="none" fill="#20252a" font-family="Arial, sans-serif" font-size="18" font-weight="700">C</text>
+    </g>
+  </g>
+</svg>

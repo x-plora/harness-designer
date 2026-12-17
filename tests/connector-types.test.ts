@@ -392,7 +392,7 @@ describe("connector type snapshots", () => {
     doc.tables.push(table);
 
     const reopened = normalizeDoc(JSON.parse(JSON.stringify(doc)));
-    expect(connectorTypeChoices(reopened)).toHaveLength(2);
+    expect(connectorTypeChoices(reopened).filter((type) => type.id === custom.id)).toEqual([custom]);
     expect(connectorTypeForTable(reopened, reopened.tables[0]!)).toEqual(custom);
   });
 
@@ -585,6 +585,69 @@ describe("typed connector integrity", () => {
 });
 
 describe("placing specific connectors", () => {
+  it.each([
+    { id: "delphi-12162279", pins: ["A", "B", "C"], wire: ["A", "B", "C"], latch: ["C", "B", "A"] },
+    {
+      id: "dc-sm-4p-latch",
+      pins: ["1", "2", "3", "4"],
+      wire: ["1", "2", "3", "4"],
+      latch: ["4", "3", "2", "1"],
+    },
+    {
+      id: "dc-sm-4p-panel",
+      pins: ["1", "2", "3", "4"],
+      wire: ["4", "3", "2", "1"],
+      latch: ["1", "2", "3", "4"],
+    },
+    { id: "din43650-c-8mm", pins: ["1", "2", "PE"], wire: ["1", "2"], latch: ["2", "1"] },
+    { id: "sb202-l", pins: ["1", "2", "PE"], wire: ["1", "2"], latch: ["2", "1"] },
+    { id: "sb202-l-diode", pins: ["1", "2", "PE"], wire: ["1", "2"], latch: ["2", "1"] },
+  ])("places $id with the correct pin positions and saves both projections", ({ id, pins, wire, latch }) => {
+    const store = new Store();
+    const type = connectorTypeChoices(store.doc).find((choice) => choice.id === id)!;
+    store.edit((doc) => placeTypedConnector(doc, t, type, boardAt, schematicAt));
+    const reopened = new Store();
+    reopened.load(JSON.parse(JSON.stringify(store.doc)));
+
+    const table = reopened.doc.tables.find((candidate) => candidate.connectorTypeId === id)!;
+    const definition = connectorTypeForTable(reopened.doc, table)!;
+    expect(table.rows.map((row) => row[0])).toEqual(pins);
+    expect(reopened.doc.connectorTypes).toEqual([type]);
+    for (const [view, expected] of [
+      [definition.wireSide, wire],
+      [definition.latchSide, latch],
+    ] as const) {
+      const leftToRight = view.contacts
+        .filter((contact) => contact.label !== "PE")
+        .sort((a, b) => a.x - b.x)
+        .map(({ label }) => label);
+      expect(leftToRight).toEqual(expected);
+      if (pins.includes("PE")) {
+        const earth = view.contacts.find((contact) => contact.label === "PE")!;
+        expect(earth.x).toBe(50);
+        expect(earth.y).toBeLessThan(view.contacts.find((contact) => contact.label === "1")!.y);
+      }
+    }
+  });
+
+  it("counts DC SM halves and SB202-L variants as different housings", () => {
+    const store = new Store();
+    const choices = connectorTypeChoices(store.doc);
+    const ids = ["dc-sm-4p-latch", "dc-sm-4p-panel", "sb202-l", "sb202-l-diode"];
+    const types = ids.map((id) => choices.find((choice) => choice.id === id)!);
+    for (const type of [...types, ...types]) {
+      store.edit((doc) => placeTypedConnector(doc, t, type, boardAt, schematicAt));
+    }
+
+    const catalog = catalogOf(store.doc, "housings")!;
+    const quantity = fieldColumn("housings", "quantity");
+    const article = fieldColumn("housings", "partNumber");
+    expect(catalog.rows.map((row) => [row[0], row[article], row[quantity]])).toEqual(
+      types.map(({ name, partNumber }) => [name, partNumber, "2"]),
+    );
+    expect(connectorTypeConflicts(store.doc)).toEqual([]);
+  });
+
   it("places and wires two kinds with the same labels in the table and both projections", () => {
     const store = new Store();
     store.edit((doc) => placeTypedConnector(doc, t, first(doc), boardAt, schematicAt));

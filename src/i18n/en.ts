@@ -397,6 +397,8 @@ export const en = {
   "connectorTypes.pinCount": "{pins} pins",
   "schematic.connector.wireSide": "Wire side",
   "schematic.connector.latchSide": "Latch / key side",
+  "schematic.connector.terminalsSide": "Terminals",
+  "schematic.connector.socketSide": "Sockets",
   "wire.route.title": "Route and cut length",
   "validate.wireManualRoute": "Manual route needs review: {from} → {to}",
   "export.cutList": "Cut list (CSV)",

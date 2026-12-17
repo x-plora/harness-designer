@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="344" height="248" viewBox="-7 -7 344 248">
+<g id="top-view" stroke="#20252a" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.5">
+<g>
+<path d="M60 121Q33 115 33 83V28H22V43H15V59H8V75H1V88L60 148Z" fill="#f1f3f5" stroke-width="2.5"/>
+</g>
+<g transform="translate(330 0) scale(-1 1)">
+<path d="M60 121Q33 115 33 83V28H22V43H15V59H8V75H1V88L60 148Z" fill="#f1f3f5" stroke-width="2.5"/>
+</g>
+<rect x="60" y="0" width="210" height="234" rx="2" fill="#fff" stroke-width="2.5"/>
+<rect x="60" y="0" width="60" height="30" rx="1" fill="#f1f3f5" stroke-width="2"/>
+<rect x="210" y="0" width="60" height="30" rx="1" fill="#f1f3f5" stroke-width="2"/>
+<path d="M61 30L80 52L99 30Z" fill="#e6e9ec" stroke-width="1.7"/>
+<rect x="133" y="204" width="64" height="30" rx="1" fill="#e6e9ec" stroke-width="2.5"/>
+<path d="M133 226H197 M60 193H270" fill="none" stroke-width="1.7"/>
+<g id="cavity-1">
+<text x="90" y="86" fill="#20252a" stroke="none" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" font-weight="700">1</text></g>
+<g id="cavity-2">
+<text x="140" y="86" fill="#20252a" stroke="none" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" font-weight="700">2</text></g>
+<g id="cavity-3">
+<text x="190" y="86" fill="#20252a" stroke="none" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" font-weight="700">3</text></g>
+<g id="cavity-4">
+<text x="240" y="86" fill="#20252a" stroke="none" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" font-weight="700">4</text></g>
+</g></svg>

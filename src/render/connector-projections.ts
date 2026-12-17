@@ -4,8 +4,20 @@ import type { ConnectorProjection, ConnectorTypeDefinition } from "@/core/types"
 import type { Translate } from "@/i18n";
 import ampRear from "../../connectors/AMP_282191-1_rear.svg?raw";
 import ampTop from "../../connectors/AMP_282191-1_top.svg?raw";
+import dcSmLatchRear from "../../connectors/DC_SM_4P_latch_rear.svg?raw";
+import dcSmLatchTop from "../../connectors/DC_SM_4P_latch_top.svg?raw";
+import dcSmPanelRear from "../../connectors/DC_SM_4P_panel_rear.svg?raw";
+import dcSmPanelTop from "../../connectors/DC_SM_4P_panel_top.svg?raw";
+import dinSocket from "../../connectors/DIN43650-C_8mm_socket.svg?raw";
+import dinTerminals from "../../connectors/DIN43650-C_8mm_terminals.svg?raw";
+import delphi12162279Rear from "../../connectors/Delphi_12162279_rear.svg?raw";
+import delphi12162279Top from "../../connectors/Delphi_12162279_top.svg?raw";
 import delphiRear from "../../connectors/Delphi_15300027_rear.svg?raw";
 import delphiTop from "../../connectors/Delphi_15300027_top.svg?raw";
+import sb202Socket from "../../connectors/SB202-L_socket.svg?raw";
+import sb202DiodeSocket from "../../connectors/SB202-L_socket_diode.svg?raw";
+import sb202Terminals from "../../connectors/SB202-L_terminals.svg?raw";
+import sb202DiodeTerminals from "../../connectors/SB202-L_terminals_diode.svg?raw";
 import { palette } from "./palette";
 import { el, ellipsize, SVGNS, text } from "./svg";
 
@@ -18,9 +30,15 @@ const MARGIN = 8;
 const SCALE = (PANEL_W - 2 * MARGIN) / 100;
 const TOP = PANEL_Y + (PANEL_H - 100 * SCALE) / 2;
 
-const artworkByType = new Map([
+const artworkByType = new Map<string, { wire: string; latch: string; terminalViews?: true }>([
   ["delphi-15300027", { wire: delphiRear, latch: delphiTop }],
   ["te-282191-1", { wire: ampRear, latch: ampTop }],
+  ["delphi-12162279", { wire: delphi12162279Rear, latch: delphi12162279Top }],
+  ["dc-sm-4p-latch", { wire: dcSmLatchRear, latch: dcSmLatchTop }],
+  ["dc-sm-4p-panel", { wire: dcSmPanelRear, latch: dcSmPanelTop }],
+  ["din43650-c-8mm", { wire: dinTerminals, latch: dinSocket, terminalViews: true }],
+  ["sb202-l", { wire: sb202Terminals, latch: sb202Socket, terminalViews: true }],
+  ["sb202-l-diode", { wire: sb202DiodeTerminals, latch: sb202DiodeSocket, terminalViews: true }],
 ]);
 const bundledGeometry = new Map(packedTypes.map((type) => [type.id, geometrySignature(type)]));
 const artworkTemplates = new Map<string, Element>();
@@ -67,12 +85,14 @@ export function drawConnectorProjections(
   const { x = 0, y = 0 } = options;
   const group = el("g", { transform: `translate(${x},${y})`, "pointer-events": "none" }, parent);
   const theme = palette();
-  const standardGeometry = bundledGeometry.get(type.id);
-  const artwork =
-    standardGeometry && geometrySignature(type) === standardGeometry ? artworkByType.get(type.id) : undefined;
+  const entry = artworkByType.get(type.id);
+  const artwork = entry && geometrySignature(type) === bundledGeometry.get(type.id) ? entry : undefined;
+  const [wireLabel, latchLabel] = entry?.terminalViews
+    ? [t("schematic.connector.terminalsSide"), t("schematic.connector.socketSide")]
+    : [t("schematic.connector.wireSide"), t("schematic.connector.latchSide")];
   const captions = [
-    { name: "wire", view: type.wireSide, label: t("schematic.connector.wireSide"), x: 8 },
-    { name: "latch", view: type.latchSide, label: t("schematic.connector.latchSide"), x: 134 },
+    { name: "wire", view: type.wireSide, label: wireLabel, x: 8 },
+    { name: "latch", view: type.latchSide, label: latchLabel, x: 134 },
   ] as const;
   for (const pane of captions) {
     const view = el("g", { transform: `translate(${pane.x},0)`, "data-connector-view": pane.name }, group);

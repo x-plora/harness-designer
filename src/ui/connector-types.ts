@@ -56,7 +56,7 @@ function chooseType(
   let selected = 0;
   return openDialog<ConnectorTypeDefinition | null>({
     title: t("connectorTypes.catalogueTitle"),
-    scrollBody: assign,
+    scrollBody: true,
     confirmLabel: t(assign ? "catalog.choose" : "connectorTypes.insert"),
     cancelLabel: t("dialog.cancel"),
     canConfirm: () => visible.length > 0,

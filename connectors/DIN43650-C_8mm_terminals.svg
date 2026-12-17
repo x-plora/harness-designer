@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
+<g fill="#fff" stroke="#20252a" stroke-width="2" stroke-linejoin="round">
+<rect x="6" y="6" width="288" height="288" rx="21" fill="#eff2f4" stroke-width="3"/>
+<rect x="30" y="30" width="240" height="240" rx="2" fill="#e1e6e9"/>
+<path d="M52 30H248L270 52V248L248 270H52L30 248V52Z"/>
+<path fill="#eff2f4" d="M114 45H186V105L196 115H255V185H196L176 205H124L104 185H45V115H104L114 105Z"/>
+<circle cx="150" cy="150" r="44" fill="white"/>
+<circle cx="150" cy="150" r="20"/>
+<g transform="translate(78 150)"><rect x="-24" y="-25" width="48" height="50" rx="5"/><circle r="18" fill="#e1e6e9"/><path d="M-12 12L12 -12" stroke-width="4"/></g>
+<g transform="translate(222 150)"><rect x="-24" y="-25" width="48" height="50" rx="5"/><circle r="18" fill="#e1e6e9"/><path d="M-12 12L12 -12" stroke-width="4"/></g>
+<g transform="translate(150 78)"><rect x="-24" y="-25" width="48" height="50" rx="5"/><circle r="18" fill="#e1e6e9"/><path d="M-12 12L12 -12" stroke-width="4"/></g>
+<g font-family="Arial, sans-serif" font-weight="bold" font-size="29" text-anchor="middle" fill="#20252a" stroke="none">
+<text x="78" y="225">1</text><text x="222" y="225">2</text><text x="78" y="86" font-size="24">PE</text>
+</g></g></svg>

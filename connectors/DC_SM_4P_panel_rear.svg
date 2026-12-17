@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="344" height="162" viewBox="-7 -7 344 162">
+<g id="rear-view" stroke="#20252a" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.5">
+<rect x="0" y="36" width="330" height="77" rx="2" fill="#f1f3f5" stroke-width="2.5"/>
+<path d="M6 37V112" fill="none" stroke-width="1.7"/>
+<path d="M12 37V112" fill="none" stroke-width="1.7"/>
+<path d="M18 37V112" fill="none" stroke-width="1.7"/>
+<path d="M24 37V112" fill="none" stroke-width="1.7"/>
+<path d="M306 37V112" fill="none" stroke-width="1.7"/>
+<path d="M312 37V112" fill="none" stroke-width="1.7"/>
+<path d="M318 37V112" fill="none" stroke-width="1.7"/>
+<path d="M324 37V112" fill="none" stroke-width="1.7"/>
+<rect x="60" y="0" width="210" height="148" rx="9" fill="#fff" stroke-width="2.5"/>
+<rect x="60" y="19" width="210" height="110" rx="7" fill="#f1f3f5" stroke-width="1.8"/>
+<rect x="132" y="0" width="66" height="19" rx="1" fill="#e6e9ec" stroke-width="2"/>
+<g id="cavity-4">
+<rect x="70" y="41" width="40" height="65" rx="1" fill="#fff" stroke-width="2"/>
+<rect x="74" y="48" width="32" height="49" rx="1" fill="#e6e9ec" stroke-width="1.5"/>
+<rect x="83" y="106" width="14" height="10" rx="0" fill="#fff" stroke-width="1.6"/>
+<text x="90" y="82" fill="#20252a" stroke="none" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" font-weight="700">4</text></g>
+<g id="cavity-3">
+<rect x="120" y="41" width="40" height="65" rx="1" fill="#fff" stroke-width="2"/>
+<rect x="124" y="48" width="32" height="49" rx="1" fill="#e6e9ec" stroke-width="1.5"/>
+<rect x="133" y="106" width="14" height="10" rx="0" fill="#fff" stroke-width="1.6"/>
+<text x="140" y="82" fill="#20252a" stroke="none" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" font-weight="700">3</text></g>
+<g id="cavity-2">
+<rect x="170" y="41" width="40" height="65" rx="1" fill="#fff" stroke-width="2"/>
+<rect x="174" y="48" width="32" height="49" rx="1" fill="#e6e9ec" stroke-width="1.5"/>
+<rect x="183" y="106" width="14" height="10" rx="0" fill="#fff" stroke-width="1.6"/>
+<text x="190" y="82" fill="#20252a" stroke="none" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" font-weight="700">2</text></g>
+<g id="cavity-1">
+<rect x="220" y="41" width="40" height="65" rx="1" fill="#fff" stroke-width="2"/>
+<rect x="224" y="48" width="32" height="49" rx="1" fill="#e6e9ec" stroke-width="1.5"/>
+<rect x="233" y="106" width="14" height="10" rx="0" fill="#fff" stroke-width="1.6"/>
+<text x="240" y="82" fill="#20252a" stroke="none" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" font-weight="700">1</text></g>
+</g></svg>

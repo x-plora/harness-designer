@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="205" height="281" viewBox="-5 -5 205 281" role="img">
+  <metadata>Delphi / Aptiv 12162279, Metri-Pack 150.2 Pull-to-Seat, 3F. Latch-side view, wire entry at the top and mating face at the bottom: C-B-A. Schematic body geometry reconstructed from GM object 523620 isometric connector view and Delphi catalog envelope dimensions (19.5 W x 27.1 L mm). Letters indicate the cavity axes, not literal molded markings.</metadata>
+  <g id="top-view" stroke="#20252a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Smooth oval rear housing, around the three-wire seal. -->
+    <path d="M15 1 H180 Q194 1 194 16 V78 H1 V16 Q1 1 15 1Z" fill="#ffffff"/>
+    <path d="M11 17 V73 M184 17 V73" fill="none" stroke-width="1.5"/>
+    <path d="M1 65 H194 V80 H1Z" fill="#f1f3f5" stroke-width="1.8"/>
+    <!-- Terminal positions projected onto the wire-side end of the body. -->
+    <g text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="18" fill="#20252a" stroke="none">
+      <text id="top-cavity-C" x="62.5" y="31">C</text>
+      <text id="top-cavity-B" x="97.5" y="31">B</text>
+      <text id="top-cavity-A" x="132.5" y="31">A</text>
+    </g>
+
+    <!-- Ribbed collar and front terminal receptacle, with keyed side walls. -->
+    <path d="M9 78 H186 V147 H168 V263 Q168 269 162 269 H33 Q27 269 27 263 V147 H9Z" fill="#ffffff"/>
+    <rect x="3" y="80" width="189" height="11" rx="3" fill="#e6e9ec" stroke-width="1.8"/>
+    <rect x="3" y="96" width="189" height="11" rx="3" fill="#e6e9ec" stroke-width="1.8"/>
+    <rect x="3" y="112" width="189" height="11" rx="3" fill="#e6e9ec" stroke-width="1.8"/>
+    <rect x="3" y="128" width="189" height="11" rx="3" fill="#e6e9ec" stroke-width="1.8"/>
+    <path d="M10 147 H185 M40 147 V261 M155 147 V261 M27 260 H168" fill="none" stroke-width="1.6"/>
+    <path d="M27 166 H40 M155 166 H168" fill="none" stroke-width="1.8"/>
+
+    <!-- Raised locking arm with two rails and the transverse release paddle. -->
+    <path d="M38 48 H68 V159 H127 V48 H157 V159 H169 V180 H26 V159 H38Z" fill="#ffffff"/>
+    <path d="M43 54 H63 V151 H43Z M132 54 H152 V151 H132Z" fill="#f1f3f5" stroke-width="1.6"/>
+    <path d="M26 159 H169 V180 H26Z" fill="#e6e9ec"/>
+    <path d="M31 165 H164 M31 171 H164" fill="none" stroke-width="1.6"/>
+    <path d="M68 145 H127" fill="none" stroke-width="1.6"/>
+  </g>
+</svg>

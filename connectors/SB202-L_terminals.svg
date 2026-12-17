@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
+<g fill="#fff" stroke="#20252a" stroke-width="2" stroke-linejoin="round">
+<rect x="7" y="7" width="286" height="286" rx="21" fill="#eff2f4" stroke-width="3"/>
+<rect x="18" y="18" width="264" height="264" rx="13"/>
+<path fill="#eff2f4" d="M104 30H196V104L208 116H270V184H208L179 213H121L92 184H30V116H92L104 104Z"/>
+<circle cx="150" cy="150" r="29" fill="#fff"/>
+<circle cx="150" cy="150" r="15"/>
+<g transform="translate(58 150) rotate(0)"><rect x="-22" y="-25" width="44" height="50" rx="4" fill="white"/><circle r="17" fill="#dce2e6"/><path d="M-11 11L11 -11" stroke-width="4"/></g>
+<g transform="translate(242 150) rotate(0)"><rect x="-22" y="-25" width="44" height="50" rx="4" fill="white"/><circle r="17" fill="#dce2e6"/><path d="M-11 11L11 -11" stroke-width="4"/></g>
+<g transform="translate(150 58) rotate(90)"><rect x="-22" y="-25" width="44" height="50" rx="4" fill="white"/><circle r="17" fill="#dce2e6"/><path d="M-11 11L11 -11" stroke-width="4"/></g>
+<g font-family="Arial, sans-serif" font-weight="bold" font-size="29" text-anchor="middle" fill="#20252a" stroke="none">
+<text x="58" y="222">1</text><text x="242" y="222">2</text><text x="150" y="108" font-size="23">PE</text>
+</g></g></svg>
