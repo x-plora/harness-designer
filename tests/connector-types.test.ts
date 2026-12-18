@@ -419,6 +419,24 @@ describe("connector type snapshots", () => {
     expect(normalizeConnectorTypes([definition])).toEqual([]);
   });
 
+  it("keeps a top view without visible contacts while requiring complete electrical faces", () => {
+    const definition = structuredClone(
+      connectorTypeChoices(emptyDoc()).find((type) => type.id === "aptiv-33504115-black")!,
+    );
+    expect(definition.topSide?.contacts).toEqual([]);
+    expect(normalizeConnectorTypes([definition])).toEqual([definition]);
+
+    const incomplete = structuredClone(definition);
+    incomplete.latchSide.contacts.pop();
+    expect(normalizeConnectorTypes([incomplete])).toEqual([]);
+    incomplete.latchSide = definition.latchSide;
+    incomplete.topSide!.outlines = [];
+    expect(normalizeConnectorTypes([incomplete])).toEqual([]);
+
+    delete definition.topSide;
+    expect(normalizeConnectorTypes([definition])).toEqual([definition]);
+  });
+
   it("leaves a legacy housing generic even when its article matches a built-in type", () => {
     const doc = emptyDoc();
     const type = first(doc);
@@ -627,6 +645,49 @@ describe("placing specific connectors", () => {
         expect(earth.x).toBe(50);
         expect(earth.y).toBeLessThan(view.contacts.find((contact) => contact.label === "1")!.y);
       }
+    }
+  });
+
+  it("places Aptiv 33504115 BLACK with all 24 contacts and three portable projections", () => {
+    const store = new Store();
+    const type = connectorTypeChoices(store.doc).find((choice) => choice.id === "aptiv-33504115-black")!;
+    const pins = ["A", "B", "C"].flatMap((row) => Array.from({ length: 8 }, (_, i) => `${i + 1}${row}`));
+    expect(type).toMatchObject({ name: "Aptiv 33504115 BLACK", partNumber: "33504115", pins });
+    expect(type.topSide?.outlines.length).toBeGreaterThan(0);
+    expect(type.topSide?.contacts).toEqual([]);
+    const before = store.snapshot();
+    expect(store.edit((doc) => placeTypedConnector(doc, t, type, boardAt, schematicAt))).toBe(true);
+    const placed = store.snapshot();
+    expect(store.undo()).toBe(true);
+    expect(store.snapshot()).toEqual(before);
+    expect(store.redo()).toBe(true);
+    expect(store.snapshot()).toEqual(placed);
+
+    const reopened = new Store();
+    reopened.load(JSON.parse(JSON.stringify(store.doc)));
+    const table = reopened.doc.tables.find((candidate) => candidate.connectorTypeId === type.id)!;
+    const definition = connectorTypeForTable(reopened.doc, table)!;
+    expect(table.rows.map((row) => row[0])).toEqual(pins);
+    expect(reopened.doc.contacts?.map((contact) => contact.cavity)).toEqual(pins);
+    expect(reopened.doc.connectorTypes).toEqual([type]);
+    expect(connectorTypeConflicts(reopened.doc)).toEqual([]);
+    expect(definition.topSide).toEqual(type.topSide);
+    for (const row of ["A", "B", "C"]) {
+      const expected = pins.filter((pin) => pin.endsWith(row));
+      const rear = definition.wireSide.contacts
+        .filter((pin) => pin.label.endsWith(row))
+        .sort((a, b) => a.x - b.x);
+      const front = definition.latchSide.contacts
+        .filter((pin) => pin.label.endsWith(row))
+        .sort((a, b) => a.x - b.x);
+      expect(rear.map((pin) => pin.label)).toEqual(expected);
+      expect(front.map((pin) => pin.label)).toEqual([...expected].reverse());
+      expect(rear.map((pin) => pin.y)).toEqual(front.map((pin) => pin.y));
+    }
+    for (const view of [definition.wireSide, definition.latchSide]) {
+      const y = (label: string) => view.contacts.find((pin) => pin.label === label)!.y;
+      expect(y("1C")).toBeLessThan(y("1B"));
+      expect(y("1B")).toBeLessThan(y("1A"));
     }
   });
 

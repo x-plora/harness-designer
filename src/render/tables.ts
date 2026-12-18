@@ -2,11 +2,8 @@ import { tableColumns } from "@/core/doc";
 import { colorsOf } from "@/core/colors";
 import type { ConnectorTypeDefinition, DocMeta, Table } from "@/core/types";
 import type { Translate } from "@/i18n";
-import {
-  CONNECTOR_PROJECTIONS_HEIGHT,
-  CONNECTOR_PROJECTIONS_WIDTH,
-  drawConnectorProjections,
-} from "./connector-projections";
+import { connectorProjectionsSize } from "@/core/schematic";
+import { drawConnectorProjections } from "./connector-projections";
 import { el, ellipsize, text, textWidth } from "./svg";
 import { palette } from "./palette";
 
@@ -66,13 +63,14 @@ export function titleBlockLayout(
 function cellLayout(table: Table, connectorType?: ConnectorTypeDefinition) {
   let widths = tableColumnWidths(table);
   let w = widths.reduce((a, b) => a + b, 0);
-  if (connectorType && w < CONNECTOR_PROJECTIONS_WIDTH) {
-    const extra = (CONNECTOR_PROJECTIONS_WIDTH - w) / widths.length;
+  const projections = connectorType ? connectorProjectionsSize(connectorType) : { w: 0, h: 0 };
+  if (w < projections.w) {
+    const extra = (projections.w - w) / widths.length;
     widths = widths.map((width) => width + extra);
-    w = CONNECTOR_PROJECTIONS_WIDTH;
+    w = projections.w;
   }
   const titleHeight = table.title ? ROW_H : 0;
-  const headY = titleHeight + (connectorType ? CONNECTOR_PROJECTIONS_HEIGHT : 0);
+  const headY = titleHeight + projections.h;
   const bodyY = headY + (table.head?.length ? ROW_H : 0);
   return { widths, w, h: bodyY + table.rows.length * ROW_H, titleHeight, headY, bodyY };
 }
@@ -228,7 +226,7 @@ export function drawTable(
 
   if (connectorType) {
     drawConnectorProjections(g, connectorType, t, {
-      x: (W - CONNECTOR_PROJECTIONS_WIDTH) / 2,
+      x: (W - connectorProjectionsSize(connectorType).w) / 2,
       y: titleHeight,
     });
   }

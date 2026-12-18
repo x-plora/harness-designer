@@ -43,7 +43,11 @@ function normalizedPoint(value: unknown): Point | undefined {
   return x >= 0 && x <= 100 && y >= 0 && y <= 100 ? { x, y } : undefined;
 }
 
-function normalizeProjection(raw: unknown, pins: Set<string>): ConnectorProjection | undefined {
+function normalizeProjection(
+  raw: unknown,
+  pins: Set<string>,
+  requireAllContacts = true,
+): ConnectorProjection | undefined {
   if (!record(raw) || !Array.isArray(raw.outlines) || !Array.isArray(raw.contacts)) return undefined;
   const outlines: Point[][] = [];
   for (const stroke of raw.outlines) {
@@ -65,8 +69,8 @@ function normalizeProjection(raw: unknown, pins: Set<string>): ConnectorProjecti
     contacts.push({ label, ...point });
     seen.add(label);
   }
-  // Both projections must identify every contact on the physical housing.
-  return seen.size === pins.size ? { outlines, contacts } : undefined;
+  // Both electrical faces must identify every contact. A top view can hide them.
+  return !requireAllContacts || seen.size === pins.size ? { outlines, contacts } : undefined;
 }
 
 function normalizeType(raw: unknown): ConnectorTypeDefinition | undefined {
@@ -77,7 +81,8 @@ function normalizeType(raw: unknown): ConnectorTypeDefinition | undefined {
   if (!id || !name || !pins.size) return undefined;
   const wireSide = normalizeProjection(raw.wireSide, pins);
   const latchSide = normalizeProjection(raw.latchSide, pins);
-  if (!wireSide || !latchSide) return undefined;
+  const topSide = raw.topSide === undefined ? undefined : normalizeProjection(raw.topSide, pins, false);
+  if (!wireSide || !latchSide || (raw.topSide !== undefined && !topSide)) return undefined;
   return {
     id,
     name,
@@ -87,6 +92,7 @@ function normalizeType(raw: unknown): ConnectorTypeDefinition | undefined {
     pins: [...pins],
     wireSide,
     latchSide,
+    ...(topSide ? { topSide } : {}),
   };
 }
 

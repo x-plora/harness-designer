@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { normalizeDoc } from "@/core/doc";
+import { connectorTypeChoices } from "@/core/connector-types";
 import {
   boardHighlight,
   buildSchematic,
   CONNECTOR_PROJECTIONS_HEIGHT,
   CONNECTOR_PROJECTIONS_WIDTH,
+  connectorProjectionsSize,
   HEAD_H,
   portOffset,
   schematicHighlight,
@@ -155,6 +157,35 @@ describe("boxes", () => {
     expect(targetAt(schematic, { x, y: typed.y + HEAD_H + 30 })).toBeNull();
     expect(targetAt(schematic, { x, y })).toEqual({ box: typed, pin: 0 });
     expect(schematic.wires.find((wire) => wire.fromLabel === "A.1")?.points[0]?.y).toBe(y);
+  });
+  it("reserves all three Aptiv projections without moving the ports into the artwork", () => {
+    const type = connectorTypeChoices(tHarness()).find((choice) => choice.id === "aptiv-33504115-black")!;
+    const doc = tHarness({
+      a: type.pins.map((pin) => [pin, pin === "1A" ? "B.1" : ""]),
+      b: [["1", "A.1A"]],
+    });
+    const plain = buildSchematic(doc).byName.get("A")!;
+    doc.connectorTypes = [type];
+    doc.tables[0]!.connectorTypeId = type.id;
+    const schematic = buildSchematic(normalizeDoc(doc));
+    const typed = schematic.byName.get("A")!;
+    const { w, h } = connectorProjectionsSize(type);
+    expect(w).toBeGreaterThan(CONNECTOR_PROJECTIONS_WIDTH);
+    expect(h).toBeGreaterThan(CONNECTOR_PROJECTIONS_HEIGHT);
+    expect(typed.w).toBeGreaterThanOrEqual(w);
+    expect(typed.h).toBe(plain.h + h);
+    expect(typed.pins.map((pin) => pin.cavity)).toEqual(type.pins);
+    expect(overlaps(typed, schematic.byName.get("B")!)).toBe(false);
+    const x = typed.x + typed.w / 2;
+    expect(targetAt(schematic, { x, y: typed.y + HEAD_H + h - 1 })).toBeNull();
+    for (let pin = 0; pin < typed.pins.length; pin++) {
+      const y = typed.y + portOffset(typed, pin);
+      expect(portOffset(typed, pin)).toBe(portOffset(plain, pin) + h);
+      expect(targetAt(schematic, { x, y })).toEqual({ box: typed, pin });
+    }
+    expect(schematic.wires.find((wire) => wire.fromLabel === "A.1A")?.points[0]?.y).toBe(
+      typed.y + portOffset(typed, 0),
+    );
   });
 });
 

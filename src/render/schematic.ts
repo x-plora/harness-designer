@@ -14,6 +14,7 @@
 import { colorsOf } from "@/core/colors";
 import {
   buildSchematic,
+  connectorProjectionsSize,
   boardHighlight,
   schematicHighlight,
   HEAD_H,
@@ -25,7 +26,7 @@ import { clamp } from "@/core/geometry";
 import type { Store } from "@/core/store";
 import type { Point, Rect, Viewport } from "@/core/types";
 import type { Translate } from "@/i18n";
-import { CONNECTOR_PROJECTIONS_WIDTH, drawConnectorProjections } from "./connector-projections";
+import { drawConnectorProjections } from "./connector-projections";
 import { palette, wireHalo } from "./palette";
 import { sameView } from "./renderer";
 import { el, ellipsize, text, textWidth } from "./svg";
@@ -362,7 +363,7 @@ export class SchematicRenderer {
 
     if (box.connectorType) {
       drawConnectorProjections(g, box.connectorType, this.t, {
-        x: (box.w - CONNECTOR_PROJECTIONS_WIDTH) / 2,
+        x: (box.w - connectorProjectionsSize(box.connectorType).w) / 2,
         y: HEAD_H,
       });
     }

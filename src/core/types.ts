@@ -195,6 +195,8 @@ export interface ConnectorTypeDefinition {
   pins: string[];
   wireSide: ConnectorProjection;
   latchSide: ConnectorProjection;
+  /** Optional top view. The contacts may be hidden by the housing. */
+  topSide?: ConnectorProjection;
 }
 
 /** An electrical contact. A bare terminal or splice has an empty cavity label. */

@@ -42,6 +42,8 @@ dalla scatola fusibili al passaparete, con tutti i rami che percorre accesi lung
 | **Pronto al tocco**         | Pizzico, trascinamento e menù offcanvas su tablet e telefono                                                                                                                                 |
 | **File unico**              | Un solo file HTML che si apre con doppio clic, senza alcun server                                                                                                                            |
 
+Il connettore Aptiv 33504115 BLACK ha 24 contatti e tre viste (lato di accoppiamento, lato fili e vista dall’alto) nel catalogo, nella tabella cavità del foglio e nello schema. Il profilo della chiave BLACK è una ricostruzione schematica con geometria approssimativa. Verificare la forma esatta e l’orientamento dei pin sul corpo reale del connettore.
+
 ## Avvio rapido
 
 Serve Node 22.12 o superiore per sviluppare e compilare l’applicazione.

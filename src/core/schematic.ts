@@ -36,6 +36,14 @@ export const BOX_PAD = 6;
 /** Footprint shared by the embedded drawing and the catalogue preview. */
 export const CONNECTOR_PROJECTIONS_WIDTH = 256;
 export const CONNECTOR_PROJECTIONS_HEIGHT = 145;
+
+/** A third view needs larger panels for the twenty-four contact labels. */
+export function connectorProjectionsSize(type: ConnectorTypeDefinition): { w: number; h: number } {
+  return type.topSide
+    ? { w: 344, h: 696 }
+    : { w: CONNECTOR_PROJECTIONS_WIDTH, h: CONNECTOR_PROJECTIONS_HEIGHT };
+}
+
 const MIN_W = 124;
 /**
  * How wide a box may get for its rows. The title is not held to it: a cavity
@@ -216,7 +224,8 @@ const boxHeight = (pins: readonly SchemPin[], landings = 0, projectionHeight = 0
   (pins.length ? pins.length * PIN_H : Math.max(PIN_H, landings * PORT_LANE + 10)) +
   BOX_PAD;
 
-const projectionsHeight = (box: SchemBox): number => (box.connectorType ? CONNECTOR_PROJECTIONS_HEIGHT : 0);
+const projectionsHeight = (box: SchemBox): number =>
+  box.connectorType ? connectorProjectionsSize(box.connectorType).h : 0;
 const bodyTop = (box: SchemBox): number => HEAD_H + projectionsHeight(box);
 const bodyHeight = (box: SchemBox): number => box.h - bodyTop(box) - BOX_PAD;
 const bodyCentre = (box: SchemBox): number => bodyTop(box) + bodyHeight(box) / 2;
@@ -316,7 +325,7 @@ function buildBoxes(doc: HarnessDoc): SchemBox[] {
 
   for (const box of boxes.values()) {
     box.w = boxWidth(box.title, box.pins);
-    if (box.connectorType) box.w = Math.max(box.w, CONNECTOR_PROJECTIONS_WIDTH);
+    if (box.connectorType) box.w = Math.max(box.w, connectorProjectionsSize(box.connectorType).w);
     box.h = boxHeight(box.pins, 0, projectionsHeight(box));
   }
   return [...boxes.values()];

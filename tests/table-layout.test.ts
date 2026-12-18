@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { connectorTypeChoices, connectorTypeForTable } from "@/core/connector-types";
 import { emptyDoc } from "@/core/doc";
 import { titleBlock } from "@/core/factories";
+import { connectorProjectionsSize } from "@/core/schematic";
 import type { Table } from "@/core/types";
 import { t } from "@/i18n";
 import { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH } from "@/render/connector-projections";
@@ -58,6 +59,41 @@ describe("formboard table layout", () => {
     const conflictingType = connectorTypeForTable(doc, table);
     expect(conflictingType).toBeUndefined();
     expect(cellRect(table, HEAD_ROW, 0, conflictingType)?.y).toBe(table.y + ROW_H);
+  });
+
+  it("reserves all three Aptiv projections and their note above the editable grid", () => {
+    const doc = emptyDoc();
+    const type = connectorTypeChoices(doc).find(({ id }) => id === "aptiv-33504115-black")!;
+    const table: Table = {
+      id: "aptiv",
+      x: -180,
+      y: 120,
+      kind: "table",
+      title: "C2",
+      head: ["PIN", "To"],
+      rows: type.pins.map((pin) => [pin, ""]),
+      connectorTypeId: type.id,
+    };
+    doc.tables = [table];
+    const activeType = connectorTypeForTable(doc, table)!;
+    expect(activeType.topSide).toBeDefined();
+    const projectionSize = connectorProjectionsSize(activeType);
+    expect(projectionSize).toEqual({ w: 344, h: 696 });
+    const size = tableSize(table, doc.meta, t, activeType);
+    expect(size).toEqual({ w: 344, h: projectionSize.h + ROW_H * 26 });
+
+    const gridY = table.y + ROW_H + projectionSize.h;
+    for (const y of [table.y + ROW_H, table.y + ROW_H + 242, table.y + ROW_H + 484, gridY - 1]) {
+      expect(cellAt(table, { x: table.x + 172, y }, activeType)).toBeNull();
+    }
+    expect(cellAt(table, { x: table.x + size.w - 8, y: gridY }, activeType)).toEqual({
+      row: HEAD_ROW,
+      col: 1,
+    });
+    const lastRow = cellRect(table, 23, 1, activeType)!;
+    expect(lastRow.x + lastRow.w).toBeCloseTo(table.x + size.w);
+    expect(lastRow.y + lastRow.h).toBe(table.y + size.h);
+    expect(cellAt(table, { x: lastRow.x + 2, y: lastRow.y + 2 }, activeType)).toEqual({ row: 23, col: 1 });
   });
 
   it("preserves legacy table and title block geometry", () => {

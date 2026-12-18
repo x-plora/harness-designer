@@ -11,14 +11,10 @@ import type { ConnectorAssignmentWire } from "@/core/connector-types";
 import { findNode, tableForNode } from "@/core/doc";
 import { GRID, snapTo } from "@/core/geometry";
 import { freeSpot } from "@/core/overlap";
-import { buildSchematic } from "@/core/schematic";
+import { buildSchematic, connectorProjectionsSize } from "@/core/schematic";
 import type { ConnectorTypeDefinition, Point, WireUnit } from "@/core/types";
 import { nearestSize, parseSize, sizeForCell, unitLabel, wireUnitOf } from "@/core/wiresize";
-import {
-  CONNECTOR_PROJECTIONS_HEIGHT,
-  CONNECTOR_PROJECTIONS_WIDTH,
-  drawConnectorProjections,
-} from "@/render/connector-projections";
+import { drawConnectorProjections } from "@/render/connector-projections";
 import { createCatalogueSearch } from "./catalog";
 import { swatch } from "./colorpicker";
 import { openDialog } from "./dialogs";
@@ -30,12 +26,17 @@ import { setViewMode, showsSchematic } from "./viewmode";
 
 function previewSvg(app: AppContext): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `0 0 ${CONNECTOR_PROJECTIONS_WIDTH} ${CONNECTOR_PROJECTIONS_HEIGHT}`);
   svg.setAttribute("width", "100%");
-  svg.setAttribute("height", String(CONNECTOR_PROJECTIONS_HEIGHT));
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", app.t("connectorTypes.preview"));
   return svg;
+}
+
+function drawPreview(svg: SVGSVGElement, type: ConnectorTypeDefinition, t: AppContext["t"]): void {
+  const size = connectorProjectionsSize(type);
+  svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
+  svg.setAttribute("height", String(size.h));
+  drawConnectorProjections(svg, type, t);
 }
 
 function chooseType(
@@ -117,7 +118,7 @@ function chooseType(
           list.append(row);
         });
         updateSelection();
-        drawConnectorProjections(svg, type, t);
+        drawPreview(svg, type, t);
       };
 
       search.addEventListener("input", () => {
@@ -185,7 +186,7 @@ function choosePinMapping(
       intro.textContent = t("connectorTypes.assignmentBody");
       const preview = previewSvg(app);
       preview.classList.add("connector-assignment__preview");
-      drawConnectorProjections(preview, definition, t);
+      drawPreview(preview, definition, t);
       const table = document.createElement("table");
       table.className = "dialog__compare connector-assignment";
       const header = table.createTHead().insertRow();
