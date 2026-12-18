@@ -23,5 +23,5 @@ For step 4, retain the reconstruction qualification in the source SVG metadata a
 ## Acceptance for each step
 
 - Exercise the affected workflows on a copy of the reference harness from `C:\GIT\bt-wire-harness`, including data integrity, undo/redo, the UI and applicable export formats.
-- Run regression tests, type checking, ESLint, formatting checks for changed files, and the web, standalone and Electron builds.
+- Run regression tests, type checking, ESLint, formatting checks for changed files, and the Electron builds. Since 2026-12-19, Electron has been the only distribution target. [Build plan](ELECTRON_ONLY_BUILD_PLAN.md)
 - Update the relevant EN, IT and RU documentation and dictionaries where necessary. Create a separate local commit after verification of each step.

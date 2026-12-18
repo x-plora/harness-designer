@@ -20,7 +20,6 @@ import { addMessages, registerLocale } from "@/i18n";
 import type { Translate } from "@/i18n";
 import { safeGet, safeRemove, safeSet } from "@/io/storage";
 import { registerConnectorSymbol } from "@/render/connectors";
-import { BUNDLED_SOURCES } from "./bundled";
 // the menu registry is single and lives in ui/menu; this module only registers
 import { registerMenuContributor, type MenuItem } from "@/ui/menu";
 import {
@@ -171,9 +170,7 @@ export type ModuleUrlCheck =
  * An imported plugin is code with full page privileges, and its address is
  * stored and re-run at every startup: an interceptable `http:` or a `data:` URL
  * pasted in passing would stay active forever. Only two things get through:
- * anything from the page's own origin (built-in plugins, the dev server, the
- * single-file build served from `file://`, where both origins read as `null`),
- * or HTTPS.
+ * anything from the page's own origin (including built-in plugins), or HTTPS.
  *
  * Pure function, kept apart from `moduleUrl` so the tests can exercise it
  * without a DOM.
@@ -540,19 +537,6 @@ export function createPluginHost(opts: {
 
   /* --- attivazione e disattivazione --- */
 
-  /**
-   * Evaluates a source without going through a module, which is what the
-   * single-file build needs: `import()` is forbidden under `file://`. It covers
-   * self-contained plugins (one `export default`, no imports), and that is the
-   * contract the built-in plugins follow.
-   */
-  function evaluateSource(code: string): unknown {
-    const body = code.replace(/^\s*export\s+default\s+/m, "return ");
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    const factory = new Function(`${body}`) as () => unknown;
-    return { default: factory() };
-  }
-
   /** Module address, refusing the origins that must not be imported. */
   function moduleUrl(source: PluginSource): string {
     const base = typeof document !== "undefined" ? document.baseURI : "/";
@@ -568,21 +552,12 @@ export function createPluginHost(opts: {
   async function importModule(source: PluginSource): Promise<unknown> {
     if (!permits(source)) throw new Error(translate("plugins.desktopBuiltinsOnly"));
     if (source.kind !== "inline") {
-      // built-in plugins embedded for the single-file build: no network, no import
-      const name = source.value.split("/").pop() ?? "";
-      const bundled = BUNDLED_SOURCES[name];
-      if (bundled) return evaluateSource(bundled);
       return import(/* @vite-ignore */ moduleUrl(source));
     }
-    // Local code becomes a module through a temporary URL. Under `file://`
-    // blob URLs cannot be imported, so it falls back to direct evaluation,
-    // which covers self-contained plugins.
+    // Local code becomes a module through a temporary URL.
     const url = URL.createObjectURL(new Blob([source.value], { type: "text/javascript" }));
     try {
       return await import(/* @vite-ignore */ url);
-    } catch (err) {
-      if (location.protocol === "file:") return evaluateSource(source.value);
-      throw err;
     } finally {
       URL.revokeObjectURL(url);
     }

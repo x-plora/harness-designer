@@ -2,35 +2,6 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Собрать проект",
-      "dependsOrder": "sequence",
-      "dependsOn": ["Собрать сайт", "Собрать автономную версию"],
-      "group": "build",
-      "problemMatcher": []
-    },
-    {
-      "label": "Собрать сайт",
-      "type": "shell",
-      "command": "npm",
-      "args": ["run", "build"],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "hide": true,
-      "problemMatcher": ["$tsc"]
-    },
-    {
-      "label": "Собрать автономную версию",
-      "type": "shell",
-      "command": "npm",
-      "args": ["run", "build:standalone"],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "hide": true,
-      "problemMatcher": []
-    },
-    {
       "label": "Собрать Electron (Windows x64)",
       "type": "shell",
       "command": "npm",

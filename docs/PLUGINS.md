@@ -39,7 +39,7 @@ sessions and under which its storage (`api.storage`) is filed.
 
 ## Lifecycle
 
-1. **Loading**: the host imports the module (from a URL or from inlined source) and reads the default export.
+1. **Loading**: the host imports the module from the bundled resources and reads the default export.
 2. **`activate(api)`**: register _everything_ here. It may be `async`: the host awaits the promise.
 3. **Use**: contributions stay live while the plugin is enabled.
 4. **`deactivate()`** (optional) and the functions given to **`api.onDispose(fn)`**: run on disable or removal.
@@ -197,30 +197,15 @@ not be doing anyway).
 - **No native `alert`/`confirm`/`prompt`**: use `api.ui.confirm` and `api.ui.prompt`.
 - **No external dependencies**: the application must stay usable offline.
 
-## Installing
+## Managing bundled plugins
 
-From the top bar, **Plugins** button:
+The **Plugins** panel lets you enable and disable bundled plugins. The desktop app currently loads only the plugins included in its build. The following API and template describe plugin development.
 
-- **From URL**: the address of an ES module, for example the bundled plugin
-  `plugins/connettore-tondo.js` (files in `public/plugins/` land in the site root).
-  An external address must be reachable and served with suitable CORS headers.
-- **From file**: pick a `.js` from disk: its content is read and kept as inlined source, so the plugin keeps
-  working offline and across browser restarts.
+Plugin preferences and `api.storage` data remain in the local application profile. They are stored separately from drawing files.
 
-The plugin list, its status (enabled, disabled, failed) and the `api.storage` data live in the browser's
-`localStorage`: they stay on this machine and do not travel inside the drawing's `.json` file.
+### Permissions
 
-### A word about permissions
-
-Plugins run **in the page's own context**, unsandboxed: they can reach the document, the DOM,
-`localStorage` and the network exactly like the application. This is a deliberate trade-off (a plugin must
-be able to draw on the sheet and read the document), but it means **installing a plugin is running someone
-else's code on your computer**.
-
-Only install plugins whose origin you know, read the source before installing (these files are small and
-readable), and prefer installing from file, which freezes a version you have checked instead of
-re-downloading whatever sits at that address on every start. The host isolates plugin **errors**, not
-plugin **permissions**.
+Plugins run in the editor's renderer context and have access to the drawing and the constrained desktop bridge. The host catches plugin errors. See [Security](../SECURITY.md) for the application’s permission model.
 
 ## Minimal template
 

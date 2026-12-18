@@ -37,12 +37,12 @@ Dependencies between layers point downwards.
 
 The Electron main process (`electron/main.mjs`) owns the native window, tab views, file dialogs and menus. Each drawing uses its own instance of the same Vite editor in a sandboxed `WebContentsView`. The local `harness://app/` protocol serves the packaged `dist/` files. The preload exposes the narrow `DesktopBridge` contract in `src/app/desktop.ts`; the shared editor uses it only in the desktop environment.
 
-- `electron/files.mjs` grants file and folder tokens to the requesting view. Actual paths and revision checks stay in the main process. `src/io/desktop-files.ts` adapts these capabilities to the same `DiskFile` and `FileSession` that the web editor uses.
+- `electron/files.mjs` grants file and folder tokens to the requesting view. Actual paths and revision checks stay in the main process. `src/io/desktop-files.ts` adapts these capabilities to the same `DiskFile` and `FileSession` used by the renderer.
 - `electron/tabs-state.mjs` stores the tab order, selection and bound file revisions in `desktop-tabs.json` under the application's profile. `src/app/desktop-session.ts` maintains a recovery snapshot and file checkpoint under each tab's `harness.doc.desktop.ID` key. A dirty recovery with an external file change pauses autosave.
 - `electron/menus.mjs` receives menu descriptors and returns selected action IDs. The shared `CommandRegistry` and renderer callbacks execute those actions. The desktop toolbar uses the same controls with styles scoped to `data-desktop`.
-- `electron/print.mjs` prints inline SVG in an isolated session and sends PDF bytes to a destination chosen in a system dialog. The web print path shares `shared/print-document.mjs`.
+- `electron/print.mjs` prints inline SVG in an isolated session and sends PDF bytes to a destination chosen in a system dialog. The print template is shared in `shared/print-document.mjs`.
 
-The persistent desktop session shares language, theme and built-in plugin preferences between editors. The desktop host activates only trusted bundled plugins because plugin code runs in the editor context that holds the bridge. The web distribution supports third-party plugins.
+The persistent desktop session shares language, theme and built-in plugin preferences between editors. The desktop host activates only trusted bundled plugins because plugin code runs in the editor context that holds the bridge.
 
 ---
 
@@ -107,11 +107,10 @@ The shared UI uses TypeScript and web components. The document model, Store, SVG
 | `tooltip.ts`          | Shared `wa-tooltip` anchored via `data-tip`, including shadow DOM and the modal top layer                                             |
 | `dialogs.ts`          | Async confirmations, text prompts and alerts using `wa-dialog`, with focus restoration and lifecycle handling                         |
 | `toast.ts`            | Queued Web Awesome notifications in a live region that follows the active modal dialog                                                |
-| `pluginsPanel.ts`     | Lists installed plugins and lets users install, activate and remove them                                                              |
+| `pluginsPanel.ts`     | Lists bundled plugins and lets users enable or disable them                                                                           |
 
 `src/ui/navigation.ts` normalizes wheel deltas and explicit pinch gestures, automatically classifies input
-sequences and routes them to the independent sheet and schematic cameras. In the web, standalone and Electron
-builds, the classifier uses DOM event data and heuristics. For ambiguous input, vertical scrolling selects zoom
+sequences and routes them to the independent sheet and schematic cameras. In Electron, the classifier uses DOM event data and heuristics. For ambiguous input, vertical scrolling selects zoom
 and horizontal scrolling selects pan. Electron 45.8.1 provides no reliable physical device identifier or extended
 wheel metadata through its incoming event callbacks. High-resolution mice (including Magic Mouse) and trackpads
 can generate indistinguishable events, so overlapping sequences of that kind cannot be classified separately.
@@ -150,7 +149,7 @@ can generate indistinguishable events, so overlapping sequences of that kind can
 | `src/app/version.ts` | Application version                                                                                                                                                               |
 | `src/styles/app.css` | The single stylesheet. Its header lists the classes that UI modules rely on                                                                                                       |
 | `index.html`         | DOM structure with `#topbar`, `#svg` containing `#world`, `#overlay` for in-place editing, `#panels`, `#hint`, `#zoomLabel`, `#toasts` and two hidden `input[type=file]` elements |
-| `public/`            | Files copied as-is into the build, including the manifest, service worker and bundled plugins                                                                                     |
+| `public/`            | Files copied as-is into the build, including the bundled plugins                                                                                                                  |
 
 ---
 
@@ -216,7 +215,7 @@ Several conventions are implemented by functions outside the type definitions. T
 
 ### Backwards compatibility
 
-`normalizeDoc()` accepts any object, including `.json` files produced by the single-file version. Keep existing fields and their names when extending the model. Give each new field a sensible default for older files that lack it. This keeps older files readable and lets older copies of the editor open newer files.
+`normalizeDoc()` accepts any object, including `.json` files produced by the former single-file version. Keep existing fields and their names when extending the model. Give each new field a sensible default for older files that lack it. This keeps older files readable and lets older copies of the editor open newer files.
 
 ---
 
@@ -252,15 +251,15 @@ Check modifiers when matching shortcuts. Testing only `key === "f"` would trigge
 
 ### User-facing text goes through `t()`
 
-Each user-facing string has a translation key. The language can change at runtime, a test reports missing dictionary keys and plugins can add a language without changing the app. Define new keys in all three built-in dictionaries. On first use, the web builds use the browser’s ordered language preferences and the desktop app uses the system’s ordered language preferences. A saved manual choice takes precedence. English is the fallback for unsupported languages and missing strings.
+Each user-facing string has a translation key. The language can change at runtime, a test reports missing dictionary keys and plugins can add a language without changing the app. Define new keys in all three built-in dictionaries. On first use, the application uses the system’s ordered language preferences. A saved manual choice takes precedence. English is the fallback for unsupported languages and missing strings.
 
 ### Revocable plugin contributions
 
 Each registration function for commands, rules, exporters, symbols, menu entries and plugin panel sections returns a function that **undoes** the registration. The host collects these functions and calls them all when a plugin is deactivated, removing the extension without reloading. Plugins run in the page's context and share its permissions, as the application tells the user. The host isolates **errors** by wrapping loading, activation and each contribution call in `try/catch`.
 
-### Web runtime and a relative base
+### Renderer build and desktop packaging
 
-The web distribution includes the Web Awesome components and their local resources. Vite includes the bundled dependency licences in `THIRD_PARTY_NOTICES.md` together with notices for the Font Awesome Free system SVG icons (CC BY 4.0). The standalone HTML embeds these notices. The desktop package retains the web notices. The build's `base: "./"` lets `dist/` work from a subdirectory and lets the single-file build open from disk with a double click. Desktop packages include the pinned Electron runtime and are built locally using `scripts/package-desktop.mjs`.
+Vite bundles Web Awesome components and their local resources into `dist/`. The `THIRD_PARTY_NOTICES.md` file contains dependency licences and notices for Font Awesome Free system SVG icons (CC BY 4.0). The `base: "./"` setting keeps asset URLs relative to the renderer entry point served by `harness://app/`. Desktop packages include the pinned Electron runtime and are built locally using `scripts/package-desktop.mjs`.
 
 ---
 

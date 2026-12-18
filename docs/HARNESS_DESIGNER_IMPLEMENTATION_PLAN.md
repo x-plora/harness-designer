@@ -125,6 +125,8 @@ Open **File → Protection materials (CSV)** and enter the conduit allowance in 
 
 ## P1.5. Electron desktop application
 
+Distribution policy updated on 2026-12-19: only local Electron builds for Windows x64 and macOS arm64 are supported. The following completed implementation stages and acceptance results describe the original scope. [Electron-only build plan](ELECTRON_ONLY_BUILD_PLAN.md)
+
 - **Platforms.** Prepare local builds for macOS 27 on Apple Silicon and Windows 10 and 11 on x64.
 - **Shared codebase.** Use the existing document model, editor and SVG rendering in Electron. Keep the JSON drawing format and the existing web and standalone builds.
 - **Tabs.** Open multiple drawings in one window, with one drawing per tab. Edits and saves apply to the selected drawing. Restore open drawings after restarting the app. When the same file is opened again, switch to its existing tab.
@@ -204,7 +206,7 @@ Add document comparison by stable ID, approved snapshots, product variants, and 
 
 - **Reference harness.** E1 has one W13 contact and one W14 contact, each with two physical wires. W13 and W14 are electrically separate, and W12 is preserved. Editing or removing one wire leaves the other connections intact. Save and reopen preserve all 44 nodes, 43 segments, 30 wires, their IDs, and the custom layout.
 - **Core regressions.** Test parallel wires with identical endpoints, a genuinely broken back-reference, mated connector contacts, reimport, undo/redo, and rebuilding a manual route. A cut-length test with 600 mm of segments and 50 mm of allowances should return 650 mm. With a missing measurement, the result stays unknown. The 43 blank reference lengths stay unknown until measured.
-- **Browser.** Open a copy of the reference JSON, find W13, edit the intended wire, highlight its route, check the shared E1 contact, save a copy, and reopen it. Run the scenario in the standard build and in `dist-standalone/index.html` over `file://` with the network disabled. Shared CI uses synthetic tests. The reference file is used locally from the separate repository. [Deployment](DEPLOY.md)
-- **Checks after each phase.** Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, and `npm run build:standalone`. Install dependencies as specified in the current CI configuration. [CI](../.github/workflows/ci.yml)
+- **Electron.** Open a copy of the reference JSON, find W13, edit the intended wire, highlight its route, check the shared E1 contact, save a copy, and reopen it. Run the scenario in the Electron package with the network disabled. Shared CI uses synthetic tests. The reference file is used locally from the separate repository. [Packaging](DEPLOY.md)
+- **Checks after each phase.** Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run test:desktop` and `npm run build:renderer`. For packaging checks, use `npm run package:win` and `npm run package:mac`. Install dependencies as specified in the current CI configuration. [CI](../.github/workflows/ci.yml)
 
-The audit ran core functions directly in Node.js. The full CI suite and browser scenarios are part of implementation acceptance.
+The audit ran core functions directly in Node.js. The full CI suite and Electron scenarios are part of implementation acceptance.

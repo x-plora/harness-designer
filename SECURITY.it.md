@@ -4,14 +4,13 @@
 
 ## Dati e salvataggio
 
-Harness Designer è un sito statico e funziona senza backend, account, database o telemetria. Ogni disegno resta sul tuo dispositivo, nel `localStorage` del browser che lo ha aperto per il salvataggio automatico e nei file `.json` che salvi tu. L'applicazione non carica i disegni su un server.
+Harness Designer funziona localmente in Electron senza backend, account, database o telemetria. I disegni restano sul computer. I dati di recupero sono memorizzati nel profilo locale dell'applicazione e i disegni collegati vengono salvati automaticamente nei rispettivi file `.json`. L'applicazione non carica i disegni su un server.
 
-## I plugin hanno gli stessi permessi della pagina
+## Permessi dei plugin
 
-Un plugin è un modulo JavaScript che l'applicazione importa ed esegue. Viene eseguito senza sandbox e può fare tutto ciò che può fare la pagina, compreso leggere e riscrivere il disegno e la sua copia salvata. L'host intercetta gli **errori** dei plugin per evitare che un guasto blocchi l'applicazione. I plugin mantengono i permessi della pagina.
+L'applicazione carica solo i plugin inclusi e attendibili. Il codice dei plugin viene eseguito nel contesto del renderer dell'editor, con accesso al disegno, alla memoria locale e all'interfaccia desktop limitata esposta dal preload. L'host intercetta gli errori durante l'esecuzione.
 
-- **Installa solo plugin di cui ti fidi.** Il pannello Plugin mostra questo avviso prima dell'installazione.
-- **I plugin esterni si caricano solo su `https:`.** L'applicazione accetta anche gli indirizzi della stessa origine della pagina. Questo consente l'uso dei plugin inclusi, del server di sviluppo e della versione a file unico aperta dal disco. Gli indirizzi HTTP esterni e gli URL `data:` incollati vengono rifiutati perché l'indirizzo di un plugin viene salvato e il plugin viene eseguito a ogni avvio.
+Il renderer Electron opera in una sandbox. Il processo principale controlla l'accesso ai file tramite token assegnati alle singole viste.
 
 ## Apertura dei file
 
@@ -21,4 +20,4 @@ Ogni file `.json` passa da `normalizeDoc` appena viene aperto. La funzione ricos
 
 Apri una issue su GitHub. Se preferisci parlarne in privato, segnalalo nell'issue senza includere i dettagli. Ti verrà indicato un canale privato.
 
-Indica il browser e la sua versione, che cosa hai fatto e che cosa è successo.
+Indica la versione dell’applicazione, il sistema operativo, i passaggi per riprodurre il problema e il risultato osservato.

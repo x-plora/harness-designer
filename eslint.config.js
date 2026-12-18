@@ -43,25 +43,6 @@ export default tseslint.config(
     },
   },
   {
-    // The service worker is JavaScript outside the type program, with the
-    // globals of its own context rather than the page's.
-    files: ["public/**/*.js"],
-    ...tseslint.configs.disableTypeChecked,
-    languageOptions: {
-      parserOptions: { projectService: false, project: false },
-      globals: {
-        self: "readonly",
-        caches: "readonly",
-        fetch: "readonly",
-        Request: "readonly",
-        URL: "readonly",
-      },
-    },
-    // the spread's rules have to be kept: overwriting `rules` would wipe them
-    // and the type-aware rules would switch back on
-    rules: { ...tseslint.configs.disableTypeChecked.rules, "no-undef": "off" },
-  },
-  {
     // Configuration files run in Node, outside the type program.
     files: ["*.config.ts", "*.config.js"],
     ...tseslint.configs.disableTypeChecked,

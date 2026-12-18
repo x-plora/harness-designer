@@ -5,10 +5,8 @@ import { createButton } from "./form-controls";
 /**
  * The plugin guide, inside the application.
  *
- * Anyone writing an extension needs three things: a template to copy, the list
- * of what the API offers, and a way to install what they wrote. They are here,
- * next to the plugin panel, because hunting for them in a separate text file is
- * the first reason a plugin never gets written.
+ * The guide includes a plugin template, a summary of the API, and instructions
+ * for managing bundled plugins alongside the plugin panel.
  *
  * The prose lives in i18n; what is here is the structure and the code snippets,
  * which are not translated.
@@ -83,7 +81,6 @@ const SECTIONS: Section[] = [
   {
     titleKey: "guide.plugins.install.title",
     bodyKeys: ["guide.plugins.install.body"],
-    list: ["guide.plugins.install.url", "guide.plugins.install.file", "guide.plugins.install.bundled"],
   },
   {
     titleKey: "guide.plugins.api.title",

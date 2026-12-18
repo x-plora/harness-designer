@@ -4,31 +4,13 @@
 
 ## What this application is
 
-Harness Designer is a static site. There is no backend, no account, no database
-and no telemetry. Every drawing lives in the browser that opened it: in
-`localStorage` for the autosave, and in the `.json` files you save yourself.
-Nothing is uploaded anywhere.
+Harness Designer runs locally in Electron without a backend, account, database or telemetry. Drawings remain on your computer. Recovery data is stored in the application's local profile, and linked drawings are autosaved to their `.json` files. The application does not upload drawings to a server.
 
-That shape removes most of the usual attack surface, and leaves two things worth
-stating plainly.
+## Plugin permissions
 
-## Plugins run with the page's own permissions
+The application loads only trusted bundled plugins. Plugin code runs in the editor's renderer context, where it has access to the drawing, local storage and the constrained desktop bridge exposed by preload. The plugin host catches errors during plugin execution.
 
-A plugin is a JavaScript module the application imports and executes. It is not
-sandboxed: it can do anything the page itself can do, including reading and
-rewriting your drawing and its stored copy. The host isolates plugin **errors**,
-so a broken plugin cannot take the application down with it, but it does not
-isolate **permissions**.
-
-Two consequences:
-
-- **Only install plugins you trust.** The plugin panel says so before you
-  install anything, and it is not a formality.
-- **External plugins are only loaded over `https:`.** Anything from the page's
-  own origin is allowed too, which covers the built-in plugins, the dev server
-  and the single-file build opened from disk. A plain `http:` address or a
-  pasted `data:` URL is refused, because a plugin address is stored and
-  re-executed at every startup: a bad one would stay active forever.
+The Electron renderer runs in a sandbox. The main process controls file access through tokens granted to individual views.
 
 ## Files you open
 
@@ -43,4 +25,4 @@ into an unrecoverable state, and there is no code path that evaluates it.
 Open an issue on GitHub. If you would rather not discuss it in the open, say so
 in the issue without the details and a private channel will be arranged.
 
-Please include the browser and version, what you did, and what happened.
+Please include the application version, operating system, steps to reproduce and observed result.

@@ -5,9 +5,6 @@ import { PLUGINS_KEY } from "@/plugins/api";
 import { createPluginHost, pluginDisplayMetadata } from "@/plugins/host";
 import { connectorSymbol } from "@/render/connectors";
 
-// Exercise the actual shipped plugin source through the standalone loader.
-vi.mock("@/plugins/bundled", async () => await import("@/plugins/bundled.standalone"));
-
 const round: PluginSource = { kind: "builtin", value: "./plugins/connettore-tondo.js" };
 const storage = new Map<string, string>();
 
@@ -33,6 +30,11 @@ function fixture(failRegistration = false) {
 describe("built-in plugin localization", () => {
   beforeEach(() => {
     storage.clear();
+    // Load the shipped ES module through the same URL resolution as the renderer.
+    vi.stubGlobal("document", {
+      baseURI: new URL("../public/", import.meta.url).href,
+      documentElement: { lang: "" },
+    });
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
@@ -45,7 +47,7 @@ describe("built-in plugin localization", () => {
     vi.unstubAllGlobals();
   });
 
-  it("loads Russian messages and the remaining connector symbol from the standalone source", async () => {
+  it("loads Russian messages and the connector symbol from the shipped plugin module", async () => {
     const { app } = fixture();
     const host = createPluginHost({ getApp: () => app, builtins: [round], allowExternal: false });
     await host.loadAll();

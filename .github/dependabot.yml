@@ -1,8 +1,7 @@
 version: 2
 
 updates:
-  # Development tooling only: the application itself has no runtime
-  # dependencies, so nothing here can reach the published site.
+  # Update the dependencies of the desktop application and its build tooling.
   - package-ecosystem: npm
     directory: /
     schedule:

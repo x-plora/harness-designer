@@ -81,15 +81,10 @@ export const it = {
   "guide.plugins.copied": "Codice copiato",
   "guide.plugins.what.title": "Che cos'è un plugin",
   "guide.plugins.what.body":
-    "Un file JavaScript che esporta un oggetto con un metodo activate(api). Non serve compilare nulla: si scrive, si installa e funziona. Questo è un modello completo da cui partire.",
-  "guide.plugins.install.title": "Come si installa",
-  "guide.plugins.install.body": "Dal pannello Plugin, in tre modi:",
-  "guide.plugins.install.url":
-    "<code>Aggiungi da URL</code>: indirizzo di un file .js raggiungibile dal browser.",
-  "guide.plugins.install.file":
-    "<code>Aggiungi da file</code>: un file sul tuo computer, comodo mentre lo scrivi.",
-  "guide.plugins.install.bundled":
-    "Nella copia a file unico i plugin di serie sono già dentro il programma; quelli da URL non sono caricabili, perché il browser non lo consente aprendo la pagina dal disco.",
+    "Un plugin è un file JavaScript che esporta un oggetto con un metodo activate(api). Questo modello mostra come scrivere un plugin.",
+  "guide.plugins.install.title": "Gestione dei plugin inclusi",
+  "guide.plugins.install.body":
+    "Apri il pannello Plugin e scegli Attiva o Disattiva. Per ora l’app supporta solo i plugin inclusi.",
   "guide.plugins.api.title": "Che cosa mette a disposizione l'API",
   "guide.plugins.api.body": "L'oggetto api ricevuto da activate espone:",
   "guide.plugins.api.commands":
@@ -124,7 +119,7 @@ export const it = {
   "guide.plugins.rules.errors":
     "Un errore nel tuo plugin non ferma il programma: viene isolato e mostrato nel pannello, con il plugin segnato come non riuscito.",
   "guide.plugins.rules.trust":
-    "I plugin girano con gli stessi permessi della pagina. Installa solo ciò di cui ti fidi, e dillo anche a chi userà il tuo.",
+    "I plugin operano nel contesto del renderer dell’editor. L’app carica solo i plugin inclusi e attendibili.",
   "common.off": "OFF",
 
   /* ---------------- canvas ---------------- */
@@ -806,7 +801,7 @@ export const it = {
   "plugins.trustWarning":
     "I plugin girano con gli stessi permessi della pagina: installa solo estensioni di cui ti fidi.",
   "plugins.docsLink": "Come scrivere un plugin",
-  "plugins.reloadHint": "Le modifiche hanno effetto al prossimo caricamento della pagina.",
+  "plugins.reloadHint": "Le modifiche hanno effetto immediato e le preferenze vengono salvate.",
   "plugins.source.url": "da {url}",
   "plugins.source.file": "da file locale",
   "plugins.error.noDefault":
@@ -954,7 +949,7 @@ export const it = {
   "topbar.reload.none": "Per ricaricare serve un file: usa prima Apri o Salva",
   "topbar.file.none": "Nessun file",
   "topbar.file.none.tip":
-    "Il salvataggio automatico tiene solo una copia in questo browser. Apri o Salva per collegare un file su disco, così ogni modifica viene salvata lì.",
+    "Una copia di recupero viene conservata nel profilo locale dell’applicazione. Scegli Apri o Salva per collegare un file .json e salvarvi automaticamente le modifiche.",
   "topbar.file.linked.tip": "Ogni modifica viene salvata automaticamente su {name}",
   "topbar.file.readonly.tip":
     "L'accesso in scrittura a {name} è stato negato: le modifiche non vengono salvate",
@@ -992,8 +987,6 @@ export const it = {
   "toast.titleUnlinked":
     "Questa è la tabella di {name}: il titolo deve iniziare con quel nome. Rinomina il connettore per rinominare entrambi. Se la tabella è di un altro connettore, sceglilo con Collega a un connettore… nel menu del tasto destro della tabella.",
   "toast.offlineReady": "Applicazione disponibile anche offline",
-  "toast.updateReady": "È pronta una versione più recente",
-  "toast.updateReload": "Ricarica",
   "toast.wirelistUpdated": "Distinta fili aggiornata: {n} fili",
   "toast.nodesMerged": "Uniti {n} nodi in uno",
   "toast.copiedOne": "Copiato: incollalo dove ti serve con Ctrl+V",

@@ -10,15 +10,15 @@ Serve Node 22.12 o successivo. L’editor usa TypeScript e Web Awesome Free 3.16
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run desktop
 npm test           # Vitest
 npm run typecheck  # tsc senza generare file
 npm run lint       # ESLint
 npm run format     # Prettier
-npm run build      # verifica dei tipi e sito statico in dist/
+npm run build:renderer # verifica dei tipi e renderer interno in dist/
 ```
 
-`npm run build:standalone` genera `dist-standalone/index.html`, un singolo file che si apre con un doppio clic e funziona senza un server.
+Per creare i pacchetti Windows e macOS, consulta le [istruzioni di build](docs/DEPLOY.it.md).
 
 ## Convenzioni
 
@@ -28,7 +28,7 @@ npm run build      # verifica dei tipi e sito statico in dist/
 
 **Ogni stringa visibile all’utente passa da `t("chiave")`.** Aggiungi ogni nuova chiave a `i18n/it.ts`, `i18n/en.ts` e `i18n/ru.ts`. Il test `tests/i18n.test.ts` rileva le chiavi mancanti.
 
-**Integra localmente i componenti e le risorse dell’interfaccia.** Includi nella build i componenti di Web Awesome e le icone di sistema, così l’editor funziona offline e la build web si può pubblicare copiando una cartella via FTP. Usa gli strumenti condivisi in `ui/form-controls.ts`, `ui/focus.ts` e `ui/dialogs.ts` per controlli e dialoghi standard. Le liste con ricerca e le tabelle usano HTML e SVG propri dell’editor.
+**Integra localmente i componenti e le risorse dell’interfaccia.** Includi nella build i componenti di Web Awesome e le icone di sistema, così l’editor funziona offline. Usa gli strumenti condivisi in `ui/form-controls.ts`, `ui/focus.ts` e `ui/dialogs.ts` per controlli e dialoghi standard. Le liste con ricerca e le tabelle usano HTML e SVG propri dell’editor.
 
 **`normalizeDoc` è il punto di ingresso.** I dati in ingresso, da file aperti, salvataggi automatici o plugin, passano da qui. Gli altri moduli possono quindi dare per scontato che i riferimenti siano validi.
 
@@ -51,7 +51,7 @@ Quando aggiungi un documento o ne modifichi il contenuto, aggiorna tutte e tre l
 ## Prima di aprire una pull request
 
 ```bash
-npm run typecheck && npm run lint && npm test && npm run build
+npm run typecheck && npm run lint && npm test && npm run test:desktop && npm run build:renderer
 ```
 
 Raggruppa in ogni commit una sola modifica logica e spiegane il motivo nel messaggio.

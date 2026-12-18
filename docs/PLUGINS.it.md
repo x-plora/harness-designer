@@ -48,7 +48,7 @@ una sessione e l'altra e con cui è indicizzata la sua memoria (`api.storage`).
 
 ## Ciclo di vita
 
-1. **Caricamento**: l'host importa il modulo (da URL o da sorgente incorporata) e legge l'export default.
+1. **Caricamento**: l'host importa il modulo dalle risorse incluse e legge l'export default.
 2. **`activate(api)`**: è qui che va registrato _tutto_. Può essere `async`: l'host attende la promessa.
 3. **Uso**: i contributi restano attivi finché il plugin è abilitato.
 4. **`deactivate()`** (facoltativa) e funzioni passate a **`api.onDispose(fn)`**: vengono eseguite alla
@@ -209,31 +209,15 @@ hai cambiato il documento senza passare da `store` (cosa che comunque non dovres
 - **Niente `alert`/`confirm`/`prompt` nativi**: usa `api.ui.confirm` e `api.ui.prompt`.
 - **Nessuna dipendenza esterna**: l'applicazione deve restare utilizzabile offline.
 
-## Come si installa
+## Gestione dei plugin inclusi
 
-Dalla barra superiore, pulsante **Plugin**:
+Dal pannello **Plugin** si possono attivare e disattivare i plugin inclusi. Per ora l’app desktop carica solo quelli integrati nella build. L’API e il modello descrivono lo sviluppo dei plugin.
 
-- **Da URL**: indirizzo di un modulo ES, per esempio il plugin incluso
-  `plugins/connettore-tondo.js` (i file di `public/plugins/` finiscono nella
-  radice del sito). Un indirizzo esterno deve essere raggiungibile e servito con gli header CORS adatti.
-- **Da file**: si sceglie un `.js` dal disco: il contenuto viene letto e conservato come sorgente
-  incorporata, quindi il plugin continua a funzionare anche offline e dopo un riavvio del browser.
+Le preferenze dei plugin e i dati di `api.storage` rimangono nel profilo locale dell'applicazione, separati dai file dei disegni.
 
-L'elenco dei plugin, il loro stato (attivo, disattivato, fallito) e la memoria di `api.storage` sono
-conservati in `localStorage` del browser: restano su questa macchina e non viaggiano con il file `.json`
-del disegno.
+### Permessi
 
-### Avvertenza sui permessi
-
-I plugin girano **nello stesso contesto della pagina**, senza sandbox: hanno accesso al documento, al DOM,
-a `localStorage` e alla rete esattamente come l'applicazione. È una scelta esplicita (un plugin deve poter
-disegnare sul foglio e leggere il documento), ma significa che **installare un plugin equivale a eseguire
-codice altrui sul proprio computer**.
-
-Installa solo plugin di cui conosci la provenienza, leggi il sorgente prima di installarlo (sono file
-piccoli e leggibili) e preferisci l'installazione da file, che congela una versione verificata invece di
-riscaricare a ogni avvio ciò che si trova a quell'indirizzo. L'host isola gli **errori** dei plugin, non i
-loro **permessi**.
+I plugin operano nel contesto del renderer dell'editor e hanno accesso al disegno e all'interfaccia desktop limitata. L'host intercetta gli errori dei plugin. Per il modello dei permessi consulta [Sicurezza](../SECURITY.it.md).
 
 ## Modello minimo da copiare
 

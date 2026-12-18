@@ -1,13 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext, Command, PluginSource } from "@/app/context";
 import { colorOf } from "@/core/colors";
 import { PLUGINS_KEY } from "@/plugins/api";
 import { createPluginHost } from "@/plugins/host";
 import { connectorSymbol } from "@/render/connectors";
 
-vi.mock("@/plugins/bundled", () => ({
-  BUNDLED_SOURCES: {
-    "trusted.js": `export default {
+const pluginSources = {
+  "trusted.mjs": `export default {
       id: "trusted", name: "Trusted",
       activate(api) {
         api.commands.register({ id: "trusted.command", titleKey: "trusted.command", run() {} });
@@ -15,24 +18,24 @@ vi.mock("@/plugins/bundled", () => ({
         api.onDispose(() => api.storage.remove("active"));
       }
     }`,
-    "second.js": `export default {
+  "second.mjs": `export default {
       id: "second", name: "Second",
       activate(api) {
         api.commands.register({ id: "second.command", titleKey: "second.command", run() {} });
       }
     }`,
-    "delayed.js": `export default {
+  "delayed.mjs": `export default {
       id: "delayed", name: "Delayed",
       async activate(api) {
         api.commands.register({ id: "delayed.command", titleKey: "delayed.command", run() {} });
         await api.ui.confirm({ title: "Wait", body: "Wait" });
       }
     }`,
-    "external.js": `export default {
+  "external.mjs": `export default {
       id: "external", name: "External",
       activate(api) { api.storage.set("active", true); }
     }`,
-    "graphics.js": `export default {
+  "graphics.mjs": `export default {
       id: "graphics", name: "Graphics",
       activate(api) {
         let revoke;
@@ -45,16 +48,17 @@ vi.mock("@/plugins/bundled", () => ({
         }});
       }
     }`,
-  },
-}));
+};
 
-const trusted: PluginSource = { kind: "builtin", value: "./plugins/trusted.js" };
-const second: PluginSource = { kind: "builtin", value: "./plugins/second.js" };
-const delayed: PluginSource = { kind: "builtin", value: "./plugins/delayed.js" };
+const trusted: PluginSource = { kind: "builtin", value: "./plugins/trusted.mjs" };
+const second: PluginSource = { kind: "builtin", value: "./plugins/second.mjs" };
+const delayed: PluginSource = { kind: "builtin", value: "./plugins/delayed.mjs" };
 const external: PluginSource = { kind: "url", value: "https://example.com/external.js" };
 const forged: PluginSource = { kind: "builtin", value: external.value };
 const inline: PluginSource = { kind: "inline", value: "export default {}" };
-const graphics: PluginSource = { kind: "builtin", value: "./plugins/graphics.js" };
+const graphics: PluginSource = { kind: "builtin", value: "./plugins/graphics.mjs" };
+
+let pluginRoot: string;
 
 function fixture() {
   const dispose = vi.fn();
@@ -99,9 +103,23 @@ function notifyStorage(
 }
 
 describe("plugin host external source policy", () => {
+  beforeAll(async () => {
+    pluginRoot = await mkdtemp(join(tmpdir(), "harness-plugins-"));
+    const directory = join(pluginRoot, "plugins");
+    await mkdir(directory);
+    await Promise.all(
+      Object.entries(pluginSources).map(([name, source]) => writeFile(join(directory, name), source)),
+    );
+  });
+
+  afterAll(async () => {
+    if (pluginRoot) await rm(pluginRoot, { recursive: true, force: true });
+  });
+
   beforeEach(() => {
     storage.clear();
     writeStorage.mockClear();
+    vi.stubGlobal("document", { baseURI: pathToFileURL(join(pluginRoot, "index.html")).href });
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: writeStorage,
@@ -148,10 +166,10 @@ describe("plugin host external source policy", () => {
     for (const entry of ignored) expect(saved).toContainEqual(expect.objectContaining(entry));
   });
 
-  it("allows external installation by default in the web host", async () => {
+  it("allows URL plugin installation when external plugins are permitted", async () => {
     const { app } = fixture();
     const host = createPluginHost({ getApp: () => app, builtins: [] });
-    const record = await host.install(external);
+    const record = await host.install({ kind: "url", value: "./plugins/external.mjs" });
     expect(record.status).toBe("enabled");
     expect(storage.get(keyFor("external"))).toBe("true");
   });

@@ -23,5 +23,5 @@ Per il punto 4, conservare l'indicazione relativa alla ricostruzione nei metadat
 ## Collaudo di ogni punto
 
 - Provare i flussi interessati su una copia del cablaggio di riferimento da `C:\GIT\bt-wire-harness`, compresi integrità dei dati, annullamento/ripristino, interfaccia e formati di esportazione pertinenti.
-- Eseguire i test di regressione, il controllo dei tipi, ESLint, il controllo della formattazione dei file modificati e le build web, standalone ed Electron.
+- Eseguire i test di regressione, il controllo dei tipi, ESLint, il controllo della formattazione dei file modificati e le build Electron. Dal 19/12/2026 l'applicazione viene distribuita esclusivamente per Electron. [Piano delle build](ELECTRON_ONLY_BUILD_PLAN.it.md)
 - Aggiornare la documentazione e i dizionari EN, IT e RU pertinenti quando necessario. Creare un commit locale separato dopo la verifica di ogni punto.

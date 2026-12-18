@@ -200,8 +200,7 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
 
     if (state.changed) content.append(make("p", "muted", t("plugins.reloadHint")));
 
-    // the guide lives inside the program: no link to chase, and it works in
-    // the single-file copy too, where `docs/` does not exist
+    // The guide is available directly from the plugin panel.
     const docs = createButton(t("plugins.docsLink"), { variant: "neutral", appearance: "outlined" });
     docs.addEventListener("click", () => app.showPluginGuide());
     content.append(docs);

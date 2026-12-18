@@ -9,6 +9,11 @@ describe("checkModuleUrl", () => {
     expect(out).toEqual({ ok: true, href: "https://example.com/harness/plugins/connettore-tondo.js" });
   });
 
+  it("resolves the bundled plugin through the desktop app protocol", () => {
+    const out = checkModuleUrl("plugins/connettore-tondo.js", "harness://app/");
+    expect(out).toEqual({ ok: true, href: "harness://app/plugins/connettore-tondo.js" });
+  });
+
   it("accepts an external https address", () => {
     const out = checkModuleUrl("https://altro.example/p.js", PAGE);
     expect(out.ok).toBe(true);
@@ -34,14 +39,11 @@ describe("checkModuleUrl", () => {
   });
 
   it("accepts same-origin even when the page is served over http", () => {
-    // the dev server is http://localhost: blocking it would make trying the
-    // built-in plugins impossible
     const out = checkModuleUrl("plugins/p.js", "http://localhost:5173/");
     expect(out).toEqual({ ok: true, href: "http://localhost:5173/plugins/p.js" });
   });
 
   it("accepts a local file when the page itself is a file", () => {
-    // the single-file distribution opened with a double click
     const out = checkModuleUrl("plugins/p.js", "file:///C:/schemi/index.html");
     expect(out.ok).toBe(true);
   });

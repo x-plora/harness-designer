@@ -1,20 +1,17 @@
 {
   "name": "harness-designer",
   "version": "1.4.0",
-  "description": "Visual editor for automotive wiring harness (formboard) drawings, for the web and desktop.",
+  "description": "Desktop editor for automotive wiring harness (formboard) drawings.",
   "productName": "Harness Designer",
   "license": "MIT",
   "type": "module",
   "main": "electron/main.mjs",
   "private": false,
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "build:standalone": "vite build --config vite.standalone.config.ts",
-    "desktop": "npm run build && electron .",
-    "package:win": "npm run build && node scripts/package-desktop.mjs win32 x64",
-    "package:mac": "npm install --include=dev --no-audit --no-fund && npm run build && node scripts/package-desktop.mjs darwin arm64",
-    "preview": "vite preview",
+    "build:renderer": "tsc --noEmit && vite build",
+    "desktop": "npm run build:renderer && electron .",
+    "package:win": "npm run build:renderer && node scripts/package-desktop.mjs win32 x64",
+    "package:mac": "npm install --include=dev --no-audit --no-fund && npm run build:renderer && node scripts/package-desktop.mjs darwin arm64",
     "test": "vitest run",
     "test:desktop": "node --test \"electron/**/*.test.mjs\"",
     "test:watch": "vitest",
@@ -55,7 +52,7 @@
     "automotive",
     "wiring-diagram",
     "svg-editor",
-    "static-site"
+    "electron"
   ],
   "dependencies": {
     "@awesome.me/webawesome": "3.16.0"

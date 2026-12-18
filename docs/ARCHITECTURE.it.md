@@ -40,9 +40,9 @@ Il processo principale di Electron (`electron/main.mjs`) gestisce la finestra, l
 - `electron/files.mjs` assegna token per file e cartelle alla vista richiedente. I percorsi effettivi e i controlli delle revisioni restano nel processo principale. `src/io/desktop-files.ts` collega queste operazioni ai moduli condivisi `DiskFile` e `FileSession`.
 - `electron/tabs-state.mjs` salva l'ordine delle schede, quella attiva e le revisioni dei file collegati in `desktop-tabs.json` nel profilo dell'applicazione. `src/app/desktop-session.ts` conserva il documento di recupero e lo stato del file per ogni scheda nella chiave `harness.doc.desktop.ID`. Una modifica esterna al file sospende il salvataggio automatico di un documento recuperato con modifiche locali.
 - `electron/menus.mjs` riceve le descrizioni delle voci dei menu e restituisce gli identificatori delle azioni selezionate. Il `CommandRegistry` condiviso e i gestori dell'editor eseguono le azioni. La barra desktop riutilizza i controlli dell'editor con stili limitati a `data-desktop`.
-- `electron/print.mjs` stampa lo SVG inline in una sessione isolata e salva il PDF nel percorso scelto nella finestra di sistema. La stampa web usa lo stesso modello `shared/print-document.mjs`.
+- `electron/print.mjs` stampa lo SVG inline in una sessione isolata e salva il PDF nel percorso scelto nella finestra di sistema. Il modello di stampa condiviso è in `shared/print-document.mjs`.
 
-La sessione desktop persistente condivide fra le schede le impostazioni di lingua, tema e plugin integrati. Il desktop attiva solo i plugin integrati attendibili perché il codice del plugin gira nel contesto dell'editor che possiede il bridge. La distribuzione web supporta i plugin di terze parti.
+La sessione desktop persistente condivide fra le schede le impostazioni di lingua, tema e plugin integrati. Il desktop attiva solo i plugin integrati attendibili perché il codice del plugin gira nel contesto dell'editor che possiede il bridge.
 
 ---
 
@@ -107,11 +107,11 @@ L’interfaccia condivisa usa TypeScript e web component. Il modello del documen
 | `tooltip.ts`          | Suggerimenti condivisi con `wa-tooltip` e `data-tip`, anche nello Shadow DOM e nel livello superiore dei modali                                    |
 | `dialogs.ts`          | Conferme, richieste di testo e avvisi asincroni con `wa-dialog`, gestione degli eventi e ripristino del focus                                      |
 | `toast.ts`            | Notifiche di Web Awesome in coda, in una regione accessibile che segue il dialogo modale attivo                                                    |
-| `pluginsPanel.ts`     | Elenco dei plugin installati con installazione, attivazione e rimozione                                                                            |
+| `pluginsPanel.ts`     | Elenco dei plugin inclusi con attivazione e disattivazione                                                                                         |
 
 `src/ui/navigation.ts` normalizza gli incrementi della rotella e i gesti espliciti di zoom a due dita,
 classifica automaticamente le sequenze di input e le indirizza alle viste indipendenti del foglio e dello schema.
-Nelle versioni web, autonoma ed Electron, il classificatore usa i dati degli eventi DOM e criteri euristici. In
+In Electron, il classificatore usa i dati degli eventi DOM e criteri euristici. In
 caso di input ambiguo, lo scorrimento verticale attiva lo zoom e quello orizzontale sposta la vista. Electron
 45.8.1 non fornisce identificatori affidabili del dispositivo fisico o metadati estesi della rotella tramite le
 callback degli eventi in ingresso. Mouse ad alta precisione (tra cui Magic Mouse) e trackpad possono generare
@@ -151,7 +151,7 @@ eventi indistinguibili, per cui due sequenze sovrapposte di questo tipo non si p
 | `src/app/version.ts` | La versione dell'applicazione                                                                                                                                        |
 | `src/styles/app.css` | Unico foglio di stile; nella sua intestazione c'è l'inventario delle classi, che vale come contratto per i moduli dell'interfaccia                                   |
 | `index.html`         | Lo scheletro del DOM: `#topbar`, `#svg` con `#world`, `#overlay` (editor sul posto), `#panels`, `#hint`, `#zoomLabel`, `#toasts` e i due `input[type=file]` nascosti |
-| `public/`            | File copiati tali e quali nella build: manifest, service worker, plugin distribuiti con l'app                                                                        |
+| `public/`            | File copiati tali e quali nella build: plugin distribuiti con l'app                                                                                                  |
 
 ---
 
@@ -219,7 +219,7 @@ Convenzioni sui dati, non imposte dal tipo ma usate dalle funzioni: la colonna *
 
 ### Retrocompatibilità
 
-`normalizeDoc()` accetta qualunque oggetto, compresi i `.json` prodotti dalla versione a file unico. Da qui una regola per chi aggiunge campi: **si aggiunge, non si rinomina né si toglie**. Ogni campo nuovo deve avere un valore predefinito sensato quando manca, così un file vecchio continua ad aprirsi e un file nuovo non rompe una copia vecchia del programma.
+`normalizeDoc()` accetta qualunque oggetto, compresi i `.json` prodotti dalla precedente versione a file unico. Da qui una regola per chi aggiunge campi: **si aggiunge, non si rinomina né si toglie**. Ogni campo nuovo deve avere un valore predefinito sensato quando manca, così un file vecchio continua ad aprirsi e un file nuovo non rompe una copia vecchia del programma.
 
 ---
 
@@ -255,15 +255,15 @@ Le scorciatoie vanno confrontate **con i modificatori**: guardando solo `key ===
 
 ### Testi solo attraverso `t()`
 
-Nessuna stringa rivolta all'utente compare nel codice: c'è sempre una chiave. Il cambio di lingua funziona a caldo, un test confronta i dizionari e segnala le chiavi mancanti, e un plugin può aggiungere una lingua senza toccare il programma. Definire le chiavi nuove in tutti e tre i dizionari inclusi. Al primo avvio, le build web seguono le preferenze linguistiche del browser nell’ordine indicato, mentre l’app desktop segue quelle del sistema operativo. Una scelta manuale salvata ha la precedenza. Per le lingue non supportate e i testi mancanti si usa l’inglese.
+Nessuna stringa rivolta all'utente compare nel codice: c'è sempre una chiave. Il cambio di lingua funziona a caldo, un test confronta i dizionari e segnala le chiavi mancanti, e un plugin può aggiungere una lingua senza toccare il programma. Definire le chiavi nuove in tutti e tre i dizionari inclusi. Al primo avvio, l’app segue quelle del sistema operativo. Una scelta manuale salvata ha la precedenza. Per le lingue non supportate e i testi mancanti si usa l’inglese.
 
 ### Contributi dei plugin revocabili
 
 Ogni funzione di registrazione (comandi, regole, esportatori, simboli, voci di menù, sezioni del pannello plugin) restituisce la funzione che **disfa** la registrazione. L'host le raccoglie e, quando un plugin viene disattivato, le chiama tutte: l'estensione sparisce senza ricaricare la pagina. I plugin girano nello stesso contesto della pagina (è una scelta esplicita, dichiarata all'utente), perciò l'host isola gli **errori** (`try/catch` attorno a caricamento, attivazione e a ogni chiamata di contributo) ma non i permessi.
 
-### Runtime web e base relativa
+### Build del renderer e pacchetti desktop
 
-La distribuzione web include i componenti di Web Awesome e le loro risorse locali. Vite raccoglie in `THIRD_PARTY_NOTICES.md` le licenze delle dipendenze incluse e le attribuzioni delle icone SVG di sistema di Font Awesome Free (CC BY 4.0). Il file HTML autonomo integra queste informazioni, presenti anche nel pacchetto desktop. `base: "./"` nella build rende la cartella `dist/` collocabile anche in una sottocartella e permette di aprire la variante a file unico con un doppio clic. I pacchetti desktop includono la versione fissata di Electron e si preparano localmente con `scripts/package-desktop.mjs`.
+Vite integra i componenti Web Awesome e le risorse locali in `dist/`. Il file `THIRD_PARTY_NOTICES.md` raccoglie le licenze delle dipendenze e le attribuzioni delle icone SVG di sistema di Font Awesome Free (CC BY 4.0). Con `base: "./"`, gli indirizzi delle risorse sono relativi al punto di ingresso del renderer servito da `harness://app/`. I pacchetti desktop includono la versione fissata di Electron e si preparano localmente con `scripts/package-desktop.mjs`.
 
 ---
 

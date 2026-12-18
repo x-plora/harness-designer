@@ -12,16 +12,15 @@ locally by Vite. Desktop packages also include Electron.
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run desktop
 npm test           # Vitest
 npm run typecheck  # tsc, no emit
 npm run lint       # ESLint
 npm run format     # Prettier
-npm run build      # typecheck + static site in dist/
+npm run build:renderer # typecheck + internal renderer in dist/
 ```
 
-`npm run build:standalone` produces `dist-standalone/index.html`, a single file
-that opens with a double click and works with no server at all.
+See [desktop build instructions](docs/DEPLOY.md) for the Windows and macOS packages.
 
 ## Conventions
 
@@ -42,7 +41,7 @@ reuse the existing SVG elements and refresh the view-dependent content.
 `i18n/en.ts` and `i18n/ru.ts`. The test `tests/i18n.test.ts` reports missing keys.
 
 **Bundle interface components and resources locally.** Keep Web Awesome components and system icons
-in the build so the editor works offline and the web build remains deployable by copying a folder over FTP.
+in the build so the editor works offline.
 Use the shared helpers in `ui/form-controls.ts`, `ui/focus.ts` and `ui/dialogs.ts` for standard controls
 and dialogs. Searchable lists and tables use the editor’s own HTML and SVG.
 
@@ -78,7 +77,7 @@ When you add a document or change its content, update all three versions in the 
 ## Before opening a pull request
 
 ```bash
-npm run typecheck && npm run lint && npm test && npm run build
+npm run typecheck && npm run lint && npm test && npm run test:desktop && npm run build:renderer
 ```
 
 Keep commits focused: one logical change each, with a message that says why.

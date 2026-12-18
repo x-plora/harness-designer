@@ -6,10 +6,9 @@ consistency checks and wire lists.
 [![CI](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml/badge.svg)](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**[Live demo](https://0xdevdav.github.io/harness-designer/)** · [Italiano](README.it.md) · [Русский](README.ru.md)
+[Italiano](README.it.md) · [Русский](README.ru.md)
 
-A static web app and a local desktop app. Both work without a backend, account or sign-up. Your drawing
-lives on your own computer and is archived as a `.json` file you own.
+Harness Designer is a local Electron application for Windows and macOS. It works without a backend, account or sign-up. Your drawing lives on your computer and can be saved as a `.json` file.
 
 ![The sheet and the schematic side by side, showing a four-cylinder engine harness](docs/images/overview.png)
 
@@ -36,12 +35,10 @@ every branch it runs through lit along the harness._
 | **Consistency check**       | Mismatched cross-references, missing cavities, one-way links, disagreeing wire properties and missing or unreadable branch lengths                                         |
 | **Two-ends rule**           | The optional colour-convention warning is off by default. Turn it on in the Check panel. Wires that share a colour can belong to independent circuits.                     |
 | **Wire list**               | Generated from the tables, mirrored pairs collapsed, cut lengths summed, exportable as CSV                                                                                 |
-| **Languages**               | English, Italian and Russian; follows the preferred system or browser language until you choose a language manually. The choice is saved. English is the fallback.         |
-| **Plugins**                 | Commands, validation rules, exporters, connector symbols and colour names, without recompiling                                                                             |
+| **Languages**               | English, Italian and Russian; follows the preferred system language until you choose a language manually. The choice is saved. English is the fallback.                    |
+| **Plugins**                 | Bundled extensions for commands, validation rules, exporters, connector symbols and colour names                                                                           |
 | **Command palette**         | `Ctrl+K` for every action and its shortcut                                                                                                                                 |
 | **Light and dark**          | The sheet stays light in both, because that is what gets printed                                                                                                           |
-| **Touch ready**             | Pinch, drag and an offcanvas menu on tablets and phones                                                                                                                    |
-| **Single file**             | One HTML file that opens on a double click, with no server at all                                                                                                          |
 
 The Aptiv 33504115 BLACK connector has 24 contacts and three views (mating face, wire side and top view) in the catalogue, formboard contact table and schematic. The BLACK key pattern is a schematic reconstruction with approximate geometry. Check the exact shape and pin orientation against the actual connector housing.
 
@@ -59,21 +56,18 @@ Use Node 22.12 or newer to develop and build the application.
 git clone https://github.com/0xDevDav/harness-designer.git
 cd harness-designer
 npm install
-npm run dev        # http://localhost:5173
+npm run desktop
 ```
 
-| Command                    | What it does                                    |
-| -------------------------- | ----------------------------------------------- |
-| `npm run dev`              | Development server with hot reload              |
-| `npm run build`            | Type check, then the static site in `dist/`     |
-| `npm run build:standalone` | One self-contained `dist-standalone/index.html` |
-| `npm test`                 | Vitest over the core                            |
-| `npm run typecheck`        | `tsc --noEmit`                                  |
-| `npm run lint`             | ESLint                                          |
+| Command                  | What it does                                 |
+| ------------------------ | -------------------------------------------- |
+| `npm run desktop`        | Build and launch the Electron app            |
+| `npm run build:renderer` | Build the internal renderer files in `dist/` |
+| `npm test`               | Vitest over the core                         |
+| `npm run typecheck`      | `tsc --noEmit`                               |
+| `npm run lint`           | ESLint                                       |
 
-The TypeScript editor uses Web Awesome Free 3.16 (MIT) for interface components. Vite bundles the
-components and their resources locally, so the web build can be deployed over FTP and the standalone
-HTML file works offline.
+The TypeScript editor uses Web Awesome Free 3.16 (MIT) for interface components. Vite bundles these components and their resources locally for offline use.
 
 ### Desktop application
 
@@ -141,11 +135,9 @@ conflict is reported and nothing is overwritten: silently losing a link is worse
 
 ## Plugins
 
-The desktop app currently supports bundled plugins only. External plugin support is available in the
-web and standalone builds.
+The application currently supports bundled plugins only.
 
-A plugin is an ES module exporting an object with `activate(api)`. No build step: write it, install it, it
-runs.
+A plugin is an ES module exporting an object with `activate(api)`.
 
 ```js
 export default {
@@ -165,22 +157,15 @@ export default {
 
 The bundled example in `public/plugins/` adds a round connector symbol and DIN 47002 colour codes.
 
-> **Note.** Plugins run with the same permissions as the page. External ones are only imported over
-> `https:`. See [SECURITY.md](SECURITY.md).
+> Plugins run with the renderer’s permissions. See [SECURITY.md](SECURITY.md).
 
 Full API: **[docs/PLUGINS.md](docs/PLUGINS.md)**
 
 Community plugins, and a template to start from: **[harness-designer-plugins](https://github.com/0xDevDav/harness-designer-plugins)**
 
-## Deploy
+## Packaging
 
-Upload the contents of `dist/` to any web host. `base: "./"` means it works from the domain root or from a
-subfolder, with no configuration.
-
-For the single-file build, `dist-standalone/index.html` is the whole program: hand it over on a USB stick
-and it opens with a double click.
-
-Step by step: **[docs/DEPLOY.md](docs/DEPLOY.md)**
+[Desktop build instructions](docs/DEPLOY.md)
 
 ## Project structure
 
@@ -213,4 +198,4 @@ To contribute: **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 ## Credits
 
 Interface icons from [Bootstrap Icons](https://icons.getbootstrap.com/) (MIT). The paths are embedded in
-the code: nothing is fetched from the network, so it works offline and as a single file.
+the code: nothing is fetched from the network, so it works offline.

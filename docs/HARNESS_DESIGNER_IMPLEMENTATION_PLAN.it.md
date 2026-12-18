@@ -125,6 +125,8 @@ Aprire **File → Materiali di protezione (CSV)** e indicare la maggiorazione pe
 
 ## P1.5. Applicazione desktop con Electron
 
+Politica di distribuzione aggiornata il 19/12/2026: sono supportate esclusivamente le build locali Electron per Windows x64 e macOS arm64. Le fasi di implementazione completate e i risultati del collaudo riportati di seguito si riferiscono al piano originario. [Piano delle build Electron](ELECTRON_ONLY_BUILD_PLAN.it.md)
+
 - **Piattaforme.** Preparare build locali per macOS 27 su Apple Silicon e Windows 10 e 11 su x64.
 - **Codice condiviso.** Usare in Electron il modello del documento, l’editor e il disegno SVG esistenti. Mantenere il formato JSON dei disegni e le build web e autonoma.
 - **Schede.** Aprire più disegni nella stessa finestra, uno per scheda. Le modifiche e il salvataggio si applicano al disegno selezionato. Ripristinare i disegni aperti al riavvio dell’applicazione. Alla riapertura dello stesso file, passare alla scheda già aperta.
@@ -204,7 +206,7 @@ Aggiungere il confronto fra documenti per ID stabile, le versioni approvate, le 
 
 - **Cablaggio di riferimento.** E1 ha un contatto W13 e uno W14, ciascuno con due fili fisici. W13 e W14 sono elettricamente separati e W12 viene conservato. La modifica o la rimozione di un filo lascia intatti gli altri collegamenti. Salvare e riaprire il file conserva tutti i 44 nodi, i 43 segmenti, i 30 fili, i loro ID e la disposizione personalizzata.
 - **Regressioni del core.** Verificare fili paralleli con gli stessi estremi, un riferimento di ritorno realmente interrotto, i contatti dei connettori accoppiati, la reimportazione, annullamento e ripristino e la ricostruzione di un percorso manuale. Un test di taglio con 600 mm di segmenti e 50 mm di maggiorazioni deve produrre 650 mm. Se manca una misura, il risultato resta sconosciuto. Le 43 lunghezze vuote del cablaggio di riferimento restano sconosciute fino alla misurazione.
-- **Browser.** Aprire una copia del JSON di riferimento, trovare W13, modificare il filo desiderato, evidenziarne il percorso, verificare il contatto condiviso di E1, salvare una copia e riaprirla. Eseguire lo scenario nella build standard e in `dist-standalone/index.html` tramite `file://` con la rete disattivata. Il CI condiviso usa test sintetici. Il file di riferimento viene usato in locale dal repository separato. [Pubblicazione](DEPLOY.it.md)
-- **Verifiche dopo ogni fase.** Eseguire `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build` e `npm run build:standalone`. Installare le dipendenze come indicato dalla configurazione CI corrente. [CI](../.github/workflows/ci.yml)
+- **Electron.** Aprire una copia del JSON di riferimento, trovare W13, modificare il filo desiderato, evidenziarne il percorso, verificare il contatto condiviso di E1, salvare una copia e riaprirla. Eseguire lo scenario nel pacchetto Electron con la rete disattivata. Il CI condiviso usa test sintetici. Il file di riferimento viene usato in locale dal repository separato. [Creazione dei pacchetti](DEPLOY.it.md)
+- **Verifiche dopo ogni fase.** Eseguire `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run test:desktop` e `npm run build:renderer`. Per verificare i pacchetti, usare `npm run package:win` e `npm run package:mac`. Installare le dipendenze come indicato dalla configurazione CI corrente. [CI](../.github/workflows/ci.yml)
 
-Durante l’analisi le funzioni del core sono state eseguite direttamente in Node.js. Il collaudo dell’implementazione prevede il ciclo CI completo e gli scenari nel browser.
+Durante l’analisi le funzioni del core sono state eseguite direttamente in Node.js. Il collaudo dell’implementazione prevede il ciclo CI completo e gli scenari in Electron.

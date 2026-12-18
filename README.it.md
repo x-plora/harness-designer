@@ -6,10 +6,9 @@ verifica di coerenza e distinta fili.
 [![CI](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml/badge.svg)](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml)
 [![Licenza: MIT](https://img.shields.io/badge/Licenza-MIT-blue.svg)](LICENSE)
 
-**[Demo dal vivo](https://0xdevdav.github.io/harness-designer/)** · [English](README.md) · [Русский](README.ru.md)
+[English](README.md) · [Русский](README.ru.md)
 
-L’editor è disponibile come sito statico e applicazione desktop locale. Entrambi funzionano senza backend
-o registrazione. Il disegno vive nel tuo computer e si archivia in un file `.json` che resta tuo.
+Harness Designer è un’applicazione Electron per Windows e macOS. Funziona senza backend o registrazione. Il disegno resta sul computer e si può salvare in un file `.json`.
 
 ![Il foglio e lo schema affiancati, con un cablaggio motore a quattro cilindri](docs/images/overview.png)
 
@@ -36,12 +35,10 @@ dalla scatola fusibili al passaparete, con tutti i rami che percorre accesi lung
 | **Verifica di coerenza**      | Riferimenti incoerenti, cavità mancanti, collegamenti a senso unico, caratteristiche discordanti e lunghezze dei rami mancanti o non interpretabili                                          |
 | **Regola dei due capi**       | L’avviso facoltativo sui colori è disattivato per impostazione predefinita. Si attiva nel pannello Verifica. Fili dello stesso colore possono appartenere a circuiti indipendenti.           |
 | **Distinta fili**             | Generata dalle tabelle, coppie speculari deduplicate, metraggi sommati, esportabile in CSV                                                                                                   |
-| **Lingue**                    | Inglese, italiano e russo; segue la lingua preferita del sistema o del browser fino alla scelta manuale, che viene salvata. La lingua di riserva è l’inglese.                                |
-| **Plugin**                    | Comandi, regole di verifica, esportazioni, simboli connettore e nomi colore, senza ricompilare                                                                                               |
+| **Lingue**                    | Inglese, italiano e russo; segue la lingua preferita del sistema fino alla scelta manuale, che viene salvata. La lingua di riserva è l’inglese.                                              |
+| **Plugin**                    | Estensioni incluse per comandi, regole di verifica, esportazioni, simboli connettore e nomi colore                                                                                           |
 | **Palette dei comandi**       | `Ctrl+K` per ogni azione con la sua scorciatoia                                                                                                                                              |
 | **Chiaro e scuro**            | Il foglio resta chiaro in entrambi, perché è quello che si stampa                                                                                                                            |
-| **Pronto al tocco**           | Pizzico, trascinamento e menù offcanvas su tablet e telefono                                                                                                                                 |
-| **File unico**                | Un solo file HTML che si apre con doppio clic, senza alcun server                                                                                                                            |
 
 Il connettore Aptiv 33504115 BLACK ha 24 contatti e tre viste (lato di accoppiamento, lato fili e vista dall’alto) nel catalogo, nella tabella cavità del foglio e nello schema. Il profilo della chiave BLACK è una ricostruzione schematica con geometria approssimativa. Verificare la forma esatta e l’orientamento dei pin sul corpo reale del connettore.
 
@@ -59,21 +56,18 @@ Serve Node 22.12 o superiore per sviluppare e compilare l’applicazione.
 git clone https://github.com/0xDevDav/harness-designer.git
 cd harness-designer
 npm install
-npm run dev        # http://localhost:5173
+npm run desktop
 ```
 
-| Comando                    | Cosa fa                                      |
-| -------------------------- | -------------------------------------------- |
-| `npm run dev`              | Server di sviluppo con ricarica immediata    |
-| `npm run build`            | Controllo dei tipi e sito statico in `dist/` |
-| `npm run build:standalone` | Un solo file `dist-standalone/index.html`    |
-| `npm test`                 | Vitest sul core                              |
-| `npm run typecheck`        | `tsc --noEmit`                               |
-| `npm run lint`             | ESLint                                       |
+| Comando                  | Cosa fa                                        |
+| ------------------------ | ---------------------------------------------- |
+| `npm run desktop`        | Compila e avvia l’app Electron                 |
+| `npm run build:renderer` | Compila i file interni del renderer in `dist/` |
+| `npm test`               | Vitest sul core                                |
+| `npm run typecheck`      | `tsc --noEmit`                                 |
+| `npm run lint`           | ESLint                                         |
 
-L’editor TypeScript usa Web Awesome Free 3.16 (MIT) per i componenti dell’interfaccia. Vite integra
-i componenti e le loro risorse localmente, così la build web si può pubblicare via FTP e il file
-HTML autonomo funziona offline.
+L’editor TypeScript usa Web Awesome Free 3.16 (MIT) per i componenti dell’interfaccia. Vite integra i componenti e le loro risorse localmente per l’uso offline.
 
 ### Applicazione desktop
 
@@ -144,11 +138,9 @@ segnalato e non si sovrascrive nulla: perdere un collegamento in silenzio è peg
 
 ## Plugin
 
-Per ora l’app desktop supporta solo i plugin inclusi. I plugin esterni sono disponibili nelle build
-web e a file unico.
+Per ora l’app supporta solo i plugin inclusi.
 
-Un plugin è un modulo ES che esporta un oggetto con `activate(api)`. Niente da compilare: lo scrivi, lo
-installi, funziona.
+Un plugin è un modulo ES che esporta un oggetto con `activate(api)`.
 
 ```js
 export default {
@@ -168,22 +160,15 @@ export default {
 
 L’esempio incluso in `public/plugins/` aggiunge il simbolo di un connettore tondo e le sigle colore DIN 47002.
 
-> **Nota.** I plugin girano con gli stessi permessi della pagina. Quelli esterni vengono caricati solo da
-> `https:`. Vedi [SECURITY.it.md](SECURITY.it.md).
+> I plugin operano con i permessi del renderer. Vedi [SECURITY.it.md](SECURITY.it.md).
 
 API completa: **[docs/PLUGINS.it.md](docs/PLUGINS.it.md)**
 
 Plugin della comunità e un modello da cui partire: **[harness-designer-plugins](https://github.com/0xDevDav/harness-designer-plugins)**
 
-## Pubblicazione
+## Pacchetti
 
-Carica il contenuto di `dist/` su qualunque hosting. `base: "./"` fa sì che funzioni sia in root del
-dominio sia in una sottocartella, senza configurare nulla.
-
-Con la build a file unico, `dist-standalone/index.html` è l'intero programma: lo passi su una chiavetta e
-si apre con un doppio clic.
-
-Passo per passo: **[docs/DEPLOY.it.md](docs/DEPLOY.it.md)**
+[Istruzioni per creare i pacchetti desktop](docs/DEPLOY.it.md)
 
 ## Struttura del progetto
 
@@ -217,4 +202,4 @@ Per contribuire: **[CONTRIBUTING.it.md](CONTRIBUTING.it.md)**.
 
 Le icone dell'interfaccia vengono da [Bootstrap Icons](https://icons.getbootstrap.com/) (licenza MIT). I
 tracciati sono incorporati nel codice: nessun file viene scaricato dalla rete, così il programma funziona
-offline e come file unico.
+offline.

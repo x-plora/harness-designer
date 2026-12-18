@@ -80,14 +80,10 @@ export const en = {
   "guide.plugins.copied": "Code copied",
   "guide.plugins.what.title": "What a plugin is",
   "guide.plugins.what.body":
-    "A JavaScript file exporting an object with an activate(api) method. Nothing to compile: write it, install it, it runs. Here is a complete template to start from.",
-  "guide.plugins.install.title": "How to install one",
-  "guide.plugins.install.body": "From the Plugins panel, in three ways:",
-  "guide.plugins.install.url": "<code>Add from URL</code>: address of a .js file the browser can reach.",
-  "guide.plugins.install.file":
-    "<code>Add from file</code>: a file on your computer, handy while writing it.",
-  "guide.plugins.install.bundled":
-    "In the single-file copy the built-in plugins are already inside the program; URL ones cannot be loaded, because the browser forbids it when the page is opened from disk.",
+    "A plugin is a JavaScript file exporting an object with an activate(api) method. This template shows how to write a plugin.",
+  "guide.plugins.install.title": "Managing bundled plugins",
+  "guide.plugins.install.body":
+    "Open the Plugins panel and choose Enable or Disable. The application currently supports bundled plugins only.",
   "guide.plugins.api.title": "What the API offers",
   "guide.plugins.api.body": "The api object passed to activate exposes:",
   "guide.plugins.api.commands":
@@ -121,7 +117,7 @@ export const en = {
   "guide.plugins.rules.errors":
     "An error in your plugin does not stop the program: it is isolated and shown in the panel, with the plugin marked as failed.",
   "guide.plugins.rules.trust":
-    "Plugins run with the same permissions as the page. Only install what you trust, and say so to whoever will use yours.",
+    "Plugins run in the editor’s renderer context. The application loads only trusted bundled plugins.",
   "common.off": "OFF",
 
   /* ---------------- canvas ---------------- */
@@ -793,7 +789,7 @@ export const en = {
   "plugins.trustWarning":
     "Plugins run with the same permissions as the page: only install extensions you trust.",
   "plugins.docsLink": "How to write a plugin",
-  "plugins.reloadHint": "Changes take effect the next time the page is loaded.",
+  "plugins.reloadHint": "Changes take effect immediately and your preferences are saved.",
   "plugins.source.url": "from {url}",
   "plugins.source.file": "from local file",
   "plugins.error.noDefault":
@@ -937,7 +933,7 @@ export const en = {
   "topbar.reload.none": "Reload needs a file: use Open or Save first",
   "topbar.file.none": "No file",
   "topbar.file.none.tip":
-    "Autosave only keeps a copy in this browser. Open or Save to link a file on disk and have every edit written to it.",
+    "A recovery copy is kept in the local application profile. Choose Open or Save to link a .json file and autosave changes to it.",
   "topbar.file.linked.tip": "Every edit is saved to {name} automatically",
   "topbar.file.readonly.tip": "Write access to {name} was refused: edits are not saved to it",
   "toast.openedFile": "Opened {name}: edits are saved to it automatically",
@@ -972,8 +968,6 @@ export const en = {
   "toast.titleUnlinked":
     "This is the table of {name}: its title has to start with that name. Rename the connector to rename both. If the table belongs to another connector, pick it with Link to a connector… in the table's right-click menu.",
   "toast.offlineReady": "Application available offline too",
-  "toast.updateReady": "A newer version is ready",
-  "toast.updateReload": "Reload",
   "toast.wirelistUpdated": "Wire list updated: {n} wires",
   "toast.nodesMerged": "{n} nodes merged into one",
   "toast.copiedOne": "Copied: paste it where you need with Ctrl+V",
