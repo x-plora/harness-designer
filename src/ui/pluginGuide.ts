@@ -1,5 +1,6 @@
 import type { AppContext } from "@/app/context";
 import { PLUGIN_API_VERSION } from "@/plugins/api";
+import { createButton } from "./form-controls";
 
 /**
  * The plugin guide, inside the application.
@@ -156,10 +157,8 @@ function codeBlock(app: AppContext, code: string): HTMLElement {
   const pre = document.createElement("pre");
   pre.textContent = code;
 
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.className = "btn btn--outline btn--small doc__copy";
-  copy.textContent = app.t("guide.plugins.copy");
+  const copy = createButton(app.t("guide.plugins.copy"), { appearance: "outlined", variant: "neutral" });
+  copy.className = "doc__copy";
   copy.addEventListener("click", () => {
     navigator.clipboard
       ?.writeText(code)

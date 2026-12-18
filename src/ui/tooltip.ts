@@ -1,29 +1,50 @@
 /**
- * Suggerimenti.
- *
- * Icon-only buttons do not say what they do: the tooltip is the only label
- * they have. The browser's native one takes well over a second, cannot be
- * styled, and never shows up on touch, so it is rebuilt here with the same look
- * as the rest of the interface.
+ * Tooltips.
  *
  * It applies to any element carrying `data-tip`, including ones created later:
  * listening is delegated to the document, so nothing has to be registered.
  */
+import type WaTooltip from "@awesome.me/webawesome/dist/components/tooltip/tooltip.js";
 
 const DELAY = 340;
-const GAP = 8;
-
-let tip: HTMLElement | null = null;
+const SUPPRESSED_MEDIA = "(hover: none), (pointer: coarse), (max-width: 860px)";
+let tip: WaTooltip | null = null;
 let timer: number | undefined;
-let anchor: HTMLElement | null = null;
+let anchor: Element | null = null;
+let pending: Element | null = null;
+let valueShown = "";
+let observer: MutationObserver | undefined;
 
-function ensure(): HTMLElement {
-  if (!tip) {
-    tip = document.createElement("div");
-    tip.className = "tooltip";
-    tip.setAttribute("role", "tooltip");
-    document.body.appendChild(tip);
+/** Follow hosts as well as light DOM, including data-tip inside a shadow root. */
+function closestInTree(target: Element, selector: string): Element | null {
+  let at: Element | null = target;
+  while (at) {
+    const match = at.closest(selector);
+    if (match) return match;
+    const root = at.getRootNode();
+    at = root instanceof ShadowRoot ? root.host : null;
   }
+  return null;
+}
+
+function ensure(target: Element): WaTooltip {
+  if (!tip) {
+    tip = document.createElement("wa-tooltip");
+    tip.className = "app-tooltip";
+    tip.trigger = "manual";
+    tip.placement = "top";
+    tip.distance = 8;
+    tip.withoutArrow = true;
+    tip.setAttribute("role", "tooltip");
+    tip.setAttribute("aria-hidden", "true");
+    tip.addEventListener("wa-after-hide", () => {
+      if (tip && !tip.open) tip.anchor = null;
+    });
+  }
+  // Native modal dialogs occupy the top layer; keep the popup inside
+  // the dialog when the anchor is in that dialog.
+  const parent = closestInTree(target, "wa-dialog") ?? document.body;
+  if (tip.parentNode !== parent) parent.appendChild(tip);
   return tip;
 }
 
@@ -55,58 +76,100 @@ function fill(box: HTMLElement, value: string): void {
   }
 }
 
-/**
- * Where the tooltip has nothing to add.
- *
- * On a phone or a tablet there is no pointer to rest on an element: the box
- * would either never appear or appear on a tap, sitting on top of whatever was
- * just pressed. The controls that relied on it there print their label instead,
- * so nothing is lost by staying quiet.
- */
+/** Touch and small screens print the labels instead of relying on tooltips. */
 function suppressed(): boolean {
-  return window.matchMedia("(hover: none), (pointer: coarse), (max-width: 860px)").matches;
+  return window.matchMedia(SUPPRESSED_MEDIA).matches;
 }
 
-function show(target: HTMLElement): void {
-  const value = target.dataset["tip"];
-  if (!value || suppressed()) return;
+function eligible(target: Element): boolean {
+  return target.isConnected && !closestInTree(target, "[hidden], [inert]") && !suppressed();
+}
 
-  const box = ensure();
+/** Check deferred hover and visible tooltips when the drawing is rebuilt. */
+function watchAnchor(): void {
+  observer ??= new MutationObserver(() => {
+    const target = anchor ?? pending;
+    if (!target) return;
+    const value = target.getAttribute("data-tip");
+    if (!value || !eligible(target)) {
+      hide();
+    } else if (anchor && tip && value !== valueShown) {
+      fill(tip, value);
+      valueShown = value;
+    }
+  });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-tip", "hidden", "inert"],
+  });
+}
+
+function show(target: Element): void {
+  window.clearTimeout(timer);
+  pending = null;
+  const value = target.getAttribute("data-tip");
+  if (!value || !eligible(target)) {
+    hide();
+    return;
+  }
+  const box = ensure(target);
   fill(box, value);
-  box.classList.add("is-visible");
+  valueShown = value;
   anchor = target;
-
-  const rect = target.getBoundingClientRect();
-  const size = box.getBoundingClientRect();
-  // above the element where there is room, below otherwise
-  const above = rect.top - size.height - GAP >= 6;
-  const top = above ? rect.top - size.height - GAP : rect.bottom + GAP;
-  const left = rect.left + rect.width / 2 - size.width / 2;
-
-  box.style.top = `${Math.round(top)}px`;
-  box.style.left = `${Math.round(Math.min(Math.max(6, left), window.innerWidth - size.width - 6))}px`;
+  // The documented `for` link also sets aria-labelledby on the anchor,
+  // which would override our existing button labels. A direct, typed anchor
+  // leaves those names intact and also accepts SVG elements.
+  box.anchor = target;
+  box.removeAttribute("aria-hidden");
+  box.open = true;
+  watchAnchor();
 }
 
 function hide(): void {
   window.clearTimeout(timer);
+  timer = undefined;
   anchor = null;
-  tip?.classList.remove("is-visible");
+  pending = null;
+  valueShown = "";
+  observer?.disconnect();
+  if (tip) {
+    tip.setAttribute("aria-hidden", "true");
+    tip.open = false;
+    if (!tip.isConnected) tip.anchor = null;
+  }
+}
+
+function relatedInside(target: Element, related: EventTarget | null): boolean {
+  if (!(related instanceof Node)) return false;
+  let node: Node | null = related;
+  while (node) {
+    if (target.contains(node)) return true;
+    const root = node.getRootNode();
+    node = root instanceof ShadowRoot ? root.host : null;
+  }
+  return false;
 }
 
 /** Hooks tooltips onto the document. Call once at startup. */
 export function initTooltips(): void {
-  const targetOf = (event: Event): HTMLElement | null => {
-    const el = event.target;
-    return el instanceof Element ? el.closest<HTMLElement>("[data-tip]") : null;
+  const targetOf = (event: Event): Element | null => {
+    for (const target of event.composedPath()) {
+      if (target instanceof Element && target.hasAttribute("data-tip")) return target;
+    }
+    return null;
   };
 
   document.addEventListener(
     "pointerover",
     (ev) => {
       const target = targetOf(ev);
-      if (!target || target === anchor) return;
-      window.clearTimeout(timer);
+      if (!target || target === anchor || target === pending || !eligible(target)) return;
+      hide();
+      pending = target;
       timer = window.setTimeout(() => show(target), DELAY);
+      watchAnchor();
     },
     true,
   );
@@ -115,24 +178,43 @@ export function initTooltips(): void {
     "pointerout",
     (ev) => {
       const target = targetOf(ev);
-      if (target && target === anchor) hide();
-      else if (!target) hide();
+      if (target && (target === anchor || target === pending) && !relatedInside(target, ev.relatedTarget))
+        hide();
     },
     true,
   );
 
-  // keyboard focus deserves the same help as hovering does
+  // Keyboard focus deserves the same help as hovering does.
   document.addEventListener("focusin", (ev) => {
     const target = targetOf(ev);
     if (target) show(target);
   });
-  document.addEventListener("focusout", hide);
+  document.addEventListener("focusout", (ev) => {
+    const target = anchor ?? pending;
+    if (target && !relatedInside(target, ev.relatedTarget)) hide();
+  });
 
-  // a click runs the action, so the tooltip has done its job
+  // A click runs the action, so the tooltip has done its job.
   document.addEventListener("pointerdown", hide, true);
   window.addEventListener("blur", hide);
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") hide();
+  document.addEventListener(
+    "keydown",
+    (ev) => {
+      if (ev.key === "Escape") hide();
+    },
+    true,
+  );
+  // The native dialog can dismiss Escape before the document's bubble phase.
+  document.addEventListener(
+    "wa-hide",
+    (ev) => {
+      const target = anchor ?? pending;
+      if (target && ev.target === closestInTree(target, "wa-dialog")) hide();
+    },
+    true,
+  );
+  window.matchMedia(SUPPRESSED_MEDIA).addEventListener("change", (ev) => {
+    if (ev.matches) hide();
   });
 }
 

@@ -11,6 +11,8 @@ import { DEFAULT_FIND_OPTIONS, cellKey, findAll, replaceAll, replaceAt, tableOfT
 import type { FindTarget, ReplaceResult } from "@/core/find";
 import type { Selection } from "@/core/types";
 import type { FoundMarks } from "@/render/tables";
+import { createButton, createCheckbox, createInput, focusWhenReady, textValue } from "./form-controls";
+import { isComposingKey } from "./focus";
 import { icon } from "./icons";
 import { closePanel, isPanelOpen, openPanel } from "./panel";
 import { setViewMode, showsBoard } from "./viewmode";
@@ -144,60 +146,60 @@ function replaceEverywhere(app: AppContext): void {
 
 /* ---------------- panel ---------------- */
 
-function field(label: string, input: HTMLInputElement): HTMLElement {
-  const wrap = document.createElement("label");
-  wrap.className = "field";
-  const text = document.createElement("span");
-  text.className = "field__label";
-  text.textContent = label;
-  wrap.append(text, input);
-  return wrap;
-}
-
-function textInput(value: string): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.value = value;
-  input.autocomplete = "off";
+function textInput(label: string, value: string): ReturnType<typeof createInput> {
+  const input = createInput({ label, value, autocomplete: "off" });
+  input.className = "field";
   input.spellcheck = false;
   return input;
 }
 
-function checkbox(label: string, checked: boolean, onChange: (value: boolean) => void): HTMLElement {
-  const wrap = document.createElement("label");
-  wrap.className = "find__option";
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.checked = checked;
+function checkbox(
+  label: string,
+  checked: boolean,
+  onChange: (value: boolean) => void,
+): ReturnType<typeof createCheckbox> {
+  const box = createCheckbox(label, checked);
+  box.className = "find__option";
   box.addEventListener("change", () => onChange(box.checked));
-  const text = document.createElement("span");
-  text.textContent = label;
-  wrap.append(box, text);
-  return wrap;
+  return box;
 }
 
-function action(label: string, onClick: () => void, primary = false): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "btn btn--small" + (primary ? " btn--primary" : " btn--outline");
-  b.textContent = label;
+function action(label: string, onClick: () => void, primary = false): ReturnType<typeof createButton> {
+  const b = createButton(label, {
+    variant: primary ? "brand" : "neutral",
+    appearance: primary ? "accent" : "outlined",
+  });
   b.addEventListener("click", onClick);
   return b;
 }
 
 /** A small button with an icon for a face; the words are in the tooltip and for a screen reader. */
-function arrow(name: string, label: string, onClick: () => void): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "btn btn--outline btn--icon btn--small";
-  b.setAttribute("aria-label", label);
+function arrow(
+  name: string,
+  label: string,
+  onClick: () => void,
+): { button: ReturnType<typeof createButton>; relabel: (label: string) => void } {
+  const b = createButton("", { appearance: "outlined" });
+  b.className = "find__arrow";
+  const svg = icon(name, 12);
+  svg.setAttribute("slot", "start");
+  const text = document.createTextNode(label);
+  b.append(svg, text);
   b.dataset["tip"] = label;
-  b.appendChild(icon(name, 12));
   b.addEventListener("click", onClick);
-  return b;
+  return {
+    button: b,
+    relabel: (value) => {
+      text.data = value;
+      b.dataset["tip"] = value;
+    },
+  };
 }
 
-function renderFind(app: AppContext, body: HTMLElement): void {
+function renderFind(
+  app: AppContext,
+  body: HTMLElement,
+): { query: ReturnType<typeof createInput>; refresh: () => void } {
   const { t } = app;
   body.replaceChildren();
   body.classList.add("find");
@@ -209,20 +211,18 @@ function renderFind(app: AppContext, body: HTMLElement): void {
     status.textContent = statusText(app);
   };
 
-  const query = textInput(state.query);
-  query.setAttribute("aria-label", t("find.find"));
+  const query = textInput(t("find.find"), state.query);
   query.addEventListener("input", () => {
-    state.query = query.value;
+    state.query = textValue(query);
     state.index = 0;
     search(app);
     refreshStatus();
     reveal(app);
   });
 
-  const replacement = textInput(state.replacement);
-  replacement.setAttribute("aria-label", t("find.replace"));
+  const replacement = textInput(t("find.replace"), state.replacement);
   replacement.addEventListener("input", () => {
-    state.replacement = replacement.value;
+    state.replacement = textValue(replacement);
   });
 
   // The keyboard belongs to a field while it has focus, so the shortcuts that
@@ -238,6 +238,7 @@ function renderFind(app: AppContext, body: HTMLElement): void {
   };
 
   query.addEventListener("keydown", (ev) => {
+    if (isComposingKey(ev)) return;
     onKeys(ev);
     if (ev.key === "Enter") {
       ev.preventDefault();
@@ -246,6 +247,7 @@ function renderFind(app: AppContext, body: HTMLElement): void {
     }
   });
   replacement.addEventListener("keydown", (ev) => {
+    if (isComposingKey(ev)) return;
     onKeys(ev);
     if (ev.key === "Enter") {
       ev.preventDefault();
@@ -254,60 +256,57 @@ function renderFind(app: AppContext, body: HTMLElement): void {
     }
   });
 
-  // previous above next, to the right of the field they act on
+  // Previous and next, to the right of the field they act on.
   const arrows = document.createElement("div");
   arrows.className = "find__arrows";
-  arrows.append(
-    arrow("chevronUp", t("find.prev"), () => {
-      step(app, -1);
-      refreshStatus();
-    }),
-    arrow("chevron", t("find.next"), () => {
-      step(app, 1);
-      refreshStatus();
-    }),
-  );
+  const previous = arrow("chevronUp", t("find.prev"), () => {
+    step(app, -1);
+    refreshStatus();
+  });
+  const next = arrow("chevron", t("find.next"), () => {
+    step(app, 1);
+    refreshStatus();
+  });
+  arrows.append(previous.button, next.button);
   const findRow = document.createElement("div");
   findRow.className = "find__row";
-  findRow.append(field(t("find.find"), query), arrows);
+  findRow.append(query, arrows);
   body.appendChild(findRow);
-  if (state.mode === "replace") body.appendChild(field(t("find.replace"), replacement));
+  if (state.mode === "replace") body.appendChild(replacement);
 
   const options = document.createElement("div");
   options.className = "find__options";
-  options.append(
-    checkbox(t("find.matchCase"), state.options.matchCase, (value) => {
-      state.options = { ...state.options, matchCase: value };
-      state.index = 0;
-      search(app);
-      refreshStatus();
-    }),
-    checkbox(t("find.whole"), state.options.whole, (value) => {
-      state.options = { ...state.options, whole: value };
-      state.index = 0;
-      search(app);
-      refreshStatus();
-    }),
-  );
+  const matchCase = checkbox(t("find.matchCase"), state.options.matchCase, (value) => {
+    state.options = { ...state.options, matchCase: value };
+    state.index = 0;
+    search(app);
+    refreshStatus();
+  });
+  const whole = checkbox(t("find.whole"), state.options.whole, (value) => {
+    state.options = { ...state.options, whole: value };
+    state.index = 0;
+    search(app);
+    refreshStatus();
+  });
+  options.append(matchCase, whole);
   body.appendChild(options);
 
   const buttons = document.createElement("div");
   buttons.className = "stack";
+  const replaceOne = action(
+    t("find.replaceOne"),
+    () => {
+      replaceCurrent(app);
+      refreshStatus();
+    },
+    true,
+  );
+  const replaceAllButton = action(t("find.replaceAll"), () => {
+    replaceEverywhere(app);
+    refreshStatus();
+  });
   if (state.mode === "replace") {
-    buttons.append(
-      action(
-        t("find.replaceOne"),
-        () => {
-          replaceCurrent(app);
-          refreshStatus();
-        },
-        true,
-      ),
-      action(t("find.replaceAll"), () => {
-        replaceEverywhere(app);
-        refreshStatus();
-      }),
-    );
+    buttons.append(replaceOne, replaceAllButton);
     body.appendChild(buttons);
   }
 
@@ -326,27 +325,47 @@ function renderFind(app: AppContext, body: HTMLElement): void {
     });
   }
 
-  requestAnimationFrame(() => {
-    query.focus();
-    query.select();
-  });
+  return {
+    query,
+    refresh: () => {
+      query.label = t("find.find");
+      replacement.label = t("find.replace");
+      matchCase.textContent = t("find.matchCase");
+      whole.textContent = t("find.whole");
+      previous.relabel(t("find.prev"));
+      next.relabel(t("find.next"));
+      replaceOne.textContent = t("find.replaceOne");
+      replaceAllButton.textContent = t("find.replaceAll");
+      refreshStatus();
+    },
+  };
 }
 
 /** Opens the panel in the given mode, with the search as it was left. */
 export function openFind(app: AppContext, mode: FindMode): void {
   state.mode = mode;
+  search(app);
+  let mounted: ReturnType<typeof renderFind> | undefined;
   openPanel({
     id: PANEL_ID,
     title: () => app.t(mode === "replace" ? "find.title" : "find.titleFind"),
     width: 330,
     dock: "top-right",
-    render: (body) => renderFind(app, body),
+    render: (body) => {
+      mounted = renderFind(app, body);
+    },
+    refresh: () => mounted?.refresh(),
     onClose: () => {
       app.renderer.found = null;
       app.renderer.requestRedraw();
     },
   });
-  search(app);
+  const query = mounted?.query;
+  if (query) {
+    void focusWhenReady(query).then(() => {
+      if (query.isConnected && document.activeElement === query) query.select();
+    });
+  }
 }
 
 export function closeFind(): void {

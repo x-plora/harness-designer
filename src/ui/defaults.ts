@@ -11,20 +11,22 @@ import { colorsOf } from "@/core/colors";
 import { sizesFor, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { WIRE_TYPES } from "@/core/wiretype";
 import { openColorPicker } from "./colorpicker";
+import { createButton } from "./form-controls";
+import { isComposingKey } from "./focus";
 import { isPanelOpen, openPanel, refreshPanels } from "./panel";
 
 const PANEL_ID = "defaults";
 
 let watching = false;
 
-function field(label: string, control: HTMLElement): HTMLElement {
+function field(label: string, control: HTMLElement): { wrap: HTMLElement; caption: HTMLElement } {
   const wrap = document.createElement("div");
   wrap.className = "field";
   const text = document.createElement("span");
   text.className = "field__label";
   text.textContent = label;
   wrap.append(text, control);
-  return wrap;
+  return { wrap, caption: text };
 }
 
 function datalist(id: string, values: readonly string[]): HTMLDataListElement {
@@ -34,12 +36,8 @@ function datalist(id: string, values: readonly string[]): HTMLDataListElement {
   return el;
 }
 
-function small(label: string, onClick: () => void, disabled = false): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "btn btn--small btn--outline";
-  b.textContent = label;
-  b.disabled = disabled;
+function small(label: string, onClick: () => void, disabled = false): ReturnType<typeof createButton> {
+  const b = createButton(label, { variant: "neutral", appearance: "outlined", disabled });
   b.addEventListener("click", onClick);
   return b;
 }
@@ -60,7 +58,7 @@ function suggested(
   el.setAttribute("aria-label", label);
   el.addEventListener("keydown", (ev) => {
     ev.stopPropagation();
-    if (ev.key === "Enter") {
+    if (ev.key === "Enter" && !isComposingKey(ev)) {
       ev.preventDefault();
       el.blur();
     }
@@ -87,12 +85,14 @@ function colourChip(value: string, none: string): HTMLElement {
   return chip;
 }
 
-function render(app: AppContext, body: HTMLElement): void {
+function render(app: AppContext, body: HTMLElement): () => void {
   const { t } = app;
   body.replaceChildren();
   body.classList.add("defaults");
-  const defaults = app.doc.defaults;
-  const unit = wireUnitOf(app.doc);
+  let doc = app.doc;
+  let unit = wireUnitOf(doc);
+  let savedSize = doc.defaults?.size ?? "";
+  let savedType = doc.defaults?.type ?? "";
 
   const intro = document.createElement("p");
   intro.className = "small muted";
@@ -103,45 +103,86 @@ function render(app: AppContext, body: HTMLElement): void {
     app.store.edit((doc) => setDefaults(doc, patch), "defaults");
   };
 
-  body.append(
-    datalist(
-      "defaults-sizes",
-      sizesFor(unit).map((s) => s.label),
-    ),
-    datalist("defaults-types", WIRE_TYPES),
-    field(
-      t("defaults.size", { unit: unitLabel(unit) }),
-      suggested(
-        defaults?.size ?? "",
-        "defaults-sizes",
-        t("defaults.size", { unit: unitLabel(unit) }),
-        (size) => set({ size }),
-      ),
-    ),
-    field(
-      t("defaults.type"),
-      suggested(defaults?.type ?? "", "defaults-types", t("defaults.type"), (type) => set({ type })),
-    ),
+  const sizeList = datalist(
+    "defaults-sizes",
+    sizesFor(unit).map((s) => s.label),
   );
+  const typeList = datalist("defaults-types", WIRE_TYPES);
+  // These native datalists offer standard values and also accept arbitrary text.
+  const sizeInput = suggested(
+    savedSize,
+    sizeList.id,
+    t("defaults.size", { unit: unitLabel(unit) }),
+    (size) => {
+      set({ size });
+      sizeInput.value = app.doc.defaults?.size ?? "";
+    },
+  );
+  const typeInput = suggested(savedType, typeList.id, t("defaults.type"), (type) => {
+    set({ type });
+    typeInput.value = app.doc.defaults?.type ?? "";
+  });
+  const sizeField = field(t("defaults.size", { unit: unitLabel(unit) }), sizeInput);
+  const typeField = field(t("defaults.type"), typeInput);
+  body.append(sizeList, typeList, sizeField.wrap, typeField.wrap);
 
   const colour = document.createElement("div");
   colour.className = "stack";
-  colour.append(
-    colourChip(defaults?.color ?? "", t("defaults.none")),
-    small(t("defaults.choose"), () =>
-      openColorPicker({ value: defaults?.color ?? "", onPick: (color) => set({ color }) }),
-    ),
-    small(t("defaults.clear"), () => set({ color: "" }), !defaults?.color),
-  );
-  body.append(field(t("defaults.color"), colour));
+  let chip = colourChip(doc.defaults?.color ?? "", t("defaults.none"));
+  const choose = small(t("defaults.choose"), () => {
+    openColorPicker({
+      anchor: choose,
+      value: app.doc.defaults?.color ?? "",
+      onPick: (color) => set({ color }),
+    });
+  });
+  const clear = small(t("defaults.clear"), () => set({ color: "" }), !doc.defaults?.color);
+  colour.append(chip, choose, clear);
+  const colorField = field(t("defaults.color"), colour);
+  body.append(colorField.wrap);
+
+  return () => {
+    const next = app.doc;
+    const nextUnit = wireUnitOf(next);
+    const nextSize = next.defaults?.size ?? "";
+    const nextType = next.defaults?.type ?? "";
+    // Keep an unfinished entry through presentation-only refreshes and
+    // unrelated edits. Opening another document or changing its defaults
+    // replaces the entry with the new model value.
+    if (next !== doc || nextUnit !== unit || nextSize !== savedSize) sizeInput.value = nextSize;
+    if (next !== doc || nextType !== savedType) typeInput.value = nextType;
+    if (nextUnit !== unit) {
+      sizeList.replaceChildren(...sizesFor(nextUnit).map((size) => new Option(size.label, size.label)));
+    }
+    doc = next;
+    unit = nextUnit;
+    savedSize = nextSize;
+    savedType = nextType;
+    intro.textContent = t("defaults.intro");
+    sizeField.caption.textContent = t("defaults.size", { unit: unitLabel(unit) });
+    sizeInput.setAttribute("aria-label", sizeField.caption.textContent);
+    typeField.caption.textContent = t("defaults.type");
+    typeInput.setAttribute("aria-label", typeField.caption.textContent);
+    colorField.caption.textContent = t("defaults.color");
+    const nextChip = colourChip(doc.defaults?.color ?? "", t("defaults.none"));
+    chip.replaceWith(nextChip);
+    chip = nextChip;
+    choose.textContent = t("defaults.choose");
+    clear.textContent = t("defaults.clear");
+    clear.disabled = !doc.defaults?.color;
+  };
 }
 
 export function openDefaults(app: AppContext): void {
+  let refresh: (() => void) | undefined;
   openPanel({
     id: PANEL_ID,
     title: () => app.t("defaults.title"),
     width: 340,
-    render: (body) => render(app, body),
+    render: (body) => {
+      refresh = render(app, body);
+    },
+    refresh: () => refresh?.(),
   });
   // the panel follows the drawing: a change of unit converts the size shown,
   // and an undo puts back what was there

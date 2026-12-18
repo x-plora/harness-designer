@@ -9,13 +9,22 @@
 import type { AppContext, PluginRecord } from "@/app/context";
 import { isDesktop } from "@/app/desktop";
 import { pluginDisplayMetadata } from "@/plugins/host";
+import { createButton } from "./form-controls";
 
-/** Documentation for plugin authors, shipped with the project. */
+interface PluginPanelState {
+  changed: boolean;
+  content?: HTMLElement;
+  render?: () => void;
+}
+
+// Plugin activation can refresh the entire panel before its initiating action
+// completes. Keep that panel's reload hint and the current renderer together.
+const panelStates = new WeakMap<HTMLElement, PluginPanelState>();
 
 export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
   const { t } = app;
-  /** Turns true after a change: only then is the reload hint worth showing. */
-  let changed = false;
+  const state = panelStates.get(host) ?? { changed: false };
+  panelStates.set(host, state);
 
   const make = <K extends keyof HTMLElementTagNameMap>(
     tag: K,
@@ -26,6 +35,18 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  };
+
+  // The host may also contain sections rendered by plugins. Only replace our
+  // own controls when an asynchronous plugin action finishes.
+  const content = make("div", "plugins-panel");
+  if (state.content?.parentElement === host) state.content.replaceWith(content);
+  else host.append(content);
+  state.content = content;
+
+  const markChanged = (): void => {
+    state.changed = true;
+    if (host.isConnected) state.render?.();
   };
 
   const fileInput = make("input");
@@ -66,14 +87,12 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
     } catch (err) {
       app.toast.error(err instanceof Error ? err.message : String(err));
     }
-    changed = true;
-    render();
+    markChanged();
   }
 
   async function toggle(record: PluginRecord): Promise<void> {
     await app.plugins.setEnabled(record.id, record.status === "disabled");
-    changed = true;
-    render();
+    markChanged();
   }
 
   async function remove(record: PluginRecord): Promise<void> {
@@ -85,8 +104,7 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
     });
     if (!ok) return;
     app.plugins.remove(record.id);
-    changed = true;
-    render();
+    markChanged();
   }
 
   /** The "v1.2 · by Someone · built-in" line, with only the parts actually known. */
@@ -110,6 +128,19 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
     return make("span", style.cls, t(style.key));
   }
 
+  function namedAction(label: string, pluginName: string, danger = false): ReturnType<typeof createButton> {
+    const button = createButton(label, {
+      variant: danger ? "danger" : "neutral",
+      appearance: danger ? "plain" : "outlined",
+    });
+    const accessibleName = `${label} · ${pluginName}`;
+    button.setAttribute("aria-label", accessibleName);
+    void button.updateComplete.then(() => {
+      if (button.isConnected) button.button.setAttribute("aria-label", accessibleName);
+    });
+    return button;
+  }
+
   function card(record: PluginRecord): HTMLElement {
     const box = make("div", "plugin");
     const { name, description } = pluginDisplayMetadata(record, t);
@@ -127,17 +158,13 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
 
     const actions = make("div", "plugin__actions");
     const enabled = record.status !== "disabled";
-    const toggleBtn = make("button", "btn btn--small", t(enabled ? "plugins.disable" : "plugins.enable"));
-    toggleBtn.type = "button";
-    toggleBtn.setAttribute("aria-label", `${toggleBtn.textContent} · ${name}`);
+    const toggleBtn = namedAction(t(enabled ? "plugins.disable" : "plugins.enable"), name);
     toggleBtn.addEventListener("click", () => void toggle(record));
     actions.append(toggleBtn);
 
     // a built-in plugin cannot be uninstalled: it would come back at next startup
     if (record.source.kind !== "builtin") {
-      const removeBtn = make("button", "btn btn--small btn--danger", t("plugins.remove"));
-      removeBtn.type = "button";
-      removeBtn.setAttribute("aria-label", `${t("plugins.remove")} · ${name}`);
+      const removeBtn = namedAction(t("plugins.remove"), name, true);
       removeBtn.addEventListener("click", () => void remove(record));
       actions.append(removeBtn);
     }
@@ -147,20 +174,18 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
   }
 
   function render(): void {
-    host.replaceChildren();
+    content.replaceChildren();
 
-    host.append(make("p", "muted", t(isDesktop ? "plugins.desktopBuiltinsOnly" : "plugins.trustWarning")));
+    content.append(make("p", "muted", t(isDesktop ? "plugins.desktopBuiltinsOnly" : "plugins.trustWarning")));
 
     if (!isDesktop) {
       const tools = make("div", "stack");
-      const urlBtn = make("button", "btn", t("plugins.addFromUrl"));
-      urlBtn.type = "button";
+      const urlBtn = createButton(t("plugins.addFromUrl"), { variant: "neutral", appearance: "outlined" });
       urlBtn.addEventListener("click", () => void installFromUrl());
-      const fileBtn = make("button", "btn", t("plugins.addFromFile"));
-      fileBtn.type = "button";
+      const fileBtn = createButton(t("plugins.addFromFile"), { variant: "neutral", appearance: "outlined" });
       fileBtn.addEventListener("click", () => fileInput.click());
       tools.append(urlBtn, fileBtn, fileInput);
-      host.append(tools);
+      content.append(tools);
     }
 
     const records = app.plugins.list();
@@ -171,19 +196,17 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
     } else {
       for (const record of records) section.append(card(record));
     }
-    host.append(section);
+    content.append(section);
 
-    if (changed) host.append(make("p", "muted", t("plugins.reloadHint")));
+    if (state.changed) content.append(make("p", "muted", t("plugins.reloadHint")));
 
     // the guide lives inside the program: no link to chase, and it works in
     // the single-file copy too, where `docs/` does not exist
-    const docs = document.createElement("button");
-    docs.type = "button";
-    docs.className = "btn btn--outline btn--small";
-    docs.textContent = t("plugins.docsLink");
+    const docs = createButton(t("plugins.docsLink"), { variant: "neutral", appearance: "outlined" });
     docs.addEventListener("click", () => app.showPluginGuide());
-    host.append(docs);
+    content.append(docs);
   }
 
+  state.render = render;
   render();
 }

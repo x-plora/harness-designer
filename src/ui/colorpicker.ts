@@ -2,6 +2,8 @@ import { WIRE_PALETTE, colorsOf, wireColorOf } from "@/core/colors";
 import type { WireColor } from "@/core/colors";
 import { getLocale, t } from "@/i18n";
 import { setTip } from "@/ui/tooltip";
+import { openDialog } from "./dialogs";
+import { createInput, focusWhenReady, textValue } from "./form-controls";
 
 /**
  * Wire colour picker.
@@ -76,11 +78,12 @@ interface PickerOptions {
   onPick: (value: string) => void;
 }
 
-let openPicker: HTMLElement | null = null;
+let closePicker: (() => void) | null = null;
+let queuedPicker: PickerOptions | null = null;
 
 export function closeColorPicker(): void {
-  openPicker?.remove();
-  openPicker = null;
+  queuedPicker = null;
+  closePicker?.();
 }
 
 /**
@@ -90,35 +93,60 @@ export function closeColorPicker(): void {
  * scale, and a window that jumps from one corner to another has to be hunted
  * for every time. In the centre it is always where you expect it.
  */
-export function openColorPicker({ anchor, value, onPick }: PickerOptions): void {
-  closeColorPicker();
+export function openColorPicker(options: PickerOptions): void {
+  if (closePicker) {
+    // Let the old dialog finish restoring focus before mounting its replacement.
+    queuedPicker = options;
+    closePicker();
+    return;
+  }
 
+  let submit: () => void = () => undefined;
+  closePicker = () => submit();
+  void openDialog<void>({
+    title: t("color.picker.title"),
+    confirmLabel: t("dialog.ok"),
+    confirmValue: () => undefined,
+    cancelValue: () => undefined,
+    fillBody: (body, close) => {
+      submit = close;
+      return renderColorPicker(body, options);
+    },
+  })
+    .catch((err: unknown) => console.error("[harness] failed to open the wire colour picker", err))
+    .finally(() => {
+      closePicker = null;
+      const next = queuedPicker;
+      queuedPicker = null;
+      if (next) openColorPicker(next);
+      else void focusWhenReady(options.anchor ?? null, { preventScroll: true });
+    });
+}
+
+function renderColorPicker(panel: HTMLElement, { value, onPick }: PickerOptions): HTMLElement | null {
   const current = splitWireColor(value);
   let base: WireColor | null = current.base ?? null;
   let trace: WireColor | null = current.trace ?? null;
 
-  const panel = document.createElement("div");
-  panel.className = "picker";
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", t("color.picker.title"));
-
   const preview = document.createElement("div");
   preview.className = "picker__preview";
+  const freeInput = createInput({ label: t("color.picker.free"), value });
+  const updateCells: Array<() => void> = [];
 
-  const renderPreview = (): void => {
+  const renderSelection = (raw: string, free: boolean): void => {
     preview.replaceChildren();
-    const text = compose(base, trace) || t("color.picker.empty");
-    preview.appendChild(swatch(compose(base, trace), 34, 16));
+    const text = free ? raw : compose(base, trace);
+    preview.appendChild(swatch(raw, 34, 16));
     const label = document.createElement("span");
-    label.textContent = text;
+    label.textContent = text || t("color.picker.empty");
     preview.appendChild(label);
+    updateCells.forEach((update) => update());
   };
 
   const section = (
     labelKey: string,
     selected: () => WireColor | null,
     pick: (c: WireColor | null) => void,
-    withNone: boolean,
   ): HTMLElement => {
     const wrap = document.createElement("div");
     const title = document.createElement("div");
@@ -128,6 +156,8 @@ export function openColorPicker({ anchor, value, onPick }: PickerOptions): void 
 
     const grid = document.createElement("div");
     grid.className = "picker__grid";
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", t(labelKey));
 
     const cell = (color: WireColor | null): HTMLButtonElement => {
       const b = document.createElement("button");
@@ -147,25 +177,28 @@ export function openColorPicker({ anchor, value, onPick }: PickerOptions): void 
       } else {
         b.textContent = "-";
       }
-      if (selected() === color) b.classList.add("is-active");
+      updateCells.push(() => {
+        const active = selected() === color;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-pressed", String(active));
+      });
       b.addEventListener("click", () => {
         pick(color);
-        for (const other of grid.querySelectorAll(".picker__cell")) other.classList.remove("is-active");
-        b.classList.add("is-active");
-        renderPreview();
-        onPick(compose(base, trace));
+        const raw = compose(base, trace);
+        freeInput.value = raw;
+        renderSelection(raw, false);
+        onPick(raw);
       });
       return b;
     };
 
-    if (withNone) grid.appendChild(cell(null));
+    grid.appendChild(cell(null));
     for (const color of WIRE_PALETTE) grid.appendChild(cell(color));
     wrap.appendChild(grid);
     return wrap;
   };
 
   panel.appendChild(preview);
-  renderPreview();
   panel.appendChild(
     section(
       "color.picker.base",
@@ -174,7 +207,6 @@ export function openColorPicker({ anchor, value, onPick }: PickerOptions): void 
         base = c;
         if (!c) trace = null;
       },
-      true,
     ),
   );
   panel.appendChild(
@@ -184,64 +216,24 @@ export function openColorPicker({ anchor, value, onPick }: PickerOptions): void 
       (c) => {
         trace = c;
       },
-      true,
     ),
   );
 
   // free field: for non-standard codes and for documents already written
   const freeWrap = document.createElement("div");
   freeWrap.className = "picker__free";
-  const freeLabel = document.createElement("label");
-  freeLabel.className = "picker__label";
-  freeLabel.textContent = t("color.picker.free");
-  const freeInput = document.createElement("input");
-  freeInput.type = "text";
-  freeInput.value = value;
   freeInput.addEventListener("input", () => {
-    const parsed = splitWireColor(freeInput.value);
+    const raw = textValue(freeInput);
+    const parsed = splitWireColor(raw);
     base = parsed.base ?? null;
     trace = parsed.trace ?? null;
-    renderPreview();
-    onPick(freeInput.value);
+    renderSelection(raw, parsed.free);
+    onPick(raw);
   });
-  freeLabel.appendChild(freeInput);
-  freeWrap.appendChild(freeLabel);
+  freeWrap.appendChild(freeInput);
   panel.appendChild(freeWrap);
-
-  const done = document.createElement("button");
-  done.type = "button";
-  done.className = "btn btn--primary btn--small picker__done";
-  done.textContent = t("dialog.ok");
-  done.addEventListener("click", () => {
-    closeColorPicker();
-    anchor?.focus();
-  });
-  panel.appendChild(done);
-
-  // backdrop that centres the palette and catches clicks outside it
-  const backdrop = document.createElement("div");
-  backdrop.className = "backdrop backdrop--soft";
-  backdrop.appendChild(panel);
-  document.body.appendChild(backdrop);
-  openPicker = backdrop;
-
-  const cleanup = (): void => {
-    window.removeEventListener("keydown", onKeyDown, true);
-    closeColorPicker();
-    anchor?.focus();
-  };
-  const onKeyDown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape") {
-      ev.stopPropagation();
-      cleanup();
-    }
-  };
-  backdrop.addEventListener("pointerdown", (ev) => {
-    if (ev.target === backdrop) cleanup();
-  });
-  window.addEventListener("keydown", onKeyDown, true);
-
-  panel.querySelector<HTMLElement>(".picker__cell")?.focus();
+  renderSelection(value, current.free);
+  return panel.querySelector<HTMLElement>(".picker__cell");
 }
 
 /**

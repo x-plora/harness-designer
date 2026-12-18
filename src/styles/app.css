@@ -860,6 +860,7 @@ label.field {
   /* wide enough for a check report line without wrapping mid-sentence, still
      bounded so it never covers the drawing it is describing */
   width: min(400px, calc(100vw - 20px));
+  max-width: calc(100vw - 16px);
   max-height: 72vh;
   display: flex;
   flex-direction: column;
@@ -889,6 +890,8 @@ label.field {
   font-size: 13.5px;
   font-weight: 600;
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .panel__close {
@@ -908,6 +911,7 @@ label.field {
 }
 
 .panel__body {
+  min-height: 0;
   padding: 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1218,6 +1222,25 @@ label.field {
   flex-direction: column;
   gap: 8px;
   align-items: center;
+  pointer-events: none;
+}
+.toasts[popover] {
+  inset: auto auto 22px 50%;
+  width: max-content;
+  max-width: 80vw;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+.toasts[popover]:not(:popover-open) {
+  display: none;
+}
+.toasts[popover]::backdrop {
+  background: transparent;
   pointer-events: none;
 }
 .toast {
@@ -1568,6 +1591,7 @@ label.field {
   transition: opacity 0.12s ease;
 }
 .doc__code:hover .doc__copy,
+.doc__copy:focus-within,
 .doc__copy:focus-visible {
   opacity: 1;
 }

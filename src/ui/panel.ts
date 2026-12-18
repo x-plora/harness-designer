@@ -1,4 +1,7 @@
 import { t } from "@/i18n";
+import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
+import { createButton } from "./form-controls";
+import { isComposingKey } from "./focus";
 import { icon } from "./icons";
 
 /**
@@ -18,8 +21,10 @@ interface OpenPanel {
   root: HTMLElement;
   body: HTMLElement;
   title: HTMLElement;
-  close: HTMLButtonElement;
+  close: WaButton;
+  closeLabel: Text;
   titleText: PanelOptions["title"];
+  refresh: PanelOptions["refresh"];
   onClose: (() => void) | undefined;
 }
 
@@ -30,6 +35,9 @@ let offsetSeed = 0;
 
 export function initPanels(container: HTMLElement): void {
   host = container;
+  window.addEventListener("resize", () => {
+    for (const { root } of panels.values()) keepOnScreen(root);
+  });
 }
 
 export interface PanelOptions {
@@ -38,6 +46,8 @@ export interface PanelOptions {
   title: string | (() => string);
   /** fills the body; called again on every refresh */
   render: (body: HTMLElement) => void;
+  /** Update mounted controls in place when the document or language changes. */
+  refresh?: (body: HTMLElement) => void;
   /** preferred width in pixels */
   width?: number;
   /** called once when the panel is closed, by whatever means */
@@ -71,10 +81,14 @@ export function refreshPanels(): void {
   for (const [id, panel] of panels) {
     const render = renderers.get(id);
     if (!render) continue;
-    panel.body.replaceChildren();
     try {
       refreshPanelLabels(panel);
-      render(panel.body);
+      if (panel.refresh) panel.refresh(panel.body);
+      else {
+        panel.body.replaceChildren();
+        render(panel.body);
+      }
+      requestAnimationFrame(() => keepOnScreen(panel.root));
     } catch (err) {
       console.error(`[harness] panel "${id}" threw`, err);
     }
@@ -88,7 +102,7 @@ function refreshPanelLabels(panel: OpenPanel): void {
   panel.title.textContent = title;
   panel.root.setAttribute("aria-label", title);
   const closeLabel = t("panel.close");
-  panel.close.setAttribute("aria-label", closeLabel);
+  panel.closeLabel.data = closeLabel;
   panel.close.dataset["tip"] = closeLabel;
 }
 
@@ -101,10 +115,12 @@ export function openPanel(options: PanelOptions): void {
   if (existing) {
     existing.onClose = options.onClose;
     existing.titleText = options.title;
+    existing.refresh = options.refresh;
     refreshPanelLabels(existing);
     existing.body.replaceChildren();
     options.render(existing.body);
-    host.appendChild(existing.root); // in primo piano
+    if (host.lastElementChild !== existing.root) host.appendChild(existing.root); // in primo piano
+    requestAnimationFrame(() => keepOnScreen(existing.root));
     return;
   }
 
@@ -119,17 +135,28 @@ export function openPanel(options: PanelOptions): void {
   const title = document.createElement("h2");
   title.className = "panel__title";
 
-  const close = document.createElement("button");
-  close.type = "button";
+  const close = createButton("", { appearance: "plain" });
   close.className = "panel__close";
-  close.appendChild(icon("close", 13));
+  const closeIcon = icon("close", 13);
+  closeIcon.setAttribute("slot", "start");
+  const closeLabel = document.createTextNode("");
+  close.append(closeIcon, closeLabel);
   close.addEventListener("click", () => closePanel(options.id));
 
   header.append(title, close);
 
   const body = document.createElement("div");
   body.className = "panel__body";
-  const panel: OpenPanel = { root, body, title, close, titleText: options.title, onClose: options.onClose };
+  const panel: OpenPanel = {
+    root,
+    body,
+    title,
+    close,
+    closeLabel,
+    titleText: options.title,
+    refresh: options.refresh,
+    onClose: options.onClose,
+  };
   refreshPanelLabels(panel);
   options.render(body);
 
@@ -149,15 +176,27 @@ export function openPanel(options: PanelOptions): void {
     saved?.x ?? (corner ? window.innerWidth - box.width - 16 : (window.innerWidth - box.width) / 2 + shift);
   const startY = saved?.y ?? (corner ? barBottom + 12 : (window.innerHeight - box.height) / 2 + shift);
   place(root, startX, startY);
+  requestAnimationFrame(() => keepOnScreen(root));
 
   makeDraggable(root, header, (x, y) => positions.set(options.id, { x, y }));
 
   root.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") {
+    // Let an open WA select dismiss its own popup before closing the panel.
+    if (
+      ev.key === "Escape" &&
+      !ev.defaultPrevented &&
+      !isComposingKey(ev) &&
+      !root.querySelector("wa-select[open]")
+    ) {
       ev.stopPropagation();
       closePanel(options.id);
     }
   });
+}
+
+function keepOnScreen(root: HTMLElement): void {
+  if (!root.isConnected) return;
+  place(root, Number.parseFloat(root.style.left), Number.parseFloat(root.style.top));
 }
 
 function place(root: HTMLElement, x: number, y: number): void {

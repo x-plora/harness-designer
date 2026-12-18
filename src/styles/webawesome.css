@@ -54,6 +54,17 @@
   margin: 0;
   font-size: 15px;
 }
+.app-dialog:has(.picker__grid) {
+  --width: 420px;
+  --backdrop-color: #05050866;
+}
+.app-dialog .picker__free {
+  margin-top: 12px;
+}
+.app-dialog .picker__cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .app-dialog .dialog__title {
   margin: 0;
 }
@@ -80,7 +91,7 @@
 }
 
 /* Compact controls share the existing field spacing and focus colour. */
-.app-dialog :is(wa-input, wa-textarea, wa-select),
+:is(.app-dialog, .panel) :is(wa-input, wa-textarea, wa-select),
 .field > :is(wa-input, wa-textarea, wa-select) {
   width: 100%;
   min-width: 0;
@@ -90,10 +101,10 @@
 }
 /* Dialog prose preserves line breaks, but component templates must not turn
  * indentation in the shadow DOM into additional visible lines. */
-.app-dialog :is(wa-input, wa-textarea, wa-select, wa-checkbox, wa-button) {
+:is(.app-dialog, .panel) :is(wa-input, wa-textarea, wa-select, wa-checkbox, wa-button) {
   white-space: normal;
 }
-.app-dialog :is(wa-input, wa-textarea, wa-select)::part(form-control-label) {
+:is(.app-dialog, .panel) :is(wa-input, wa-textarea, wa-select)::part(form-control-label) {
   font-size: 11.5px;
   margin-block-end: 4px;
 }
@@ -154,6 +165,153 @@ wa-select.connector-assignment__pin::part(hint) {
 .connector-end__wire > wa-checkbox > :is(.swatch, svg[aria-hidden="true"]) {
   margin-inline-end: 6px;
   vertical-align: middle;
+}
+
+/* Movable panels remain normal, nonmodal HTML windows. */
+.panel wa-button {
+  --wa-font-size-s: 12.5px;
+  --wa-form-control-height: 30px;
+  --wa-form-control-padding-inline: 9px;
+  --wa-color-neutral-border-loud: var(--border);
+  min-width: 0;
+  max-width: 100%;
+}
+.panel wa-button::part(button) {
+  min-height: 30px;
+  height: auto;
+  padding-block: 4px;
+  white-space: normal;
+}
+.panel :is(wa-button, wa-input, wa-textarea, wa-select, wa-checkbox)[hidden] {
+  display: none;
+}
+.panel wa-button.panel__close,
+.find__arrows wa-button.find__arrow {
+  display: inline-flex;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  --wa-form-control-height: 26px;
+  --wa-form-control-padding-inline: 0;
+  --wa-color-neutral-on-quiet: var(--txt-dim);
+}
+.find__arrows wa-button.find__arrow {
+  width: 30px;
+  height: 32px;
+  --wa-form-control-height: 32px;
+}
+.panel wa-button:is(.panel__close, .find__arrow)::part(button) {
+  min-height: var(--wa-form-control-height);
+  height: var(--wa-form-control-height);
+  width: 100%;
+  padding: 0;
+}
+.panel wa-button:is(.panel__close, .find__arrow)::part(label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.find__option,
+.exempt__toggle {
+  --wa-font-size-s: 12px;
+  --wa-form-control-value-color: var(--txt-dim);
+}
+
+.issue__message {
+  width: 100%;
+}
+.panel wa-button.issue__message::part(button) {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 0;
+  background: transparent;
+  min-height: 0;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.issue__message::part(label) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.exempt__chip::part(button) {
+  gap: 6px;
+}
+
+/* The existing notification host and tooltip delegation own timing. */
+.app-toast {
+  max-width: 80vw;
+  pointer-events: none;
+  --wa-font-size-s: 12.5px;
+  --accent-width: 0px;
+  --padding: 9px;
+  --wa-color-surface-raised: var(--surface);
+}
+.app-toast--action {
+  pointer-events: auto;
+}
+.app-toast::part(toast-item) {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+}
+.app-toast::part(content) {
+  padding: 9px 18px;
+  overflow-wrap: anywhere;
+}
+.app-toast[variant="danger"]::part(toast-item) {
+  background: var(--danger-bg);
+  border-color: var(--danger-bd);
+}
+.app-toast[variant="danger"]::part(content) {
+  color: var(--red);
+  font-weight: 500;
+}
+.app-toast:not(.app-toast--action)::part(close-button) {
+  display: none;
+}
+.app-toast__action {
+  margin-inline-start: 10px;
+  --wa-font-size-s: 12px;
+  --wa-form-control-height: 26px;
+  --wa-form-control-padding-inline: 12px;
+  --wa-form-control-border-radius: 999px;
+}
+
+.app-tooltip {
+  --max-width: 280px;
+  --wa-tooltip-background-color: var(--surface-3);
+  --wa-tooltip-content-color: var(--txt);
+  --wa-tooltip-border-color: var(--border);
+  --wa-tooltip-border-width: 1px;
+  --wa-tooltip-border-radius: 9px;
+  --wa-tooltip-font-size: 12.5px;
+  --wa-tooltip-line-height: 1.35;
+  pointer-events: none;
+}
+.app-tooltip::part(body) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  box-shadow: var(--shadow);
+}
+.app-tooltip::part(tooltip__popup) {
+  pointer-events: none;
+}
+.app-tooltip kbd {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--txt-dim);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 6px;
+  white-space: nowrap;
 }
 
 @media (max-width: 480px) {

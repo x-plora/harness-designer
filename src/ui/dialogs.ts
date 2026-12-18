@@ -197,12 +197,15 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
       closingDialogs.delete(closed);
       finishClosing?.();
     };
-    dialog.addEventListener("wa-after-hide", (event) => {
-      if (event.target !== dialog || settled) return;
+    const settle = (): void => {
+      if (settled) return;
       const value = result ? result.value : config.cancelValue();
       remove();
       resolve(value);
       finish();
+    };
+    dialog.addEventListener("wa-after-hide", (event) => {
+      if (event.target === dialog) settle();
     });
 
     dialog.append(title, body, actions);
@@ -221,6 +224,12 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     void (async () => {
       // Mount closed so WA runs its normal show lifecycle after the first render.
       await dialog.updateComplete;
+      // Programmatic dismissal can arrive before the first render. There is
+      // no native hide event for a dialog that has never been opened.
+      if (result) {
+        settle();
+        return;
+      }
       const native = dialog.dialog;
       if (!initialFocus && (body.textContent ?? "").trim()) {
         native.ariaDescribedByElements = [body];
@@ -264,6 +273,11 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
 
       dialog.open = true;
       await dialog.updateComplete;
+      // The requested open can also be superseded before Lit applies it.
+      if (result && !native.open) {
+        settle();
+        return;
+      }
       if (!toFocus || result || blocked()) return;
       await focusWhenReady(toFocus);
       if (toFocus instanceof HTMLInputElement || toFocus.localName === "wa-input") {

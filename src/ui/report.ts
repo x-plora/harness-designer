@@ -3,12 +3,10 @@ import { setColorExempt } from "@/core/exempt";
 import { validateDoc } from "@/core/validate";
 import type { Issue } from "@/core/types";
 import { openColorPicker, swatch } from "./colorpicker";
+import { createButton, createCheckbox, focusWhenReady } from "./form-controls";
 
-function smallButton(label: string, onClick: () => void): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "btn btn--small btn--outline";
-  b.textContent = label;
+function smallButton(label: string, onClick: () => void): ReturnType<typeof createButton> {
+  const b = createButton(label, { appearance: "outlined", variant: "neutral" });
   b.addEventListener("click", (ev) => {
     ev.stopPropagation();
     onClick();
@@ -29,11 +27,8 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
   box.className = "exempt";
   host.appendChild(box);
 
-  const label = document.createElement("label");
-  label.className = "stack small";
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.checked = app.store.doc.wireEndsWarning === true;
+  const checkbox = createCheckbox(t("validate.wireEndsWarning"), app.store.doc.wireEndsWarning === true);
+  checkbox.className = "exempt__toggle";
   checkbox.addEventListener("change", () => {
     const hadFocus = document.activeElement === checkbox;
     app.store.edit((doc) => {
@@ -41,10 +36,9 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
       else delete doc.wireEndsWarning;
     }, "wire-ends-warning");
     app.showReport(validateDoc(app.store.doc, t));
-    if (hadFocus) host.querySelector<HTMLInputElement>('.exempt input[type="checkbox"]')?.focus();
+    if (hadFocus) void focusWhenReady(host.querySelector<HTMLElement>(".exempt__toggle"));
   });
-  label.append(checkbox, document.createTextNode(t("validate.wireEndsWarning")));
-  box.appendChild(label);
+  box.appendChild(checkbox);
 
   if (!checkbox.checked) return;
 
@@ -66,12 +60,19 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
     list.append(none);
   }
   for (const color of colors) {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "btn btn--small btn--outline exempt__chip";
-    chip.title = t("validate.exempt.remove", { color });
-    chip.setAttribute("aria-label", t("validate.exempt.remove", { color }));
-    chip.append(swatch(color, 22, 11), document.createTextNode(`${color} ×`));
+    const chip = createButton(`${color} ×`, { appearance: "outlined", variant: "neutral" });
+    chip.className = "exempt__chip";
+    const label = t("validate.exempt.remove", { color });
+    chip.title = label;
+    chip.setAttribute("aria-label", label);
+    // WA's button focus lives in its shadow root, so label the actual button.
+    void chip.updateComplete.then(() => {
+      if (chip.isConnected) chip.button.setAttribute("aria-label", label);
+    });
+    const sample = swatch(color, 22, 11);
+    sample.slot = "start";
+    sample.setAttribute("aria-hidden", "true");
+    chip.append(sample);
     chip.addEventListener("click", () => exempt(app, color, false));
     list.append(chip);
   }
@@ -106,13 +107,12 @@ export function renderReport(app: AppContext, host: HTMLElement, precomputed?: I
     row.className = "issue" + (issue.severity === "warning" ? " issue--warning" : "");
     // the message is the control that goes to the element, and the buttons sit
     // beside it and not inside, or a screen reader reads them as one
-    const text = document.createElement("div");
-    text.textContent = (issue.severity === "warning" ? "▲ " : "⚠ ") + issue.message;
-    row.append(text);
+    const message = (issue.severity === "warning" ? "▲ " : "⚠ ") + issue.message;
     const target = issue.target;
     if (target) {
-      text.tabIndex = 0;
-      text.setAttribute("role", "button");
+      const text = createButton(message, { appearance: "plain", variant: "neutral" });
+      text.className = "issue__message";
+      row.append(text);
       const go = (): void => {
         app.store.select(target);
         const box = app.renderer.entityBBox(target);
@@ -123,12 +123,10 @@ export function renderReport(app: AppContext, host: HTMLElement, precomputed?: I
       };
       // the whole box takes the click, the buttons in it stop their own
       row.addEventListener("click", go);
-      text.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
-          ev.preventDefault();
-          go();
-        }
-      });
+    } else {
+      const text = document.createElement("div");
+      text.textContent = message;
+      row.append(text);
     }
     const color = issue.rule === "wire-ends" ? issue.color : undefined;
     if (color) {
