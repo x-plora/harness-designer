@@ -26,9 +26,15 @@
 
 :root {
   /* accents shared by both themes */
-  --accent: #6d5cff;
-  --accent-strong: #5a45ff;
-  --accent-soft: #6d5cff26;
+  --accent: #ee6b1e;
+  --accent-strong: #d65b15;
+  --accent-light: #ff9b60;
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --accent-shadow: color-mix(in srgb, var(--accent) 20%, transparent);
+  --accent-on: #111111;
+  --accent-text: var(--accent-light);
+  --accent-text-on-soft: var(--accent-text);
+  --accent-focus: var(--accent);
   --amber: #f0a636;
   --cyan: #22c3e6;
   --green: #35c281;
@@ -46,6 +52,7 @@
 
   font-synthesis-weight: none;
   color-scheme: light dark;
+  accent-color: var(--accent);
 }
 
 /* ---------------- dark theme ---------------- */
@@ -76,6 +83,9 @@
 /* ---------------- light theme ---------------- */
 
 :root[data-theme="light"] {
+  --accent-text: #b54708;
+  --accent-text-on-soft: #9e3b06;
+  --accent-focus: var(--accent-text);
   --bg: #eef0f5;
   --surface: #ffffff;
   --surface-2: #f5f6fa;
@@ -192,15 +202,14 @@ body {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: linear-gradient(140deg, var(--accent), #9b7bff);
-  /* solid white: the mark sits on the violet and inherits nothing from the text beside it */
-  color: #ffffff;
-  box-shadow: 0 4px 12px #6d5cff40;
+  background: linear-gradient(140deg, var(--accent), var(--accent-light));
+  color: var(--accent-on);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 .brand__mark svg {
   width: 18px;
   height: 18px;
-  fill: #ffffff;
+  fill: currentColor;
 }
 /* a class of its own rather than `.brand span`: that rule, being more specific
    than the brand, dimmed the icon by inheriting the tagline's grey */
@@ -352,7 +361,7 @@ body {
   pointer-events: auto;
   margin: 0;
   padding: 1px 5px;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--accent-focus);
   border-radius: 6px;
   background: #fff;
   color: #111;
@@ -395,7 +404,7 @@ body {
 .field input:focus-visible,
 .field select:focus-visible,
 .field textarea:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-focus);
   outline-offset: 1px;
 }
 .btn:disabled {
@@ -408,11 +417,14 @@ body {
 .btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
-  box-shadow: 0 6px 16px #6d5cff33;
+  color: var(--accent-on);
+  box-shadow: 0 6px 16px var(--accent-shadow);
 }
 .btn--primary:hover {
   background: var(--accent-strong);
+}
+.btn--primary:disabled:hover {
+  color: var(--txt-dim);
 }
 .btn--outline {
   border-color: var(--border);
@@ -501,7 +513,7 @@ body {
 }
 .btn.is-active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text-on-soft);
   border-color: transparent;
 }
 
@@ -552,11 +564,11 @@ body {
 }
 .topbar__switch.is-on .switch__track {
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border-color: var(--accent-focus);
 }
 .topbar__switch.is-on .switch__track::after {
   transform: translateX(13px);
-  background: var(--accent);
+  background: var(--accent-focus);
 }
 
 .iconchip {
@@ -567,9 +579,9 @@ body {
   border-radius: 8px;
   flex: none;
 }
-.iconchip--violet {
-  background: #6d5cff24;
-  color: #8b7bff;
+.iconchip--accent {
+  background: var(--accent-soft);
+  color: var(--accent-text-on-soft);
 }
 .iconchip--amber {
   background: #f0a63626;
@@ -734,7 +746,7 @@ label.field {
 .menu__item:hover,
 .menu__item.is-active {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-on);
 }
 .menu__item[aria-disabled="true"] {
   opacity: 0.4;
@@ -752,8 +764,9 @@ label.field {
   font: inherit;
   font-size: 11px;
 }
-.menu__item:hover kbd {
-  color: #ffffffbb;
+.menu__item:hover kbd,
+.menu__item.is-active kbd {
+  color: inherit;
 }
 .menu__sep {
   height: 1px;
@@ -883,7 +896,7 @@ label.field {
   background: var(--surface-3);
 }
 .panel__resize:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-focus);
   outline-offset: -2px;
 }
 .wire-editor__fields {
@@ -1142,10 +1155,10 @@ label.field {
 .picker__item:hover,
 .picker__item.is-active {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-on);
 }
 .picker__item:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-focus);
   outline-offset: 1px;
 }
 .picker__item small {
@@ -1161,7 +1174,7 @@ label.field {
 }
 .picker__item:hover small,
 .picker__item.is-active small {
-  color: #ffffffcc;
+  color: inherit;
 }
 .picker__empty {
   padding: 10px;
@@ -1244,12 +1257,15 @@ label.field {
 }
 .palette__item.is-active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text-on-soft);
 }
 .palette__item kbd {
   color: var(--txt-faint);
   font: inherit;
   font-size: 11px;
+}
+.palette__item.is-active kbd {
+  color: inherit;
 }
 .palette__hint {
   padding: 14px 18px;
@@ -1293,7 +1309,7 @@ label.field {
   overflow: hidden;
 }
 .colorcell:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-focus);
 }
 .colorcell span:last-child {
   white-space: nowrap;
@@ -1338,12 +1354,12 @@ label.field {
   cursor: pointer;
 }
 .picker__cell:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-focus);
 }
 .picker__cell.is-active {
-  border-color: var(--accent);
+  border-color: var(--accent-focus);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text-on-soft);
 }
 .picker__code {
   font-size: 9px;
