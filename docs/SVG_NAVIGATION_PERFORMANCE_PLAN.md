@@ -1,6 +1,8 @@
-# SVG navigation performance — stage 1
+# SVG navigation performance
 
 [Italiano](SVG_NAVIGATION_PERFORMANCE_PLAN.it.md) · [Русский](SVG_NAVIGATION_PERFORMANCE_PLAN.ru.md)
+
+## Stage 1. Retaining SVG elements during navigation
 
 Approved scope: both the formboard and the electrical schematic, including the split view. Before this stage, each navigation redraw recreated the SVG elements. Retain the existing elements and update the viewport transform, refreshing the layers that depend on the visible area. Keep document edits, selection, hit-testing, independent cameras and export working as before.
 
@@ -11,7 +13,7 @@ Approved scope: both the formboard and the electrical schematic, including the s
 - [x] Check navigation in both views and in split mode, selection, editing and export. Run the tests, type checking, lint, both web builds and update the code graph.
 - [x] Repeat the measurements under the same conditions and record the results. Evaluate CSS GPU compositing as a separate subsequent stage based on those results.
 
-## Performance results
+### Performance results
 
 Electron 45.8.1 (Chromium 156.0.8078.157), macOS 27.3 arm64, Apple M5, viewport 1200 × 760 CSS pixels, DPR 2. GPU compositing and rasterization were active through Metal in both versions. The same isolated document copy contained 40 nodes, 39 branches, 23 tables and 30 wires. Both builds used the same source snapshot apart from the stage 1 changes. Other applications remained open.
 
@@ -32,9 +34,44 @@ Each scenario used 24 warm-up frames followed by three runs of 90 synthetic whee
 
 In a separate 24-event probe for each scenario, full replacement of SVG scene children fell to zero. Previously, formboard navigation in split mode rebuilt both scene roots 24 times each. The two view-dependent wire preview scenarios continue to refresh their own layer. CSS GPU compositing remains a separate experiment for the subsequent stage.
 
-## Verification
+### Verification
 
 - 1,132 editor tests and 37 desktop tests passed. Type checking, ESLint, both web builds, changed-file formatting and the code graph update passed.
 - Electron checks covered both views, split navigation, selection and highlighting, editing and undo, resizing, hidden views, and the wire preview. SVG export was byte-identical to the baseline.
 - The isolated Chrome 159.0.8154.108 run confirmed that a plugin edit with the reason `view` updates both views, and that symbol registration/revocation and colour registration refresh the affected drawings. Both review findings were closed.
 - The measurements used synthetic events. Physical trackpad gestures, Windows and the standalone interface require separate runtime checks.
+
+## Stage 2. GPU compositing through CSS
+
+Approved experiment: substitute CSS transforms for the two SVG camera group transforms and request compositing with `will-change: transform`. Keep the camera coordinates, SVG drawing, interaction and export. Compare the current implementation and the candidate on isolated copies, and retain the change in the project only if performance improves without regressions.
+
+- [x] Measure the current version on the same document copy as stage 1, with identical navigation scenarios.
+- [x] In a test copy, update `src/render/renderer.ts`, `src/render/schematic.ts`, `src/styles/app.css` and `tests/navigation-viewport.test.ts` to use CSS transforms and a compositing hint on the two existing scene groups.
+- [x] Inspect Chromium's actual composited layers and compare FPS, frame intervals, CPU workload and available GPU metrics with the baseline.
+- [x] Verify image clarity, selection, editing and export. If the candidate is retained, repeat the project checks and update the code graph and architecture documentation.
+- [x] Record the outcome and the decision about retaining the candidate.
+
+### Performance results
+
+The reference build was commit `5d72bdb` and the candidate changed the camera transforms to CSS with `will-change: transform` on both SVG scene groups. Both builds used the document and Electron/macOS environment from stage 1, fresh isolated profiles, and the same ten scenarios with three 90-event runs per scenario. The medians below show reference → candidate. `TaskDuration` measures renderer main-thread task time and GPU CPU time measures the CPU work of Chromium's GPU process via CDP. Hardware GPU utilization and VRAM allocation were not measured.
+
+| Scenario                                |         FPS |     p95, ms | TaskDuration, ms | GPU process CPU, ms |
+| --------------------------------------- | ----------: | ----------: | ---------------: | ------------------: |
+| Formboard, pan                          | 60.0 → 60.0 | 17.3 → 17.2 |    283.9 → 335.3 |       254.7 → 158.2 |
+| Formboard, zoom                         | 60.0 → 60.0 | 17.5 → 17.6 |    705.4 → 727.7 |       247.4 → 435.3 |
+| Schematic, pan                          | 60.0 → 60.0 | 17.5 → 17.5 |    162.8 → 282.1 |       336.5 → 207.4 |
+| Schematic, zoom                         | 60.0 → 60.0 | 17.4 → 16.8 |    361.9 → 396.6 |       373.5 → 383.0 |
+| Split, formboard pan                    | 60.0 → 60.0 | 17.5 → 17.6 |    319.2 → 340.3 |       314.4 → 144.0 |
+| Split, formboard zoom                   | 60.0 → 60.0 | 17.5 → 17.5 |    724.5 → 728.5 |       292.2 → 361.6 |
+| Split, schematic pan                    | 60.0 → 60.0 | 17.5 → 16.9 |    209.4 → 192.3 |       293.1 → 156.4 |
+| Split, schematic zoom                   | 60.0 → 60.0 | 17.1 → 17.3 |    407.5 → 374.2 |       302.4 → 371.0 |
+| Split, formboard pan with wire preview  | 60.0 → 60.0 | 17.5 → 17.6 |  1168.3 → 1282.0 |       314.1 → 657.3 |
+| Split, formboard zoom with wire preview | 55.7 → 52.9 | 33.3 → 33.3 |  1618.4 → 1698.4 |       369.2 → 747.4 |
+
+Chromium's LayerTree confirmed that the `WillChangeTransform` hint created separate composited layers for both scene groups, increasing the layer count from 10 to 17 at ordinary scales, and to 42 at 2× zoom. The formboard layer covered the 12,000 × 12,000 unit grid. Its reported bounds reached 21,832 × 14,538 at 2× zoom. These bounds describe the layer, while physical allocation depends on tiling. GPU process resident memory in the sampled snapshots grew from approximately 89 to 106 MiB at ordinary scales and from 104 to 128 MiB at 2× zoom.
+
+The 60-event tracing run confirmed fewer raster tasks when panning the formboard in split view (296 → 124). Zooming increased the number of tasks (292 → 801), especially with the wire preview (295 → 1,447). The FPS result for the latter scenario varied between runs (52.9 FPS in the complete candidate series and 56.3 FPS in the short repeat). In both, GPU process CPU time approximately doubled with the hint enabled. A short repeat with `will-change: auto` returned the view to the 10-layer arrangement and produced 58.1 FPS for preview zoom. That small gain was not confirmed by an independent repeat.
+
+The experimental build passed 86 targeted tests, type checking, ESLint and changed-file formatting. Review and Electron checks confirmed equivalent screen coordinates, detail clarity, selection, editing and undo, independent cameras, resizing, hidden views, wire preview, and byte-identical SVG export. The maximum measured difference in the two camera matrices was 1.49 × 10⁻⁸ and the maximum normalized screenshot RMSE was 0.00152.
+
+**Decision:** retain the stage 1 SVG transform implementation. The CSS hint successfully promoted layers, with benefits during panning, but the additional raster work and GPU process cost during zoom and wire preview outweighed those benefits in the tested scenarios. CSS without the hint did not establish either compositing promotion or a repeatable improvement. The candidate remained in the isolated test copy. For the main project, this stage records the experiment results in the plan.
