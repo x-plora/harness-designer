@@ -64,6 +64,92 @@ const check = (doc: HarnessDoc) =>
   validateDoc(doc, (key) => key).filter(({ rule }) => rule === "connector-end-protection");
 
 describe("connector end protection", () => {
+  it("keeps legacy W-labelled contacts available for their assigned terminals through save and edit", () => {
+    const store = new Store();
+    store.load({
+      version: 1,
+      nodes: [
+        { id: "e12", kind: "connector", name: "E12" },
+        { id: "e1", kind: "connector", name: "E1" },
+        { id: "e28", kind: "connector", name: "E28" },
+      ],
+      tables: [
+        {
+          id: "t12",
+          kind: "table",
+          node: "e12",
+          title: "E12",
+          head: ["Cavity", "Color", "Section:mm2", "Termination", "Dest", "PIN"],
+          rows: [
+            ["W05", "Red/Blue", "1.5", "4573738536", "E1", "W05"],
+            ["W07", "Red", "4", "4573738529", "E28", "W07"],
+          ],
+        },
+      ],
+    });
+    const w05 = store.doc.contacts!.find(({ nodeId, cavity }) => nodeId === "e12" && cavity === "W05")!;
+    const w07 = store.doc.contacts!.find(({ nodeId, cavity }) => nodeId === "e12" && cavity === "W07")!;
+    const foreign = store.doc.contacts!.find(({ nodeId }) => nodeId === "e1")!;
+    expect([w05.unconfirmed, w07.unconfirmed, foreign.unconfirmed]).toEqual([true, true, true]);
+    const original: ConnectorEndProtection = {
+      contacts: [
+        { contactId: w05.id, terminalId: "4573738536" },
+        { contactId: w07.id, terminalId: "4573738529" },
+      ],
+    };
+    expect(findNode(store.doc, "e12")?.endProtection).toEqual(original);
+    expect(connectorEndTargets(store.doc, "e12")).toEqual([
+      {
+        contactId: w05.id,
+        label: "W05",
+        wires: [expect.objectContaining({ label: "W05", destination: "E1.W05" })],
+      },
+      {
+        contactId: w07.id,
+        label: "W07",
+        wires: [expect.objectContaining({ label: "W07", destination: "E28.W07" })],
+      },
+    ]);
+    expect(
+      canSetConnectorEndProtection(store.doc, "e12", {
+        contacts: [...original.contacts, { contactId: foreign.id, terminalId: "G155" }],
+      }),
+    ).toBe(false);
+    expect(check(store.doc)).toEqual([]);
+    expect(
+      activeConnectorEndProtection(store.doc, findNode(store.doc, "e12")!).contacts.map(
+        ({ contactId, label, terminal }) => ({ contactId, label, terminalId: terminal?.id }),
+      ),
+    ).toEqual([
+      { contactId: w05.id, label: "W05", terminalId: "4573738536" },
+      { contactId: w07.id, label: "W07", terminalId: "4573738529" },
+    ]);
+    expect(buildProtectionSpecification(store.doc).filter(({ kind }) => kind === "terminal")).toEqual([
+      expect.objectContaining({ productId: "4573738529", quantity: 1, statuses: [] }),
+      expect.objectContaining({ productId: "4573738536", quantity: 1, statuses: [] }),
+    ]);
+
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(findNode(store.doc, "e12")?.endProtection).toEqual(original);
+    const edited: ConnectorEndProtection = {
+      contacts: [{ contactId: w05.id, terminalId: "G155" }, original.contacts[1]!],
+    };
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "e12", edited))).toBe(true);
+    expect(findNode(store.doc, "e12")?.endProtection).toEqual(edited);
+    expect(store.undo()).toBe(true);
+    expect(findNode(store.doc, "e12")?.endProtection).toEqual(original);
+    expect(store.redo()).toBe(true);
+
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(store.doc.contacts!.filter(({ nodeId }) => nodeId === "e12")).toEqual([w05, w07]);
+    expect(findNode(store.doc, "e12")?.endProtection).toEqual(edited);
+    expect(check(store.doc)).toEqual([]);
+    expect(buildProtectionSpecification(store.doc).filter(({ kind }) => kind === "terminal")).toEqual([
+      expect.objectContaining({ productId: "4573738529", quantity: 1, statuses: [] }),
+      expect.objectContaining({ productId: "G155", quantity: 1, statuses: [] }),
+    ]);
+  });
+
   it("keeps selected types and scopes through save, distinguishes their quantities and preserves legacy assignments", () => {
     const doc = harness();
     const pinned: ConnectorEndProtection = {

@@ -2,6 +2,7 @@ import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
 import {
   assignCatalogueConnector,
+  clearConnectorHousing,
   connectorAssignmentPins,
   connectorAssignmentWires,
   connectorCatalogueChoices,
@@ -51,9 +52,14 @@ async function chooseType(
   draft: HarnessDoc,
   assign = false,
   current?: string,
-): Promise<ConnectorCatalogueChoice | null> {
+): Promise<ConnectorCatalogueChoice | "none" | null> {
   const { t } = app;
-  const items = connectorCatalogueChoices(draft).map((type) => {
+  const items = connectorCatalogueChoices(draft).map<{
+    type: ConnectorCatalogueChoice | "none";
+    name: string;
+    detail: string;
+    searchText: string;
+  }>((type) => {
     const name = "legacy" in type ? type.name : connectorDisplayLabel(type, draft.components, "name");
     const shortName =
       "legacy" in type ? type.name : connectorDisplayLabel(type, draft.components, "shortName");
@@ -72,12 +78,16 @@ async function chooseType(
       searchText: [name, shortName, type.name, type.partNumber, detail].join(" ").toLowerCase(),
     };
   });
+  if (assign) {
+    const name = t("catalog.none");
+    items.unshift({ type: "none", name, detail: "", searchText: name.toLowerCase() });
+  }
   let visible = items;
   let selected = Math.max(
     0,
-    items.findIndex(({ type }) => type.id === current),
+    items.findIndex(({ type }) => (type === "none" ? current === undefined : type.id === current)),
   );
-  const selectedChoice = await openDialog<ConnectorCatalogueChoice | "new" | null>({
+  const selectedChoice = await openDialog<ConnectorCatalogueChoice | "none" | "new" | null>({
     title: t("connectorTypes.catalogueTitle"),
     confirmLabel: t(assign ? "catalog.choose" : "connectorTypes.insert"),
     cancelLabel: t("dialog.cancel"),
@@ -108,7 +118,7 @@ async function chooseType(
         list.replaceChildren();
         svg.replaceChildren();
         const type = visible[selected]?.type;
-        preview.hidden = !type || "legacy" in type;
+        preview.hidden = !type || type === "none" || "legacy" in type;
         if (!type) {
           const empty = document.createElement("div");
           empty.className = "picker__empty";
@@ -128,10 +138,13 @@ async function chooseType(
           row.title = detail;
           const label = document.createElement("span");
           label.textContent = name;
-          const article = document.createElement("small");
-          article.className = "picker__article";
-          article.textContent = type.partNumber;
-          row.append(label, article);
+          row.append(label);
+          if (type !== "none") {
+            const article = document.createElement("small");
+            article.className = "picker__article";
+            article.textContent = type.partNumber;
+            row.append(article);
+          }
           row.addEventListener("click", () => {
             selected = index;
             draw();
@@ -140,7 +153,7 @@ async function chooseType(
           list.append(row);
         });
         updateSelection();
-        if (!("legacy" in type)) drawPreview(svg, type, t, draft.components);
+        if (type !== "none" && !("legacy" in type)) drawPreview(svg, type, t, draft.components);
       };
 
       search.addEventListener("input", () => {
@@ -341,21 +354,26 @@ export async function assignConnectorFromCatalogue(
     return;
   }
 
-  const chosenPins = new Set("legacy" in choice ? pins.map(({ label }) => label) : choice.pins);
-  const direct = new Map<string, string>();
-  for (const { label } of pins) if (chosenPins.has(label)) direct.set(label, label);
-  const mappings =
-    "legacy" in choice || direct.size === pins.length
-      ? direct
-      : await choosePinMapping(app, pins, choice, direct, connectorAssignmentWires(prepared, owner));
-  if (!mappings) return;
-  if (!stillCurrent()) {
-    app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
-    return;
-  }
-
   const tableCount = prepared.tables.length;
-  if (!assignCatalogueConnector(prepared, app.t, owner, choice, mappings)) {
+  let assigned: boolean;
+  if (choice === "none") {
+    assigned = clearConnectorHousing(prepared, nodeId);
+  } else {
+    const chosenPins = new Set("legacy" in choice ? pins.map(({ label }) => label) : choice.pins);
+    const direct = new Map<string, string>();
+    for (const { label } of pins) if (chosenPins.has(label)) direct.set(label, label);
+    const mappings =
+      "legacy" in choice || direct.size === pins.length
+        ? direct
+        : await choosePinMapping(app, pins, choice, direct, connectorAssignmentWires(prepared, owner));
+    if (!mappings) return;
+    if (!stillCurrent()) {
+      app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
+      return;
+    }
+    assigned = assignCatalogueConnector(prepared, app.t, owner, choice, mappings);
+  }
+  if (!assigned) {
     app.toast.error(app.t("connectorTypes.assignmentConflict"));
     return;
   }
@@ -381,7 +399,7 @@ export async function insertConnectorFromCatalogue(app: AppContext, at?: Point):
   const before = JSON.stringify(opened);
   const prepared = structuredClone(opened);
   const choice = await chooseType(app, prepared);
-  if (!choice || app.doc !== opened || JSON.stringify(opened) !== before) return;
+  if (!choice || choice === "none" || app.doc !== opened || JSON.stringify(opened) !== before) return;
   const createdComponents =
     prepared.components?.filter(
       (part) =>

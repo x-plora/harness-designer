@@ -7,7 +7,7 @@ import { buildSchematic } from "@/core/schematic";
 import { Store } from "@/core/store";
 import { t } from "@/i18n";
 import { deleteCatalogFlow, startingCatalogs } from "@/ui/catalog";
-import { assignConnectorFromCatalogue } from "@/ui/connector-types";
+import { assignConnectorFromCatalogue, insertConnectorFromCatalogue } from "@/ui/connector-types";
 import { openConnectorEndProtection } from "@/ui/connector-end-protection";
 import { contextMenuItems, schematicMenuItems } from "@/ui/contextmenu";
 import { openDialog } from "@/ui/dialogs";
@@ -136,6 +136,80 @@ describe("unified component menus", () => {
   it("starts new reports without fictional component entries", () => {
     const { app } = appFor({});
     expect(startingCatalogs(app).map((table) => table.rows)).toEqual([[], []]);
+  });
+
+  it("selects the assigned housing by default and clears it in one undo step when choosing None", async () => {
+    const { app, store } = componentFixture();
+    const before = JSON.stringify(store.doc);
+    const table = findTable(store.doc, "cavities")!;
+    vi.mocked(openDialog).mockImplementationOnce((config) => {
+      expect(config.confirmValue()).toMatchObject({ id: table.connectorTypeId });
+      return Promise.resolve("none");
+    });
+    await assignConnectorFromCatalogue(app, "c1");
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(findTable(store.doc, "cavities")?.connectorTypeId).toBeUndefined();
+    expect(findTable(store.doc, "cavities")?.rows).toEqual(table.rows);
+    expect(findNode(store.doc, "c1")?.style).toBe("none");
+    expect(store.undo()).toBe(true);
+    expect(JSON.stringify(store.doc)).toBe(before);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("confirms the default None for an untyped terminal end and distinguishes it from cancellation", async () => {
+    const { app, store } = appFor({ nodes: [{ id: "free", kind: "junction", x: 10, y: 20 }] });
+    const before = JSON.stringify(store.doc);
+    vi.mocked(openDialog).mockImplementationOnce((config) => {
+      expect(config.confirmValue()).toBe("none");
+      return Promise.resolve(config.cancelValue());
+    });
+    await assignConnectorFromCatalogue(app, "free");
+    expect(JSON.stringify(store.doc)).toBe(before);
+    expect(store.canUndo).toBe(false);
+
+    vi.mocked(openDialog)
+      .mockReset()
+      .mockImplementationOnce((config) => {
+        expect(config.canConfirm?.()).toBe(true);
+        return Promise.resolve(config.confirmValue());
+      });
+    await assignConnectorFromCatalogue(app, "free");
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(findNode(store.doc, "free")).toMatchObject({ kind: "connector", name: "C1", style: "none" });
+    expect(store.doc.tables).toEqual([]);
+    expect(store.undo()).toBe(true);
+    expect(JSON.stringify(store.doc)).toBe(before);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("does not offer None as the default choice when inserting from the catalogue", async () => {
+    const { app, store } = appFor({});
+    const before = JSON.stringify(store.doc);
+    const first = connectorCatalogueChoices(store.doc)[0]!;
+    vi.mocked(openDialog).mockImplementationOnce((config) => {
+      expect(config.confirmValue()).toMatchObject({ id: first.id });
+      return Promise.resolve(config.cancelValue());
+    });
+    await insertConnectorFromCatalogue(app);
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(store.doc)).toBe(before);
+  });
+
+  it("does not clear a housing when the document changed while None was being chosen", async () => {
+    const { app, store } = componentFixture();
+    const assignment = findTable(store.doc, "cavities")?.connectorTypeId;
+    let current = "";
+    vi.mocked(openDialog).mockImplementationOnce(() => {
+      store.edit((doc) => {
+        findNode(doc, "c1")!.x = 25;
+      });
+      current = JSON.stringify(store.doc);
+      return Promise.resolve("none");
+    });
+    await assignConnectorFromCatalogue(app, "c1");
+    expect(app.toast.error).toHaveBeenCalledWith(t("connectorTypes.assignmentUnavailable"));
+    expect(findTable(store.doc, "cavities")?.connectorTypeId).toBe(assignment);
+    expect(JSON.stringify(store.doc)).toBe(current);
   });
 
   it("creates a part and assigns it to a new terminal end in the same undo step", async () => {

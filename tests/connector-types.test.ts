@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { addEntry, catalogOf, entryRow, fieldColumn, legacyHousingChoices } from "@/core/catalog";
+import { setConnectorEndProtection } from "@/core/connector-end-protection";
 import {
   assignTypedConnector,
+  clearConnectorHousing,
   connectorAssignmentPins,
   connectorAssignmentWires,
   connectorTypeChoices,
@@ -10,14 +12,16 @@ import {
   normalizeConnectorTypes,
   placeTypedConnector,
 } from "@/core/connector-types";
-import { emptyDoc, normalizeDoc, tableColumns } from "@/core/doc";
+import { emptyDoc, findNode, findTable, normalizeDoc, tableColumns } from "@/core/doc";
 import { catalogTable, cavityTable } from "@/core/factories";
+import { buildProtectionSpecification } from "@/core/protection-specification";
 import { Store } from "@/core/store";
 import type { HarnessDoc } from "@/core/types";
 import { createPhysicalWire } from "@/core/wire-edit";
 import { buildWireList, parseCsv } from "@/core/wirelist";
 import { validateDoc } from "@/core/validate";
 import { t } from "@/i18n";
+import { serializeDoc } from "@/io/file";
 
 const first = (doc: HarnessDoc) => connectorTypeChoices(doc).find((type) => type.id === "delphi-15300027")!;
 const second = (doc: HarnessDoc) => connectorTypeChoices(doc).find((type) => type.id === "te-282191-1")!;
@@ -376,6 +380,145 @@ describe("assigning a housing to a placed connector", () => {
       }),
     ).toBe(true);
     expect(store.doc.nodes.find((node) => node.id === "n-E1")?.mate).toBe("n-E20");
+  });
+});
+
+describe("clearing an assigned housing", () => {
+  it("keeps contacts, wires, mates and all end protection while clearing the housing usage", () => {
+    const store = existingHarness(
+      [["A", "E26", "1", "red", "0.5", "sensor", "", "keep note"], ["B"]],
+      [["A"], ["B"]],
+      [["1", "E1", "A", "red", "0.5"]],
+      true,
+    );
+    expect(
+      store.edit((doc) => {
+        expect(
+          assignTypedConnector(
+            doc,
+            t,
+            "E1",
+            first(doc),
+            new Map([
+              ["A", "A"],
+              ["B", "B"],
+            ]),
+          ),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    const contact = store.doc.contacts!.find(({ nodeId, cavity }) => nodeId === "n-E1" && cavity === "A")!;
+    const wireId = store.doc.wires![0]!.id;
+    expect(
+      store.edit((doc) => {
+        doc.contacts!.find(({ id }) => id === contact.id)!.unconfirmed = true;
+        doc.wires![0]!.manualRoute = [
+          { segmentId: "s1", direction: "forward" },
+          { segmentId: "s3", direction: "forward" },
+        ];
+        doc.tables.push(catalogTable(t, "terminations", 0, 0));
+        expect(
+          setConnectorEndProtection(doc, "n-E1", {
+            bootId: "5903-3724242-01",
+            contacts: [
+              {
+                contactId: contact.id,
+                terminalId: "G155",
+                insulatorId: "G155-insulator",
+                heatShrink: { mode: "wires", productId: "heat-shrink-adhesive", wireIds: [wireId] },
+              },
+            ],
+          }),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    const before = store.snapshot();
+    const type = first(before);
+    const originalTable = findTable(before, "own")!;
+    const originalNode = findNode(before, "n-E1")!;
+    const expectedTable = structuredClone(originalTable);
+    delete expectedTable.connectorTypeId;
+    delete expectedTable.housing;
+    delete expectedTable.legacyHousingId;
+    const originalSpecification = buildProtectionSpecification(before);
+    expect(originalSpecification.map(({ kind, quantity }) => ({ kind, quantity }))).toEqual([
+      { kind: "terminal", quantity: 1 },
+      { kind: "boot", quantity: 1 },
+      { kind: "insulator", quantity: 1 },
+      { kind: "heat-shrink", quantity: 1 },
+    ]);
+    expect(catalogOf(before, "housings")?.rows).toHaveLength(1);
+    const verify = () => {
+      expect(findNode(store.doc, "n-E1")).toEqual({ ...originalNode, style: "pin" });
+      expect(findNode(store.doc, "n-E20")?.mate).toBe("n-E1");
+      expect(findTable(store.doc, "own")).toEqual(expectedTable);
+      expect(store.doc.contacts).toEqual(before.contacts);
+      expect(store.doc.wires).toEqual(before.wires);
+      expect(store.doc.segments).toEqual(before.segments);
+      expect(connectorTypeChoices(store.doc).find(({ id }) => id === type.id)).toEqual(type);
+      expect(catalogOf(store.doc, "housings")?.rows).toEqual([]);
+      expect(catalogOf(store.doc, "terminations")).toEqual(catalogOf(before, "terminations"));
+      expect(buildProtectionSpecification(store.doc)).toEqual(originalSpecification);
+    };
+
+    const historyPosition = store.historyPosition;
+    expect(
+      store.edit((doc) => {
+        expect(clearConnectorHousing(doc, "n-E1")).toBe(true);
+      }),
+    ).toBe(true);
+    expect(store.historyPosition).toBe(historyPosition + 1);
+    verify();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.redo()).toBe(true);
+    verify();
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    verify();
+  });
+
+  it("clears the housing symbol for an unprotected connector and accepts a prepared bare end", () => {
+    const store = new Store();
+    store.load(emptyDoc());
+    let nodeId = "";
+    let tableId = "";
+    store.edit((doc) => {
+      const { node, table } = placeTypedConnector(doc, t, first(doc), boardAt, schematicAt);
+      nodeId = node.id;
+      tableId = table.id;
+    });
+    const raw = store.snapshot();
+    findTable(raw, tableId)!.legacyHousingId = first(raw).id;
+    store.load(raw);
+    const beforeContacts = structuredClone(store.doc.contacts);
+    const beforeRows = structuredClone(findTable(store.doc, tableId)!.rows);
+    expect(
+      store.edit((doc) => {
+        expect(clearConnectorHousing(doc, nodeId)).toBe(true);
+      }),
+    ).toBe(true);
+    expect(findNode(store.doc, nodeId)?.style).toBe("none");
+    expect(findTable(store.doc, tableId)?.connectorTypeId).toBeUndefined();
+    expect(findTable(store.doc, tableId)?.housing).toBeUndefined();
+    expect(findTable(store.doc, tableId)?.legacyHousingId).toBeUndefined();
+    expect(findTable(store.doc, tableId)?.rows).toEqual(beforeRows);
+    expect(store.doc.contacts).toEqual(beforeContacts);
+    expect(catalogOf(store.doc, "housings")?.rows).toEqual([]);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(findNode(store.doc, nodeId)?.style).toBe("none");
+
+    const doc = emptyDoc();
+    doc.nodes.push(
+      { id: "bare", kind: "connector", name: "E1", style: "none", refs: "", x: 0, y: 0 },
+      { id: "junction", kind: "junction", name: "", style: "none", refs: "", x: 100, y: 0 },
+      { id: "splice", kind: "connector", name: "S1", style: "splice", refs: "", x: 200, y: 0 },
+    );
+    const before = structuredClone(doc);
+    expect(clearConnectorHousing(doc, "bare")).toBe(true);
+    expect(clearConnectorHousing(doc, "missing")).toBe(false);
+    expect(clearConnectorHousing(doc, "junction")).toBe(false);
+    expect(clearConnectorHousing(doc, "splice")).toBe(false);
+    expect(doc).toEqual(before);
   });
 });
 

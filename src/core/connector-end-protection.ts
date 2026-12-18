@@ -88,7 +88,7 @@ export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly C
       : contact.tableId
         ? contact.tableId === table?.id
         : unambiguousName && contact.owner === node.name;
-    if (!belongs || (contact.cavity && contact.unconfirmed)) continue;
+    if (!belongs) continue;
     const contactId = contact.cavity ? contact.id : "";
     let target = targets.get(contactId);
     if (!target) {

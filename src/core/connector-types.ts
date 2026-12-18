@@ -18,6 +18,7 @@ import {
   ownerName,
   resolveDest,
   findNode,
+  isTerminalNode,
   tableForNode,
   tableColumns,
   writeDest,
@@ -443,9 +444,7 @@ export function stripConnectorComponents(doc: HarnessDoc, nodeId: string): boole
   if (!node) return false;
   const table = tableForNode(doc, nodeId);
   if (table) {
-    delete table.connectorTypeId;
-    delete table.housing;
-    delete table.legacyHousingId;
+    clearHousingAssignment(table);
     const col = tableColumns(table).termination;
     if (col !== undefined) for (const row of table.rows) row[col] = "";
   }
@@ -461,6 +460,23 @@ export function stripConnectorComponents(doc: HarnessDoc, nodeId: string): boole
     if (ids.has(wire.from)) delete wire.fromTermination;
     if (ids.has(wire.to)) delete wire.toTermination;
   }
+  return true;
+}
+
+function clearHousingAssignment(table: Table): void {
+  delete table.connectorTypeId;
+  delete table.housing;
+  delete table.legacyHousingId;
+}
+
+/** Remove the housing alone, letting catalogue synchronization restore the terminal symbol. */
+export function clearConnectorHousing(doc: HarnessDoc, nodeId: string): boolean {
+  const node = findNode(doc, nodeId);
+  if (!node || !isTerminalNode(doc, nodeId)) return false;
+  const target = assignmentTarget(doc, node.name);
+  if (!target || target.node.id !== nodeId) return false;
+  if (target.current) clearHousingAssignment(target.current.table);
+  node.style = "none";
   return true;
 }
 
