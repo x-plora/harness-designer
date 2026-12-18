@@ -145,6 +145,16 @@ export const ru = {
   "menu.createCavityTable": "Создать таблицу контактов",
   "menu.deleteNode": "Удалить узел",
   "menu.length": "Длина…",
+  "menu.normalizeLengths": "Нормализация длин",
+  "toast.normalizeLengths.done": "Длины нормализованы. Масштаб: {scale} ед. чертежа/мм.",
+  "toast.normalizeLengths.unchanged": "Длины уже нормализованы.",
+  "toast.normalizeLengths.empty": "Нет участков с читаемой физической длиной и ненулевой длиной полилинии.",
+  "toast.normalizeLengths.invalid": "Чертёж содержит некорректную геометрию.",
+  "dialog.normalizeLengths.title": "Отчёт о нормализации длин",
+  "dialog.normalizeLengths.loops":
+    "Несовместимые замкнутые контуры, геометрия сохранена (ID участков): {segments}",
+  "dialog.normalizeLengths.degenerate":
+    "Участки с заданной физической длиной и нулевой длиной полилинии (ID): {segments}",
   "menu.covering": "Защита / ссылки…",
   "menu.addBend": "Добавить изгиб здесь",
   "menu.flipBend": "Повернуть угол в другую сторону",

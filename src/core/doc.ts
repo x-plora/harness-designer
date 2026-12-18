@@ -378,6 +378,8 @@ export function segmentEnds(doc: HarnessDoc, s: Segment): [HNode, HNode] | null 
   return a && b ? [a, b] : null;
 }
 
+export const AUTO_CORNER_MIN_OFFSET = 0.5;
+
 /**
  * The corners a branch turns by itself when the drawing is square.
  *
@@ -397,7 +399,7 @@ export function segmentEnds(doc: HarnessDoc, s: Segment): [HNode, HNode] | null 
 function autoCorner(a: Point, b: Point, flip: boolean): Point[] {
   const dx = Math.abs(b.x - a.x);
   const dy = Math.abs(b.y - a.y);
-  if (dx < 0.5 || dy < 0.5) return [];
+  if (dx < AUTO_CORNER_MIN_OFFSET || dy < AUTO_CORNER_MIN_OFFSET) return [];
   if (dx >= dy !== flip) {
     const x = (a.x + b.x) / 2;
     return [
@@ -460,7 +462,7 @@ export function faceNode(doc: HarnessDoc, nodeId: string, horizontal: boolean): 
     if (!ends) continue;
     const dx = Math.abs(ends[1].x - ends[0].x);
     const dy = Math.abs(ends[1].y - ends[0].y);
-    if (dx < 0.5 || dy < 0.5) continue; // the ends line up: there is no corner to aim
+    if (dx < AUTO_CORNER_MIN_OFFSET || dy < AUTO_CORNER_MIN_OFFSET) continue; // the ends line up: there is no corner to aim
     if (dx >= dy !== horizontal) seg.flip = true;
     else delete seg.flip;
   }

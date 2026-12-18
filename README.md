@@ -94,18 +94,19 @@ unsigned. Opening and testing the macOS app requires an actual Mac.
 **Select and move is always on.** Click to select, drag to move nodes, tables and labels; drag empty space
 to pan, wheel to zoom. The same gestures work with fingers.
 
-| Action                    | How                                                             |
-| ------------------------- | --------------------------------------------------------------- |
-| Draw a branch             | Right-click empty space → _Start a branch here_, or press `B`   |
-| Edit anything             | Double-click it on the sheet                                    |
-| Add an inline label       | Right-click a branch → _Add inline label here_                  |
-| Fill a pin-out            | Double-click a cell, `Tab` to the next one                      |
-| Pick a wire colour        | Double-click the colour cell: IEC 60757 and DIN 47002 palette   |
-| Edit a wire connection    | Double-click the wire in the schematic                          |
-| Change wire cross-section | Right-click the wire in the schematic → _Change cross-section…_ |
-| Copy and paste            | `Ctrl+C`, then `Ctrl+V` puts an identical one at the pointer    |
-| Choose several            | `Ctrl+click`, then right-click for what applies to the group    |
-| Undo                      | `Ctrl+Z`, and every change is one step                          |
+| Action                    | How                                                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Draw a branch             | Right-click empty space → _Start a branch here_, or press `B`                                                         |
+| Normalize lengths         | Formboard context menu → _Normalize lengths_. The segment with the shortest specified physical length sets the scale. |
+| Edit anything             | Double-click it on the sheet                                                                                          |
+| Add an inline label       | Right-click a branch → _Add inline label here_                                                                        |
+| Fill a pin-out            | Double-click a cell, `Tab` to the next one                                                                            |
+| Pick a wire colour        | Double-click the colour cell: IEC 60757 and DIN 47002 palette                                                         |
+| Edit a wire connection    | Double-click the wire in the schematic                                                                                |
+| Change wire cross-section | Right-click the wire in the schematic → _Change cross-section…_                                                       |
+| Copy and paste            | `Ctrl+C`, then `Ctrl+V` puts an identical one at the pointer                                                          |
+| Choose several            | `Ctrl+click`, then right-click for what applies to the group                                                          |
+| Undo                      | `Ctrl+Z`, and every change is one step                                                                                |
 
 There is **no sidebar**: properties are edited where they are drawn, and everything else lives in the
 right-click menu.

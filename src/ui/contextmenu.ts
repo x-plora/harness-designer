@@ -37,6 +37,7 @@ import { catalogOf, isCatalog, isDerivedColumn, namesATermination } from "@/core
 import { hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
 import { connectionCount, deleteConnector } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
+import { normalizeFormboardLengths } from "@/core/formboard-geometry";
 import { projectT, snapTo } from "@/core/geometry";
 import { hasJunctionFittingMergeConflict } from "@/core/junction-fittings";
 import { setUnconfirmedLength } from "@/core/length";
@@ -1134,9 +1135,45 @@ function backgroundItems(app: AppContext, world: Point): MenuItem[] {
     { separator: true },
     { label: t("menu.fitView"), shortcut: "F", run: () => app.renderer.fitView() },
     { label: t("cmd.separate"), run: () => app.commands.run("arrange.separate") },
+    { label: t("menu.normalizeLengths"), run: () => void normalizeLengths(app) },
     { label: t("cmd.guide"), shortcut: "F1", run: () => app.showGuide() },
     { label: t("menu.addCavityTable"), run: () => addCavityTableAt(app, world) },
   ];
+}
+
+/** Normalize the formboard as one undoable edit and report geometry that could not be changed. */
+async function normalizeLengths(app: AppContext): Promise<void> {
+  let result: ReturnType<typeof normalizeFormboardLengths> | undefined;
+  const changed = editDoc(app, (doc) => (result = normalizeFormboardLengths(doc)), "normalize-lengths");
+  if (!result) return;
+
+  const t = app.t;
+  if (result.status === "invalid-geometry") {
+    app.toast.error(t("toast.normalizeLengths.invalid"));
+    return;
+  }
+  if (result.status === "no-lengths") {
+    app.toast.show(t("toast.normalizeLengths.empty"));
+  } else if (changed && result.scale !== null) {
+    app.toast.show(t("toast.normalizeLengths.done", { scale: Number(result.scale.toPrecision(8)) }));
+  }
+
+  const report: string[] = [];
+  if (result.incompatibleLoops.length) {
+    report.push(
+      t("dialog.normalizeLengths.loops", {
+        segments: result.incompatibleLoops.map((loop) => loop.join(", ")).join("\n"),
+      }),
+    );
+  }
+  if (result.degenerateSegments.length) {
+    report.push(t("dialog.normalizeLengths.degenerate", { segments: result.degenerateSegments.join(", ") }));
+  }
+  if (report.length) {
+    await app.dialogs.alert({ title: t("dialog.normalizeLengths.title"), body: report.join("\n\n") });
+  } else if (result.status === "ok" && !changed) {
+    app.toast.show(t("toast.normalizeLengths.unchanged"));
+  }
 }
 
 /**

@@ -152,6 +152,17 @@ export const it = {
   "menu.createCavityTable": "Crea tabella cavità",
   "menu.deleteNode": "Elimina nodo",
   "menu.length": "Lunghezza…",
+  "menu.normalizeLengths": "Normalizza lunghezze",
+  "toast.normalizeLengths.done": "Lunghezze normalizzate. Scala: {scale} unità del disegno/mm.",
+  "toast.normalizeLengths.unchanged": "Le lunghezze sono già normalizzate.",
+  "toast.normalizeLengths.empty":
+    "Nessun segmento con una lunghezza leggibile e una lunghezza disegnata diversa da zero.",
+  "toast.normalizeLengths.invalid": "Il disegno contiene geometrie non valide.",
+  "dialog.normalizeLengths.title": "Rapporto di normalizzazione delle lunghezze",
+  "dialog.normalizeLengths.loops":
+    "Circuiti chiusi incompatibili, geometria conservata (ID dei segmenti): {segments}",
+  "dialog.normalizeLengths.degenerate":
+    "Segmenti con lunghezza fisica indicata e lunghezza disegnata nulla (ID): {segments}",
   "menu.covering": "Coperture / riferimenti…",
   "menu.addBend": "Aggiungi piega qui",
   "menu.flipBend": "Gira l’angolo dall’altra parte",
