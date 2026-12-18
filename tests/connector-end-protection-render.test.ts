@@ -12,6 +12,7 @@ import { t } from "@/i18n";
 import {
   connectorEndProtectionPreview,
   layoutConnectorEndProtection,
+  layoutTableEndProtection,
 } from "@/render/connector-end-protection";
 
 const connector = (id: string, x: number): HNode => ({
@@ -51,6 +52,83 @@ describe("connector end protection artwork", () => {
       connectorEndProtectionPreview("G155-insulator"),
     );
     expect(connectorEndProtectionPreview("unknown")).toBeUndefined();
+  });
+
+  it("groups active parts above a contact table and preserves contact numbers and available artwork", () => {
+    const doc = emptyDoc();
+    const body = connector("C1", 0);
+    const remote = connector("C2", 100);
+    const table = cavityTableFor(t, body);
+    doc.nodes = [body, remote];
+    doc.tables = [table];
+    doc.contacts = [
+      { id: "a1", owner: "C1", nodeId: body.id, tableId: table.id, cavity: "A1" },
+      { id: "a2", owner: "C1", nodeId: body.id, tableId: table.id, cavity: "A2" },
+      { id: "a3", owner: "C1", nodeId: body.id, tableId: table.id, cavity: "A3" },
+      { id: "b1", owner: "C2", nodeId: remote.id, cavity: "B1" },
+    ];
+    doc.wires = [wire("selected", "a2", "b1")];
+    const ferrule = END_TERMINAL_CATALOGUE.find(({ kind }) => kind === "ferrule")!;
+    body.endProtection = {
+      bootId: "RTI-102M",
+      contacts: [
+        {
+          contactId: "a1",
+          terminalId: "G155",
+          insulatorId: "G155-insulator",
+          heatShrink: { mode: "terminal" },
+        },
+        {
+          contactId: "a2",
+          terminalId: "G155",
+          insulatorId: "G155-insulator",
+          heatShrink: { mode: "wires", wireIds: ["selected", "old-wire"] },
+        },
+        { contactId: "a3", terminalId: ferrule.id },
+        { contactId: "b1", terminalId: "G156" },
+      ],
+    };
+
+    const layout = layoutTableEndProtection(doc, table, t)!;
+    expect(layout.items.map(({ title }) => title)).toEqual([
+      `${t("connectorEnd.boot")} ${END_BOOT_CATALOGUE.find(({ id }) => id === "RTI-102M")!.partNumber}`,
+      `${t("connectorEnd.terminal")} DJ211-4A`,
+      `${t("connectorEnd.insulator")} G155`,
+      `${t("connectorEnd.terminal")} ${ferrule.partNumber}`,
+      `A1 · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
+      `A2 · ${t("connectorEndProtection.sheet.heatShrinkWire")}`,
+    ]);
+    const terminal = layout.items[1]!;
+    const insulator = layout.items[2]!;
+    expect(terminal.contacts).toEqual(["A1, A2"]);
+    expect(insulator.contacts).toEqual(terminal.contacts);
+    expect(terminal.artwork?.every((source) => source.includes("<svg"))).toBe(true);
+    expect(insulator.artwork).not.toEqual(terminal.artwork);
+    expect(layout.items[3]?.artwork).toBeUndefined();
+    expect(layout.items[3]?.contacts).toEqual(["A3"]);
+    expect(layout.h).toBeGreaterThan(layout.items.reduce((sum, item) => sum + item.h, 0));
+
+    // A housing can retain the boot and heat shrink, but terminals/insulators are no longer active.
+    table.housing = "Housing";
+    expect(layoutTableEndProtection(doc, table, t)?.items.map(({ productId }) => productId)).toEqual([
+      "RTI-102M",
+      undefined,
+      undefined,
+    ]);
+    expect(body.endProtection.contacts[0]?.terminalId).toBe("G155");
+
+    // Legacy title linkage is accepted; notes, orphan tables and ambiguous protection are not rendered.
+    delete table.node;
+    expect(layoutTableEndProtection(doc, table, t)).toBeDefined();
+    expect(layoutTableEndProtection(doc, { ...table, title: "Unknown" }, t)).toBeUndefined();
+    expect(layoutTableEndProtection(doc, { ...table, head: ["Notes"] }, t)).toBeUndefined();
+    body.endProtection = {
+      contacts: [
+        { contactId: "a1", terminalId: "G155" },
+        { contactId: "a1", terminalId: "G156" },
+      ],
+    };
+    expect(layoutTableEndProtection(doc, table, t)).toBeUndefined();
   });
 
   it("lays out distinct connector labels with contact numbers and heat shrink scope", () => {

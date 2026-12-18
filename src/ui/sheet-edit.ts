@@ -20,6 +20,7 @@ import { lerpPoint } from "@/core/geometry";
 import { setUnconfirmedLength } from "@/core/length";
 import type { HarnessDoc, Point, Rect, Selection, Table } from "@/core/types";
 import { HEAD_ROW, ROW_H, TITLE_ROW, cellAt, cellRect, titleBlockLayout } from "@/render/tables";
+import { layoutTableEndProtection } from "@/render/connector-end-protection";
 import { textWidth } from "@/render/svg";
 import { columnUnit, parseSize, sameSize, sizeChoices, wireUnitOf } from "@/core/wiresize";
 import { assignTermination } from "./catalog";
@@ -83,7 +84,12 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
       let { row, col } = target;
       // if the event does not carry the cell, work it out from the position
       if ((row === undefined || col === undefined) && target.world) {
-        const hit = cellAt(table, target.world, connectorTypeForTable(doc, table));
+        const hit = cellAt(
+          table,
+          target.world,
+          connectorTypeForTable(doc, table),
+          layoutTableEndProtection(doc, table, app.t),
+        );
         if (hit) {
           row = hit.row;
           col = hit.col;
@@ -114,7 +120,13 @@ function editTable(app: AppContext, id: string, row?: number, col?: number): boo
   if (table.kind === "title") return editTitleBlock(app, table, col ?? 0);
   if (row === undefined || col === undefined) return false;
 
-  const rect = cellRect(table, row, col, connectorTypeForTable(doc, table));
+  const rect = cellRect(
+    table,
+    row,
+    col,
+    connectorTypeForTable(doc, table),
+    layoutTableEndProtection(doc, table, app.t),
+  );
   if (!rect) return false;
 
   // quantity and where-used are worked out from the cavity tables, never typed

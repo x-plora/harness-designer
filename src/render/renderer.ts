@@ -23,7 +23,11 @@ import type { Store } from "@/core/store";
 import type { HarnessDoc, HNode, Inline, Point, Rect, Segment, Selection, Viewport } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { drawJunctionBoot } from "./boot";
-import { drawConnectorEndProtection, layoutConnectorEndProtection } from "./connector-end-protection";
+import {
+  drawConnectorEndProtection,
+  layoutConnectorEndProtection,
+  layoutTableEndProtection,
+} from "./connector-end-protection";
 import type { ConnectorEndAnchor } from "./connector-end-protection";
 import { connectorSymbol } from "./connectors";
 import { drawJunctionFitting, layoutJunctionFittings } from "./junction-fittings";
@@ -230,6 +234,7 @@ export class Renderer implements RendererApi {
         current?.startsWith(table.id + "|") ? current.slice(table.id.length + 1) : undefined,
         !exporting && isOrphanTable(doc, table),
         connectorTypeForTable(doc, table, conflictingTableIds),
+        layoutTableEndProtection(doc, table, this.t),
       );
     }
     const protectionLabels = routeProtectionLabels(doc, this.t);
@@ -756,6 +761,7 @@ export class Renderer implements RendererApi {
         doc.meta,
         this.t,
         connectorTypeForTable(doc, table, conflictingTableIds),
+        layoutTableEndProtection(doc, table, this.t),
       );
       occupied.push({ x: table.x, y: table.y, w, h });
     }
@@ -1003,7 +1009,13 @@ export class Renderer implements RendererApi {
   private tableBox(doc: HarnessDoc, id: string): Rect | null {
     const table = findTable(doc, id);
     if (!table) return null;
-    const { w, h } = tableSize(table, doc.meta, this.t, connectorTypeForTable(doc, table));
+    const { w, h } = tableSize(
+      table,
+      doc.meta,
+      this.t,
+      connectorTypeForTable(doc, table),
+      layoutTableEndProtection(doc, table, this.t),
+    );
     return { x: table.x - 4, y: table.y - 4, w: w + 8, h: h + 8 };
   }
 
@@ -1095,6 +1107,7 @@ export class Renderer implements RendererApi {
         doc.meta,
         this.t,
         connectorTypeForTable(doc, table, conflictingTableIds),
+        layoutTableEndProtection(doc, table, this.t),
       );
       add(table.x, table.y);
       add(table.x + w, table.y + h);

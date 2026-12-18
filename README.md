@@ -45,6 +45,8 @@ every branch it runs through lit along the harness._
 
 The Aptiv 33504115 BLACK connector has 24 contacts and three views (mating face, wire side and top view) in the catalogue, formboard contact table and schematic. The BLACK key pattern is a schematic reconstruction with approximate geometry. Check the exact shape and pin orientation against the actual connector housing.
 
+The cavity table shows the selected connector boot, terminals and terminal insulators at the top, beside the connector views when available. It includes part numbers and component drawings where available, contact numbers for individual assignments, and whether heat shrink is assigned to the terminal or wires. The same information is included in SVG and PNG exports and on printed sheets.
+
 ## Quick start
 
 Use Node 22.12 or newer to develop and build the application.

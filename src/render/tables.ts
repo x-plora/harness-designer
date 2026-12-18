@@ -4,6 +4,8 @@ import type { ConnectorTypeDefinition, DocMeta, Table } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { connectorProjectionsSize } from "@/core/schematic";
 import { drawConnectorProjections } from "./connector-projections";
+import { drawTableEndProtection } from "./connector-end-protection";
+import type { ConnectorEndProtectionTableLayout } from "./connector-end-protection";
 import { el, ellipsize, text, textWidth } from "./svg";
 import { palette } from "./palette";
 
@@ -60,19 +62,34 @@ export function titleBlockLayout(
   return { X1, X2: X1 + middle, W: X1 + middle + right, H: ROW_H * 4 };
 }
 
-function cellLayout(table: Table, connectorType?: ConnectorTypeDefinition) {
+function cellLayout(
+  table: Table,
+  connectorType?: ConnectorTypeDefinition,
+  endProtection?: ConnectorEndProtectionTableLayout,
+) {
   let widths = tableColumnWidths(table);
   let w = widths.reduce((a, b) => a + b, 0);
   const projections = connectorType ? connectorProjectionsSize(connectorType) : { w: 0, h: 0 };
-  if (w < projections.w) {
-    const extra = (projections.w - w) / widths.length;
+  const headerWidth = projections.w + (endProtection?.w ?? 0);
+  const headerHeight = Math.max(projections.h, endProtection?.h ?? 0);
+  if (w < headerWidth) {
+    const extra = (headerWidth - w) / widths.length;
     widths = widths.map((width) => width + extra);
-    w = projections.w;
+    w = headerWidth;
   }
   const titleHeight = table.title ? ROW_H : 0;
-  const headY = titleHeight + projections.h;
+  const headY = titleHeight + headerHeight;
   const bodyY = headY + (table.head?.length ? ROW_H : 0);
-  return { widths, w, h: bodyY + table.rows.length * ROW_H, titleHeight, headY, bodyY };
+  return {
+    widths,
+    w,
+    h: bodyY + table.rows.length * ROW_H,
+    titleHeight,
+    headY,
+    bodyY,
+    headerWidth,
+    projections,
+  };
 }
 
 export function tableSize(
@@ -80,12 +97,13 @@ export function tableSize(
   meta: DocMeta,
   t: Translate,
   connectorType?: ConnectorTypeDefinition,
+  endProtection?: ConnectorEndProtectionTableLayout,
 ): { w: number; h: number } {
   if (table.kind === "title") {
     const layout = titleBlockLayout(meta, t);
     return { w: layout.W, h: layout.H };
   }
-  const { w, h } = cellLayout(table, connectorType);
+  const { w, h } = cellLayout(table, connectorType, endProtection);
   return { w, h };
 }
 
@@ -114,6 +132,7 @@ export function drawTable(
   /** no connector on the sheet answers to this table */
   orphan = false,
   connectorType?: ConnectorTypeDefinition,
+  endProtection?: ConnectorEndProtectionTableLayout,
 ): void {
   const g = el(
     "g",
@@ -130,7 +149,16 @@ export function drawTable(
     return;
   }
 
-  const { widths, w: W, h: H, titleHeight, headY, bodyY } = cellLayout(table, connectorType);
+  const {
+    widths,
+    w: W,
+    h: H,
+    titleHeight,
+    headY,
+    bodyY,
+    headerWidth,
+    projections,
+  } = cellLayout(table, connectorType, endProtection);
   const colorCol = colorColumn(table);
 
   /** Marks one cell Find matched; behind the text, so the text stays readable. */
@@ -224,11 +252,12 @@ export function drawTable(
     }
   }
 
+  const headerX = (W - headerWidth) / 2;
   if (connectorType) {
-    drawConnectorProjections(g, connectorType, t, {
-      x: (W - connectorProjectionsSize(connectorType).w) / 2,
-      y: titleHeight,
-    });
+    drawConnectorProjections(g, connectorType, t, { x: headerX, y: titleHeight });
+  }
+  if (endProtection) {
+    drawTableEndProtection(g, endProtection, headerX + projections.w, titleHeight);
   }
 
   if (table.head?.length) {
@@ -410,9 +439,10 @@ export function cellAt(
   table: Table,
   point: { x: number; y: number },
   connectorType?: ConnectorTypeDefinition,
+  endProtection?: ConnectorEndProtectionTableLayout,
 ): { row: number; col: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, titleHeight, headY, bodyY } = cellLayout(table, connectorType);
+  const { widths, w, titleHeight, headY, bodyY } = cellLayout(table, connectorType, endProtection);
   const local = { x: point.x - table.x, y: point.y - table.y };
   if (local.x < 0 || local.x > w || local.y < 0) return null;
 
@@ -443,9 +473,10 @@ export function cellRect(
   row: number,
   col: number,
   connectorType?: ConnectorTypeDefinition,
+  endProtection?: ConnectorEndProtectionTableLayout,
 ): { x: number; y: number; w: number; h: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, headY, bodyY } = cellLayout(table, connectorType);
+  const { widths, w, headY, bodyY } = cellLayout(table, connectorType, endProtection);
   const width = widths[col];
   if (width === undefined) return null;
 

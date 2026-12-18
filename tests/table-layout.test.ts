@@ -3,10 +3,11 @@ import { connectorTypeChoices, connectorTypeForTable } from "@/core/connector-ty
 import { emptyDoc } from "@/core/doc";
 import { titleBlock } from "@/core/factories";
 import { connectorProjectionsSize } from "@/core/schematic";
-import type { Table } from "@/core/types";
+import type { HNode, Table } from "@/core/types";
 import { t } from "@/i18n";
 import { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH } from "@/render/connector-projections";
 import { cellAt, cellRect, HEAD_ROW, ROW_H, tableSize, titleBlockLayout, TITLE_ROW } from "@/render/tables";
+import { layoutTableEndProtection } from "@/render/connector-end-protection";
 
 describe("formboard table layout", () => {
   it("keeps the projections between the title and the editable grid", () => {
@@ -94,6 +95,62 @@ describe("formboard table layout", () => {
     expect(lastRow.x + lastRow.w).toBeCloseTo(table.x + size.w);
     expect(lastRow.y + lastRow.h).toBe(table.y + size.h);
     expect(cellAt(table, { x: lastRow.x + 2, y: lastRow.y + 2 }, activeType)).toEqual({ row: 23, col: 1 });
+  });
+
+  it("includes the protection header in table geometry, hit tests and editor placement with or without projections", () => {
+    const doc = emptyDoc();
+    const type = connectorTypeChoices(doc).find(({ id }) => id === "aptiv-33504115-black")!;
+    const node: HNode = {
+      id: "C1",
+      name: "C1",
+      kind: "connector",
+      style: "pin",
+      refs: "",
+      x: 0,
+      y: 0,
+      endProtection: { bootId: "RTI-102M", contacts: [] },
+    };
+    const table: Table = {
+      id: "protected",
+      x: -180,
+      y: 120,
+      kind: "table",
+      title: "C1",
+      node: node.id,
+      head: ["Cavity", "Dest"],
+      rows: [["A1", ""]],
+      connectorTypeId: type.id,
+    };
+    doc.nodes = [node];
+    doc.tables = [table];
+    const protection = layoutTableEndProtection(doc, table, t)!;
+    const projections = connectorProjectionsSize(type);
+    const withBoth = tableSize(table, doc.meta, t, type, protection);
+    expect(withBoth).toEqual({
+      w: projections.w + protection.w,
+      h: ROW_H * 3 + Math.max(projections.h, protection.h),
+    });
+    const check = (connectorType?: typeof type) => {
+      const size = tableSize(table, doc.meta, t, connectorType, protection);
+      const gridY = table.y + size.h - 2 * ROW_H;
+      expect(cellRect(table, HEAD_ROW, 0, connectorType, protection)?.y).toBe(gridY);
+      expect(cellAt(table, { x: table.x + size.w - 8, y: gridY - 1 }, connectorType, protection)).toBeNull();
+      expect(cellAt(table, { x: table.x + size.w - 8, y: gridY }, connectorType, protection)).toEqual({
+        row: HEAD_ROW,
+        col: 1,
+      });
+      const last = cellRect(table, 0, 1, connectorType, protection)!;
+      expect(last.y + last.h).toBe(table.y + size.h);
+      expect(last.x + last.w).toBeCloseTo(table.x + size.w);
+    };
+    check(type);
+
+    delete table.connectorTypeId;
+    expect(tableSize(table, doc.meta, t, undefined, protection)).toEqual({
+      w: protection.w,
+      h: ROW_H * 3 + protection.h,
+    });
+    check();
   });
 
   it("preserves legacy table and title block geometry", () => {
