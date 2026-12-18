@@ -365,6 +365,7 @@ export class SchematicRenderer {
       drawConnectorProjections(g, box.connectorType, this.t, {
         x: (box.w - connectorProjectionsSize(box.connectorType).w) / 2,
         y: HEAD_H,
+        components: this.store.doc.components,
       });
     }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { componentShortName } from "@/core/component-library";
 import { emptyDoc, splitSegment } from "@/core/doc";
 import type { HarnessDoc, HNode } from "@/core/types";
 import { t } from "@/i18n";
@@ -37,7 +38,10 @@ describe("protection labels on the formboard", () => {
     const doc = bend();
     const [label, ...otherLabels] = routeProtectionLabels(doc, t);
     expect(otherLabels).toEqual([]);
-    expect(label).toMatchObject({ segmentId: "long", caption: `4P907 + ${t("routeProtection.tape")}` });
+    expect(label).toMatchObject({
+      segmentId: "long",
+      caption: `${componentShortName("4P907")} + ${componentShortName("tape")}`,
+    });
     expect(label?.point.x).toBeCloseTo(205);
     expect(label?.angle).toBeCloseTo(0);
     expect(label?.bounds.y).toBeGreaterThan(100);
@@ -72,13 +76,13 @@ describe("protection labels on the formboard", () => {
   it("draws different layer orders and unknown ids, leaving other segments unmarked", () => {
     const doc = bend();
     doc.segments[0]!.protection = ["tape", "4P907"];
-    doc.segments[1]!.protection = ["4P907", "tape", "CUSTOM"];
+    doc.segments[1]!.protection = ["4P907", "tape", "CUSTOM", "G155"];
     doc.nodes.push(node("C3", 320, -140, "connector"));
     doc.segments.push({ id: "plain", a: "C2", b: "C3", len: "140 mm", refs: "" });
     const labels = routeProtectionLabels(doc, t);
     expect(labels.map(({ segmentId, caption }) => [segmentId, caption])).toEqual([
-      ["short", `${t("routeProtection.tape")} + 4P907`],
-      ["long", `4P907 + ${t("routeProtection.tape")} + CUSTOM`],
+      ["short", `${componentShortName("tape")} + ${componentShortName("4P907")}`],
+      ["long", `${componentShortName("4P907")} + ${componentShortName("tape")} + CUSTOM + G155`],
     ]);
   });
 
@@ -94,10 +98,11 @@ describe("protection labels on the formboard", () => {
       routeProtectionLabels(doc, t)
         .map(({ caption }) => caption)
         .sort();
-    const tape = t("routeProtection.tape");
-    expect(captions()).toEqual(["4P904", tape].sort());
+    const tape = componentShortName("tape");
+    const conduit = componentShortName("4P904");
+    expect(captions()).toEqual([conduit, tape].sort());
 
     expect(splitSegment(doc, doc.segments[1]!, 0.5, "both")?.protectionBoundary).toBe(true);
-    expect(captions()).toEqual(["4P904", tape, tape].sort());
+    expect(captions()).toEqual([conduit, tape, tape].sort());
   });
 });

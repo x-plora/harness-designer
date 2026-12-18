@@ -1,4 +1,5 @@
 import type { AppContext } from "@/app/context";
+import { componentName } from "@/core/component-library";
 import { findNode, findSegment } from "@/core/doc";
 import {
   protectedRouteSegments,
@@ -9,9 +10,12 @@ import {
 import type { RouteProtectionMergeGroup, RouteProtectionSplitChoice } from "@/core/protection";
 import type { HarnessDoc, Segment } from "@/core/types";
 import type { Translate } from "@/i18n";
+import { artworkUrl, componentArtwork } from "@/render/component-artwork";
 import { openDialog } from "./dialogs";
 import { createButton, createSelect, focusWhenReady, getSelectValue } from "./form-controls";
 import type { SelectChoice } from "./form-controls";
+
+const products = new Map(ROUTE_PROTECTION_CATALOGUE.map((product) => [product.id, product]));
 
 export const protectionSnapshot = (segments: readonly Segment[]): string =>
   JSON.stringify(segments.map(({ id, a, b, protection }) => [id, a, b, protection ?? []]));
@@ -170,6 +174,25 @@ interface LayerChoiceOptions {
   start?: { label: string; note: string; newLabel?: string };
 }
 
+function drawLayerArtwork(container: HTMLElement, id: string, t: Translate): void {
+  container.replaceChildren();
+  if (!products.has(id)) return;
+  const name = componentName(id);
+  for (const [role, label] of [
+    ["preview", name],
+    ["side", `${name} · ${t("connectorEnd.sideView")}`],
+    ["end", `${name} · ${t("junctionFitting.endView")}`],
+  ] as const) {
+    const source = componentArtwork(id, role);
+    if (!source) continue;
+    const image = document.createElement("img");
+    image.src = artworkUrl(source);
+    image.alt = label;
+    image.title = label;
+    container.append(image);
+  }
+}
+
 function chooseProtectionLayers(
   t: Translate,
   stacks: readonly (readonly string[])[],
@@ -178,7 +201,10 @@ function chooseProtectionLayers(
   const materials = new Map(
     ROUTE_PROTECTION_CATALOGUE.map(({ id, kind, partNumber }) => [
       id,
-      kind === "tape" ? t("routeProtection.tape") : t("routeProtection.conduit", { partNumber }),
+      componentName(
+        id,
+        kind === "tape" ? t("routeProtection.tape") : t("routeProtection.conduit", { partNumber }),
+      ),
     ]),
   );
   const layerSets = new Map<string, readonly string[]>();
@@ -191,7 +217,11 @@ function chooseProtectionLayers(
   const placeholder: SelectChoice = { value: "", label: t("catalog.choose"), disabled: true };
   const materialChoices: SelectChoice[] = [
     placeholder,
-    ...Array.from(materials, ([value, label]) => ({ value, label })),
+    ...Array.from(materials, ([value, label]) => ({
+      value,
+      label,
+      partNumber: products.get(value)?.partNumber,
+    })),
   ];
   let draft = options.start ? undefined : [...(stacks[0] ?? [])];
 
@@ -229,8 +259,13 @@ function chooseProtectionLayers(
           row.className = "route-protection__layer";
           const select = createSelect(materialChoices, id, { label: t("routeProtection.layer", { number }) });
           select.className = "field";
+          const preview = document.createElement("div");
+          preview.className = "route-protection__preview";
+          drawLayerArtwork(preview, id, t);
           select.addEventListener("change", () => {
-            if (draft) draft[index] = getSelectValue(select);
+            const value = getSelectValue(select);
+            if (draft) draft[index] = value;
+            drawLayerArtwork(preview, value, t);
           });
           selects.push(select);
 
@@ -241,7 +276,7 @@ function chooseProtectionLayers(
             void focusWhenReady(remaining[index] ?? remaining.at(-1) ?? add);
             rows.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
           });
-          row.append(select, remove);
+          row.append(select, remove, preview);
           rows.append(row);
         });
         return selects;

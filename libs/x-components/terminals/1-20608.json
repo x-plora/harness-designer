@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "1/20608",
+  "type": "terminal",
+  "partNumber": "1/20608",
+  "order": 4,
+  "name": {
+    "ru": "Клемма гнездовая 6,3 мм, угловая, с фиксатором",
+    "en": "Angled female terminal 6.3 mm, with locking tab",
+    "it": "Contatto femmina angolato 6,3 mm, con ritegno"
+  },
+  "shortName": {
+    "ru": "6,3 угловая",
+    "en": "6.3 angled",
+    "it": "6,3 angolato"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 6.3,
+    "retainingTab": true,
+    "angled": true,
+    "alternatePartNumbers": ["Ф57.732.091"],
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "1-20608_side.svg",
+    "top": "1-20608_top.svg"
+  }
+}

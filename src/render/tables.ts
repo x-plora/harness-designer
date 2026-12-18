@@ -1,6 +1,6 @@
 import { tableColumns } from "@/core/doc";
 import { colorsOf } from "@/core/colors";
-import type { ConnectorTypeDefinition, DocMeta, Table } from "@/core/types";
+import type { ConnectorTypeDefinition, DocMeta, DocumentComponent, Table } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { connectorProjectionsSize } from "@/core/schematic";
 import { drawConnectorProjections } from "./connector-projections";
@@ -133,6 +133,7 @@ export function drawTable(
   orphan = false,
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
+  components?: readonly DocumentComponent[],
 ): void {
   const g = el(
     "g",
@@ -254,7 +255,7 @@ export function drawTable(
 
   const headerX = (W - headerWidth) / 2;
   if (connectorType) {
-    drawConnectorProjections(g, connectorType, t, { x: headerX, y: titleHeight });
+    drawConnectorProjections(g, connectorType, t, { x: headerX, y: titleHeight, components });
   }
   if (endProtection) {
     drawTableEndProtection(g, endProtection, headerX + projections.w, titleHeight);

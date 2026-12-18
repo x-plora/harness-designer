@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "G156",
+  "type": "terminal",
+  "partNumber": "DJ221-4A",
+  "order": 1,
+  "name": {
+    "ru": "Клемма круглая, гнездо Ø4 мм",
+    "en": "Bullet terminal, female, Ø4 mm",
+    "it": "Contatto cilindrico femmina, Ø4 mm"
+  },
+  "shortName": {
+    "ru": "Гнездо Ø4",
+    "en": "Socket Ø4",
+    "it": "Femmina Ø4"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "nominalDiameterMm": 4,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "G156_DJ221-4A_side.svg",
+    "top": "G156_DJ221-4A_top.svg"
+  }
+}

@@ -235,6 +235,7 @@ export class Renderer implements RendererApi {
         !exporting && isOrphanTable(doc, table),
         connectorTypeForTable(doc, table, conflictingTableIds),
         layoutTableEndProtection(doc, table, this.t),
+        doc.components,
       );
     }
     const protectionLabels = routeProtectionLabels(doc, this.t);

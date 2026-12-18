@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "G155-insulator",
+  "type": "insulator",
+  "partNumber": "",
+  "order": 0,
+  "name": {
+    "ru": "Изолятор штыревой клеммы",
+    "en": "Male terminal insulator",
+    "it": "Isolatore per contatto maschio"
+  },
+  "shortName": {
+    "ru": "Изол. штыря",
+    "en": "Pin insulator",
+    "it": "Isol. maschio"
+  },
+  "unit": "piece",
+  "properties": {
+    "terminalId": "G155"
+  },
+  "views": {
+    "side": "G155_insulator_side.svg",
+    "opening": "G155_insulator_opening.svg"
+  }
+}

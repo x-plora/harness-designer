@@ -1,56 +1,23 @@
-import {
-  END_BOOT_CATALOGUE,
-  END_INSULATOR_CATALOGUE,
-  END_TERMINAL_CATALOGUE,
-  activeConnectorEndProtection,
-} from "@/core/connector-end-protection";
+import { componentById, componentShortName } from "@/core/component-library";
+import { activeConnectorEndProtection } from "@/core/connector-end-protection";
 import { isCavityTable, nodeForTable } from "@/core/doc";
 import { clamp, inflate, rectUnion } from "@/core/geometry";
 import { freeSpot, overlaps } from "@/core/overlap";
 import type { HarnessDoc, HNode, Point, Rect, Table } from "@/core/types";
 import type { ActiveEndContactProtection } from "@/core/connector-end-protection";
 import type { Translate } from "@/i18n";
+import { artworkUrl, componentArtwork } from "./component-artwork";
 import { palette } from "./palette";
 import { el, SVGNS, text, textWidth } from "./svg";
 
-const terminals = new Map(END_TERMINAL_CATALOGUE.map((product) => [product.id, product]));
-const boots = new Map(END_BOOT_CATALOGUE.map((product) => [product.id, product]));
-const insulators = new Map(END_INSULATOR_CATALOGUE.map((product) => [product.id, product]));
-
-const referenceImages = import.meta.glob<string>(
-  [
-    "../../terminals/*.svg",
-    "../../housings/5903-3724242-01_{side,opening}.svg",
-    "../../housings/RTI-102M_{side,top}.svg",
-    "../../housings/G15[56]_insulator_{side,opening}.svg",
-  ],
-  { eager: true, import: "default", query: "?raw" },
-);
 const previewCache = new Map<string, readonly [string, string]>();
 
 /** Local front-opening or top projection after the side projection. */
 function protectionArtwork(productId: string): readonly [string, string] | undefined {
-  let base: string;
-  let other = "top";
-  const insulator = insulators.get(productId);
-  if (insulator) {
-    base = `../../housings/${insulator.terminalId}_insulator`;
-    other = "opening";
-  } else if (boots.has(productId)) {
-    base = `../../housings/${productId}`;
-    if (productId === "5903-3724242-01") other = "opening";
-  } else {
-    const terminal = terminals.get(productId);
-    if (!terminal) return undefined;
-    const stem =
-      productId === "G155" || productId === "G156"
-        ? `${productId}_${terminal.partNumber}`
-        : productId.replaceAll("/", "-");
-    base = `../../terminals/${stem}`;
-  }
-
-  const sideImage = referenceImages[`${base}_side.svg`];
-  const otherImage = referenceImages[`${base}_${other}.svg`];
+  const component = componentById(productId);
+  if (!component || !["terminal", "boot", "insulator"].includes(component.type)) return undefined;
+  const sideImage = componentArtwork(productId, "side");
+  const otherImage = componentArtwork(productId, "opening") ?? componentArtwork(productId, "top");
   if (!sideImage || !otherImage) return undefined;
   return [sideImage, otherImage];
 }
@@ -60,8 +27,7 @@ export function connectorEndProtectionPreview(productId: string): readonly [stri
   if (cached) return cached;
   const artwork = protectionArtwork(productId);
   if (!artwork) return undefined;
-  const url = (source: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
-  const preview = [url(artwork[0]), url(artwork[1])] as const;
+  const preview = [artworkUrl(artwork[0]), artworkUrl(artwork[1])] as const;
   previewCache.set(productId, preview);
   return preview;
 }
@@ -140,15 +106,15 @@ export function layoutTableEndProtection(
     }
     if (contact) entry.contacts.add(contact);
   };
-  if (boot) addProduct(boot.id, `${t("connectorEnd.boot")} ${boot.partNumber}`);
+  if (boot) addProduct(boot.id, componentShortName(boot.id, boot.partNumber));
 
   const shrink: ProtectionTableItem[] = [];
   for (const { label, terminal, insulator, heatShrink } of contacts) {
-    if (terminal) addProduct(terminal.id, `${t("connectorEnd.terminal")} ${terminal.partNumber}`, label);
+    if (terminal) addProduct(terminal.id, componentShortName(terminal.id, terminal.partNumber), label);
     if (insulator)
       addProduct(
         insulator.id,
-        `${t("connectorEnd.insulator")} ${insulator.partNumber || insulator.terminalId}`,
+        componentShortName(insulator.id, insulator.partNumber || insulator.terminalId),
         label,
       );
     const scope = heatShrinkLabel(heatShrink, t);
@@ -321,12 +287,12 @@ export function layoutConnectorEndProtection(
 
     const { boot, contacts } = activeConnectorEndProtection(doc, node);
     const rows: string[] = [];
-    if (boot) rows.push(`${t("connectorEnd.boot")} ${boot.partNumber}`);
+    if (boot) rows.push(componentShortName(boot.id, boot.partNumber));
     for (const { label, terminal, insulator, heatShrink } of contacts) {
       const parts: string[] = [];
-      if (terminal) parts.push(terminal.partNumber);
+      if (terminal) parts.push(componentShortName(terminal.id, terminal.partNumber));
       if (insulator)
-        parts.push(`${t("connectorEnd.insulator")} ${insulator.partNumber || insulator.terminalId}`);
+        parts.push(componentShortName(insulator.id, insulator.partNumber || insulator.terminalId));
       const scope = heatShrinkLabel(heatShrink, t);
       if (scope) parts.push(scope);
       if (parts.length) rows.push([label, ...parts].filter(Boolean).join(" · "));

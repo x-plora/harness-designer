@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "heat-shrink",
+  "type": "heat-shrink",
+  "partNumber": "",
+  "name": {
+    "ru": "Термоусадочная трубка",
+    "en": "Heat-shrink tubing",
+    "it": "Guaina termorestringente"
+  },
+  "shortName": {
+    "ru": "Термоусадка",
+    "en": "Heat shrink",
+    "it": "Termorestr."
+  },
+  "unit": "piece",
+  "properties": {},
+  "views": {}
+}

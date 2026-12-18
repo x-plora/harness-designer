@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "1/02505-02",
+  "type": "terminal",
+  "partNumber": "1/02505-02",
+  "order": 3,
+  "name": {
+    "ru": "Клемма гнездовая 6,3 мм, с фиксатором, 1,25–2,5 мм²",
+    "en": "Female terminal 6.3 mm, with locking tab, 1.25–2.5 mm²",
+    "it": "Contatto femmina 6,3 mm, con ritegno, 1,25–2,5 mm²"
+  },
+  "shortName": {
+    "ru": "6,3 с усиком",
+    "en": "6.3 with tab",
+    "it": "6,3 con ritegno"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 6.3,
+    "retainingTab": true,
+    "wireSectionMinMm2": 1.25,
+    "wireSectionMaxMm2": 2.5,
+    "alternatePartNumbers": ["4573738008"],
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "1-02505-02_side.svg",
+    "top": "1-02505-02_top.svg"
+  }
+}

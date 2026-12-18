@@ -1,4 +1,5 @@
 import type { AppContext } from "@/app/context";
+import { componentById, componentName } from "@/core/component-library";
 import { findNode, findSegment, nodeDegree } from "@/core/doc";
 import {
   inferJunctionOutlets,
@@ -109,7 +110,8 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
         const sizes = product.outlets.map(({ nw }) => nw).join("–");
         productChoices.push({
           value: product.id,
-          label: `Schlemmer ${product.id} · ${product.kind} · NW ${sizes}`,
+          label: componentName(product.id, `${product.kind} · NW ${sizes}`),
+          partNumber: componentById(product.id)?.partNumber,
         });
       }
       if (initial && !products.has(initial.productId)) {

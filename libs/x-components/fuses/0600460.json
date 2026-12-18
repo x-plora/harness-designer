@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "0600460",
+  "type": "fuse",
+  "partNumber": "0600460",
+  "manufacturer": "MTA",
+  "series": "UNIVAL",
+  "order": 1,
+  "name": {
+    "ru": "Предохранитель ножевой UNIVAL, 25 А",
+    "en": "UNIVAL blade fuse, 25 A",
+    "it": "Fusibile a lama UNIVAL, 25 A"
+  },
+  "shortName": {
+    "ru": "Пред. 25 А",
+    "en": "Fuse 25 A",
+    "it": "Fus. 25 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 25,
+    "style": "blade"
+  },
+  "views": {
+    "front": "UNIVAL_Norma_front.svg",
+    "side": "UNIVAL_Norma_side.svg"
+  }
+}

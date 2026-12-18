@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="168" viewBox="11 16 328 168">
+  <metadata>Schematic three-quarter view of automotive woven cloth harness tape. Unbranded, with a loose fabric end.</metadata>
+  <defs>
+    <pattern id="weave" x="0" y="0" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
+      <path d="M1 1h2 M5 1h2 M1 5h2 M5 5h2 M1 2v2 M5 2v2 M1 6v2 M5 6v2" fill="none" stroke="#8c979e" stroke-width="0.65" stroke-linecap="round"/>
+    </pattern>
+  </defs>
+  <g stroke="#20252a" stroke-linejoin="round" stroke-linecap="round">
+    <g id="roll">
+      <path d="M22 70 A91 43 0 0 0 204 70 V130 A91 43 0 0 1 22 130 Z" fill="#dce2e6" stroke="none"/>
+      <path d="M22 70 A91 43 0 0 0 204 70 V130 A91 43 0 0 1 22 130 Z" fill="url(#weave)" stroke="none"/>
+      <path d="M22 70 V130 A91 43 0 0 0 204 130 V70" fill="none" stroke-width="2.8"/>
+      <ellipse cx="113" cy="70" rx="91" ry="43" fill="#eff2f4" stroke-width="2.8"/>
+      <ellipse cx="113" cy="70" rx="82" ry="37.5" fill="none" stroke="#a2abb1" stroke-width="1.1"/>
+      <ellipse cx="113" cy="70" rx="73" ry="32.5" fill="none" stroke="#a2abb1" stroke-width="1.1"/>
+      <ellipse cx="113" cy="70" rx="63" ry="27.5" fill="none" stroke="#a2abb1" stroke-width="1.1"/>
+      <ellipse cx="113" cy="70" rx="49" ry="23" fill="#c1c9ce" stroke-width="2.2"/>
+      <path d="M65.5 75.5 A49 23 0 0 1 160.5 75.5" fill="none" stroke-width="1.7"/>
+      <path d="M75 82 Q113 103 151 82" fill="none" stroke="#9ba5ac" stroke-width="1.1"/>
+    </g>
+    <g id="loose-cloth-end">
+      <path id="tape-strip" d="M166 104.8 L324 48 L321.5 54 L326 61 L322.5 67 L326.3 74 L322.8 80 L326.7 87 L323.2 93 L327 100 L324 108 L166 164.8 Q158 166.7 153 168 V108.7 Q159 107 166 104.8 Z" fill="#dce2e6" stroke="none"/>
+      <path d="M166 104.8 L324 48 L321.5 54 L326 61 L322.5 67 L326.3 74 L322.8 80 L326.7 87 L323.2 93 L327 100 L324 108 L166 164.8 Q158 166.7 153 168 V108.7 Q159 107 166 104.8 Z" fill="url(#weave)" stroke="none"/>
+      <path d="M153 108.7 Q159 107 166 104.8 L324 48 L321.5 54 L326 61 L322.5 67 L326.3 74 L322.8 80 L326.7 87 L323.2 93 L327 100 L324 108 L166 164.8 Q158 166.7 153 168" fill="none" stroke-width="2.8"/>
+      <path d="M165 111 L315 57 M165 158 L315 104" stroke="#a2abb1" stroke-width="1.05" fill="none"/>
+    </g>
+  </g>
+</svg>

@@ -1,3 +1,4 @@
+import { libraryComponents } from "./component-library";
 import type { HarnessDoc, Segment } from "./types";
 
 export interface RouteProtectionProduct {
@@ -9,33 +10,20 @@ export interface RouteProtectionProduct {
   outerDiameterMm?: number;
 }
 
-export const ROUTE_PROTECTION_CATALOGUE: readonly RouteProtectionProduct[] = [
-  {
-    id: "4P904",
-    partNumber: "4P904",
-    kind: "conduit",
-    nominalNw: 4.5,
-    innerDiameterMm: 4.6,
-    outerDiameterMm: 7.1,
-  },
-  {
-    id: "4P907",
-    partNumber: "4P907",
-    kind: "conduit",
-    nominalNw: 7.5,
-    innerDiameterMm: 6.8,
-    outerDiameterMm: 9.9,
-  },
-  {
-    id: "4P910",
-    partNumber: "4P910",
-    kind: "conduit",
-    nominalNw: 10,
-    innerDiameterMm: 9.8,
-    outerDiameterMm: 12.7,
-  },
-  { id: "tape", partNumber: "", kind: "tape" },
-];
+export const ROUTE_PROTECTION_CATALOGUE: readonly RouteProtectionProduct[] = libraryComponents
+  .filter((component) => component.type === "conduit" || component.type === "tape")
+  .map((component) => ({
+    id: component.id,
+    partNumber: component.partNumber,
+    kind: component.type,
+    ...(component.type === "conduit"
+      ? {
+          nominalNw: component.properties.nominalNw,
+          innerDiameterMm: component.properties.innerDiameterMm,
+          outerDiameterMm: component.properties.outerDiameterMm,
+        }
+      : {}),
+  }));
 
 const productIds = new Set(ROUTE_PROTECTION_CATALOGUE.map(({ id }) => id));
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { componentShortName } from "@/core/component-library";
 import {
   END_BOOT_CATALOGUE,
   END_INSULATOR_CATALOGUE,
@@ -91,10 +92,10 @@ describe("connector end protection artwork", () => {
 
     const layout = layoutTableEndProtection(doc, table, t)!;
     expect(layout.items.map(({ title }) => title)).toEqual([
-      `${t("connectorEnd.boot")} ${END_BOOT_CATALOGUE.find(({ id }) => id === "RTI-102M")!.partNumber}`,
-      `${t("connectorEnd.terminal")} DJ211-4A`,
-      `${t("connectorEnd.insulator")} G155`,
-      `${t("connectorEnd.terminal")} ${ferrule.partNumber}`,
+      componentShortName("RTI-102M"),
+      componentShortName("G155"),
+      componentShortName("G155-insulator"),
+      componentShortName(ferrule.id),
       `A1 · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
       `A2 · ${t("connectorEndProtection.sheet.heatShrinkWire")}`,
     ]);
@@ -166,11 +167,13 @@ describe("connector end protection artwork", () => {
     const anchors = doc.nodes.map((node, i) => ({ node, angle: 0, tip: 26, nameBounds: [names[i]!] }));
     const [first, second] = layoutConnectorEndProtection(doc, t, anchors, []);
     expect(first?.rows).toEqual([
-      `${t("connectorEnd.boot")} РТИ-102М`,
-      `A · DJ211-4A · ${t("connectorEnd.insulator")} G155 · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
+      componentShortName("RTI-102M"),
+      `A · ${componentShortName("G155")} · ${componentShortName("G155-insulator")} · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
       `B · ${t("connectorEndProtection.sheet.heatShrinkWires", { count: 2 })}`,
     ]);
-    expect(second?.rows).toEqual([`1 · 1/02497-06 · ${t("connectorEndProtection.sheet.heatShrinkWire")}`]);
+    expect(second?.rows).toEqual([
+      `1 · ${componentShortName("1/02497-06")} · ${t("connectorEndProtection.sheet.heatShrinkWire")}`,
+    ]);
     expect(overlaps(first!.box, second!.box)).toBe(false);
     expect(names.every((name) => !overlaps(name, first!.box) && !overlaps(name, second!.box))).toBe(true);
     expect(first?.boot).toBe(true);
@@ -199,11 +202,11 @@ describe("connector end protection artwork", () => {
     };
     const anchors = [{ node: body, angle: 0, tip: 26, nameBounds: [] }];
     expect(layoutConnectorEndProtection(doc, t, anchors, [])[0]?.rows).toEqual([
-      `DJ211-4A · ${t("connectorEndProtection.sheet.heatShrinkWire")}`,
+      `${componentShortName("G155")} · ${t("connectorEndProtection.sheet.heatShrinkWire")}`,
     ]);
 
     doc.wires.shift();
-    expect(layoutConnectorEndProtection(doc, t, anchors, [])[0]?.rows).toEqual(["DJ211-4A"]);
+    expect(layoutConnectorEndProtection(doc, t, anchors, [])[0]?.rows).toEqual([componentShortName("G155")]);
     expect(body.endProtection.contacts[0]?.heatShrink).toEqual({
       mode: "wires",
       wireIds: ["selected", "selected"],
@@ -227,7 +230,7 @@ describe("connector end protection artwork", () => {
       [{ node: body, angle: 0, tip: 26, nameBounds: [] }],
       [],
     );
-    expect(annotation?.rows).toEqual([`${t("connectorEnd.boot")} РТИ-102М`]);
+    expect(annotation?.rows).toEqual([componentShortName("RTI-102M")]);
     expect(body.endProtection.contacts).toHaveLength(2);
   });
 
@@ -251,15 +254,17 @@ describe("connector end protection artwork", () => {
     };
     const anchors = [{ node: body, angle: 0, tip: 26, nameBounds: [] }];
     const rows = () => layoutConnectorEndProtection(doc, t, anchors, [])[0]?.rows;
-    expect(rows()?.[1]).toContain("DJ211-4A");
-    expect(rows()?.[1]).toContain("G155");
+    expect(rows()?.[1]).toContain(componentShortName("G155"));
+    expect(rows()?.[1]).toContain(componentShortName("G155-insulator"));
     const contactProtection = body.endProtection.contacts[0]!;
     contactProtection.insulatorId = "G156-insulator";
-    expect(rows()?.[1]).toBe(`B · DJ211-4A · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`);
+    expect(rows()?.[1]).toBe(
+      `B · ${componentShortName("G155")} · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
+    );
     contactProtection.insulatorId = "G155-insulator";
     table.connectorTypeId = "delphi-15300027";
     expect(rows()).toEqual([
-      `${t("connectorEnd.boot")} РТИ-102М`,
+      componentShortName("RTI-102M"),
       `B · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
     ]);
     expect(body.endProtection.contacts[0]?.terminalId).toBe("G155");

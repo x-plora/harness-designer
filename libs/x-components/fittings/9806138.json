@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "9806138",
+  "type": "fitting",
+  "partNumber": "9806138",
+  "manufacturer": "Schlemmer",
+  "order": 3,
+  "name": {
+    "ru": "Т-образный переходник NW 10–10–10",
+    "en": "T-fitting NW 10–10–10",
+    "it": "Derivazione a T NW 10–10–10"
+  },
+  "shortName": {
+    "ru": "T 10–10–10",
+    "en": "T 10–10–10",
+    "it": "T 10–10–10"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "T",
+    "outlets": [
+      {
+        "id": "A",
+        "nw": 10
+      },
+      {
+        "id": "B",
+        "nw": 10
+      },
+      {
+        "id": "C",
+        "nw": 10
+      }
+    ]
+  },
+  "views": {
+    "front": "Schlemmer_9806138_front.svg",
+    "end": "Schlemmer_9806138_end.svg"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "НШВИ 1,0-8",
+  "type": "terminal",
+  "partNumber": "НШВИ 1,0-8",
+  "order": 14,
+  "name": {
+    "ru": "Наконечник втулочный изолированный, 1 мм², 8 мм",
+    "en": "Insulated ferrule, 1 mm², 8 mm",
+    "it": "Puntalino isolato, 1 mm², 8 mm"
+  },
+  "shortName": {
+    "ru": "НШВИ 1,0/8",
+    "en": "Ferrule 1.0/8",
+    "it": "Punt. 1,0/8"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "ferrule",
+    "wireSectionMm2": 1,
+    "sleeveLengthMm": 8,
+    "insulated": true,
+    "supplierPackQuantity": 100
+  },
+  "views": {}
+}

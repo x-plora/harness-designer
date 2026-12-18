@@ -1,0 +1,180 @@
+import { describe, expect, it } from "vitest";
+import {
+  componentById,
+  componentName,
+  componentShortName,
+  componentViewPath,
+  libraryComponents,
+} from "@/core/component-library";
+import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
+import { emptyDoc, normalizeDoc } from "@/core/doc";
+import type { HarnessDoc } from "@/core/types";
+import { serializeDoc } from "@/io/file";
+import { t } from "@/i18n";
+import { connectorDisplayLabel } from "@/render/connector-projections";
+
+const artwork = import.meta.glob<string>("../libs/x-components/*/*.svg", {
+  eager: true,
+  import: "default",
+  query: "?raw",
+});
+
+describe("X-Components library", () => {
+  it("loads localized descriptors and resolves every bundled SVG", () => {
+    expect(new Set(libraryComponents.map(({ id }) => id)).size).toBe(libraryComponents.length);
+    expect(new Set(libraryComponents.map(({ type }) => type))).toEqual(
+      new Set([
+        "connector",
+        "terminal",
+        "conduit",
+        "tape",
+        "fitting",
+        "boot",
+        "insulator",
+        "fuse",
+        "heat-shrink",
+      ]),
+    );
+    const referenced = new Set<string>();
+    for (const component of libraryComponents) {
+      for (const locale of ["ru", "en", "it"] as const) {
+        expect(component.name[locale].trim()).not.toBe("");
+        expect(component.shortName[locale].trim()).not.toBe("");
+      }
+      for (const role of Object.keys(component.views)) {
+        const path = `../libs/x-components/${componentViewPath(component.id, role)}`;
+        expect(artwork[path]).toContain("<svg");
+        referenced.add(path);
+      }
+    }
+    expect(referenced).toEqual(new Set(Object.keys(artwork)));
+    expect(componentById("aptiv-33504115-black")?.partNumber).toBe("33504115");
+    expect(componentById("din43650-c-8mm")?.name.ru).toContain("датчика давления");
+    expect(componentById("sb202-l")?.name.ru).toContain("электромагнитного клапана");
+    expect(componentViewPath("tape", "preview")).toBe("tapes/Automotive_cloth_tape.svg");
+    expect(componentViewPath("0600420", "front")).toBe("fuses/UNIVAL_Norma_front.svg");
+    expect(componentViewPath("0600460", "side")).toBe("fuses/UNIVAL_Norma_side.svg");
+    expect(componentName("unlisted", "manual")).toBe("manual");
+    expect(componentShortName("unlisted")).toBe("unlisted");
+  });
+
+  it("converts legacy connector and protection assignments to one saved component section", () => {
+    const doc = emptyDoc();
+    const definition = connectorTypeChoices(doc).find(({ id }) => id === "delphi-15300027")!;
+    const { node, table } = placeTypedConnector(doc, t, definition, { x: 0, y: 0 }, { x: 0, y: 0 });
+    const { node: peer } = placeTypedConnector(doc, t, definition, { x: 100, y: 0 }, { x: 100, y: 0 });
+    doc.segments.push({
+      id: "route",
+      a: node.id,
+      b: peer.id,
+      len: "100 mm",
+      refs: "",
+      protection: ["tape", "4P904", "custom-layer"],
+    });
+    node.endProtection = { bootId: "RTI-102M", contacts: [] };
+    const original = normalizeDoc(JSON.parse(JSON.stringify(doc)));
+    const before = structuredClone(original);
+    const saved = JSON.parse(serializeDoc(original)) as HarnessDoc;
+
+    expect(saved.connectorTypes).toBeUndefined();
+    expect(saved.components?.map(({ id }) => id).sort()).toEqual(
+      ["delphi-15300027", "tape", "4P904", "RTI-102M"].sort(),
+    );
+    expect(saved.components?.find(({ id }) => id === definition.id)).toMatchObject({
+      schemaVersion: 1,
+      type: "connector",
+      partNumber: definition.partNumber,
+      properties: { pins: definition.pins, wireSide: definition.wireSide, latchSide: definition.latchSide },
+    });
+    expect(saved.tables.find(({ id }) => id === table.id)?.connectorTypeId).toBe(definition.id);
+    expect(saved.segments).toEqual(original.segments);
+    expect(saved.nodes).toEqual(original.nodes);
+    expect(original).toEqual(before);
+
+    const reopened = normalizeDoc(saved);
+    expect(reopened.connectorTypes).toEqual(original.connectorTypes);
+    expect(reopened.tables).toEqual(original.tables);
+    expect(reopened.segments).toEqual(original.segments);
+    expect(JSON.parse(serializeDoc(reopened))).toEqual(saved);
+  });
+
+  it("preserves a custom stored connector with a built-in ID and different geometry", () => {
+    const doc = emptyDoc();
+    const definition = structuredClone(connectorTypeChoices(doc)[0]!);
+    definition.name = "My connector variant";
+    definition.wireSide.contacts[0]!.x = 17;
+    placeTypedConnector(doc, t, definition, { x: 0, y: 0 }, { x: 0, y: 0 });
+    const saved = JSON.parse(serializeDoc(doc)) as HarnessDoc;
+    expect(saved.connectorTypes).toBeUndefined();
+    expect(saved.components?.[0]).toMatchObject({ properties: { wireSide: definition.wireSide } });
+    expect(normalizeDoc(saved).connectorTypes).toEqual([definition]);
+  });
+
+  it("uses valid saved connector names in preference to the bundled labels", () => {
+    const doc = emptyDoc();
+    const definition = connectorTypeChoices(doc)[0]!;
+    const descriptor = structuredClone(componentById(definition.id)!);
+    const names = { ru: "My full name", en: "My full name", it: "My full name" };
+    const shortNames = { ru: "My label", en: "My label", it: "My label" };
+    const components = [
+      { ...descriptor, type: "terminal", name: names, shortName: shortNames },
+      { ...descriptor, name: names, shortName: shortNames },
+    ];
+    expect(connectorDisplayLabel(definition, components, "name")).toBe("My full name");
+    expect(connectorDisplayLabel(definition, components, "shortName")).toBe("My label");
+    expect(connectorDisplayLabel(definition, components.slice(0, 1), "name")).toBe(
+      componentName(definition.id),
+    );
+    expect(connectorDisplayLabel(definition, [{ ...components[1]!, properties: {} }], "name")).toBe(
+      componentName(definition.id),
+    );
+  });
+
+  it("keeps independent legacy connector and terminal IDs and omits unknown optional fields", () => {
+    const doc = emptyDoc();
+    const definition = structuredClone(connectorTypeChoices(doc)[0]!);
+    definition.id = "G155";
+    definition.name = "Custom G155 connector";
+    definition.manufacturer = "";
+    definition.series = "";
+    definition.partNumber = "";
+    placeTypedConnector(doc, t, definition, { x: 0, y: 0 }, { x: 0, y: 0 });
+    doc.nodes.push({
+      id: "bare",
+      name: "Bare",
+      x: 50,
+      y: 0,
+      kind: "connector",
+      style: "pin",
+      refs: "",
+      endProtection: {
+        contacts: [
+          {
+            contactId: "",
+            terminalId: "G155",
+            insulatorId: "G155-insulator",
+            heatShrink: { mode: "terminal" },
+          },
+        ],
+      },
+    });
+    const saved = JSON.parse(serializeDoc(doc)) as HarnessDoc;
+    expect(
+      saved.components
+        ?.filter(({ id }) => id === "G155")
+        .map(({ type }) => type)
+        .sort(),
+    ).toEqual(["connector", "terminal"]);
+    const connector = saved.components?.find(({ type }) => type === "connector");
+    expect(connector).not.toHaveProperty("manufacturer");
+    expect(connector).not.toHaveProperty("series");
+    expect(saved.components?.map(({ id }) => id)).toContain("G155-insulator");
+    expect(saved.components?.map(({ id }) => id)).toContain("heat-shrink");
+    const reopened = normalizeDoc(saved);
+    expect(reopened.connectorTypes).toEqual([definition]);
+    expect(reopened.nodes.find(({ id }) => id === "bare")?.endProtection).toEqual(
+      doc.nodes.at(-1)?.endProtection,
+    );
+    expect((JSON.parse(serializeDoc(reopened)) as HarnessDoc).components).toEqual(saved.components);
+  });
+});

@@ -102,6 +102,7 @@ export function createCheckbox(label: string, checked = false, options: Checkbox
 export interface SelectChoice {
   value: string;
   label: string;
+  partNumber?: string;
   disabled?: boolean;
 }
 
@@ -204,6 +205,14 @@ export function replaceSelectOptions(
     option.value = token;
     option.disabled = choice.disabled === true;
     option.textContent = choice.label;
+    if (choice.partNumber) {
+      const article = document.createElement("span");
+      article.slot = "end";
+      article.textContent = choice.partNumber;
+      option.append(article);
+      // The selected value and the select's text lookup also identify the article.
+      option.label = `${choice.label} · ${choice.partNumber}`;
+    }
     elements.push(option);
     return { ...choice, token };
   });

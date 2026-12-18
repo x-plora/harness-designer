@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "9806131",
+  "type": "fitting",
+  "partNumber": "9806131",
+  "manufacturer": "Schlemmer",
+  "order": 2,
+  "name": {
+    "ru": "Т-образный переходник формы D, NW 13–10–10",
+    "en": "T-fitting, form D, NW 13–10–10",
+    "it": "Derivazione a T, forma D, NW 13–10–10"
+  },
+  "shortName": {
+    "ru": "T-D 13–10–10",
+    "en": "T-D 13–10–10",
+    "it": "T-D 13–10–10"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "T",
+    "outlets": [
+      {
+        "id": "A",
+        "nw": 13
+      },
+      {
+        "id": "B",
+        "nw": 10
+      },
+      {
+        "id": "C",
+        "nw": 10
+      }
+    ],
+    "form": "D"
+  },
+  "views": {
+    "front": "Schlemmer_9806131_front.svg",
+    "end": "Schlemmer_9806131_end.svg"
+  }
+}

@@ -12,9 +12,9 @@ import { findNode, tableForNode } from "@/core/doc";
 import { GRID, snapTo } from "@/core/geometry";
 import { freeSpot } from "@/core/overlap";
 import { buildSchematic, connectorProjectionsSize } from "@/core/schematic";
-import type { ConnectorTypeDefinition, Point, WireUnit } from "@/core/types";
+import type { ConnectorTypeDefinition, DocumentComponent, Point, WireUnit } from "@/core/types";
 import { nearestSize, parseSize, sizeForCell, unitLabel, wireUnitOf } from "@/core/wiresize";
-import { drawConnectorProjections } from "@/render/connector-projections";
+import { connectorDisplayLabel, drawConnectorProjections } from "@/render/connector-projections";
 import { createCatalogueSearch } from "./catalog";
 import { swatch } from "./colorpicker";
 import { openDialog } from "./dialogs";
@@ -32,11 +32,16 @@ function previewSvg(app: AppContext): SVGSVGElement {
   return svg;
 }
 
-function drawPreview(svg: SVGSVGElement, type: ConnectorTypeDefinition, t: AppContext["t"]): void {
+function drawPreview(
+  svg: SVGSVGElement,
+  type: ConnectorTypeDefinition,
+  t: AppContext["t"],
+  components?: readonly DocumentComponent[],
+): void {
   const size = connectorProjectionsSize(type);
   svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
   svg.setAttribute("height", String(size.h));
-  drawConnectorProjections(svg, type, t);
+  drawConnectorProjections(svg, type, t, { components });
 }
 
 function chooseType(
@@ -45,17 +50,19 @@ function chooseType(
   assign = false,
 ): Promise<ConnectorTypeDefinition | null> {
   const { t } = app;
-  const items = choices.map((type) => ({
-    type,
-    detail: [
-      type.manufacturer,
-      type.series,
-      type.partNumber,
-      t("connectorTypes.pinCount", { pins: type.pins.length }),
-    ]
+  const items = choices.map((type) => {
+    const name = connectorDisplayLabel(type, app.doc.components, "name");
+    const shortName = connectorDisplayLabel(type, app.doc.components, "shortName");
+    const detail = [type.manufacturer, type.series, t("connectorTypes.pinCount", { pins: type.pins.length })]
       .filter(Boolean)
-      .join(" · "),
-  }));
+      .join(" · ");
+    return {
+      type,
+      name,
+      detail,
+      searchText: [name, shortName, type.name, type.partNumber, detail].join(" ").toLowerCase(),
+    };
+  });
   let visible = items;
   let selected = 0;
   return openDialog<ConnectorTypeDefinition | null>({
@@ -97,7 +104,7 @@ function chooseType(
           updateSelection();
           return;
         }
-        visible.forEach(({ type, detail }, index) => {
+        visible.forEach(({ type, name, detail }, index) => {
           const row = document.createElement("button");
           row.type = "button";
           row.id = `${list.id}-${index}`;
@@ -105,11 +112,13 @@ function chooseType(
           row.className = "picker__item" + (index === selected ? " is-active" : "");
           row.setAttribute("role", "option");
           row.setAttribute("aria-selected", String(index === selected));
-          const name = document.createElement("span");
-          name.textContent = type.name;
-          const details = document.createElement("small");
-          details.textContent = detail;
-          row.append(name, details);
+          row.title = detail;
+          const label = document.createElement("span");
+          label.textContent = name;
+          const article = document.createElement("small");
+          article.className = "picker__article";
+          article.textContent = type.partNumber;
+          row.append(label, article);
           row.addEventListener("click", () => {
             selected = index;
             draw();
@@ -118,12 +127,12 @@ function chooseType(
           list.append(row);
         });
         updateSelection();
-        drawPreview(svg, type, t);
+        drawPreview(svg, type, t, app.doc.components);
       };
 
       search.addEventListener("input", () => {
         const query = textValue(search).trim().toLowerCase();
-        visible = items.filter(({ type, detail }) => `${type.name} ${detail}`.toLowerCase().includes(query));
+        visible = items.filter(({ searchText }) => searchText.includes(query));
         selected = 0;
         draw();
       });
@@ -186,7 +195,7 @@ function choosePinMapping(
       intro.textContent = t("connectorTypes.assignmentBody");
       const preview = previewSvg(app);
       preview.classList.add("connector-assignment__preview");
-      drawPreview(preview, definition, t);
+      drawPreview(preview, definition, t, app.doc.components);
       const table = document.createElement("table");
       table.className = "dialog__compare connector-assignment";
       const header = table.createTHead().insertRow();

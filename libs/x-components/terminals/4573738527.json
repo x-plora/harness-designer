@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "4573738527",
+  "type": "terminal",
+  "partNumber": "4573738527",
+  "order": 6,
+  "name": {
+    "ru": "Клемма кольцевая Ø5 мм, 0,5–1,5 мм²",
+    "en": "Ring terminal Ø5 mm, 0.5–1.5 mm²",
+    "it": "Capocorda ad anello Ø5 mm, 0,5–1,5 mm²"
+  },
+  "shortName": {
+    "ru": "Кольцо Ø5/0,5–1,5",
+    "en": "Ring Ø5/0.5–1.5",
+    "it": "Anello Ø5/0,5–1,5"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "ring",
+    "nominalDiameterMm": 5,
+    "wireSectionMinMm2": 0.5,
+    "wireSectionMaxMm2": 1.5,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "4573738527_side.svg",
+    "top": "4573738527_top.svg"
+  }
+}

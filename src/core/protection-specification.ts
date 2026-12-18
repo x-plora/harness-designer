@@ -183,10 +183,20 @@ function fittingContributions(doc: HarnessDoc, add: AddContribution): void {
       statuses.push("staleAssignment");
     }
     if (codes?.has("duplicate")) statuses.push("conflictingAssignment");
-    if (!fittingProducts.has(productId)) {
+    const product = fittingProducts.get(productId);
+    if (!product) {
       add({ kind: "unknown", productId, unit: "piece" }, null, [...statuses, "unknownPart"]);
     } else {
-      add({ kind: "fitting", productId, partNumber: productId, unit: "piece" }, stale ? 0 : 1, statuses);
+      add(
+        {
+          kind: "fitting",
+          productId,
+          ...(product.partNumber ? { partNumber: product.partNumber } : {}),
+          unit: "piece",
+        },
+        stale ? 0 : 1,
+        statuses,
+      );
     }
   }
 }

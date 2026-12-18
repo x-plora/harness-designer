@@ -1,0 +1,247 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "X-Components component",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "type",
+    "partNumber",
+    "name",
+    "shortName",
+    "unit",
+    "properties",
+    "views"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "$ref": "#/definitions/nonemptyText" },
+    "type": {
+      "enum": [
+        "connector",
+        "terminal",
+        "conduit",
+        "tape",
+        "fitting",
+        "boot",
+        "insulator",
+        "fuse",
+        "heat-shrink"
+      ]
+    },
+    "partNumber": { "type": "string" },
+    "manufacturer": { "$ref": "#/definitions/nonemptyText" },
+    "series": { "$ref": "#/definitions/nonemptyText" },
+    "order": { "type": "integer", "minimum": 0 },
+    "name": { "$ref": "#/definitions/localizedText" },
+    "shortName": { "$ref": "#/definitions/localizedText" },
+    "description": { "$ref": "#/definitions/localizedText" },
+    "unit": { "enum": ["piece", "m"] },
+    "properties": { "type": "object" },
+    "views": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },
+      "additionalProperties": { "type": "string", "pattern": "^[^/\\\\]+\\.svg$" }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "connector" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/connectorProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "terminal" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/terminalProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "conduit" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/conduitProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "fitting" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/fittingProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "boot" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/bootProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "insulator" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/insulatorProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "fuse" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/fuseProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "enum": ["conduit", "tape"] } } },
+      "then": { "properties": { "unit": { "const": "m" } } },
+      "else": { "properties": { "unit": { "const": "piece" } } }
+    }
+  ],
+  "definitions": {
+    "nonemptyText": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "localizedText": {
+      "type": "object",
+      "required": ["ru", "en", "it"],
+      "additionalProperties": false,
+      "properties": {
+        "ru": { "$ref": "#/definitions/nonemptyText" },
+        "en": { "$ref": "#/definitions/nonemptyText" },
+        "it": { "$ref": "#/definitions/nonemptyText" }
+      }
+    },
+    "positiveNumber": { "type": "number", "exclusiveMinimum": 0 },
+    "positiveInteger": { "type": "integer", "minimum": 1 },
+    "coordinate": { "type": "number", "minimum": 0, "maximum": 100 },
+    "point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "$ref": "#/definitions/coordinate" },
+        "y": { "$ref": "#/definitions/coordinate" }
+      }
+    },
+    "projection": {
+      "type": "object",
+      "required": ["outlines", "contacts"],
+      "additionalProperties": false,
+      "properties": {
+        "outlines": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "array", "minItems": 2, "items": { "$ref": "#/definitions/point" } }
+        },
+        "contacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "x", "y"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "$ref": "#/definitions/nonemptyText" },
+              "x": { "$ref": "#/definitions/coordinate" },
+              "y": { "$ref": "#/definitions/coordinate" }
+            }
+          }
+        }
+      }
+    },
+    "connectorProperties": {
+      "type": "object",
+      "required": ["catalogName", "pins", "wireSide", "latchSide"],
+      "properties": {
+        "catalogName": { "$ref": "#/definitions/nonemptyText" },
+        "pins": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/nonemptyText" }
+        },
+        "wireSide": { "$ref": "#/definitions/projection" },
+        "latchSide": { "$ref": "#/definitions/projection" },
+        "topSide": { "$ref": "#/definitions/projection" },
+        "terminalViews": { "type": "boolean" },
+        "gender": { "enum": ["male", "female"] },
+        "sealed": { "type": "boolean" },
+        "color": { "$ref": "#/definitions/nonemptyText" },
+        "pitchMm": { "$ref": "#/definitions/positiveNumber" },
+        "mounting": { "$ref": "#/definitions/nonemptyText" },
+        "diode": { "type": "boolean" },
+        "dimensionsMm": {
+          "type": "object",
+          "required": ["length", "height", "width"],
+          "properties": {
+            "length": { "$ref": "#/definitions/positiveNumber" },
+            "height": { "$ref": "#/definitions/positiveNumber" },
+            "width": { "$ref": "#/definitions/positiveNumber" }
+          }
+        }
+      }
+    },
+    "terminalProperties": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["male", "female", "ring", "ferrule"] },
+        "nominalDiameterMm": { "$ref": "#/definitions/positiveNumber" },
+        "widthMm": { "$ref": "#/definitions/positiveNumber" },
+        "wireSectionMinMm2": { "$ref": "#/definitions/positiveNumber" },
+        "wireSectionMaxMm2": { "$ref": "#/definitions/positiveNumber" },
+        "wireSectionMm2": { "$ref": "#/definitions/positiveNumber" },
+        "retainingTab": { "type": "boolean" },
+        "angled": { "type": "boolean" },
+        "insulated": { "type": "boolean" },
+        "sleeveLengthMm": { "$ref": "#/definitions/positiveNumber" },
+        "supplierPackQuantity": { "$ref": "#/definitions/positiveInteger" },
+        "alternatePartNumbers": { "type": "array", "items": { "$ref": "#/definitions/nonemptyText" } }
+      }
+    },
+    "conduitProperties": {
+      "type": "object",
+      "required": ["nominalNw", "innerDiameterMm", "outerDiameterMm"],
+      "properties": {
+        "nominalNw": { "$ref": "#/definitions/positiveNumber" },
+        "innerDiameterMm": { "$ref": "#/definitions/positiveNumber" },
+        "outerDiameterMm": { "$ref": "#/definitions/positiveNumber" },
+        "rollLengthM": { "$ref": "#/definitions/positiveNumber" }
+      }
+    },
+    "fittingProperties": {
+      "type": "object",
+      "required": ["kind", "outlets"],
+      "properties": {
+        "kind": { "enum": ["T", "Y"] },
+        "form": { "$ref": "#/definitions/nonemptyText" },
+        "outlets": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["id", "nw"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "enum": ["A", "B", "C"] },
+              "nw": { "$ref": "#/definitions/positiveNumber" }
+            }
+          },
+          "allOf": [
+            { "contains": { "properties": { "id": { "const": "A" } } } },
+            { "contains": { "properties": { "id": { "const": "B" } } } },
+            { "contains": { "properties": { "id": { "const": "C" } } } }
+          ]
+        }
+      }
+    },
+    "bootProperties": {
+      "type": "object",
+      "properties": {
+        "alternateDesignation": { "$ref": "#/definitions/nonemptyText" },
+        "compatibleSeries": { "$ref": "#/definitions/nonemptyText" },
+        "contactCount": { "$ref": "#/definitions/positiveInteger" },
+        "flexibleTail": { "type": "boolean" }
+      }
+    },
+    "insulatorProperties": {
+      "type": "object",
+      "required": ["terminalId"],
+      "properties": {
+        "terminalId": { "$ref": "#/definitions/nonemptyText" }
+      }
+    },
+    "fuseProperties": {
+      "type": "object",
+      "required": ["ratedCurrentA"],
+      "properties": {
+        "ratedCurrentA": { "$ref": "#/definitions/positiveNumber" },
+        "style": { "$ref": "#/definitions/nonemptyText" }
+      }
+    }
+  }
+}

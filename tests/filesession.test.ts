@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ToastApi } from "@/app/context";
+import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
+import { emptyDoc } from "@/core/doc";
 import { Store } from "@/core/store";
-import { DOC_VERSION } from "@/core/types";
+import { DOC_VERSION, type HarnessDoc } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { DiskFileError } from "@/io/diskfile";
 import type { DiskFileProblem, FileHandleLike } from "@/io/diskfile";
@@ -194,6 +196,34 @@ describe("localized file picker filters", () => {
     );
     expect(s.second.title()).toBe("mine");
   });
+});
+
+describe("component definition migration on disk", () => {
+  it.each(["save", "saveAs", "autosave"] as const)(
+    "writes the new component section through %s",
+    async (action) => {
+      const s = setup();
+      const doc = emptyDoc();
+      const connector = connectorTypeChoices(doc).find(({ id }) => id === "delphi-15300027")!;
+      placeTypedConnector(doc, t, connector, { x: 0, y: 0 }, { x: 0, y: 0 });
+      const legacy = JSON.stringify(doc);
+      s.file.outside(legacy);
+      await s.session.open();
+      await s.pass();
+      expect(s.file.state.text).toBe(legacy);
+      if (action === "autosave") {
+        s.edit("Updated");
+        await s.pass();
+      } else {
+        await s.session[action]();
+      }
+      const saved = JSON.parse((action === "saveAs" ? s.second : s.file).state.text) as HarnessDoc;
+      expect(saved.connectorTypes).toBeUndefined();
+      expect(saved.components).toMatchObject([{ id: connector.id, type: "connector" }]);
+      expect(saved.tables).toEqual(s.store.doc.tables);
+      if (action === "saveAs") expect(s.file.state.text).toBe(legacy);
+    },
+  );
 });
 
 /** Opens the file and lets whatever that raised settle. */

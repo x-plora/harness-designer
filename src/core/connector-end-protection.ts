@@ -1,3 +1,4 @@
+import { libraryComponents } from "./component-library";
 import { findNode, tableForNode } from "./doc";
 import { contactLabel } from "./wiring";
 import type { ConnectorEndProtection, EndContactProtection, HarnessDoc, HNode } from "./types";
@@ -15,37 +16,17 @@ export interface EndInsulatorProduct extends EndProduct {
   terminalId: string;
 }
 
-export const END_TERMINAL_CATALOGUE: readonly EndTerminalProduct[] = [
-  { id: "G155", partNumber: "DJ211-4A", kind: "male" },
-  { id: "G156", partNumber: "DJ221-4A", kind: "female" },
-  ...["1/02497-06", "1/02505-02", "1/20608"].map((id): EndTerminalProduct => ({
-    id,
-    partNumber: id,
-    kind: "female",
-  })),
-  ...[
-    "4573738526",
-    "4573738527",
-    "4573738528",
-    "4573738529",
-    "4573738535",
-    "4573738536",
-    "4573738537",
-    "4573738538",
-    "4573738539",
-  ].map((id): EndTerminalProduct => ({ id, partNumber: id, kind: "ring" })),
-  ...["НШВИ 1,0-8", "НШВИ 2,5-8"].map((id): EndTerminalProduct => ({ id, partNumber: id, kind: "ferrule" })),
-];
+export const END_TERMINAL_CATALOGUE: readonly EndTerminalProduct[] = libraryComponents
+  .filter((component) => component.type === "terminal")
+  .map(({ id, partNumber, properties: { kind } }) => ({ id, partNumber, kind }));
 
-export const END_BOOT_CATALOGUE: readonly EndProduct[] = [
-  { id: "5903-3724242-01", partNumber: "5903-3724242-01" },
-  { id: "RTI-102M", partNumber: "РТИ-102М" },
-];
+export const END_BOOT_CATALOGUE: readonly EndProduct[] = libraryComponents
+  .filter((component) => component.type === "boot")
+  .map(({ id, partNumber }) => ({ id, partNumber }));
 
-export const END_INSULATOR_CATALOGUE: readonly EndInsulatorProduct[] = [
-  { id: "G155-insulator", partNumber: "", terminalId: "G155" },
-  { id: "G156-insulator", partNumber: "", terminalId: "G156" },
-];
+export const END_INSULATOR_CATALOGUE: readonly EndInsulatorProduct[] = libraryComponents
+  .filter((component) => component.type === "insulator")
+  .map(({ id, partNumber, properties: { terminalId } }) => ({ id, partNumber, terminalId }));
 
 const terminals = new Map(END_TERMINAL_CATALOGUE.map((product) => [product.id, product]));
 const boots = new Map(END_BOOT_CATALOGUE.map((product) => [product.id, product]));

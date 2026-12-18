@@ -1,36 +1,18 @@
+import { componentShortName } from "@/core/component-library";
 import { branchDirection, segmentPath, segmentsOf } from "@/core/doc";
 import { dist, inflate, readableAngle, rectUnion } from "@/core/geometry";
 import { JUNCTION_FITTING_CATALOGUE } from "@/core/junction-fittings";
 import { freeSpot } from "@/core/overlap";
 import type { HarnessDoc, HNode, Point, Rect } from "@/core/types";
-import t6092Front from "../../housings/Schlemmer_9806092_front.svg?raw";
-import t6092End from "../../housings/Schlemmer_9806092_end.svg?raw";
-import t6105Front from "../../housings/Schlemmer_9806105_front.svg?raw";
-import t6105End from "../../housings/Schlemmer_9806105_end.svg?raw";
-import t6131Front from "../../housings/Schlemmer_9806131_front.svg?raw";
-import t6131End from "../../housings/Schlemmer_9806131_end.svg?raw";
-import t6138Front from "../../housings/Schlemmer_9806138_front.svg?raw";
-import t6138End from "../../housings/Schlemmer_9806138_end.svg?raw";
-import y7050Front from "../../housings/Schlemmer_9817050_front.svg?raw";
-import y7050End from "../../housings/Schlemmer_9817050_end.svg?raw";
-import y7080Front from "../../housings/Schlemmer_9817080_front.svg?raw";
-import y7080End from "../../housings/Schlemmer_9817080_end.svg?raw";
+import { artworkUrl, componentArtwork } from "./component-artwork";
 import { palette } from "./palette";
 import { el, text, textWidth } from "./svg";
 
-const svgUrl = (image: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(image)}`;
-
-const previews = new Map<string, readonly [string, string]>([
-  ["9806092", [svgUrl(t6092Front), svgUrl(t6092End)]],
-  ["9806105", [svgUrl(t6105Front), svgUrl(t6105End)]],
-  ["9806131", [svgUrl(t6131Front), svgUrl(t6131End)]],
-  ["9806138", [svgUrl(t6138Front), svgUrl(t6138End)]],
-  ["9817050", [svgUrl(y7050Front), svgUrl(y7050End)]],
-  ["9817080", [svgUrl(y7080Front), svgUrl(y7080End)]],
-]);
-
 export function junctionFittingPreview(productId: string): readonly [string, string] | undefined {
-  return previews.get(productId);
+  if (!products.has(productId)) return undefined;
+  const front = componentArtwork(productId, "front");
+  const end = componentArtwork(productId, "end");
+  return front && end ? [artworkUrl(front), artworkUrl(end)] : undefined;
 }
 
 const products = new Map(JUNCTION_FITTING_CATALOGUE.map((product) => [product.id, product]));
@@ -168,7 +150,7 @@ export function layoutJunctionFittings(
       bounds = rectUnion(bounds, label.bounds);
     }
 
-    const article = `${product.kind} ${product.id}`;
+    const article = componentShortName(product.id, `${product.kind} ${product.id}`);
     const space = articleDirection(mouths);
     const clearance = BODY_RADIUS + 9 + (Math.abs(space.x) * textWidth(article, ARTICLE_FONT, true)) / 2;
     const caption = fittingLabel(article, offset(node, space, clearance), 0, ARTICLE_FONT, blocked);

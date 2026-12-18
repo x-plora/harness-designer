@@ -1,3 +1,4 @@
+import { componentShortName } from "@/core/component-library";
 import { findNode, nodeDegree, segmentPath } from "@/core/doc";
 import { clamp, dist, inflate, lerpPoint, readableAngle } from "@/core/geometry";
 import { overlaps } from "@/core/overlap";
@@ -86,8 +87,11 @@ function labelFor(
   const caption = layers
     .map((id) => {
       const product = products.get(id);
-      if (product?.kind === "tape") return t("routeProtection.tape");
-      return product?.partNumber || id;
+      if (!product) return id;
+      return componentShortName(
+        id,
+        product.kind === "tape" ? t("routeProtection.tape") : product.partNumber || id,
+      );
     })
     .join(" + ");
 

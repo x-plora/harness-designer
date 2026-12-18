@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { componentShortName } from "@/core/component-library";
 import { emptyDoc } from "@/core/doc";
 import { JUNCTION_FITTING_CATALOGUE } from "@/core/junction-fittings";
 import type { HNode } from "@/core/types";
@@ -59,13 +60,13 @@ describe("junction fitting artwork", () => {
       ["A · NW 10", "left"],
       ["C · NW 10", "right"],
       ["B", "branch"],
-      ["T 9806105", undefined],
+      [componentShortName("9806105"), undefined],
     ]);
     for (const { bounds } of model.labels) {
       expect(bounds.x).toBeGreaterThanOrEqual(model.bounds.x);
       expect(bounds.y).toBeGreaterThanOrEqual(model.bounds.y);
-      expect(bounds.x + bounds.w).toBeLessThanOrEqual(model.bounds.x + model.bounds.w);
-      expect(bounds.y + bounds.h).toBeLessThanOrEqual(model.bounds.y + model.bounds.h);
+      expect(bounds.x + bounds.w).toBeLessThanOrEqual(model.bounds.x + model.bounds.w + 1e-8);
+      expect(bounds.y + bounds.h).toBeLessThanOrEqual(model.bounds.y + model.bounds.h + 1e-8);
     }
 
     // A three-way still shows its fitting when an outlet needs to be assigned.

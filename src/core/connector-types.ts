@@ -1,5 +1,5 @@
 import { addEntry, catalogOf, entryRow, fieldColumn, nameIsFree } from "./catalog";
-import packedTypes from "./connector-types.json";
+import { libraryComponents } from "./component-library";
 import {
   cavityTables,
   cell,
@@ -108,7 +108,25 @@ export function normalizeConnectorTypes(raw: unknown): ConnectorTypeDefinition[]
   return [...types.values()];
 }
 
-const builtIn = normalizeConnectorTypes(packedTypes);
+export const builtInConnectorTypes: readonly ConnectorTypeDefinition[] = libraryComponents
+  .filter((component) => component.type === "connector")
+  .map(({ id, manufacturer, series, partNumber, properties }) => {
+    const type = normalizeType({
+      id,
+      name: properties.catalogName,
+      manufacturer,
+      series,
+      partNumber,
+      pins: properties.pins,
+      wireSide: properties.wireSide,
+      latchSide: properties.latchSide,
+      topSide: properties.topSide,
+    });
+    if (!type) throw new TypeError(`Invalid connector projections: ${id}`);
+    return type;
+  });
+
+const builtIn = builtInConnectorTypes;
 
 export function connectorTypeChoices(doc: HarnessDoc): ConnectorTypeDefinition[] {
   const snapshots = doc.connectorTypes ?? [];

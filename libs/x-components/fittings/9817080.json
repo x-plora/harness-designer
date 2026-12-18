@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "9817080",
+  "type": "fitting",
+  "partNumber": "9817080",
+  "manufacturer": "Schlemmer",
+  "order": 5,
+  "name": {
+    "ru": "Y-образный переходник NW 7,5–4,5–4,5",
+    "en": "Y-fitting NW 7.5–4.5–4.5",
+    "it": "Derivazione a Y NW 7,5–4,5–4,5"
+  },
+  "shortName": {
+    "ru": "Y 7,5–4,5–4,5",
+    "en": "Y 7.5–4.5–4.5",
+    "it": "Y 7,5–4,5–4,5"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "Y",
+    "outlets": [
+      {
+        "id": "A",
+        "nw": 7.5
+      },
+      {
+        "id": "B",
+        "nw": 4.5
+      },
+      {
+        "id": "C",
+        "nw": 4.5
+      }
+    ]
+  },
+  "views": {
+    "front": "Schlemmer_9817080_front.svg",
+    "end": "Schlemmer_9817080_end.svg"
+  }
+}

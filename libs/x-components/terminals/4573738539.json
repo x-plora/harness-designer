@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "4573738539",
+  "type": "terminal",
+  "partNumber": "4573738539",
+  "order": 13,
+  "name": {
+    "ru": "Клемма кольцевая Ø10 мм, 2,5–4 мм²",
+    "en": "Ring terminal Ø10 mm, 2.5–4 mm²",
+    "it": "Capocorda ad anello Ø10 mm, 2,5–4 mm²"
+  },
+  "shortName": {
+    "ru": "Кольцо Ø10/2,5–4",
+    "en": "Ring Ø10/2.5–4",
+    "it": "Anello Ø10/2,5–4"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "ring",
+    "nominalDiameterMm": 10,
+    "wireSectionMinMm2": 2.5,
+    "wireSectionMaxMm2": 4,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "4573738539_side.svg",
+    "top": "4573738539_top.svg"
+  }
+}

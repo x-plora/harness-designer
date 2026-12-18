@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "4573738526",
+  "type": "terminal",
+  "partNumber": "4573738526",
+  "order": 5,
+  "name": {
+    "ru": "Клемма кольцевая Ø4 мм, 0,5–1,5 мм²",
+    "en": "Ring terminal Ø4 mm, 0.5–1.5 mm²",
+    "it": "Capocorda ad anello Ø4 mm, 0,5–1,5 mm²"
+  },
+  "shortName": {
+    "ru": "Кольцо Ø4/0,5–1,5",
+    "en": "Ring Ø4/0.5–1.5",
+    "it": "Anello Ø4/0,5–1,5"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "ring",
+    "nominalDiameterMm": 4,
+    "wireSectionMinMm2": 0.5,
+    "wireSectionMaxMm2": 1.5,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "4573738526_side.svg",
+    "top": "4573738526_top.svg"
+  }
+}

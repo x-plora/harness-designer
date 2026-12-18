@@ -1,3 +1,4 @@
+import { libraryComponents } from "./component-library";
 import { physicalRouteEndLookup, ROUTE_PROTECTION_CATALOGUE } from "./protection";
 import type {
   HarnessDoc,
@@ -12,35 +13,14 @@ const OUTLETS: readonly JunctionOutlet[] = ["A", "B", "C"];
 
 export interface JunctionFittingProduct {
   id: string;
+  partNumber: string;
   kind: "T" | "Y";
   outlets: readonly { id: JunctionOutlet; nw: number }[];
 }
 
-function fitting(
-  id: string,
-  kind: JunctionFittingProduct["kind"],
-  nw: readonly [number, number, number],
-): JunctionFittingProduct {
-  const [a, b, c] = nw;
-  return {
-    id,
-    kind,
-    outlets: [
-      { id: "A", nw: a },
-      { id: "B", nw: b },
-      { id: "C", nw: c },
-    ],
-  };
-}
-
-export const JUNCTION_FITTING_CATALOGUE: readonly JunctionFittingProduct[] = [
-  fitting("9806092", "T", [13, 7.5, 13]),
-  fitting("9806105", "T", [10, 4.5, 10]),
-  fitting("9806131", "T", [13, 10, 10]),
-  fitting("9806138", "T", [10, 10, 10]),
-  fitting("9817050", "Y", [4.5, 4.5, 4.5]),
-  fitting("9817080", "Y", [7.5, 4.5, 4.5]),
-];
+export const JUNCTION_FITTING_CATALOGUE: readonly JunctionFittingProduct[] = libraryComponents
+  .filter((component) => component.type === "fitting")
+  .map(({ id, partNumber, properties: { kind, outlets } }) => ({ id, partNumber, kind, outlets }));
 
 const products = new Map(JUNCTION_FITTING_CATALOGUE.map((product) => [product.id, product]));
 const conduits = new Map(

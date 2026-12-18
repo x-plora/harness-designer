@@ -1,0 +1,182 @@
+import library from "../../libs/x-components/library.json";
+import { getLocale } from "@/i18n";
+import type { DocumentComponent, JunctionOutlet } from "./types";
+
+type LocalizedText = Record<"ru" | "en" | "it", string>;
+
+interface ComponentProperties {
+  connector: {
+    catalogName: string;
+    pins: unknown[];
+    wireSide: unknown;
+    latchSide: unknown;
+    topSide?: unknown;
+    terminalViews?: true;
+  };
+  terminal: { kind: "male" | "female" | "ring" | "ferrule" };
+  conduit: { nominalNw: number; innerDiameterMm: number; outerDiameterMm: number };
+  fitting: { kind: "T" | "Y"; outlets: { id: JunctionOutlet; nw: number }[] };
+  insulator: { terminalId: string };
+  boot: Record<string, unknown>;
+  tape: Record<string, unknown>;
+  fuse: Record<string, unknown>;
+  "heat-shrink": Record<string, unknown>;
+}
+
+export type LibraryComponentType = keyof ComponentProperties;
+
+interface ComponentDescriptor<T extends LibraryComponentType> {
+  schemaVersion: 1;
+  id: string;
+  type: T;
+  order?: number;
+  partNumber: string;
+  manufacturer?: string;
+  series?: string;
+  name: LocalizedText;
+  shortName: LocalizedText;
+  description?: LocalizedText;
+  unit: "m" | "piece";
+  properties: ComponentProperties[T] & Record<string, unknown>;
+  views: Record<string, string>;
+}
+
+export type LibraryComponent = {
+  [T in LibraryComponentType]: ComponentDescriptor<T>;
+}[LibraryComponentType];
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+const positive = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0;
+const localized = (value: unknown): value is LocalizedText =>
+  record(value) && nonempty(value.ru) && nonempty(value.en) && nonempty(value.it);
+
+function validProperties(type: unknown, props: Record<string, unknown>): boolean {
+  switch (type) {
+    case "connector":
+      // Connector projections are checked by normalizeConnectorTypes.
+      return (
+        nonempty(props.catalogName) &&
+        Array.isArray(props.pins) &&
+        props.pins.length > 0 &&
+        props.pins.every(nonempty) &&
+        record(props.wireSide) &&
+        record(props.latchSide) &&
+        (props.topSide === undefined || record(props.topSide)) &&
+        (props.terminalViews === undefined || props.terminalViews === true)
+      );
+    case "terminal":
+      return ["male", "female", "ring", "ferrule"].some((kind) => props.kind === kind);
+    case "insulator":
+      return nonempty(props.terminalId);
+    case "conduit":
+      return (
+        positive(props.nominalNw) &&
+        positive(props.innerDiameterMm) &&
+        positive(props.outerDiameterMm) &&
+        props.innerDiameterMm < props.outerDiameterMm
+      );
+    case "fitting": {
+      if ((props.kind !== "T" && props.kind !== "Y") || !Array.isArray(props.outlets)) return false;
+      const outlets: unknown[] = props.outlets;
+      return (
+        outlets.length === 3 &&
+        ["A", "B", "C"].every((id) =>
+          outlets.some((outlet) => record(outlet) && outlet.id === id && positive(outlet.nw)),
+        )
+      );
+    }
+    case "boot":
+    case "tape":
+    case "fuse":
+    case "heat-shrink":
+      return true;
+    default:
+      return false;
+  }
+}
+
+function isDescriptor(raw: unknown): raw is LibraryComponent {
+  if (!record(raw)) return false;
+  const { type, order, manufacturer, series, description, properties, views, unit } = raw;
+  return (
+    raw.schemaVersion === 1 &&
+    nonempty(raw.id) &&
+    typeof raw.partNumber === "string" &&
+    (order === undefined || (typeof order === "number" && Number.isSafeInteger(order) && order >= 0)) &&
+    (manufacturer === undefined || typeof manufacturer === "string") &&
+    (series === undefined || typeof series === "string") &&
+    localized(raw.name) &&
+    localized(raw.shortName) &&
+    (description === undefined || localized(description)) &&
+    unit === (type === "conduit" || type === "tape" ? "m" : "piece") &&
+    record(properties) &&
+    validProperties(type, properties) &&
+    record(views) &&
+    Object.values(views).every((file) => nonempty(file) && /^[^/\\]+\.svg$/i.test(file))
+  );
+}
+
+const descriptorModules = import.meta.glob<unknown>("../../libs/x-components/*/*.json", {
+  eager: true,
+  import: "default",
+});
+const components = new Map<string, { descriptor: LibraryComponent; directory: string }>();
+
+// Bundled data is an application asset. Report malformed files at the source
+// instead of introducing a partly populated library.
+if (library.schemaVersion !== 1) throw new TypeError("Unsupported component library version");
+for (const [path, descriptor] of Object.entries(descriptorModules)) {
+  if (!isDescriptor(descriptor)) throw new TypeError(`Invalid component descriptor: ${path}`);
+  if (components.has(descriptor.id)) throw new TypeError(`Duplicate library component: ${descriptor.id}`);
+  const directory = path.slice("../../libs/x-components/".length, path.lastIndexOf("/"));
+  if (!library.categories.includes(directory)) throw new TypeError(`Unknown library category: ${directory}`);
+  components.set(descriptor.id, { descriptor, directory });
+}
+
+export const libraryComponents: readonly LibraryComponent[] = [...components.values()]
+  .map(({ descriptor }) => descriptor)
+  .sort(
+    (a, b) =>
+      (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
+      a.id.localeCompare(b.id, "en"),
+  );
+
+export function componentById(id: string): LibraryComponent | undefined {
+  return components.get(id)?.descriptor;
+}
+
+function localizedText(text: LocalizedText): string {
+  const locale = getLocale().toLowerCase().split("-")[0];
+  return locale === "it" || locale === "ru" ? text[locale] : text.en;
+}
+
+export function componentName(id: string, fallback = id): string {
+  const component = componentById(id);
+  return component ? localizedText(component.name) : fallback;
+}
+
+export function componentShortName(id: string, fallback = id): string {
+  const component = componentById(id);
+  return component ? localizedText(component.shortName) : fallback;
+}
+
+/** Use a portable component's own localized label before considering bundled data. */
+export function documentComponentLabel(
+  components: readonly DocumentComponent[] | undefined,
+  id: string,
+  type: LibraryComponentType,
+  field: "name" | "shortName",
+): string | undefined {
+  const label = components?.find((component) => component.id === id && component.type === type)?.[field];
+  return localized(label) ? localizedText(label) : undefined;
+}
+
+/** Path relative to the library root; the renderer resolves the bundled SVG. */
+export function componentViewPath(id: string, role: string): string | undefined {
+  const component = components.get(id);
+  if (!component || !Object.hasOwn(component.descriptor.views, role)) return undefined;
+  return `${component.directory}/${component.descriptor.views[role]}`;
+}

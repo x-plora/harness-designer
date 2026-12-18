@@ -199,6 +199,13 @@ export interface ConnectorTypeDefinition {
   topSide?: ConnectorProjection;
 }
 
+/** A saved library descriptor. Extra fields of a user component are portable JSON data. */
+export interface DocumentComponent {
+  id: string;
+  type: string;
+  [key: string]: unknown;
+}
+
 /** An electrical contact. A bare terminal or splice has an empty cavity label. */
 export interface WireContact {
   id: string;
@@ -260,7 +267,9 @@ export interface HarnessDoc {
   segments: Segment[];
   inlines: Inline[];
   tables: Table[];
-  /** Snapshots of the specific connector types used on this drawing. */
+  /** Portable descriptions of the components saved with this drawing. */
+  components?: DocumentComponent[];
+  /** Connector geometry adapter, rebuilt from components when loading a new-format drawing. */
   connectorTypes?: ConnectorTypeDefinition[];
   protectionSpecification?: ProtectionSpecificationSettings;
   /** Canonical wiring in v2. Absent on table-only drawings before migration. */

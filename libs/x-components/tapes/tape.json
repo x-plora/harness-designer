@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "tape",
+  "type": "tape",
+  "partNumber": "",
+  "order": 3,
+  "name": {
+    "ru": "Изолента для обмотки жгута",
+    "en": "Harness wrapping tape",
+    "it": "Nastro per avvolgimento cablaggi"
+  },
+  "shortName": {
+    "ru": "Изолента",
+    "en": "Tape",
+    "it": "Nastro"
+  },
+  "unit": "m",
+  "properties": {},
+  "views": {
+    "preview": "Automotive_cloth_tape.svg"
+  }
+}

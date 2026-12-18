@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "5903-3724242-01",
+  "type": "boot",
+  "partNumber": "5903-3724242-01",
+  "order": 0,
+  "name": {
+    "ru": "Защитный чехол большой",
+    "en": "Large protective boot",
+    "it": "Cappuccio di protezione grande"
+  },
+  "shortName": {
+    "ru": "Большой чехол",
+    "en": "Large boot",
+    "it": "Cappuccio grande"
+  },
+  "unit": "piece",
+  "properties": {
+    "alternateDesignation": "РТИ-242-01(бол)"
+  },
+  "views": {
+    "side": "5903-3724242-01_side.svg",
+    "opening": "5903-3724242-01_opening.svg",
+    "wire": "5903-3724242-01_wire.svg"
+  }
+}

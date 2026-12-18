@@ -1,5 +1,6 @@
 import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
+import { componentById, componentName, componentViewPath } from "@/core/component-library";
 import {
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
@@ -18,7 +19,14 @@ import { connectorEndProtectionPreview } from "@/render/connector-end-protection
 import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
 import { swatch } from "./colorpicker";
 import { openDialog } from "./dialogs";
-import { createButton, createCheckbox, createSelect, focusWhenReady, getSelectValue } from "./form-controls";
+import {
+  createButton,
+  createCheckbox,
+  createSelect,
+  focusWhenReady,
+  getSelectValue,
+  type SelectChoice,
+} from "./form-controls";
 
 type Part = { id: string; partNumber: string };
 
@@ -40,20 +48,25 @@ function selectPart(
   const options = new Set(allowed.map(({ id }) => id));
   if (value) options.add(value);
   if (saved) options.add(saved);
-  const choices = [{ value: "", label: t("catalog.none") }];
+  const choices: SelectChoice[] = [{ value: "", label: t("catalog.none") }];
   for (const id of options) {
     const part = catalogue.find((item) => item.id === id);
-    const name = part?.partNumber || (part ? id : t("connectorEnd.unknown", { id }));
-    choices.push({ value: id, label: name });
+    const name = part ? componentName(id, part.partNumber || id) : t("connectorEnd.unknown", { id });
+    choices.push({ value: id, label: name, partNumber: part?.partNumber });
   }
   return createSelect(choices, value ?? "");
 }
 
-function drawPreview(t: Translate, container: HTMLElement, id?: string): void {
+function drawPreview(
+  t: Translate,
+  container: HTMLElement,
+  type: "terminal" | "boot" | "insulator",
+  id?: string,
+): void {
   container.replaceChildren();
-  const images = id && connectorEndProtectionPreview(id);
+  const images = id && componentById(id)?.type === type && connectorEndProtectionPreview(id);
   if (!images) return;
-  const opening = id === "5903-3724242-01" || END_INSULATOR_CATALOGUE.some((part) => part.id === id);
+  const opening = !!componentViewPath(id, "opening");
   for (const [src, key] of [
     [images[0], "connectorEnd.sideView"],
     [images[1], opening ? "connectorEnd.openingView" : "connectorEnd.topView"],
@@ -301,7 +314,7 @@ export async function openConnectorEndProtection(
             const value = getSelectValue(insulating);
             if (value) entry.insulatorId = value;
             else delete entry.insulatorId;
-            drawPreview(t, preview, entry.insulatorId);
+            drawPreview(t, preview, "insulator", entry.insulatorId);
             statusUpdate();
           });
           insulatorField.replaceChildren(selectField(insulating, t("connectorEnd.insulator")), preview);
@@ -311,7 +324,7 @@ export async function openConnectorEndProtection(
             note.textContent = t("connectorEnd.noCompatibleInsulator");
             insulatorField.append(note);
           }
-          drawPreview(t, preview, entry.insulatorId);
+          drawPreview(t, preview, "insulator", entry.insulatorId);
         };
 
         const drawWires = (): void => {
@@ -323,7 +336,7 @@ export async function openConnectorEndProtection(
           const value = getSelectValue(terminal);
           if (value) entry.terminalId = value;
           else delete entry.terminalId;
-          drawPreview(t, terminalPreview, entry.terminalId);
+          drawPreview(t, terminalPreview, "terminal", entry.terminalId);
           drawInsulator();
           statusUpdate();
         });
@@ -349,14 +362,14 @@ export async function openConnectorEndProtection(
           selectField(shrink, t("connectorEnd.heatShrink")),
           list,
         );
-        drawPreview(t, terminalPreview, entry.terminalId);
+        drawPreview(t, terminalPreview, "terminal", entry.terminalId);
         drawInsulator();
         drawWires();
       }
 
       boot.addEventListener("change", () => {
         bootId = getSelectValue(boot) || undefined;
-        drawPreview(t, bootPreview, bootId);
+        drawPreview(t, bootPreview, "boot", bootId);
         statusUpdate();
       });
       contactSelect.addEventListener("change", () => {
@@ -367,7 +380,7 @@ export async function openConnectorEndProtection(
       if (contactIds.size) form.append(selectField(contactSelect, t("connectorEnd.contact")), contactFields);
       form.append(status);
       body.append(form);
-      drawPreview(t, bootPreview, bootId);
+      drawPreview(t, bootPreview, "boot", bootId);
       if (contactIds.size) drawContact();
       statusUpdate();
       return boot;

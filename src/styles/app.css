@@ -1046,6 +1046,23 @@ label.field {
 .route-protection__layer .field {
   margin-bottom: 0;
 }
+.route-protection__preview {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+.route-protection__preview:empty {
+  display: none;
+}
+.route-protection__preview img {
+  width: 112px;
+  max-width: calc(50% - 4px);
+  height: 64px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
 .junction-fitting__previews,
 .connector-end__previews {
   display: grid;
@@ -1134,6 +1151,10 @@ label.field {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.picker__item .picker__article {
+  flex-shrink: 0;
+  text-align: right;
 }
 .picker__item:hover small,
 .picker__item.is-active small {

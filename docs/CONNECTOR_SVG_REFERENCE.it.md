@@ -2,7 +2,7 @@
 
 [English](CONNECTOR_SVG_REFERENCE.md) · [Русский](CONNECTOR_SVG_REFERENCE.ru.md)
 
-Il [catalogo dell’editor](../src/core/connector-types.json) include i corpi elencati qui. Le sigle riportate seguono l’orientamento degli SVG. Per gli altri componenti, consulta la [distinta iniziale](HARNESS_COMPONENT_NOMENCLATURE.it.md).
+Il [catalogo dell’editor](../libs/x-components/connectors/) include i corpi elencati qui. Le sigle riportate seguono l’orientamento degli SVG. Per gli altri componenti, consulta la [distinta iniziale](HARNESS_COMPONENT_NOMENCLATURE.it.md).
 
 ## TE Connectivity / AMP 282191-1
 
@@ -35,4 +35,4 @@ Il [catalogo dell’editor](../src/core/connector-types.json) include i corpi el
 
 Usa `_rear.svg` e `_top.svg` per le viste dal lato fili e dall’alto, oppure `_terminals.svg` e `_socket.svg` per le viste dei morsetti e delle prese. La variante SB202-L con diodo usa `_terminals_diode.svg` e `_socket_diode.svg`. Mantieni contorni e sigle come elementi vettoriali.
 
-L’editor incorpora le coppie di SVG di [connectors/](../connectors/) nelle anteprime, nei disegni e negli elaborati grafici. Il file del disegno conserva contorni semplificati e coordinate dei contatti in un quadrato 0–100, così anche le build precedenti possono mostrare le viste salvate. [Definizioni del catalogo](../src/core/connector-types.json)
+L’editor incorpora le viste SVG di [connectors/](../libs/x-components/connectors/) nelle anteprime, nei disegni e negli elaborati grafici. Il file del disegno conserva contorni semplificati e coordinate dei contatti in un quadrato 0–100 come parte delle descrizioni dei componenti. Consulta il [formato della libreria dei componenti](COMPONENT_LIBRARY.it.md).

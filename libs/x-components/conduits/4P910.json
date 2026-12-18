@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "4P910",
+  "type": "conduit",
+  "partNumber": "4P910",
+  "manufacturer": "DKC",
+  "order": 2,
+  "name": {
+    "ru": "Гофра разрезная NW 10",
+    "en": "Split corrugated conduit NW 10",
+    "it": "Guaina corrugata fessurata NW 10"
+  },
+  "shortName": {
+    "ru": "Гофра NW10",
+    "en": "Conduit NW10",
+    "it": "Guaina NW10"
+  },
+  "unit": "m",
+  "properties": {
+    "nominalNw": 10,
+    "innerDiameterMm": 9.8,
+    "outerDiameterMm": 12.7,
+    "rollLengthM": 50
+  },
+  "views": {
+    "side": "DKC_4P910_side.svg",
+    "end": "DKC_4P910_end.svg"
+  }
+}

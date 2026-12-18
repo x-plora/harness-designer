@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "НШВИ 2,5-8",
+  "type": "terminal",
+  "partNumber": "НШВИ 2,5-8",
+  "order": 15,
+  "name": {
+    "ru": "Наконечник втулочный изолированный, 2,5 мм², 8 мм",
+    "en": "Insulated ferrule, 2.5 mm², 8 mm",
+    "it": "Puntalino isolato, 2,5 mm², 8 mm"
+  },
+  "shortName": {
+    "ru": "НШВИ 2,5/8",
+    "en": "Ferrule 2.5/8",
+    "it": "Punt. 2,5/8"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "ferrule",
+    "wireSectionMm2": 2.5,
+    "sleeveLengthMm": 8,
+    "insulated": true,
+    "supplierPackQuantity": 100
+  },
+  "views": {}
+}

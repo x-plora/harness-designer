@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "9806105",
+  "type": "fitting",
+  "partNumber": "9806105",
+  "manufacturer": "Schlemmer",
+  "order": 1,
+  "name": {
+    "ru": "Т-образный переходник NW 10–4,5–10",
+    "en": "T-fitting NW 10–4.5–10",
+    "it": "Derivazione a T NW 10–4,5–10"
+  },
+  "shortName": {
+    "ru": "T 10–4,5–10",
+    "en": "T 10–4.5–10",
+    "it": "T 10–4,5–10"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "T",
+    "outlets": [
+      {
+        "id": "A",
+        "nw": 10
+      },
+      {
+        "id": "B",
+        "nw": 4.5
+      },
+      {
+        "id": "C",
+        "nw": 10
+      }
+    ]
+  },
+  "views": {
+    "front": "Schlemmer_9806105_front.svg",
+    "end": "Schlemmer_9806105_end.svg"
+  }
+}

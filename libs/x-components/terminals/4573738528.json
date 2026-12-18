@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "4573738528",
+  "type": "terminal",
+  "partNumber": "4573738528",
+  "order": 7,
+  "name": {
+    "ru": "Клемма кольцевая Ø6 мм, 0,5–1,5 мм²",
+    "en": "Ring terminal Ø6 mm, 0.5–1.5 mm²",
+    "it": "Capocorda ad anello Ø6 mm, 0,5–1,5 mm²"
+  },
+  "shortName": {
+    "ru": "Кольцо Ø6/0,5–1,5",
+    "en": "Ring Ø6/0.5–1.5",
+    "it": "Anello Ø6/0,5–1,5"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "ring",
+    "nominalDiameterMm": 6,
+    "wireSectionMinMm2": 0.5,
+    "wireSectionMaxMm2": 1.5,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "4573738528_side.svg",
+    "top": "4573738528_top.svg"
+  }
+}

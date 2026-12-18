@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "G156-insulator",
+  "type": "insulator",
+  "partNumber": "",
+  "order": 1,
+  "name": {
+    "ru": "Изолятор гнездовой клеммы",
+    "en": "Female terminal insulator",
+    "it": "Isolatore per contatto femmina"
+  },
+  "shortName": {
+    "ru": "Изол. гнезда",
+    "en": "Socket insulator",
+    "it": "Isol. femmina"
+  },
+  "unit": "piece",
+  "properties": {
+    "terminalId": "G156"
+  },
+  "views": {
+    "side": "G156_insulator_side.svg",
+    "opening": "G156_insulator_opening.svg"
+  }
+}

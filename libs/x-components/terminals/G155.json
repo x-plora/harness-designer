@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "G155",
+  "type": "terminal",
+  "partNumber": "DJ211-4A",
+  "order": 0,
+  "name": {
+    "ru": "Клемма круглая, штырь Ø4 мм",
+    "en": "Bullet terminal, male, Ø4 mm",
+    "it": "Contatto cilindrico maschio, Ø4 mm"
+  },
+  "shortName": {
+    "ru": "Штырь Ø4",
+    "en": "Pin Ø4",
+    "it": "Maschio Ø4"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "male",
+    "nominalDiameterMm": 4,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "G155_DJ211-4A_side.svg",
+    "top": "G155_DJ211-4A_top.svg"
+  }
+}

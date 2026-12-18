@@ -1,30 +1,14 @@
-import packedTypes from "@/core/connector-types.json";
+import { componentById, componentName, componentShortName } from "@/core/component-library";
+import { builtInConnectorTypes } from "@/core/connector-types";
+import { documentConnectorLabel } from "@/core/document-components";
 import {
   CONNECTOR_PROJECTIONS_HEIGHT,
   CONNECTOR_PROJECTIONS_WIDTH,
   connectorProjectionsSize,
 } from "@/core/schematic";
-import type { ConnectorProjection, ConnectorTypeDefinition } from "@/core/types";
+import type { ConnectorProjection, ConnectorTypeDefinition, DocumentComponent } from "@/core/types";
 import type { Translate } from "@/i18n";
-import ampRear from "../../connectors/AMP_282191-1_rear.svg?raw";
-import ampTop from "../../connectors/AMP_282191-1_top.svg?raw";
-import aptivFront from "../../connectors/Aptiv_33504115_BLACK_front.svg?raw";
-import aptivRear from "../../connectors/Aptiv_33504115_BLACK_rear.svg?raw";
-import aptivTop from "../../connectors/Aptiv_33504115_BLACK_top.svg?raw";
-import dcSmLatchRear from "../../connectors/DC_SM_4P_latch_rear.svg?raw";
-import dcSmLatchTop from "../../connectors/DC_SM_4P_latch_top.svg?raw";
-import dcSmPanelRear from "../../connectors/DC_SM_4P_panel_rear.svg?raw";
-import dcSmPanelTop from "../../connectors/DC_SM_4P_panel_top.svg?raw";
-import dinSocket from "../../connectors/DIN43650-C_8mm_socket.svg?raw";
-import dinTerminals from "../../connectors/DIN43650-C_8mm_terminals.svg?raw";
-import delphi12162279Rear from "../../connectors/Delphi_12162279_rear.svg?raw";
-import delphi12162279Top from "../../connectors/Delphi_12162279_top.svg?raw";
-import delphiRear from "../../connectors/Delphi_15300027_rear.svg?raw";
-import delphiTop from "../../connectors/Delphi_15300027_top.svg?raw";
-import sb202Socket from "../../connectors/SB202-L_socket.svg?raw";
-import sb202DiodeSocket from "../../connectors/SB202-L_socket_diode.svg?raw";
-import sb202Terminals from "../../connectors/SB202-L_terminals.svg?raw";
-import sb202DiodeTerminals from "../../connectors/SB202-L_terminals_diode.svg?raw";
+import { componentArtwork } from "./component-artwork";
 import { palette } from "./palette";
 import { el, ellipsize, SVGNS, text } from "./svg";
 
@@ -33,19 +17,8 @@ export { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH };
 const PANEL_Y = 17;
 const MARGIN = 8;
 
-const APTIV_BLACK = "aptiv-33504115-black";
-const artworkByType = new Map<string, { wire: string; latch: string; top?: string; terminalViews?: true }>([
-  [APTIV_BLACK, { wire: aptivRear, latch: aptivFront, top: aptivTop }],
-  ["delphi-15300027", { wire: delphiRear, latch: delphiTop }],
-  ["te-282191-1", { wire: ampRear, latch: ampTop }],
-  ["delphi-12162279", { wire: delphi12162279Rear, latch: delphi12162279Top }],
-  ["dc-sm-4p-latch", { wire: dcSmLatchRear, latch: dcSmLatchTop }],
-  ["dc-sm-4p-panel", { wire: dcSmPanelRear, latch: dcSmPanelTop }],
-  ["din43650-c-8mm", { wire: dinTerminals, latch: dinSocket, terminalViews: true }],
-  ["sb202-l", { wire: sb202Terminals, latch: sb202Socket, terminalViews: true }],
-  ["sb202-l-diode", { wire: sb202DiodeTerminals, latch: sb202DiodeSocket, terminalViews: true }],
-]);
-const bundledGeometry = new Map(packedTypes.map((type) => [type.id, geometrySignature(type)]));
+const bundledTypes = new Map(builtInConnectorTypes.map((type) => [type.id, type]));
+const bundledGeometry = new Map(builtInConnectorTypes.map((type) => [type.id, geometrySignature(type)]));
 const artworkTemplates = new Map<string, Element>();
 
 function geometrySignature({ pins, wireSide, latchSide, topSide }: ConnectorTypeDefinition): string {
@@ -59,6 +32,32 @@ function geometrySignature({ pins, wireSide, latchSide, topSide }: ConnectorType
     projection(latchSide),
     topSide && projection(topSide),
   ]);
+}
+
+/** A saved custom type can share an ID with a library entry. Preserve its own label. */
+function connectorMatchesLibrary(type: ConnectorTypeDefinition): boolean {
+  const bundled = bundledTypes.get(type.id);
+  return (
+    !!bundled &&
+    type.name === bundled.name &&
+    type.manufacturer === bundled.manufacturer &&
+    type.series === bundled.series &&
+    type.partNumber === bundled.partNumber &&
+    geometrySignature(type) === bundledGeometry.get(type.id)
+  );
+}
+
+/** Use the saved description before consulting the bundled library. */
+export function connectorDisplayLabel(
+  type: ConnectorTypeDefinition,
+  components: readonly DocumentComponent[] | undefined,
+  field: "name" | "shortName",
+): string {
+  const saved = documentConnectorLabel(components, type, field);
+  if (saved !== undefined) return saved;
+  const fallback = field === "name" ? type.name : type.partNumber;
+  if (!connectorMatchesLibrary(type)) return fallback;
+  return field === "name" ? componentName(type.id, fallback) : componentShortName(type.id, fallback);
 }
 
 function drawArtwork(parent: SVGElement, source: string, panelW: number, panelH: number): void {
@@ -91,20 +90,28 @@ export function drawConnectorProjections(
   parent: SVGElement,
   type: ConnectorTypeDefinition,
   t: Translate,
-  options: { x?: number; y?: number } = {},
+  options: { x?: number; y?: number; components?: readonly DocumentComponent[] } = {},
 ): SVGGElement {
   const { x = 0, y = 0 } = options;
   const group = el("g", { transform: `translate(${x},${y})`, "pointer-events": "none" }, parent);
   const theme = palette();
-  const entry = artworkByType.get(type.id);
-  const artwork = entry && geometrySignature(type) === bundledGeometry.get(type.id) ? entry : undefined;
+  const entry = componentById(type.id);
+  const matchesGeometry = geometrySignature(type) === bundledGeometry.get(type.id);
+  const artwork = matchesGeometry
+    ? {
+        wire: componentArtwork(type.id, "wireSide"),
+        latch: componentArtwork(type.id, "latchSide"),
+        top: componentArtwork(type.id, "topSide"),
+      }
+    : undefined;
   const size = connectorProjectionsSize(type);
-  const [wireLabel, latchLabel] = entry?.terminalViews
-    ? [t("schematic.connector.terminalsSide"), t("schematic.connector.socketSide")]
-    : [
-        t("schematic.connector.wireSide"),
-        t(type.topSide ? "schematic.connector.matingSide" : "schematic.connector.latchSide"),
-      ];
+  const [wireLabel, latchLabel] =
+    entry?.type === "connector" && entry.properties.terminalViews
+      ? [t("schematic.connector.terminalsSide"), t("schematic.connector.socketSide")]
+      : [
+          t("schematic.connector.wireSide"),
+          t(type.topSide ? "schematic.connector.matingSide" : "schematic.connector.latchSide"),
+        ];
   const captions = type.topSide
     ? ([
         {
@@ -229,16 +236,17 @@ export function drawConnectorProjections(
       );
     }
   }
-  if (type.partNumber) {
+  const caption = connectorDisplayLabel(type, options.components, "shortName");
+  if (caption) {
     text(
       size.w / 2,
       size.h - 6,
-      ellipsize(type.partNumber, 10, size.w - 2 * MARGIN),
+      ellipsize(caption, 10, size.w - 2 * MARGIN),
       {
         "font-size": 10,
         "text-anchor": "middle",
         fill: theme.textDim,
-        "data-connector-part-number": type.partNumber,
+        ...(type.partNumber ? { "data-connector-part-number": type.partNumber } : {}),
       },
       group,
     );

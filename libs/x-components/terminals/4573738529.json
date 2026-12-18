@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "4573738529",
+  "type": "terminal",
+  "partNumber": "4573738529",
+  "order": 8,
+  "name": {
+    "ru": "Клемма кольцевая Ø8 мм, 0,5–1,5 мм²",
+    "en": "Ring terminal Ø8 mm, 0.5–1.5 mm²",
+    "it": "Capocorda ad anello Ø8 mm, 0,5–1,5 mm²"
+  },
+  "shortName": {
+    "ru": "Кольцо Ø8/0,5–1,5",
+    "en": "Ring Ø8/0.5–1.5",
+    "it": "Anello Ø8/0,5–1,5"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "ring",
+    "nominalDiameterMm": 8,
+    "wireSectionMinMm2": 0.5,
+    "wireSectionMaxMm2": 1.5,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "4573738529_side.svg",
+    "top": "4573738529_top.svg"
+  }
+}

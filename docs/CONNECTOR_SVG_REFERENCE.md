@@ -2,7 +2,7 @@
 
 [Italiano](CONNECTOR_SVG_REFERENCE.it.md) · [Русский](CONNECTOR_SVG_REFERENCE.ru.md)
 
-The [editor catalogue](../src/core/connector-types.json) includes the housings below. The labels describe the supplied SVGs in their displayed orientation. For the other components, see the [starter component list](HARNESS_COMPONENT_NOMENCLATURE.md).
+The [editor catalogue](../libs/x-components/connectors/) includes the housings below. The labels describe the supplied SVGs in their displayed orientation. For the other components, see the [starter component list](HARNESS_COMPONENT_NOMENCLATURE.md).
 
 ## TE Connectivity / AMP 282191-1
 
@@ -35,4 +35,4 @@ The [editor catalogue](../src/core/connector-types.json) includes the housings b
 
 Use `_rear.svg` and `_top.svg` for the wire-entry and top views, or `_terminals.svg` and `_socket.svg` for the terminal and socket views. The SB202-L diode variant uses `_terminals_diode.svg` and `_socket_diode.svg`. Keep the outlines and labels as vector elements.
 
-The editor embeds the SVG pairs from [connectors/](../connectors/) in previews, drawings and graphical output. The drawing file stores simplified outlines and contact coordinates in a 0–100 square so earlier builds can display the saved views. [Catalogue definitions](../src/core/connector-types.json)
+The editor embeds the SVG views from [connectors/](../libs/x-components/connectors/) in previews, drawings and graphical output. The drawing file stores simplified outlines and contact coordinates in a 0–100 square as part of the component descriptions. See the [component library format](COMPONENT_LIBRARY.md).

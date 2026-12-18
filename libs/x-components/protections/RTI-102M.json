@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "RTI-102M",
+  "type": "boot",
+  "partNumber": "РТИ-102М",
+  "order": 1,
+  "name": {
+    "ru": "Защитный чехол SuperSeal 1.5, 3 контакта, с амортизатором",
+    "en": "SuperSeal 1.5 protective boot, 3-way, with flexible tail",
+    "it": "Cappuccio SuperSeal 1.5, 3 vie, con codolo flessibile"
+  },
+  "shortName": {
+    "ru": "Чехол SS 3P",
+    "en": "SS 3P boot",
+    "it": "Cappuccio SS 3P"
+  },
+  "unit": "piece",
+  "properties": {
+    "compatibleSeries": "SuperSeal 1.5",
+    "contactCount": 3,
+    "flexibleTail": true
+  },
+  "views": {
+    "side": "RTI-102M_side.svg",
+    "top": "RTI-102M_top.svg"
+  }
+}

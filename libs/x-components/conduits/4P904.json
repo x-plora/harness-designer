@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "4P904",
+  "type": "conduit",
+  "partNumber": "4P904",
+  "manufacturer": "DKC",
+  "order": 0,
+  "name": {
+    "ru": "Гофра разрезная NW 4,5",
+    "en": "Split corrugated conduit NW 4.5",
+    "it": "Guaina corrugata fessurata NW 4,5"
+  },
+  "shortName": {
+    "ru": "Гофра NW4,5",
+    "en": "Conduit NW4.5",
+    "it": "Guaina NW4,5"
+  },
+  "unit": "m",
+  "properties": {
+    "nominalNw": 4.5,
+    "innerDiameterMm": 4.6,
+    "outerDiameterMm": 7.1,
+    "rollLengthM": 100
+  },
+  "views": {
+    "side": "DKC_4P904_side.svg",
+    "end": "DKC_4P904_end.svg"
+  }
+}

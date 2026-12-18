@@ -12,7 +12,7 @@ import type {
 import { CATALOG_KINDS, catalogWidth, syncCatalogs } from "./catalog";
 import { normalizeDefaults } from "./defaults";
 import { normalizeExemptColors } from "./exempt";
-import { normalizeConnectorTypes } from "./connector-types";
+import { documentConnectorTypes, normalizeDocumentComponents } from "./document-components";
 import { hasConnectorEndMergeConflict, normalizeConnectorEndProtection } from "./connector-end-protection";
 import { seedIds, uid } from "./ids";
 import { T_MAX, T_MIN, alongPolyline, clamp, dist, polylineLength, projectPolyline } from "./geometry";
@@ -120,7 +120,9 @@ export function normalizeDoc(input: unknown): HarnessDoc {
   if (raw.wireEndsWarning === true) doc.wireEndsWarning = true;
   const exemptColors = normalizeExemptColors(raw.exemptColors);
   if (exemptColors) doc.exemptColors = exemptColors;
-  const connectorTypes = normalizeConnectorTypes(raw.connectorTypes);
+  const components = normalizeDocumentComponents(raw.components);
+  if (components.length) doc.components = components;
+  const connectorTypes = documentConnectorTypes(components, raw.connectorTypes);
   if (connectorTypes.length) doc.connectorTypes = connectorTypes;
   const protectionSpecification = normalizeProtectionSpecificationSettings(raw.protectionSpecification);
   if (protectionSpecification) doc.protectionSpecification = protectionSpecification;

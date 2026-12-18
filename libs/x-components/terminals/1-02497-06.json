@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "1/02497-06",
+  "type": "terminal",
+  "partNumber": "1/02497-06",
+  "order": 2,
+  "name": {
+    "ru": "Клемма гнездовая 6,3 мм, без фиксатора, 1,25–2,5 мм²",
+    "en": "Female terminal 6.3 mm, without locking tab, 1.25–2.5 mm²",
+    "it": "Contatto femmina 6,3 mm, senza ritegno, 1,25–2,5 mm²"
+  },
+  "shortName": {
+    "ru": "6,3 без усика",
+    "en": "6.3 no tab",
+    "it": "6,3 no ritegno"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 6.3,
+    "retainingTab": false,
+    "wireSectionMinMm2": 1.25,
+    "wireSectionMaxMm2": 2.5,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "1-02497-06_side.svg",
+    "top": "1-02497-06_top.svg"
+  }
+}

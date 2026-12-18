@@ -6,6 +6,7 @@
  * Nothing is validated here: `readDocFile` returns the raw object and cleaning
  * it up is the job of `normalizeDoc`, the one barrier of the data model.
  */
+import { savedDocumentComponents } from "@/core/document-components";
 import type { HarnessDoc } from "@/core/types";
 
 /** Characters forbidden in Windows file names; Unix systems forbid fewer. */
@@ -79,7 +80,13 @@ export function downloadBlob(blob: Blob, filename: string): void {
  * The text a saved `.json` holds. One-character indentation keeps the file
  * readable and diffable in version control without bloating it.
  */
-export const serializeDoc = (doc: HarnessDoc): string => JSON.stringify(doc, null, 1);
+export function serializeDoc(doc: HarnessDoc): string {
+  const drawing = { ...doc };
+  delete drawing.connectorTypes;
+  // Keep the new section last to make serialization stable after reopening.
+  delete drawing.components;
+  return JSON.stringify({ ...drawing, components: savedDocumentComponents(doc) }, null, 1);
+}
 
 /** Saves the document as a `.json` download. */
 export function saveDocToFile(doc: HarnessDoc): void {

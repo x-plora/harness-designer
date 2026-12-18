@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "9806092",
+  "type": "fitting",
+  "partNumber": "9806092",
+  "manufacturer": "Schlemmer",
+  "order": 0,
+  "name": {
+    "ru": "Т-образный переходник NW 13–7,5–13",
+    "en": "T-fitting NW 13–7.5–13",
+    "it": "Derivazione a T NW 13–7,5–13"
+  },
+  "shortName": {
+    "ru": "T 13–7,5–13",
+    "en": "T 13–7.5–13",
+    "it": "T 13–7,5–13"
+  },
+  "description": {
+    "ru": "Соответствует номинальным размерам исходной позиции №1. Артикул поставляемой детали нужно подтвердить.",
+    "en": "Matches the nominal dimensions of original item No. 1. Verify the part number of the supplied component.",
+    "it": "Corrisponde alle dimensioni nominali della voce originale n. 1. Verificare il codice del componente fornito."
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "T",
+    "outlets": [
+      {
+        "id": "A",
+        "nw": 13
+      },
+      {
+        "id": "B",
+        "nw": 7.5
+      },
+      {
+        "id": "C",
+        "nw": 13
+      }
+    ]
+  },
+  "views": {
+    "front": "Schlemmer_9806092_front.svg",
+    "end": "Schlemmer_9806092_end.svg"
+  }
+}

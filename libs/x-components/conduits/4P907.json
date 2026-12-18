@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "4P907",
+  "type": "conduit",
+  "partNumber": "4P907",
+  "manufacturer": "DKC",
+  "order": 1,
+  "name": {
+    "ru": "Гофра разрезная NW 7,5",
+    "en": "Split corrugated conduit NW 7.5",
+    "it": "Guaina corrugata fessurata NW 7,5"
+  },
+  "shortName": {
+    "ru": "Гофра NW7,5",
+    "en": "Conduit NW7.5",
+    "it": "Guaina NW7,5"
+  },
+  "unit": "m",
+  "properties": {
+    "nominalNw": 7.5,
+    "innerDiameterMm": 6.8,
+    "outerDiameterMm": 9.9,
+    "rollLengthM": 50
+  },
+  "views": {
+    "side": "DKC_4P907_side.svg",
+    "end": "DKC_4P907_end.svg"
+  }
+}
