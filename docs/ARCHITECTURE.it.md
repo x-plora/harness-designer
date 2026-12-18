@@ -220,7 +220,7 @@ Convenzioni sui dati, non imposte dal tipo ma usate dalle funzioni: la colonna *
 
 ### Ridisegno e aggiornamento della vista
 
-Le modifiche al contenuto o alla presentazione del disegno provocano un ridisegno completo a partire dal documento. Lo spostamento e lo zoom riutilizzano gli elementi SVG già disegnati e aggiornano la trasformazione della vista. L'anteprima dei fili sul disegno dipende anche dall'area visibile e dalla scala, perciò il suo livello viene aggiornato quando necessario. Ogni vista conserva la propria inquadratura.
+Le modifiche al contenuto o alla presentazione del disegno provocano un ridisegno completo a partire dal documento. Lo spostamento e lo zoom riutilizzano gli elementi SVG già disegnati e aggiornano la trasformazione della vista. Sul disegno, l'anteprima dei fili selezionati conserva i percorsi, l'ordine delle corsie e la geometria dei tracciati tra i ridisegni completi. I cambi della vista riutilizzano i percorsi SVG dei fili e le marcature colorate visibili, applicando le regole dell'area visibile e della dimensione minima per inserire, rimuovere o aggiornare i percorsi quando necessario. Ogni vista conserva la propria inquadratura.
 
 I renderer raggruppano gli aggiornamenti differiti nello stesso fotogramma. Un ridisegno completo in attesa ha la precedenza sull'aggiornamento della vista. Lo Store riconosce le notifiche della vista indipendentemente dal motivo della modifica indicato da chi lo chiama. Le modifiche ai simboli dei connettori e ai nomi dei colori forniti dai plugin richiedono un ridisegno, e quelle dei colori invalidano anche il modello dello schema in cache. L'esportazione e la stampa continuano a usare un ridisegno completo sincrono per generare l'SVG autonomo.
 

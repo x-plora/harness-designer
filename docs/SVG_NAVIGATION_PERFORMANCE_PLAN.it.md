@@ -75,3 +75,42 @@ La traccia di 60 eventi ha confermato una riduzione delle attività di rasterizz
 La build sperimentale ha superato 86 test mirati, il controllo dei tipi, ESLint e il controllo della formattazione dei file modificati. La revisione e le prove Electron hanno confermato coordinate equivalenti sullo schermo, nitidezza dei dettagli, selezione, modifiche e annullamento, indipendenza delle viste, ridimensionamento, viste nascoste, anteprima dei fili ed esportazione SVG identica byte per byte. La differenza massima misurata nelle due matrici della vista era 1,49 × 10⁻⁸ e il valore RMSE normalizzato massimo delle schermate era 0,00152.
 
 **Decisione:** mantenere l'implementazione delle trasformazioni SVG della fase 1. Il suggerimento CSS ha creato i livelli e ha portato benefici nello spostamento, ma il lavoro aggiuntivo di rasterizzazione e il costo del processo GPU durante lo zoom e l'anteprima dei fili hanno superato tali benefici negli scenari provati. Il CSS senza il suggerimento non ha dimostrato né la creazione di livelli compositi distinti né un miglioramento ripetibile. La variante candidata è rimasta nella copia isolata di prova. Per il progetto principale, questa fase registra i risultati dell'esperimento nel piano.
+
+## Fase 3. Prestazioni dell'anteprima dei fili
+
+Ambito approvato: l'anteprima dei fili sul disegno del cablaggio. Durante lo spostamento della vista l'anteprima attuale ricalcola i percorsi, le curve e le marcature colorate e sostituisce gli elementi SVG. Conservare la geometria preparata finché documento e selezione sono attuali. Riutilizzare i percorsi SVG e aggiornare solo le marcature colorate visibili e gli elementi cambiati, mantenendo geometria, ordine dei livelli, colori e regole di visibilità.
+
+- [x] Misurare la versione attuale sul documento isolato utilizzato nelle fasi precedenti.
+- [x] Aggiornare `src/render/wires.ts` e `src/render/renderer.ts` per conservare la geometria dell'anteprima selezionata e riutilizzare gli elementi SVG durante i cambi della vista. Aggiornare l'anteprima quando cambiano i dati da cui deriva o la presentazione. Mantenere le regole di visibilità e di dimensione delle marcature e continuare a escludere l'anteprima dall'esportazione.
+- [x] Estendere le verifiche di regressione della navigazione e dell'anteprima per coprire il riutilizzo, i limiti di visibilità, lo zoom, le modifiche al documento e alla selezione e i ridisegni completi.
+- [x] Ripetere le misure nelle stesse condizioni. Confrontare con il riferimento la geometria dell'anteprima, le modifiche e l'esportazione. Verificare il progetto e aggiornare il grafo del codice e la documentazione dell'architettura.
+- [x] Registrare i risultati della terza fase.
+
+### Risultati delle misure
+
+Il commit di riferimento `ecae179` e la variante candidata sono stati misurati sulla stessa copia isolata del documento e nello stesso ambiente Electron/macOS delle fasi precedenti. Gli esperimenti utilizzavano profili nuovi e gli stessi dieci scenari con tre esecuzioni di 90 eventi per scenario. Le mediane qui sotto riportano riferimento → variante candidata.
+
+| Scenario                                                     |         FPS |     p95, ms | TaskDuration, ms |
+| ------------------------------------------------------------ | ----------: | ----------: | ---------------: |
+| Disegno, spostamento                                         | 60,0 → 60,0 | 17,2 → 16,8 |    308,6 → 289,4 |
+| Disegno, zoom                                                | 60,0 → 60,0 | 17,4 → 16,8 |    726,4 → 696,7 |
+| Schema, spostamento                                          | 60,0 → 60,0 | 16,8 → 16,8 |    165,0 → 139,6 |
+| Schema, zoom                                                 | 60,0 → 60,0 | 16,8 → 16,8 |    374,5 → 350,5 |
+| Viste affiancate, spostamento del disegno                    | 60,0 → 60,0 | 16,8 → 16,9 |    324,0 → 290,6 |
+| Viste affiancate, zoom del disegno                           | 60,0 → 60,0 | 17,4 → 16,8 |    707,4 → 711,3 |
+| Viste affiancate, spostamento dello schema                   | 60,0 → 60,0 | 17,5 → 16,8 |    175,5 → 168,0 |
+| Viste affiancate, zoom dello schema                          | 60,0 → 60,0 | 17,2 → 16,8 |    386,7 → 369,4 |
+| Viste affiancate, spostamento del disegno con anteprima fili | 60,0 → 60,0 | 17,5 → 17,3 |  1273,0 → 1152,4 |
+| Viste affiancate, zoom del disegno con anteprima fili        | 58,1 → 60,0 | 17,7 → 17,2 |  1504,7 → 1276,6 |
+
+Nello scenario di spostamento del disegno con anteprima, il tempo delle attività del thread principale è diminuito del 9,5% e il tempo JavaScript da 297,7 a 214,7 ms. Nello scenario di zoom con anteprima, il tempo delle attività del thread principale è diminuito del 15,2%, il tempo JavaScript da 298,9 a 217,7 ms e il tempo di layout da 853,9 a 721,5 ms. Il tempo CPU del processo GPU era simile in entrambe le versioni. Una traccia separata di 60 eventi non ha confermato un'accelerazione della rasterizzazione.
+
+Nella prova delle mutazioni su 90 eventi di spostamento con anteprima, prima della modifica sono stati aggiunti 2.944 percorsi e rimossi altrettanti, mentre dopo ne sono stati aggiunti e rimossi 2. Durante lo zoom i conteggi corrispondenti sono passati da 2.307 a 5. Tutti i 33 percorsi iniziali sono rimasti gli stessi oggetti DOM alla fine di entrambi gli scenari della variante candidata. In precedenza nessuno rimaneva. I percorsi delle marcature colorate continuano ad aggiornare i loro attributi `d` quando cambiano le marcature visibili.
+
+Una verifica comparativa dei ridisegni completi a scala 0,15 utilizzava tre esecuzioni di dieci ridisegni o coppie di selezioni. Il tempo mediano del ridisegno sincrono era 14,0 → 14,2 ms per il documento reale con 30 fili, 5,2 → 5,6 ms per un documento sintetico con 60 fili multicolore e 120 percorsi visibili dell'anteprima, e 5,4 → 5,8 ms quando tutti questi percorsi erano fuori dall'area visibile. La latenza mediana di aggiornamento visibile restava di circa 33,3 ms per i ridisegni completi, e la latenza di selezione restava simile o migliorava. La cache aggiunge un piccolo costo alla preparazione di un ridisegno completo a basso zoom.
+
+### Verifiche e decisione
+
+La variante candidata è stata mantenuta nel progetto. I 256 stati del confronto geometrico, comprese le combinazioni da uno a quattro colori, i raccordi e le curve, le soglie del livello di dettaglio, i limiti di visibilità, i temi e i cambi della selezione, coincidevano con il riferimento nell'ordine e negli attributi dei percorsi. Superate le prove Electron di navigazione, selezione, modifiche e annullamento, ridimensionamento, ritorno da viste nascoste, anteprima e modifica in linea. L'esportazione SVG era identica byte per byte al riferimento. Le schermate di anteprima coincidevano alla scala bassa e mostravano differenze trascurabili alle altre scale. Una prova isolata con Chrome 159 ha confermato che la registrazione di un colore da parte di un plugin aggiorna l’anteprima attiva e rimane valida durante la navigazione.
+
+Superate le verifiche complete sui sorgenti attuali, compresa la modifica indipendente dell'interfaccia del commit `6212868`: 1.134 test dell'editor, 37 test desktop, TypeScript, ESLint, entrambe le build web, formattazione dei file modificati e aggiornamento del grafo del codice. I gesti su un trackpad fisico, Windows e l'interfaccia standalone richiedono verifiche di esecuzione separate.

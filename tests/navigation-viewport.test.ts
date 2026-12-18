@@ -3,7 +3,9 @@ import { Store } from "@/core/store";
 import { normalizeDoc } from "@/core/doc";
 import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
-import * as wires from "@/render/wires";
+import * as routing from "@/core/routing";
+import { palette, setDrawingTheme } from "@/render/palette";
+import { drawWirePreview } from "@/render/wires";
 import { t } from "@/i18n";
 import type { Point } from "@/core/types";
 
@@ -105,17 +107,44 @@ describe("navigation of the independent drawing viewports", () => {
 class SvgStub {
   readonly attributes = new Map<string, string>();
   readonly children: SvgStub[] = [];
+  private parent: SvgStub | null = null;
   textContent = "";
+
+  get nextElementSibling(): SvgStub | null {
+    if (!this.parent) return null;
+    return this.parent.children[this.parent.children.indexOf(this) + 1] ?? null;
+  }
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
   }
 
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
   appendChild(child: SvgStub): void {
-    this.children.push(child);
+    this.insertBefore(child, null);
+  }
+
+  insertBefore(child: SvgStub, before: SvgStub | null): void {
+    if (child === before) return;
+    child.remove();
+    const index = before ? this.children.indexOf(before) : this.children.length;
+    if (index < 0) throw new Error("Reference node is not a child of this element");
+    this.children.splice(index, 0, child);
+    child.parent = this;
+  }
+
+  remove(): void {
+    if (!this.parent) return;
+    const children = this.parent.children;
+    children.splice(children.indexOf(this), 1);
+    this.parent = null;
   }
 
   replaceChildren(): void {
+    for (const child of this.children) child.parent = null;
     this.children.length = 0;
   }
 
@@ -179,7 +208,7 @@ describe("retaining the drawn SVG during navigation", () => {
             kind: "table",
             node: "a",
             head: ["Cavità", "Verso", "Funzione", "Colore", "Sezione"],
-            rows: [["1", "B.1", "Feed", "rosso", "1.5"]],
+            rows: [["1", "B.1", "Feed", "rosso/bianco/blu", "1.5"]],
           },
         ],
       }),
@@ -222,10 +251,11 @@ describe("retaining the drawn SVG during navigation", () => {
     frames.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    setDrawingTheme("light");
   });
 
   it("coalesces multiple camera requests and retains both scenes without recalculating unselected strands", () => {
-    const preview = vi.spyOn(wires, "drawWirePreview");
+    const preview = vi.spyOn(routing, "routeWires");
     const previousBoard = [...boardWorld.children];
     const previousSchematic = [...schematicWorld.children];
     const previousModel = schematic.model();
@@ -253,25 +283,129 @@ describe("retaining the drawn SVG during navigation", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
-  it("recalculates the selected strands for the new visible area without replacing any drawing layers", () => {
-    const preview = vi.spyOn(wires, "drawWirePreview");
+  // The strand group is the eighth drawing layer after the grid. Keeping this
+  // slot is part of the drawing contract (the strands must stay above the bundles).
+  const strandLayer = (): SvgStub => boardWorld.children[8]!;
+
+  it("retains the strand paths and updates only the visible colour patches", () => {
+    const routes = vi.spyOn(routing, "routeWires");
     store.select({ type: "segment", id: "s1" });
     flushFrame();
-    const layer = preview.mock.lastCall?.[2] as unknown as SvgStub;
+    const layer = strandLayer();
     const previous = [...boardWorld.children];
-    expect(layer.children.length).toBeGreaterThan(0);
+    const paths = [...layer.children];
+    expect(paths).toHaveLength(4);
+    expect(paths.map((path) => path.getAttribute("stroke") ?? path.getAttribute("fill"))).toEqual([
+      palette().paper,
+      "#c62828",
+      "#ffffff",
+      "#1d4fd7",
+    ]);
+    const white = paths[2]!;
+    const blue = paths[3]!;
+    const whiteData = white.getAttribute("d");
+    const blueData = blue.getAttribute("d");
+    expect(whiteData).toContain("M7.50,5.40 L11.00,7.60 L14.75,7.60 L11.25,5.40Z");
+    expect(blueData).toContain("M11.25,5.40 L14.75,7.60 L18.50,7.60 L15.00,5.40Z");
+    const writeWhite = vi.spyOn(white, "setAttribute");
+    const writeBlue = vi.spyOn(blue, "setAttribute");
+    routes.mockClear();
+
+    store.setView({ x: 31, y: 100, k: 1 });
+    flushFrame();
+    expectSameChildren(boardWorld, previous);
+    expectSameChildren(layer, paths);
+    expect(writeWhite).not.toHaveBeenCalled();
+    expect(writeBlue).not.toHaveBeenCalled();
+
+    store.setView({ x: -100, y: 100, k: 1 });
+    flushFrame();
+    expectSameChildren(layer, paths);
+    expect(white.getAttribute("d")).not.toBe(whiteData);
+    expect(blue.getAttribute("d")).not.toBe(blueData);
+    expect(writeWhite).toHaveBeenCalledTimes(1);
+    expect(writeBlue).toHaveBeenCalledTimes(1);
+
+    // At low zoom the band width is below one pixel. Keep only the two main paths.
+    store.setView({ x: 30, y: 100, k: 0.15 });
+    flushFrame();
+    expectSameChildren(layer, paths.slice(0, 2));
+    expect(white.getAttribute("d")).toBe("");
+    expect(blue.getAttribute("d")).toBe("");
 
     store.setView({ x: -2000, y: 100, k: 1 });
     flushFrame();
     expectSameChildren(boardWorld, previous);
-    expect(preview.mock.lastCall?.[2]).toBe(layer);
     expect(layer.children).toHaveLength(0);
 
     store.setView({ x: 30, y: 100, k: 1 });
     flushFrame();
     expectSameChildren(boardWorld, previous);
-    expect(preview.mock.lastCall?.[2]).toBe(layer);
-    expect(layer.children.length).toBeGreaterThan(0);
+    expectSameChildren(layer, paths);
+    expect(white.getAttribute("d")).toBe(whiteData);
+    expect(blue.getAttribute("d")).toBe(blueData);
+    expect(routes).not.toHaveBeenCalled();
+  });
+
+  it("preserves paint order when some bands disappear and re-enter before another strand", () => {
+    store.edit((doc) => {
+      doc.tables[0]!.rows.push(["2", "B.2", "Second", "giallo/verde", "1.5"]);
+    });
+    store.select({ type: "segment", id: "s1" });
+    flushFrame();
+    const layer = strandLayer();
+    const paths = [...layer.children];
+    expect(paths).toHaveLength(7);
+    const original = paths.map((path) => [...path.attributes]);
+
+    // At this zoom, the narrower markings of the first wire disappear while
+    // the second wire's band is still visible.
+    store.setView({ x: 30, y: 100, k: 0.24 });
+    flushFrame();
+    expectSameChildren(layer, [...paths.slice(0, 2), ...paths.slice(4)]);
+
+    store.setView({ x: 30, y: 100, k: 1 });
+    flushFrame();
+    expectSameChildren(layer, paths);
+    expect(layer.children.map((path) => [...path.attributes])).toEqual(original);
+
+    const otherParent = new SvgStub();
+    const earlier = new SvgStub();
+    otherParent.appendChild(earlier);
+    expect(drawWirePreview(store.doc, store.selection, otherParent as unknown as SVGGElement)).toBe(2);
+    expect(otherParent.children[0]).toBe(earlier);
+    expect(otherParent.children.slice(1).map((path) => [...path.attributes])).toEqual(original);
+  });
+
+  it("rebuilds the preview after geometry, colours, theme or selection change", () => {
+    store.select({ type: "segment", id: "s1" });
+    flushFrame();
+    const layer = strandLayer();
+    const base = layer.children[1]!;
+    const oldData = base.getAttribute("d");
+    store.edit((doc) => {
+      doc.nodes[1]!.x += 40;
+      doc.wires![0]!.color = "verde/nero";
+    });
+    flushFrame();
+    const revised = strandLayer();
+    expect(revised).not.toBe(layer);
+    expect(revised.children[1]?.getAttribute("d")).not.toBe(oldData);
+    expect(revised.children[1]?.getAttribute("stroke")).toBe("#2e9e3f");
+    expect(revised.children[2]?.getAttribute("fill")).toBe("#111111");
+
+    setDrawingTheme("dark");
+    board.requestRedraw();
+    flushFrame();
+    expect(strandLayer()).not.toBe(revised);
+    expect(strandLayer().children[0]?.getAttribute("stroke")).toBe(palette().paper);
+
+    store.select(null);
+    flushFrame();
+    expect(strandLayer().children).toHaveLength(0);
+    store.setView({ x: 30, y: 100, k: 1 });
+    flushFrame();
+    expect(strandLayer().children).toHaveLength(0);
   });
 
   it.each([true, false])(

@@ -37,7 +37,7 @@ import type { FoundMarks } from "./tables";
 import { checkWireEnds } from "@/core/wireends";
 import { el, text, textWidth } from "./svg";
 import { palette, withPaper } from "./palette";
-import { BEND_R, drawWirePreview, fillet, filletedPath } from "./wires";
+import { BEND_R, WirePreview, fillet, filletedPath } from "./wires";
 import type { Sight } from "./wires";
 
 /* ---------------- rendering constants ---------------- */
@@ -113,7 +113,7 @@ export class Renderer implements RendererApi {
 
   private frame: number | null = null;
   private needsRedraw = true;
-  private strands: SVGGElement | null = null;
+  private wirePreview: WirePreview | null = null;
   /** Grid box during export; outside export the grid is unbounded. */
   private exportRect: Rect | null = null;
   /** Size of the sheet at the last draw, to keep the middle where it was. */
@@ -146,10 +146,7 @@ export class Renderer implements RendererApi {
       } else {
         this.keepCentre();
         this.applyView();
-        if (this.strands && this.store.selection) {
-          this.strands.replaceChildren();
-          drawWirePreview(this.store.doc, this.store.selection, this.strands, this.sight());
-        }
+        this.wirePreview?.update(this.sight());
       }
     });
   }
@@ -243,7 +240,7 @@ export class Renderer implements RendererApi {
     // the branch labels have a layer of their own up here rather than sitting
     // with the branch that owns them.
     const gStrands = el("g", { "pointer-events": "none" }, world);
-    this.strands = gStrands;
+    this.wirePreview = null;
     const gSegLabels = el("g", {}, world);
     const gInlines = el("g", {}, world);
     const gConnectors = el("g", {}, world);
@@ -272,7 +269,10 @@ export class Renderer implements RendererApi {
     drawRouteProtectionLabels(protectionLabels, gProtection);
     for (const seg of doc.segments) this.drawSegment(doc, seg, gSegOuter, gSegInner, gSegLabels);
     this.drawBends(doc, gSegOuter, gSegInner);
-    if (!exporting) drawWirePreview(doc, this.store.selection, gStrands, this.sight());
+    if (!exporting && this.store.selection) {
+      this.wirePreview = new WirePreview(doc, this.store.selection, gStrands);
+      this.wirePreview.update(this.sight());
+    }
     const fittings = layoutJunctionFittings(
       doc,
       protectionLabels.map(({ bounds }) => bounds),

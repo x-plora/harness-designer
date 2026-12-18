@@ -819,19 +819,37 @@ export function filletedPath(points: readonly Point[], radius: number): string {
   return roundedPath(points.map((p) => ({ x: p.x, y: p.y, r: radius })));
 }
 
-/**
- * Draws the strands for the current selection. Returns how many wires were
- * shown, so the interface can say so rather than leaving the user to count.
- */
-export function drawWirePreview(
-  doc: HarnessDoc,
-  sel: Selection | null,
-  parent: SVGGElement,
-  sight: Sight | null = null,
-): number {
+interface PreviewBand {
+  color: string;
+  begins: number;
+  /** Only the previous visible patches, keyed by distance along the near edge. */
+  patches: Map<number, string>;
+  path: SVGPathElement | null;
+}
+
+interface BandGeometry {
+  near: Trail;
+  far: Trail;
+  mark: number;
+  bands: PreviewBand[];
+}
+
+interface PreviewStrand {
+  d: string;
+  bounds: { x0: number; y0: number; x1: number; y1: number };
+  base: string;
+  casing: string;
+  strokes: [SVGPathElement, SVGPathElement] | null;
+  markings: BandGeometry | null;
+}
+
+/** Compute the routes, lane order and trail geometry once for this selection. */
+function prepareStrands(doc: HarnessDoc, sel: Selection | null): { count: number; strands: PreviewStrand[] } {
+  if (!sel) return { count: 0, strands: [] };
   const routes = routeWires(doc);
   const wanted = wiresFor(doc, sel, routes);
-  if (!wanted.length) return 0;
+  if (!wanted.length) return { count: 0, strands: [] };
+  const strands: PreviewStrand[] = [];
 
   const byName = namedNodes(doc);
   const runs = new Map<number, Step[]>();
@@ -883,10 +901,8 @@ export function drawWirePreview(
       const corners = strandCorners(piece, gap, sides);
       if (corners.length < 2) return;
 
-      // A strand that falls outside the window is not drawn at all. It is the
-      // same picture (nothing on screen changes) for a fraction of the work,
-      // and on a big harness most of the strands of any selection are off the
-      // edge of it.
+      // The corner bounds determine whether any part of the strand needs to
+      // be drawn. Keep them alongside its camera-independent path.
       let x0 = Infinity;
       let y0 = Infinity;
       let x1 = -Infinity;
@@ -897,76 +913,163 @@ export function drawWirePreview(
         x1 = Math.max(x1, c.x);
         y1 = Math.max(y1, c.y);
       }
-      if (outOfSight(sight, x0, y0, x1, y1, CASING_W)) return;
-
       const d = roundedPath(corners);
       if (!d) return;
 
-      const stroke = { d, fill: "none", "pointer-events": "none", "stroke-linecap": "round" };
-      el("path", { ...stroke, stroke: wireHalo(base) ?? palette().paper, "stroke-width": CASING_W }, parent);
-      el("path", { ...stroke, stroke: base, "stroke-width": STRAND_W }, parent);
+      const strand: PreviewStrand = {
+        d,
+        bounds: { x0, y0, x1, y1 },
+        base,
+        casing: wireHalo(base) ?? palette().paper,
+        strokes: null,
+        markings: null,
+      };
+      strands.push(strand);
 
-      // Every colour after the first is a band printed across the wire and
-      // repeated along it, the way they really are: mostly the first colour,
-      // marked at intervals by the others in the order they were written.
-      //
-      // Across and not along. Drawn lengthwise they read as more wires lying
-      // beside this one, which is the one thing the preview must never say. It
-      // used to draw the second colour as a fine core down the middle and drop
-      // the third and fourth without a word, so "white,yellow,red,white" came
-      // out exactly like "white,yellow".
-      //
-      // The first colour is the ground and holds half of every repeat; the rest
-      // share the other half between them. It is already on, full length, so
-      // only the marks are drawn: each one a dash the length of its share, with
-      // as much space after it as the rest of the repeat, offset to where in the
-      // repeat it belongs.
+      // The ground colour runs along the entire wire. Every subsequent colour
+      // is a band printed across it at regular intervals. Its slanted patch is
+      // determined by the two edges of the strand, without measuring SVG paths.
+      // All patches of one colour share a path to keep the element count low.
       if (bands.length < 2) return;
       const ground = bands.length === 2 ? BAND_GROUND_PAIR : BAND_GROUND;
       const share = (1 - ground) / (bands.length - 1);
       const mark = share * BAND_PERIOD;
-      if (sight && mark * sight.scale < MARK_MIN_PX) return;
-
-      // The marks lean, because on a real wire they are wound round it: seen
-      // from the side a band crosses at an angle, not square. Each one is a
-      // four-cornered patch with its two ends on the two edges of the wire, the
-      // far edge running ahead of the near one by the lean. A patch is a shape
-      // and not an approximation, so it stays exact however far in the drawing
-      // is zoomed; laying thin lanes side by side instead gives a staircase
-      // that shows itself the moment anyone looks closely.
-      //
-      // The two edges are worked out, not drawn and measured, and all the marks
-      // of one colour go into one path rather than one shape each. Both for the
-      // same reason: a bundle of banded wires used to put thousands of elements
-      // on the sheet and ask the browser for the position of every corner of
-      // every one of them, and the drawing stopped being usable long before the
-      // harness stopped being ordinary.
       const near = trail(strandCorners(piece, (i) => gap(i) - STRAND_W / 2, sides));
       const far = trail(strandCorners(piece, (i) => gap(i) + STRAND_W / 2, sides));
       if (near.len < 1 || far.len < 1) return;
-      const spot = (p: Point): string => `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
-
-      const lean = SPIRAL_LEAN / near.len;
-      /** The place on the far edge opposite a distance along the near one. */
-      const across = (along: number): Point => pointAt(far, Math.min(along / near.len + lean, 1) * far.len);
-
-      bands.slice(1).forEach((color, k) => {
-        const begins = (ground + k * share) * BAND_PERIOD;
-        let marks = "";
-        for (let along = begins; along + mark < near.len; along += BAND_PERIOD) {
-          const from = pointAt(near, along);
-          // one mark is smaller than the slack allowed here, so its own corner
-          // is enough to place it
-          if (outOfSight(sight, from.x, from.y, from.x, from.y, BAND_PERIOD)) continue;
-          marks +=
-            `M${spot(from)} L${spot(across(along))}` +
-            ` L${spot(across(along + mark))} L${spot(pointAt(near, along + mark))}Z`;
-        }
-        if (marks) el("path", { d: marks, fill: color, "pointer-events": "none" }, parent);
-      });
+      strand.markings = {
+        near,
+        far,
+        mark,
+        bands: bands.slice(1).map((color, k) => ({
+          color,
+          begins: (ground + k * share) * BAND_PERIOD,
+          patches: new Map<number, string>(),
+          path: null,
+        })),
+      };
     });
   }
-  return wanted.length;
+  return { count: wanted.length, strands };
+}
+
+const spot = (p: Point): string => `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
+
+/** Release the path data for bands no longer visible, but retain their SVG nodes. */
+function hideBand(band: PreviewBand): void {
+  if (!band.patches.size) return;
+  band.patches.clear();
+  if (band.path) {
+    band.path.remove();
+    band.path.setAttribute("d", "");
+  }
+}
+
+/** Reuse the patches that are still visible. Materialize only newly visible ones. */
+function updateBand(geometry: BandGeometry, band: PreviewBand, sight: Sight | null): SVGPathElement | null {
+  const { near, far, mark } = geometry;
+  // Spiral bands lean across the wire, with the far edge running ahead of the near one.
+  const lean = SPIRAL_LEAN / near.len;
+  const across = (along: number): Point => pointAt(far, Math.min(along / near.len + lean, 1) * far.len);
+  const patches = new Map<number, string>();
+  let changed = false;
+  for (let along = band.begins; along + mark < near.len; along += BAND_PERIOD) {
+    const from = pointAt(near, along);
+    // One mark is smaller than the slack allowed here, so its own corner is enough to place it.
+    if (outOfSight(sight, from.x, from.y, from.x, from.y, BAND_PERIOD)) continue;
+    const previous = band.patches.get(along);
+    if (previous !== undefined) {
+      patches.set(along, previous);
+    } else {
+      changed = true;
+      patches.set(
+        along,
+        `M${spot(from)} L${spot(across(along))}` +
+          ` L${spot(across(along + mark))} L${spot(pointAt(near, along + mark))}Z`,
+      );
+    }
+  }
+  if (!patches.size) {
+    hideBand(band);
+    return null;
+  }
+  if (changed || patches.size !== band.patches.size || !band.path) {
+    const d = [...patches.values()].join("");
+    if (!band.path) band.path = el("path", { d, fill: band.color, "pointer-events": "none" });
+    else if (band.path.getAttribute("d") !== d) band.path.setAttribute("d", d);
+    band.patches = patches;
+  }
+  return band.path;
+}
+
+/** A selection's retained wire preview. Its lifetime ends with the next full redraw. */
+export class WirePreview {
+  private readonly geometry: ReturnType<typeof prepareStrands>;
+  private visible: SVGPathElement[] = [];
+
+  constructor(
+    doc: HarnessDoc,
+    sel: Selection | null,
+    private readonly parent: SVGGElement,
+  ) {
+    this.geometry = prepareStrands(doc, sel);
+  }
+
+  update(sight: Sight | null = null): number {
+    const next: SVGPathElement[] = [];
+    for (const strand of this.geometry.strands) {
+      const { x0, y0, x1, y1 } = strand.bounds;
+      const visible = !outOfSight(sight, x0, y0, x1, y1, CASING_W);
+      if (visible) {
+        if (!strand.strokes) {
+          const stroke = { d: strand.d, fill: "none", "pointer-events": "none", "stroke-linecap": "round" };
+          strand.strokes = [
+            el("path", { ...stroke, stroke: strand.casing, "stroke-width": CASING_W }),
+            el("path", { ...stroke, stroke: strand.base, "stroke-width": STRAND_W }),
+          ];
+        }
+        next.push(...strand.strokes);
+      }
+      const markings = strand.markings;
+      if (!markings) continue;
+      const showBands = visible && (!sight || markings.mark * sight.scale >= MARK_MIN_PX);
+      for (const band of markings.bands) {
+        if (showBands) {
+          const path = updateBand(markings, band, sight);
+          if (path) next.push(path);
+        } else {
+          hideBand(band);
+        }
+      }
+    }
+    this.updateNodes(next);
+    return this.geometry.count;
+  }
+
+  /** Keep the flat casing/strand/band paint order and move only newly visible paths. */
+  private updateNodes(next: SVGPathElement[]): void {
+    if (this.visible.length === next.length && this.visible.every((node, i) => node === next[i])) return;
+    const wanted = new Set(next);
+    for (const node of this.visible) {
+      if (!wanted.has(node)) node.remove();
+    }
+    let before: Element | null = this.visible.find((node) => wanted.has(node)) ?? null;
+    for (const node of next) {
+      if (node === before) before = before.nextElementSibling;
+      else this.parent.insertBefore(node, before);
+    }
+    this.visible = next;
+  }
+}
+
+/** Draws the current selection once and returns the number of selected wires. */
+export function drawWirePreview(
+  doc: HarnessDoc,
+  sel: Selection | null,
+  parent: SVGGElement,
+  sight: Sight | null = null,
+): number {
+  return new WirePreview(doc, sel, parent).update(sight);
 }
 
 /** The run cut into the separate wires it is really made of, one per joint crossed. */

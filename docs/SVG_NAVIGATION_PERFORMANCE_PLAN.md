@@ -75,3 +75,42 @@ The 60-event tracing run confirmed fewer raster tasks when panning the formboard
 The experimental build passed 86 targeted tests, type checking, ESLint and changed-file formatting. Review and Electron checks confirmed equivalent screen coordinates, detail clarity, selection, editing and undo, independent cameras, resizing, hidden views, wire preview, and byte-identical SVG export. The maximum measured difference in the two camera matrices was 1.49 × 10⁻⁸ and the maximum normalized screenshot RMSE was 0.00152.
 
 **Decision:** retain the stage 1 SVG transform implementation. The CSS hint successfully promoted layers, with benefits during panning, but the additional raster work and GPU process cost during zoom and wire preview outweighed those benefits in the tested scenarios. CSS without the hint did not establish either compositing promotion or a repeatable improvement. The candidate remained in the isolated test copy. For the main project, this stage records the experiment results in the plan.
+
+## Stage 3. Wire preview performance
+
+Approved scope: the wire preview on the formboard. During camera movement the existing preview calculates the routes, bends and colour marks again and replaces its SVG elements. Retain the prepared geometry while the document and selection are current. Reuse the SVG paths and update only the visible colour marks and elements that change, with the same geometry, layer order, colours and visibility rules.
+
+- [x] Measure the current version on the isolated document used for the previous stages.
+- [x] Update `src/render/wires.ts` and `src/render/renderer.ts` to retain the selected preview geometry and reuse SVG elements during camera changes. Refresh the preview when its source or presentation changes. Keep the existing visibility and mark-size rules and exclude the preview from export as before.
+- [x] Extend the navigation and wire preview regression checks to cover reuse, visibility boundaries, zoom, changes to the document and selection, and full redraws.
+- [x] Repeat the measurements under the same conditions. Compare the rendered preview geometry, editing and export with the reference. Verify the project and update the code graph and architecture documentation.
+- [x] Record the results of the third stage.
+
+### Performance results
+
+Reference commit `ecae179` and the candidate were measured on the same isolated document copy and Electron/macOS environment used in the previous stages. The experiments used fresh profiles and the same ten scenarios with three 90-event runs per scenario. The medians below show reference → candidate.
+
+| Scenario                                |         FPS |     p95, ms | TaskDuration, ms |
+| --------------------------------------- | ----------: | ----------: | ---------------: |
+| Formboard, pan                          | 60.0 → 60.0 | 17.2 → 16.8 |    308.6 → 289.4 |
+| Formboard, zoom                         | 60.0 → 60.0 | 17.4 → 16.8 |    726.4 → 696.7 |
+| Schematic, pan                          | 60.0 → 60.0 | 16.8 → 16.8 |    165.0 → 139.6 |
+| Schematic, zoom                         | 60.0 → 60.0 | 16.8 → 16.8 |    374.5 → 350.5 |
+| Split, formboard pan                    | 60.0 → 60.0 | 16.8 → 16.9 |    324.0 → 290.6 |
+| Split, formboard zoom                   | 60.0 → 60.0 | 17.4 → 16.8 |    707.4 → 711.3 |
+| Split, schematic pan                    | 60.0 → 60.0 | 17.5 → 16.8 |    175.5 → 168.0 |
+| Split, schematic zoom                   | 60.0 → 60.0 | 17.2 → 16.8 |    386.7 → 369.4 |
+| Split, formboard pan with wire preview  | 60.0 → 60.0 | 17.5 → 17.3 |  1273.0 → 1152.4 |
+| Split, formboard zoom with wire preview | 58.1 → 60.0 | 17.7 → 17.2 |  1504.7 → 1276.6 |
+
+The formboard wire-preview pan scenario reduced main-thread task time by 9.5% and JavaScript time from 297.7 to 214.7 ms. The preview zoom scenario reduced main-thread task time by 15.2%, JavaScript time from 298.9 to 217.7 ms, and layout time from 853.9 to 721.5 ms. GPU process CPU time was similar in both versions. A separate 60-event trace did not establish a rasterization speedup.
+
+The 90-event mutation probe for preview panning recorded 2,944 added and 2,944 removed paths before the change and 2 of each afterwards. For zoom, the corresponding counts dropped from 2,307 to 5. All 33 initial paths remained the same DOM objects at the end of both candidate scenarios. Previously none remained. The paths representing colour marks still change their `d` attributes when the visible marks change.
+
+A paired full-redraw check at scale 0.15 used three runs of ten redraws or selection pairs. Median synchronous redraw time was 14.0 → 14.2 ms for the real 30-wire document, 5.2 → 5.6 ms for a synthetic 60-multicolour-wire document with 120 visible preview paths, and 5.4 → 5.8 ms when those paths were entirely outside the viewport. The median visible-update latency remained about 33.3 ms for full redraws and selection latency remained similar or improved. The cache adds a small cost to preparing a full draw at low zoom.
+
+### Verification and decision
+
+Retained the candidate in the project. The 256 geometry comparison states, including one to four colours, joints and bends, LOD thresholds, culling boundaries, themes and selection changes, matched the reference in path order and attributes. Electron checks of navigation, selection, editing and undo, resizing, hidden-view return, preview and inline editing passed. SVG export was byte-identical to the reference. The preview screenshots matched at low scale and showed negligible differences at other scales. An isolated Chrome 159 run confirmed that registering a plugin colour updates the active preview and survives navigation.
+
+The complete checks against the current source, including the independent UI change in commit `6212868`, passed: 1,134 editor tests, 37 desktop tests, TypeScript, ESLint, both web builds, changed-file formatting and the code graph update. Physical trackpad gestures, Windows and the standalone interface require separate runtime checks.
