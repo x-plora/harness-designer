@@ -1,4 +1,5 @@
 import "./styles/app.css";
+import "./ui/webawesome";
 
 import { APP_VERSION } from "./app/version";
 import { desktopBridge, isDesktop } from "./app/desktop";

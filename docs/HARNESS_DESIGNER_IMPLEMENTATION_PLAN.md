@@ -158,6 +158,27 @@ The macOS arm64 archive was built on Windows with Electron's Unix permissions an
 
 Verification passed with 947 Vitest tests and 37 native Electron tests. Chrome verified automatic selection, English fallback, preference persistence, Russian tables and two-colour wires in both the web and standalone builds. On Windows 10, the packaged Electron editor selected Russian from the system preferences and retained manual choices across two tabs and restarts. The macOS arm64 ZIP was rebuilt and verified during packaging. Its native launch still requires macOS.
 
+## P1.6. Move the interface to Web Awesome Free
+
+Use TypeScript, Web Awesome Free (`@awesome.me/webawesome`), Vite and Electron. The free component library is MIT-licensed. Keep the existing `Store`, document format, SVG renderers, command registry, plugin API, file sessions and localization dictionaries as the foundation. Use the existing searchable catalogue lists and HTML/SVG tables, since the Web Awesome Combobox and Data Grid are Pro components. [Component catalogue and installation](https://webawesome.com/docs/) · [Licence](https://github.com/shoelace-style/webawesome)
+
+### Implementation order
+
+- [x] **P1.6.1. Integration.** Establish the current test and build baseline. Pin a compatible free Web Awesome release in `package.json` and the lockfile. Import only the required components, theme and local assets. Configure the web and single-file builds and third-party licence notices (`src/main.ts`, `src/styles/`, `vite*.config.ts`, packaging if necessary). Verify a pilot dialog in the web, standalone and Electron builds with external network access blocked.
+- [ ] **P1.6.2. Shared dialog and form components.** Adapt `src/ui/dialogs.ts` to `wa-dialog` and use `wa-button`, `wa-input`, `wa-select`, `wa-checkbox` and other free controls where appropriate. Preserve the existing promise-based confirmation and cancellation contract. Set consistent spacing and focus behaviour. Resolve the clipped search outline and overlapping fitting preview. Verify Tab, Enter, Escape, disabled confirmation, focus restoration and small windows. Account for Web Components' Shadow DOM in keyboard and focus handling.
+- [ ] **P1.6.3. Catalogues and protection.** Migrate `connector-types.ts`, `catalog.ts`, `junction-fittings.ts`, `connector-end-protection.ts` and `route-protection.ts`. Keep searchable lists, both connector projections and part previews, pin mapping, wire colours and sections, branch outlet assignment and existing validation. Use the free input and select components around the existing selection logic. Keep preview blocks clear of controls and focus outlines.
+- [ ] **P1.6.4. Panels and feedback.** Update `panel.ts`, `report.ts`, `defaults.ts`, `find.ts`, `pluginsPanel.ts`, `guide.ts`, `toast.ts`, `tooltip.ts` and associated controls. Preserve movable panels, plugin content, report navigation and live language and theme changes. Adapt the specialized wire colour picker while preserving ordered two-colour wires.
+- [ ] **P1.6.5. Tables and import.** Modernize the forms and controls in `wire-editor.ts`, `wire-import.ts`, `wire-routing.ts` and `protection-specification.ts`. Retain the existing HTML data tables and the SVG tables on the drawing. Verify editing, sorting where available, import preview, units, validation, undo/redo and CSV export.
+- [ ] **P1.6.6. Navigation and commands.** Migrate the shared toolbar, web menus and command palette (`topbar.ts`, `menu.ts`, `palette.ts`, `keyboard.ts`) to free components where appropriate. Reuse the command registry and retain the desktop system menus, context menus and tab session behaviour through the existing Electron bridge.
+- [ ] **P1.6.7. Cleanup and acceptance.** After the migrated workflows pass, remove obsolete UI styles and duplicated handlers. Check the bundle size, editor responsiveness, focus handling and the existing print and export paths. Update the three language versions of the architecture documentation.
+
+### Acceptance for each step
+
+- Check the existing and new regression tests, TypeScript, ESLint, formatting and three language versions of the UI, including both themes and small viewport sizes. Test keyboard interaction with Web Awesome controls and ensure drawing shortcuts do not fire while typing or selecting options.
+- Use a copy of the reference harness from `C:\GIT\bt-wire-harness`. Verify document contents, connector and wire links, undo/redo, opening, saving and reopening drawings. Preserve print and export output.
+- Build the web, standalone, Windows x64 and macOS arm64 targets. Specifically verify local assets, component registration and styles in the single HTML file under `file://`, the web build under a subpath and the packaged `harness://app/` editor without external requests or a weaker content security policy. Record actual native launch coverage and any platform checks still pending.
+- Complete a separate local Git commit after each step's implementation and verification.
+
 ## Production documentation
 
 - **Materials and release.** Extend the existing catalogues and add branch protection details, a bill of materials, a crimp schedule, marking, and a continuity map. Count each physical contact once and each attached wire separately. Use `PluginAPI` for specialised reports and formats where it provides the required features. [Plugin API](PLUGINS.md)

@@ -9,9 +9,11 @@
  */
 import type { ChooseOptions, ConfirmOptions, DialogsApi, PromptOptions } from "@/app/context";
 import type { Translate } from "@/i18n";
+import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
+  "wa-button:not([disabled])",
   "input:not([disabled])",
   "select:not([disabled])",
   "textarea:not([disabled])",
@@ -27,6 +29,8 @@ export interface DialogConfig<T> {
   confirmLabel: string;
   /** Optional form validity, reevaluated on input and change. */
   canConfirm?(): boolean;
+  /** Use Web Awesome actions in the simple confirmation and notice dialogs. */
+  webAwesomeActions?: boolean;
   /** Keep the title and actions visible while a long body scrolls. */
   scrollBody?: boolean;
   /** absent means a notice-only window, with the confirm button on its own */
@@ -44,10 +48,34 @@ export interface DialogConfig<T> {
   cancelValue(): T;
 }
 
+const isWaButton = (target: EventTarget | null): target is WaButton =>
+  target instanceof HTMLElement && target.localName === "wa-button";
+
 function focusableInside(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => !el.hasAttribute("hidden") && el.tabIndex >= 0,
+    (el) => !el.hasAttribute("hidden") && (isWaButton(el) ? !el.disabled : el.tabIndex >= 0),
   );
+}
+
+function actionButton(
+  label: string,
+  style: "plain" | "primary" | "danger",
+  webAwesome: boolean | undefined,
+): HTMLButtonElement | WaButton {
+  if (webAwesome) {
+    const button = document.createElement("wa-button");
+    button.type = "button";
+    button.size = "s";
+    button.variant = style === "primary" ? "brand" : style === "danger" ? "danger" : "neutral";
+    button.appearance = style === "primary" ? "accent" : "plain";
+    button.textContent = label;
+    return button;
+  }
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = style === "plain" ? "btn" : `btn btn--${style}`;
+  button.textContent = label;
+  return button;
 }
 
 let openDialogs = 0;
@@ -109,27 +137,22 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     }
 
     if (config.cancelLabel !== undefined) {
-      const cancelButton = document.createElement("button");
-      cancelButton.type = "button";
-      cancelButton.className = "btn";
-      cancelButton.textContent = config.cancelLabel;
+      const cancelButton = actionButton(config.cancelLabel, "plain", config.webAwesomeActions);
       cancelButton.addEventListener("click", () => close(config.cancelValue()));
       actions.append(cancelButton);
     }
 
     for (const alternative of config.extra ?? []) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "btn";
-      button.textContent = alternative.label;
+      const button = actionButton(alternative.label, "plain", config.webAwesomeActions);
       button.addEventListener("click", () => close(alternative.value));
       actions.append(button);
     }
 
-    const confirmButton = document.createElement("button");
-    confirmButton.type = "button";
-    confirmButton.className = config.danger ? "btn btn--danger" : "btn btn--primary";
-    confirmButton.textContent = config.confirmLabel;
+    const confirmButton = actionButton(
+      config.confirmLabel,
+      config.danger ? "danger" : "primary",
+      config.webAwesomeActions,
+    );
     confirmButton.addEventListener("click", submit);
     if (config.canConfirm) {
       const updateConfirm = (): void => {
@@ -142,9 +165,10 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     actions.append(confirmButton);
 
     dialog.addEventListener("keydown", (ev: KeyboardEvent) => {
+      // The focused control can handle the key; global drawing shortcuts cannot.
+      ev.stopPropagation();
       if (ev.key === "Escape") {
         ev.preventDefault();
-        ev.stopPropagation();
         close(config.cancelValue());
         return;
       }
@@ -152,7 +176,12 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
         // On a button Enter already activates it, so intercepting would confirm
         // even when focus is on cancel.
         const target = ev.target;
-        if (target instanceof HTMLButtonElement || target instanceof HTMLTextAreaElement) return;
+        if (
+          target instanceof HTMLButtonElement ||
+          target instanceof HTMLTextAreaElement ||
+          isWaButton(target)
+        )
+          return;
         ev.preventDefault();
         submit();
         return;
@@ -191,14 +220,19 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
 
     const toFocus = initialFocus ?? (confirmButton.disabled ? focusableInside(dialog)[0] : confirmButton);
     if (!toFocus) return;
-    toFocus.focus();
-    if (toFocus instanceof HTMLInputElement) toFocus.select();
-    // A window opened from a pointer press, a double click on the sheet, has
-    // focus taken straight back by the browser when the press finishes. Without
-    // asking again the keyboard would act on the page underneath.
-    window.setTimeout(() => {
-      if (!closed && !dialog.contains(document.activeElement)) toFocus.focus();
-    }, 0);
+    const focusInitial = (): void => {
+      if (closed) return;
+      toFocus.focus();
+      if (toFocus instanceof HTMLInputElement) toFocus.select();
+      // A window opened from a pointer press, a double click on the sheet, has
+      // focus taken straight back by the browser when the press finishes.
+      window.setTimeout(() => {
+        if (!closed && !dialog.contains(document.activeElement)) toFocus.focus();
+      }, 0);
+    };
+    // WA's real, focusable button is created in the first shadow DOM update.
+    if (isWaButton(toFocus)) void toFocus.updateComplete.then(focusInitial);
+    else focusInitial();
   });
 }
 
@@ -225,6 +259,7 @@ export function createDialogs(t: Translate): DialogsApi {
         confirmLabel: options.confirmLabel ?? t("dialog.confirm"),
         cancelLabel: options.cancelLabel ?? t("dialog.cancel"),
         danger: options.danger === true,
+        webAwesomeActions: true,
         fillBody: (body) => {
           body.textContent = options.body;
           return null;
@@ -289,6 +324,7 @@ export function createDialogs(t: Translate): DialogsApi {
       return openDialog<void>({
         title: options.title,
         confirmLabel: t("dialog.ok"),
+        webAwesomeActions: true,
         fillBody: (body) => {
           body.textContent = options.body;
           return null;

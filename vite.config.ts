@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import { fileURLToPath } from "node:url";
 import { cp, readFile, writeFile } from "node:fs/promises";
+import { iconNotices, THIRD_PARTY_NOTICES_FILE, webAwesomeAssets } from "./vite.webawesome";
 
 /**
  * The plugin guide lives in `docs/`, where developers read it on the
@@ -60,13 +61,14 @@ export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
-  plugins: [copyDocs(), stampServiceWorker()],
+  plugins: [copyDocs(), stampServiceWorker(), webAwesomeAssets(), iconNotices()],
   build: {
     target: "es2022",
     outDir: "dist",
     assetsDir: "assets",
     sourcemap: true,
     chunkSizeWarningLimit: 700,
+    license: { fileName: THIRD_PARTY_NOTICES_FILE },
   },
   server: { port: 5173, open: false },
   preview: { port: 4173 },

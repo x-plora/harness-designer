@@ -40,6 +40,8 @@ function apply(): void {
   const root = document.documentElement;
   root.dataset["theme"] = resolved;
   root.style.colorScheme = resolved;
+  root.classList.toggle("wa-light", resolved === "light");
+  root.classList.toggle("wa-dark", resolved === "dark");
   // the mobile browser chrome follows the interface colour
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", resolved === "dark" ? "#0b0b0f" : "#f2f3f7");

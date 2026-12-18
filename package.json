@@ -56,5 +56,8 @@
     "wiring-diagram",
     "svg-editor",
     "static-site"
-  ]
+  ],
+  "dependencies": {
+    "@awesome.me/webawesome": "3.16.0"
+  }
 }
