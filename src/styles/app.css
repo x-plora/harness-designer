@@ -941,6 +941,8 @@ label.field {
 }
 .wire-editor__scroll {
   margin-top: 12px;
+  min-width: 0;
+  max-width: 100%;
   overflow: auto;
 }
 .wire-editor table {
@@ -964,7 +966,9 @@ label.field {
 }
 .wire-routing {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  overflow-wrap: anywhere;
 }
 .wire-routing__fields {
   display: flex;
@@ -974,6 +978,16 @@ label.field {
 .wire-routing__fields > .field {
   flex: 1 1 125px;
   min-width: 0;
+}
+.wire-import .row2 {
+  flex-wrap: wrap;
+}
+.wire-import .row2 > .field {
+  flex: 1 1 145px;
+  min-width: 0;
+}
+.wire-import {
+  overflow-wrap: anywhere;
 }
 
 .guide p {

@@ -241,6 +241,40 @@ wa-select.connector-assignment__pin::part(hint) {
   gap: 6px;
 }
 
+/* Keep the wire list as a native table. Controls fit their cells and long
+ * values remain reachable by horizontal scrolling, including on a phone. */
+.wire-editor__check {
+  position: relative;
+  --wa-font-size-s: 12px;
+  --wa-form-control-toggle-size: 15px;
+  vertical-align: middle;
+}
+.wire-editor__check::part(control) {
+  margin-inline-end: 0;
+}
+.wire-editor__check::part(label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.panel wa-button.wire-editor__pick {
+  --wa-font-size-s: 12px;
+  --wa-form-control-height: 26px;
+  --wa-form-control-padding-inline: 6px;
+}
+.panel wa-button.wire-editor__pick::part(button) {
+  min-height: 26px;
+  padding-block: 2px;
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+.wire-import wa-textarea::part(textarea) {
+  font-family: var(--mono);
+}
+
 /* The existing notification host and tooltip delegation own timing. */
 .app-toast {
   max-width: 80vw;

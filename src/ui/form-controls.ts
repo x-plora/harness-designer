@@ -74,6 +74,22 @@ export function textValue(control: WaInput | WaTextarea | HTMLInputElement | HTM
   return control.value ?? "";
 }
 
+/** A blank number is optional; malformed input must remain invalid rather
+ * than turn into a blank value. The native control inside WA renders later. */
+export function optionalNumberValue(control: WaInput | HTMLInputElement): number | undefined {
+  const native =
+    control.localName === "wa-input" ? (control as WaInput).input : (control as HTMLInputElement);
+  if (native) {
+    if (native.validity.badInput) return NaN;
+    return native.value === "" ? undefined : native.valueAsNumber;
+  }
+  const value = control.value;
+  if (value == null || value === "") return undefined;
+  if (!/^-?(?:\d+|\d*\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return NaN;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : NaN;
+}
+
 type CheckboxOptions = Partial<Pick<WaCheckbox, "disabled" | "indeterminate" | "required" | "size" | "hint">>;
 
 export function createCheckbox(label: string, checked = false, options: CheckboxOptions = {}): WaCheckbox {
@@ -196,10 +212,14 @@ export function replaceSelectOptions(
 }
 
 /** WA's public focus method needs the internal control to have rendered. */
-export async function focusWhenReady(element: HTMLElement | null, options?: FocusOptions): Promise<void> {
+export async function focusWhenReady(
+  element: HTMLElement | null,
+  options?: FocusOptions,
+  canFocus: () => boolean = () => true,
+): Promise<void> {
   if (!element) return;
   if ("updateComplete" in element) await element.updateComplete;
-  if (element.isConnected && !element.closest("[inert]") && !element.hasAttribute("disabled")) {
+  if (element.isConnected && !element.closest("[inert]") && !element.hasAttribute("disabled") && canFocus()) {
     element.focus(options);
   }
 }

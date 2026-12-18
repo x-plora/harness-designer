@@ -8,6 +8,18 @@ import {
   type WireFields,
 } from "@/core/wire-edit";
 import { contactLabel } from "@/core/wiring";
+import {
+  createButton,
+  createCheckbox,
+  createInput,
+  createSelect,
+  focusWhenReady,
+  getSelectValue,
+  replaceSelectOptions,
+  setSelectValue,
+  textValue,
+  type SelectChoice,
+} from "./form-controls";
 import { openPanel } from "./panel";
 import { openWireRouting } from "./wire-routing";
 
@@ -17,6 +29,9 @@ const SORT_FIELDS = ["label", "from", "to"] as const;
 const FILTERS = ["all", "shared", "selectedBranch"] as const;
 type Property = (typeof PROPERTIES)[number];
 type SortField = (typeof SORT_FIELDS)[number];
+type InputControl = ReturnType<typeof createInput>;
+type SelectControl = ReturnType<typeof createSelect>;
+type ButtonControl = ReturnType<typeof createButton>;
 
 let editor: { app: AppContext; show(): void } | undefined;
 
@@ -40,12 +55,16 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
   scroll.append(table);
 
   const checked = new Set<string>();
-  const rendered = new Map<string, { row: HTMLTableRowElement; button: HTMLButtonElement }>();
+  const rendered = new Map<string, { row: HTMLTableRowElement; button: ButtonControl }>();
+  const optionSignatures = new WeakMap<SelectControl, string>();
+  const translatedChoices = new WeakMap<SelectControl, () => SelectChoice[]>();
   let focused: string | null = null;
   let branch = store.selection?.type === "segment" ? store.selection.id : null;
   let branchWires: Set<string> | undefined;
   let focusingFromEditor = false;
   let focusWithin: HTMLElement | null = null;
+  let pendingRowFocus: string | undefined;
+  let rowFocusRevision = 0;
   let refreshContacts: (() => void) | undefined;
 
   function text(el: HTMLElement, key: string): void {
@@ -53,30 +72,48 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     el.textContent = t(key);
   }
 
-  function field(key: string, control: HTMLInputElement | HTMLSelectElement): HTMLLabelElement {
-    const label = document.createElement("label");
-    label.className = "field";
-    const caption = document.createElement("span");
-    caption.className = "field__label";
-    text(caption, key);
-    label.append(caption, control);
-    return label;
+  function field(key: string, control: InputControl | SelectControl): HTMLElement {
+    control.dataset["wireLabel"] = key;
+    control.label = t(key);
+    const wrap = document.createElement("div");
+    wrap.className = "field";
+    wrap.append(control);
+    return wrap;
   }
 
-  function select(keys: readonly string[], group = "wire.editor"): HTMLSelectElement {
-    const control = document.createElement("select");
-    for (const key of keys) {
-      const option = new Option("", key);
-      text(option, `${group}.${key}`);
-      control.append(option);
+  function updateOptions(
+    control: SelectControl,
+    choices: readonly SelectChoice[],
+    value = getSelectValue(control),
+  ): void {
+    const current = choices.some((choice) => choice.value === value) ? value : "";
+    const signature = JSON.stringify(choices);
+    if (optionSignatures.get(control) !== signature) {
+      const active = document.activeElement;
+      const wasChoosing = active !== control && control.contains(active);
+      replaceSelectOptions(control, choices, current);
+      optionSignatures.set(control, signature);
+      if (wasChoosing) void focusWhenReady(control, { preventScroll: true });
+    } else if (getSelectValue(control) !== current) {
+      setSelectValue(control, current);
     }
+  }
+
+  function select(keys: readonly string[], group = "wire.editor"): SelectControl {
+    const choices = (): SelectChoice[] => keys.map((key) => ({ value: key, label: t(`${group}.${key}`) }));
+    const initial = choices();
+    const control = createSelect(initial);
+    optionSignatures.set(control, JSON.stringify(initial));
+    translatedChoices.set(control, choices);
     return control;
   }
 
-  function button(key: string, action?: () => void): HTMLButtonElement {
-    const control = document.createElement("button");
-    control.type = action ? "button" : "submit";
-    control.className = "btn btn--small";
+  function button(key: string, action?: () => void): ButtonControl {
+    const control = createButton(t(key), {
+      type: action ? "button" : "submit",
+      variant: action ? "neutral" : "brand",
+      appearance: action ? "outlined" : "accent",
+    });
     text(control, key);
     if (action) control.addEventListener("click", action);
     return control;
@@ -111,10 +148,17 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     focused = id;
     for (const [wireId, { row, button: pick }] of rendered) {
       row.classList.toggle("is-active", wireId === id);
-      pick.setAttribute("aria-pressed", String(wireId === id));
+      setPressed(pick, wireId);
     }
     updateActions();
     focusOnSheet(id);
+  }
+
+  function setPressed(pick: ButtonControl, id: string): void {
+    pick.setAttribute("aria-pressed", String(focused === id));
+    void pick.updateComplete.then(() => {
+      if (pick.isConnected) pick.button.setAttribute("aria-pressed", String(focused === id));
+    });
   }
 
   function wiresOnBranch(id: string): Set<string> {
@@ -125,10 +169,13 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     return ids;
   }
 
-  function refreshRows(): void {
+  function refreshRows(restoreKey?: string): boolean {
     const active = document.activeElement;
     const restore =
-      active instanceof HTMLElement && body.contains(active) ? active.dataset["wireFocus"] : undefined;
+      restoreKey ??
+      (active instanceof HTMLElement && body.contains(active) ? active.dataset["wireFocus"] : undefined) ??
+      (active === document.body ? pendingRowFocus : undefined);
+    const revision = ++rowFocusRevision;
     const wires = app.doc.wires ?? [];
     const currentIds = new Set(wires.map((wire) => wire.id));
     const names = new Map((app.doc.contacts ?? []).map((contact) => [contact.id, contactLabel(contact)]));
@@ -139,18 +186,19 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       counts.set(from, (counts.get(from) ?? 0) + 1);
       counts.set(to, (counts.get(to) ?? 0) + 1);
     }
-    const query = search.value.trim().toLocaleLowerCase();
-    const contact = contactFilter.value;
+    const query = textValue(search).trim().toLocaleLowerCase();
+    const contact = getSelectValue(contactFilter);
+    const filterValue = getSelectValue(filter);
     const routed =
-      filter.value === "selectedBranch" && branch ? (branchWires ??= wiresOnBranch(branch)) : undefined;
-    const order = sort.value as SortField;
+      filterValue === "selectedBranch" && branch ? (branchWires ??= wiresOnBranch(branch)) : undefined;
+    const order = getSelectValue(sort) as SortField;
     const valueOf = (wire: PhysicalWire, key: SortField): string =>
       key === "label" ? wire.label : (names.get(wire[key]) ?? "");
     const visible = wires
       .filter((wire) => {
         if (contact && wire.from !== contact && wire.to !== contact) return false;
         if (routed && !routed.has(wire.id)) return false;
-        if (filter.value === "shared" && (counts.get(wire.from) ?? 0) < 2 && (counts.get(wire.to) ?? 0) < 2) {
+        if (filterValue === "shared" && (counts.get(wire.from) ?? 0) < 2 && (counts.get(wire.to) ?? 0) < 2) {
           return false;
         }
         return [wire.label, names.get(wire.from), names.get(wire.to)].some((value) =>
@@ -169,11 +217,9 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       const from = names.get(wire.from) ?? "";
       const to = names.get(wire.to) ?? "";
       const name = wire.label || `${from} → ${to}`;
-      const selectWire = document.createElement("input");
-      selectWire.type = "checkbox";
-      selectWire.checked = checked.has(wire.id);
+      const selectWire = createCheckbox(t("wire.editor.select", { wire: name }), checked.has(wire.id));
+      selectWire.className = "wire-editor__check";
       selectWire.dataset["wireFocus"] = `check-${wire.id}`;
-      selectWire.setAttribute("aria-label", t("wire.editor.select", { wire: name }));
       selectWire.addEventListener("change", () => {
         if (selectWire.checked) checked.add(wire.id);
         else checked.delete(wire.id);
@@ -181,12 +227,10 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       });
       row.insertCell().append(selectWire);
 
-      const pick = document.createElement("button");
-      pick.type = "button";
-      pick.className = "btn btn--small btn--ghost";
-      pick.textContent = name;
+      const pick = createButton(name, { appearance: "plain", variant: "neutral" });
+      pick.className = "wire-editor__pick";
       pick.dataset["wireFocus"] = `pick-${wire.id}`;
-      pick.setAttribute("aria-pressed", String(focused === wire.id));
+      setPressed(pick, wire.id);
       pick.addEventListener("click", () => chooseWire(wire.id));
       row.classList.toggle("is-active", focused === wire.id);
       row.insertCell().append(pick);
@@ -198,9 +242,24 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     updateActions();
     if (restore) {
       for (const control of body.querySelectorAll<HTMLElement>("[data-wire-focus]")) {
-        if (control.dataset["wireFocus"] === restore) control.focus({ preventScroll: true });
+        if (control.dataset["wireFocus"] === restore) {
+          // A second redraw may happen before Lit has rendered the replacement
+          // control. Carry the identity forward until the latest row can focus.
+          pendingRowFocus = restore;
+          void (async () => {
+            if ("updateComplete" in control) await control.updateComplete;
+            if (revision !== rowFocusRevision || pendingRowFocus !== restore) return;
+            if (document.activeElement === document.body || document.activeElement === control) {
+              await focusWhenReady(control, { preventScroll: true });
+            }
+            if (revision === rowFocusRevision) pendingRowFocus = undefined;
+          })();
+          return true;
+        }
       }
     }
+    pendingRowFocus = undefined;
+    return false;
   }
 
   function openForm(key: string, trigger: HTMLElement) {
@@ -217,7 +276,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       if (!form.isConnected) return;
       refreshContacts = undefined;
       formHost.replaceChildren();
-      trigger.focus({ preventScroll: true });
+      void focusWhenReady(trigger, { preventScroll: true });
     };
     controls.append(commit, button("dialog.cancel", close));
     form.append(heading, fields, controls);
@@ -233,49 +292,59 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
   }
 
   function contactOptions(
-    control: HTMLSelectElement,
+    control: SelectControl,
     contacts: readonly WireContact[],
     value: string,
     emptyLabel = "",
   ): void {
-    control.replaceChildren(new Option(emptyLabel, ""));
-    for (const contact of contacts) {
-      control.add(new Option(contactLabel(contact), contact.id));
-    }
-    control.value = value;
-    if (!control.value) control.selectedIndex = 0;
+    updateOptions(
+      control,
+      [
+        { value: "", label: emptyLabel },
+        ...contacts.map((contact) => ({ value: contact.id, label: contactLabel(contact) })),
+      ],
+      value,
+    );
   }
 
   function openSingleForm(trigger: HTMLElement, wire?: PhysicalWire): void {
     const { form, fields, commit, close } = openForm(wire ? "wire.editor.edit" : "wire.editor.add", trigger);
-    const from = document.createElement("select");
-    const to = document.createElement("select");
+    const from = createSelect([], "", { required: true });
+    const to = createSelect([], "", { required: true });
+    let confirming = false;
+    const updateCommit = (): void => {
+      // The visible empty option has a nonempty WA token. Required means a
+      // real contact ID was chosen, regardless of that internal token.
+      commit.disabled = confirming || !getSelectValue(from) || !getSelectValue(to);
+    };
     const refresh = (fromId: string, toId: string): void => {
       const contacts = sortedContacts();
       contactOptions(from, contacts, fromId);
       contactOptions(to, contacts, toId);
+      updateCommit();
     };
-    refreshContacts = () => refresh(from.value, to.value);
+    refreshContacts = () => refresh(getSelectValue(from), getSelectValue(to));
     refresh(wire?.from ?? "", wire?.to ?? "");
-    from.required = to.required = true;
+    from.addEventListener("change", updateCommit);
+    to.addEventListener("change", updateCommit);
     fields.append(field("wire.editor.from", from), field("wire.editor.to", to));
-    const inputs = new Map<Property, HTMLInputElement>();
+    const inputs = new Map<Property, InputControl>();
     for (const key of PROPERTIES) {
-      const input = document.createElement("input");
-      input.value = wire?.[key] ?? "";
+      const input = createInput({ value: wire?.[key] ?? "" });
       inputs.set(key, input);
       fields.append(field(`wire.editor.${key}`, input));
     }
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (commit.disabled) return;
       const values = {
-        from: from.value,
-        to: to.value,
-        label: inputs.get("label")!.value,
-        color: inputs.get("color")!.value,
-        section: inputs.get("section")!.value,
-        func: inputs.get("func")!.value,
-        type: inputs.get("type")!.value,
+        from: getSelectValue(from),
+        to: getSelectValue(to),
+        label: textValue(inputs.get("label")!),
+        color: textValue(inputs.get("color")!),
+        section: textValue(inputs.get("section")!),
+        func: textValue(inputs.get("func")!),
+        type: textValue(inputs.get("type")!),
       };
       void saveSingle(values);
     });
@@ -302,12 +371,14 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
         ({ id }) => !previous.has(id) && app.doc.wires?.some(({ from, to }) => from === id || to === id),
       );
       if (shared.length) {
-        commit.disabled = true;
+        confirming = true;
+        updateCommit();
         const accept = await app.dialogs.confirm({
           title: t("wire.editor.sharedTitle"),
           body: t("wire.editor.sharedBody", { contacts: shared.map(contactLabel).join(", ") }),
         });
-        commit.disabled = false;
+        confirming = false;
+        updateCommit();
         if (!accept || !form.isConnected) return;
       }
       let id = wire?.id;
@@ -323,7 +394,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       chooseWire(id);
     }
 
-    from.focus();
+    void focusWhenReady(from);
   }
 
   function openBatchForm(): void {
@@ -331,17 +402,17 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     if (!ids.length) return;
     const { form, fields, close } = openForm("wire.editor.batch", batch);
     const property = select(PROPERTIES);
-    const value = document.createElement("input");
+    const value = createInput();
     fields.append(field("wire.editor.batchField", property), field("wire.editor.value", value));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const patch: Partial<WireFields> = { [property.value as Property]: value.value };
+      const patch: Partial<WireFields> = { [getSelectValue(property) as Property]: textValue(value) };
       store.edit((doc) => {
         for (const id of ids) updatePhysicalWire(doc, id, patch);
       }, "wire-editor-batch");
       close();
     });
-    property.focus();
+    void focusWhenReady(property);
   }
 
   async function deleteSelected(): Promise<void> {
@@ -361,11 +432,9 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     if (hadFocus) focusOnSheet(null);
   }
 
-  const search = document.createElement("input");
-  search.type = "search";
-  const filter = select(FILTERS);
-  const branchOption = filter.options[2]!;
-  const contactFilter = document.createElement("select");
+  const search = createInput({ type: "search" });
+  const filter = createSelect([], "all");
+  const contactFilter = createSelect([], "");
   const sort = select(SORT_FIELDS);
   const filters = document.createElement("div");
   filters.className = "wire-editor__fields";
@@ -375,19 +444,27 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     field("wire.editor.contactFilter", contactFilter),
     field("wire.editor.sort", sort),
   );
-  search.addEventListener("input", refreshRows);
-  filter.addEventListener("change", refreshRows);
-  contactFilter.addEventListener("change", refreshRows);
-  sort.addEventListener("change", refreshRows);
+  search.addEventListener("input", () => refreshRows());
+  filter.addEventListener("change", () => refreshRows());
+  contactFilter.addEventListener("change", () => refreshRows());
+  sort.addEventListener("change", () => refreshRows());
 
   function refreshBranchOption(): void {
     if (branch && !app.doc.segments.some(({ id }) => id === branch)) branch = null;
-    branchOption.disabled = branch === null;
-    if (branchOption.disabled && filter.value === branchOption.value) filter.value = "all";
+    const value = getSelectValue(filter);
+    updateOptions(
+      filter,
+      FILTERS.map((key) => ({
+        value: key,
+        label: t(`wire.editor.${key}`),
+        disabled: key === "selectedBranch" && branch === null,
+      })),
+      branch === null && value === "selectedBranch" ? "all" : value || "all",
+    );
   }
 
   function refreshContactFilter(): void {
-    contactOptions(contactFilter, sortedContacts(), contactFilter.value, t("wire.editor.all"));
+    contactOptions(contactFilter, sortedContacts(), getSelectValue(contactFilter), t("wire.editor.all"));
   }
 
   const add = button("wire.editor.add", () => openSingleForm(add));
@@ -422,6 +499,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
   const trackFocus = (event: FocusEvent): void => {
     const at = event.target;
     focusWithin = at instanceof HTMLElement && content.contains(at) ? at : null;
+    pendingRowFocus = undefined;
   };
   document.addEventListener("focusin", trackFocus);
   const stopDoc = store.on("doc", ({ reason }) => {
@@ -438,7 +516,9 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     focused = null;
     branch = null;
     branchWires = undefined;
-    contactFilter.value = "";
+    pendingRowFocus = undefined;
+    rowFocusRevision++;
+    setSelectValue(contactFilter, "");
     refreshContacts = undefined;
     formHost.replaceChildren();
   });
@@ -446,32 +526,50 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     if (focusingFromEditor) return;
     const next = selection?.type === "segment" ? selection.id : null;
     if (next === branch) return;
-    const filteringByBranch = filter.value === branchOption.value;
+    const filteringByBranch = getSelectValue(filter) === "selectedBranch";
     branch = next;
     branchWires = undefined;
     refreshBranchOption();
     if (filteringByBranch) refreshRows();
   });
 
+  function refreshPresentation(restoreKey?: string): boolean {
+    for (const label of content.querySelectorAll<HTMLElement>("[data-wire-text]")) {
+      label.textContent = t(label.dataset["wireText"]!);
+    }
+    for (const control of content.querySelectorAll<InputControl | SelectControl>("[data-wire-label]")) {
+      control.label = t(control.dataset["wireLabel"]!);
+    }
+    for (const control of content.querySelectorAll<SelectControl>("wa-select")) {
+      const choices = translatedChoices.get(control);
+      if (choices) updateOptions(control, choices());
+    }
+    refreshBranchOption();
+    refreshContactFilter();
+    refreshContacts?.();
+    return refreshRows(restoreKey);
+  }
+
   return {
     app,
     show: () => {
+      let restoredFocus = false;
       openPanel({
         id: PANEL,
         title: () => t("wire.editor.title"),
         width: 720,
         render: (host) => {
           host.append(content);
-          for (const label of content.querySelectorAll<HTMLElement>("[data-wire-text]")) {
-            label.textContent = t(label.dataset["wireText"]!);
-          }
           const prior = focusWithin;
-          if (prior?.isConnected && document.activeElement === document.body)
-            prior.focus({ preventScroll: true });
-          refreshBranchOption();
-          refreshContactFilter();
-          refreshRows();
+          const restore = prior?.isConnected && document.activeElement === document.body;
+          const rowFocus = restore && body.contains(prior) ? prior.dataset["wireFocus"] : undefined;
+          restoredFocus = refreshPresentation(rowFocus);
+          if (restore && !rowFocus && prior.isConnected) {
+            void focusWhenReady(prior, { preventScroll: true });
+            restoredFocus = true;
+          }
         },
+        refresh: () => refreshPresentation(),
         onClose: () => {
           stopDoc();
           stopLoad();
@@ -480,8 +578,8 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
           editor = undefined;
         },
       });
-      if (content.isConnected && !content.contains(document.activeElement))
-        search.focus({ preventScroll: true });
+      if (content.isConnected && !content.contains(document.activeElement) && !restoredFocus)
+        void focusWhenReady(search, { preventScroll: true });
     },
   };
 }

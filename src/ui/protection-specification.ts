@@ -2,28 +2,18 @@ import type { AppContext } from "@/app/context";
 import type { ProtectionSpecificationSettings } from "@/core/types";
 import { exportProtectionSpecification } from "@/io/protection-specification";
 import { openDialog } from "./dialogs";
+import { createInput, optionalNumberValue } from "./form-controls";
 
-function amountField(
-  label: string,
-  value: number | undefined,
-): { field: HTMLLabelElement; input: HTMLInputElement } {
-  const field = document.createElement("label");
-  field.className = "field";
-  const caption = document.createElement("span");
-  caption.className = "field__label";
-  caption.textContent = label;
-  const input = document.createElement("input");
-  input.type = "number";
-  input.min = "0";
-  input.step = "any";
-  input.value = value === undefined ? "" : String(value);
-  field.append(caption, input);
-  return { field, input };
-}
-
-function readAmount(input: HTMLInputElement): number | undefined {
-  if (input.validity.badInput) return NaN;
-  return input.value === "" ? undefined : input.valueAsNumber;
+function amountField(label: string, value: number | undefined) {
+  const input = createInput({
+    label,
+    type: "number",
+    min: 0,
+    step: "any",
+    value: value === undefined ? "" : String(value),
+  });
+  input.className = "field";
+  return input;
 }
 
 function sameSettings(
@@ -41,8 +31,8 @@ export async function openProtectionSpecification(app: AppContext): Promise<void
   const tape = amountField(t("protectionSpec.tapeConsumption"), initial.tapeMetresPerMetre);
 
   const issues = (): { badAllowance: boolean; badTape: boolean } => {
-    const conduit = readAmount(allowance.input);
-    const rate = readAmount(tape.input);
+    const conduit = optionalNumberValue(allowance);
+    const rate = optionalNumberValue(tape);
     return {
       badAllowance: conduit !== undefined && (!Number.isFinite(conduit) || conduit < 0),
       badTape: rate !== undefined && (!Number.isFinite(rate) || rate <= 0),
@@ -59,8 +49,8 @@ export async function openProtectionSpecification(app: AppContext): Promise<void
       return !badAllowance && !badTape;
     },
     confirmValue: () => {
-      const conduitAllowanceMm = readAmount(allowance.input);
-      const tapeMetresPerMetre = readAmount(tape.input);
+      const conduitAllowanceMm = optionalNumberValue(allowance);
+      const tapeMetresPerMetre = optionalNumberValue(tape);
       return {
         ...(conduitAllowanceMm !== undefined && { conduitAllowanceMm }),
         ...(tapeMetresPerMetre !== undefined && { tapeMetresPerMetre }),
@@ -77,8 +67,13 @@ export async function openProtectionSpecification(app: AppContext): Promise<void
       error.setAttribute("role", "status");
       const update = (): void => {
         const { badAllowance, badTape } = issues();
-        allowance.input.setAttribute("aria-invalid", String(badAllowance));
-        tape.input.setAttribute("aria-invalid", String(badTape));
+        for (const [input, invalid] of [
+          [allowance, badAllowance],
+          [tape, badTape],
+        ] as const) {
+          input.setAttribute("aria-invalid", String(invalid));
+          input.input?.setAttribute("aria-invalid", String(invalid));
+        }
         error.hidden = !badAllowance && !badTape;
         error.textContent = [
           badAllowance && t("protectionSpec.invalidAllowance"),
@@ -87,14 +82,21 @@ export async function openProtectionSpecification(app: AppContext): Promise<void
           .filter(Boolean)
           .join("\n");
       };
-      for (const { input } of [allowance, tape]) {
+      for (const input of [allowance, tape]) {
         input.setAttribute("aria-describedby", `${description.id} ${error.id}`);
         input.addEventListener("input", update);
         input.addEventListener("change", update);
+        void input.updateComplete.then(() => {
+          if (!input.isConnected) return;
+          // IDREF attributes on the host do not reach the input's shadow root.
+          if ("ariaDescribedByElements" in input.input)
+            input.input.ariaDescribedByElements = [description, error];
+          update();
+        });
       }
-      body.append(description, allowance.field, tape.field, error);
+      body.append(description, allowance, tape, error);
       update();
-      return allowance.input;
+      return allowance;
     },
   });
 

@@ -8,6 +8,17 @@ import {
 } from "@/core/wire-import";
 import type { WireImportColumns, WireImportRow } from "@/core/wire-import";
 import { contactLabel } from "@/core/wiring";
+import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
+import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
+import type WaTextarea from "@awesome.me/webawesome/dist/components/textarea/textarea.js";
+import {
+  createButton,
+  createSelect,
+  createTextarea,
+  focusWhenReady,
+  getSelectValue,
+  textValue,
+} from "./form-controls";
 import { openPanel } from "./panel";
 
 type Field = keyof WireImportColumns;
@@ -36,30 +47,24 @@ interface Preview {
 const panels = new WeakMap<AppContext, () => void>();
 const permitted = (row: WireImportRow): boolean => row.status === "add" || row.status === "update";
 
-function button(text: string, primary = false): HTMLButtonElement {
-  const control = document.createElement("button");
-  control.type = "button";
-  control.className = primary ? "btn btn--primary" : "btn btn--outline";
-  control.textContent = text;
-  return control;
+function button(text: string, primary = false): WaButton {
+  return createButton(
+    text,
+    primary ? { variant: "brand", appearance: "accent" } : { appearance: "outlined" },
+  );
 }
 
-function field(text: string, control: HTMLSelectElement | HTMLTextAreaElement): HTMLLabelElement {
-  const label = document.createElement("label");
-  label.className = "field";
-  label.style.minWidth = "0";
-  const caption = document.createElement("span");
-  caption.className = "field__label";
-  caption.textContent = text;
-  label.append(caption, control);
-  return label;
+function field(text: string, control: WaSelect | WaTextarea): HTMLElement {
+  const wrapper = document.createElement("div");
+  wrapper.className = "field";
+  wrapper.style.minWidth = "0";
+  control.label = text;
+  wrapper.append(control);
+  return wrapper;
 }
 
-function option(value: string, text: string): HTMLOptionElement {
-  const element = document.createElement("option");
-  element.value = value;
-  element.textContent = text;
-  return element;
+function option(value: string, label: string) {
+  return { value, label };
 }
 
 function needsContact(row: WireImportRow): boolean {
@@ -90,6 +95,15 @@ export function openWireImport(app: AppContext): void {
   let malformed = false;
   let pickerRequest = 0;
   let focused: HTMLElement | null = null;
+  let rememberedScroll = 0;
+
+  function restoreRemovedControl(previous: HTMLElement, next: HTMLElement | null): void {
+    void focusWhenReady(
+      next,
+      { preventScroll: true },
+      () => document.activeElement === document.body || document.activeElement === previous,
+    );
+  }
 
   function parse(): void {
     if (text === parsedText) return;
@@ -145,23 +159,25 @@ export function openWireImport(app: AppContext): void {
     const group = document.createElement("div");
     group.className = "row2";
     for (const end of ["from", "to"] as const) {
-      const select = document.createElement("select");
+      const select = createSelect(
+        [
+          option("", t("wire.import.useMappedContact")),
+          ...(app.doc.contacts ?? []).map((contact) => option(contact.id, contactLabel(contact))),
+        ],
+        overrides.get(row.line)?.[end] ?? "",
+      );
       select.id = `wire-import-contact-${row.line}-${end}`;
-      select.append(option("", t("wire.import.useMappedContact")));
-      for (const contact of app.doc.contacts ?? []) {
-        select.append(option(contact.id, contactLabel(contact)));
-      }
-      select.value = overrides.get(row.line)?.[end] ?? "";
       select.addEventListener("change", () => {
         const edits = overrides.get(row.line) ?? {};
-        if (select.value) edits[end] = select.value;
+        const value = getSelectValue(select);
+        if (value) edits[end] = value;
         else delete edits[end];
         if (edits.from || edits.to) overrides.set(row.line, edits);
         else overrides.delete(row.line);
         preview = prepare();
         message = null;
         refresh();
-        document.getElementById(select.id)?.focus();
+        restoreRemovedControl(select, document.getElementById(select.id));
       });
       group.append(field(t(`wire.import.field.${end}`), select));
     }
@@ -170,21 +186,22 @@ export function openWireImport(app: AppContext): void {
 
   function render(body: HTMLElement): void {
     const previouslyFocused = focused;
-    const selection =
-      previouslyFocused instanceof HTMLTextAreaElement
-        ? ([previouslyFocused.selectionStart, previouslyFocused.selectionEnd] as const)
-        : null;
-    const scroll = body.scrollTop;
+    const nativeText =
+      previouslyFocused?.localName === "wa-textarea" ? (previouslyFocused as WaTextarea).input : null;
+    const selection = nativeText
+      ? ([nativeText.selectionStart, nativeText.selectionEnd, nativeText.selectionDirection] as const)
+      : null;
+    const scroll = rememberedScroll;
     body.replaceChildren();
+    body.classList.add("wire-import");
     body.closest<HTMLElement>(".panel")?.style.setProperty("max-width", "calc(100vw - 20px)");
     body.addEventListener("focusin", rememberFocus);
     body.addEventListener("focusout", clearFocus);
+    body.addEventListener("scroll", rememberScroll);
 
-    const input = document.createElement("textarea");
+    const input = createTextarea({ rows: 4, value: text });
     input.id = "wire-import-text";
-    input.rows = 4;
     input.spellcheck = false;
-    input.value = text;
     const actions = document.createElement("div");
     actions.className = "stack";
     const load = button(t("wire.import.chooseFile"));
@@ -208,14 +225,18 @@ export function openWireImport(app: AppContext): void {
         const group = document.createElement("div");
         group.className = "row2";
         for (const key of FIELDS.slice(index, index + 2)) {
-          const select = document.createElement("select");
+          const select = createSelect(
+            [
+              option("", t("wire.import.skipColumn")),
+              ...header.map((name, column) => option(String(column), `${column + 1} · ${name}`)),
+            ],
+            columns[key] === undefined ? "" : String(columns[key]),
+          );
           select.id = `wire-import-column-${key}`;
-          select.append(option("", t("wire.import.skipColumn")));
-          header.forEach((name, column) => select.append(option(String(column), `${column + 1} · ${name}`)));
-          select.value = columns[key] === undefined ? "" : String(columns[key]);
           select.addEventListener("change", () => {
-            if (select.value === "") delete columns[key];
-            else columns[key] = Number(select.value);
+            const value = getSelectValue(select);
+            if (value === "") delete columns[key];
+            else columns[key] = Number(value);
             overrides.clear();
             if (preview) preview = prepare();
             message = null;
@@ -295,7 +316,11 @@ export function openWireImport(app: AppContext): void {
           preview = current;
           message = "stale";
           renderPreview();
-          if (hadFocus) (document.getElementById(apply.id) ?? show).focus();
+          if (hadFocus)
+            restoreRemovedControl(
+              apply,
+              document.getElementById(apply.id) ?? document.getElementById(show.id),
+            );
           return;
         }
         let imported = 0;
@@ -305,7 +330,7 @@ export function openWireImport(app: AppContext): void {
         preview = prepare();
         message = null;
         renderPreview();
-        if (hadFocus) show.focus();
+        if (hadFocus) restoreRemovedControl(apply, document.getElementById(show.id));
         if (changed && imported) app.toast.show(t("wire.import.done", { n: imported }));
       });
       output.append(apply);
@@ -318,7 +343,7 @@ export function openWireImport(app: AppContext): void {
     };
 
     input.addEventListener("input", () => {
-      text = input.value;
+      text = textValue(input);
       pickerRequest++;
       invalidate();
     });
@@ -354,19 +379,45 @@ export function openWireImport(app: AppContext): void {
     renderPreview();
     body.append(field(t("wire.import.input"), input), actions, mapping, output);
     body.scrollTop = scroll;
+    const initialScroll = body.scrollTop;
+    // WA controls acquire their final height on the first update.
+    void Promise.all(
+      [...body.querySelectorAll<WaSelect | WaTextarea | WaButton>("wa-select, wa-textarea, wa-button")].map(
+        (control) => control.updateComplete,
+      ),
+    ).then(() => {
+      if (body.contains(input) && body.scrollTop === initialScroll) body.scrollTop = scroll;
+    });
     if (previouslyFocused?.id && document.activeElement === document.body) {
       const next = document.getElementById(previouslyFocused.id);
-      next?.focus({ preventScroll: true });
-      if (selection && next instanceof HTMLTextAreaElement) next.setSelectionRange(...selection);
+      let restored = false;
+      void focusWhenReady(next, { preventScroll: true }, () => {
+        restored = document.activeElement === document.body;
+        return restored;
+      }).then(() => {
+        if (restored && selection && next?.localName === "wa-textarea" && document.activeElement === next) {
+          (next as WaTextarea).setSelectionRange(...selection);
+        }
+      });
     }
   }
 
   function rememberFocus(event: FocusEvent): void {
-    if (event.target instanceof HTMLElement) focused = event.target;
+    const control = event
+      .composedPath()
+      .find(
+        (target): target is HTMLElement =>
+          target instanceof HTMLElement && target.id.startsWith("wire-import-"),
+      );
+    if (control) focused = control;
   }
 
   function clearFocus(event: FocusEvent): void {
     if (event.relatedTarget) focused = null;
+  }
+
+  function rememberScroll(event: Event): void {
+    if (event.currentTarget instanceof HTMLElement) rememberedScroll = event.currentTarget.scrollTop;
   }
 
   function showPanel(): void {
