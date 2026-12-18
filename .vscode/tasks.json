@@ -29,6 +29,28 @@
       },
       "hide": true,
       "problemMatcher": []
+    },
+    {
+      "label": "Собрать Electron (Windows x64)",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "package:win"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "build",
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "Собрать Electron (macOS arm64)",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "package:mac"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "build",
+      "problemMatcher": ["$tsc"]
     }
   ]
 }
