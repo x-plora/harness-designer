@@ -6,6 +6,10 @@
  * the combinations without looking them up elsewhere.
  */
 import type { AppContext, Command } from "@/app/context";
+import { createCatalogueSearch } from "./catalog";
+import { openDialog } from "./dialogs";
+import { focusWhenReady, textValue } from "./form-controls";
+import { isComposingKey } from "./focus";
 
 /** The palette currently open; there is at most one. */
 let openInstance: { close: () => void; focus: () => void } | null = null;
@@ -17,157 +21,151 @@ export function openCommandPalette(app: AppContext): void {
   }
 
   const t = app.t;
-  const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
   // A disabled command cannot run, so listing it in the palette would only
   // produce entries that ignore the click.
   const available = app.commands.all().filter((c) => c.palette !== false && (c.enabled?.(app) ?? true));
 
-  const backdrop = document.createElement("div");
-  backdrop.className = "backdrop";
-
-  const panel = document.createElement("div");
-  panel.className = "palette";
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-modal", "true");
-  panel.setAttribute("aria-label", t("topbar.commands"));
-
-  const input = document.createElement("input");
-  input.className = "palette__input";
-  input.type = "text";
-  input.placeholder = t("palette.placeholder");
-  input.setAttribute("aria-label", t("palette.placeholder"));
-  input.setAttribute("role", "combobox");
-  input.setAttribute("aria-autocomplete", "list");
-  input.setAttribute("aria-expanded", "true");
-  input.autocomplete = "off";
-  input.spellcheck = false;
-
-  const list = document.createElement("div");
-  list.className = "palette__list";
-  list.id = "palette-list";
-  list.setAttribute("role", "listbox");
-  list.setAttribute("aria-label", t("topbar.commands"));
-  input.setAttribute("aria-controls", list.id);
-
-  panel.append(input, list);
-  backdrop.append(panel);
-
   let matches: Command[] = [];
   let active = 0;
-
-  const render = (): void => {
-    const query = input.value.trim().toLowerCase();
-    const terms = query ? query.split(/\s+/) : [];
-    matches = available.filter((c) => {
-      const label = t(c.titleKey).toLowerCase();
-      return terms.every((term) => label.includes(term));
-    });
-    active = Math.min(Math.max(active, 0), Math.max(matches.length - 1, 0));
-
-    list.textContent = "";
-    if (matches.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "palette__hint";
-      empty.textContent = t("palette.empty");
-      list.append(empty);
-      input.removeAttribute("aria-activedescendant");
-      return;
-    }
-
-    matches.forEach((command, index) => {
-      const item = document.createElement("div");
-      item.className = index === active ? "palette__item is-active" : "palette__item";
-      item.id = `palette-item-${index}`;
-      item.setAttribute("role", "option");
-      item.setAttribute("aria-selected", String(index === active));
-
-      const label = document.createElement("span");
-      label.textContent = t(command.titleKey);
-      item.append(label);
-
-      if (command.shortcut) {
-        const kbd = document.createElement("kbd");
-        kbd.textContent = command.shortcut;
-        item.append(kbd);
-      }
-
-      item.addEventListener("pointerdown", (ev) => {
-        ev.preventDefault(); // il campo di ricerca conserva il fuoco fino alla chiusura
-        execute(index);
-      });
-      item.addEventListener("pointermove", () => {
-        if (active === index) return;
-        active = index;
-        render();
-      });
-
-      list.append(item);
-    });
-
-    input.setAttribute("aria-activedescendant", `palette-item-${active}`);
-    list.children[active]?.scrollIntoView({ block: "nearest" });
+  let input: HTMLElement | null = null;
+  let cancelDialog: (() => void) | undefined;
+  let closing = false;
+  const instance = {
+    close: (): void => {
+      closing = true;
+      cancelDialog?.();
+    },
+    focus: (): void => {
+      void focusWhenReady(input, { preventScroll: true }, () => !closing);
+    },
   };
-
-  const move = (delta: number): void => {
-    if (matches.length === 0) return;
-    active = (active + delta + matches.length) % matches.length;
-    render();
-  };
-
-  const execute = (index: number): void => {
-    const command = matches[index];
-    if (!command) return;
-    close();
-    app.commands.run(command.id);
-  };
-
-  function close(): void {
-    if (openInstance === instance) openInstance = null;
-    backdrop.remove();
-    previouslyFocused?.focus();
-  }
-
-  const onKeyDown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      close();
-    } else if (ev.key === "ArrowDown" || (ev.key === "Tab" && !ev.shiftKey)) {
-      ev.preventDefault();
-      move(1);
-    } else if (ev.key === "ArrowUp" || (ev.key === "Tab" && ev.shiftKey)) {
-      ev.preventDefault();
-      move(-1);
-    } else if (ev.key === "Home") {
-      ev.preventDefault();
-      active = 0;
-      render();
-    } else if (ev.key === "End") {
-      ev.preventDefault();
-      active = matches.length - 1;
-      render();
-    } else if (ev.key === "Enter") {
-      ev.preventDefault();
-      execute(active);
-    }
-  };
-
-  input.addEventListener("input", () => {
-    active = 0;
-    render();
-  });
-  backdrop.addEventListener("keydown", onKeyDown);
-  backdrop.addEventListener("pointerdown", (ev) => {
-    if (ev.target === backdrop) close();
-  });
-
-  const instance = { close, focus: () => input.focus() };
   openInstance = instance;
 
-  document.body.append(backdrop);
-  render();
-  input.focus();
+  void openDialog<string | null>({
+    title: t("topbar.commands"),
+    confirmLabel: t("dialog.confirm"),
+    bodyOnly: true,
+    canConfirm: () => matches.length > 0,
+    confirmValue: () => matches[active]?.id ?? null,
+    cancelValue: () => null,
+    fillBody: (body, submit, cancel) => {
+      cancelDialog = cancel;
+      const panel = document.createElement("div");
+      panel.className = "palette";
+
+      const list = document.createElement("div");
+      list.className = "palette__list";
+      list.id = "palette-list";
+      list.setAttribute("role", "listbox");
+      list.setAttribute("aria-label", t("topbar.commands"));
+
+      const { search, updateSelection } = createCatalogueSearch(t("palette.placeholder"), list);
+      search.classList.add("palette__input");
+      search.spellcheck = false;
+      input = search;
+      panel.append(search, list);
+      body.append(panel);
+
+      const choose = (index: number): void => {
+        if (closing || !matches[index]) return;
+        active = index;
+        closing = true;
+        submit();
+      };
+
+      const highlight = (index: number): void => {
+        if (closing || !matches[index]) return;
+        active = index;
+        Array.from(list.children).forEach((item, row) => {
+          item.classList.toggle("is-active", row === active);
+          item.setAttribute("aria-selected", String(row === active));
+        });
+        updateSelection();
+      };
+
+      const render = (): void => {
+        if (closing) return;
+        const query = textValue(search).trim().toLowerCase();
+        const terms = query ? query.split(/\s+/) : [];
+        matches = available.filter((c) => {
+          const label = t(c.titleKey).toLowerCase();
+          return terms.every((term) => label.includes(term));
+        });
+        active = 0;
+        list.replaceChildren();
+
+        if (!matches.length) {
+          const empty = document.createElement("div");
+          empty.className = "palette__hint";
+          empty.textContent = t("palette.empty");
+          list.append(empty);
+          updateSelection();
+          return;
+        }
+
+        matches.forEach((command, index) => {
+          const item = document.createElement("div");
+          item.className = "palette__item";
+          item.id = `palette-item-${index}`;
+          item.setAttribute("role", "option");
+
+          const label = document.createElement("span");
+          label.textContent = t(command.titleKey);
+          item.append(label);
+
+          if (command.shortcut) {
+            const kbd = document.createElement("kbd");
+            kbd.textContent = command.shortcut;
+            item.append(kbd);
+          }
+
+          item.addEventListener("pointerdown", (ev) => {
+            if (ev.button !== 0) return;
+            ev.preventDefault(); // Keep focus on the combobox.
+            choose(index);
+          });
+          item.addEventListener("click", () => choose(index));
+          item.addEventListener("pointermove", () => {
+            if (active !== index) highlight(index);
+          });
+          list.append(item);
+        });
+        highlight(active);
+      };
+
+      const move = (delta: number): void => {
+        if (matches.length) highlight((active + delta + matches.length) % matches.length);
+      };
+
+      search.addEventListener("input", render);
+      panel.addEventListener("keydown", (ev) => {
+        if (closing || isComposingKey(ev) || ev.defaultPrevented) return;
+        if (ev.key === "Escape") instance.close();
+        else if (ev.key === "ArrowDown" || (ev.key === "Tab" && !ev.shiftKey)) move(1);
+        else if (ev.key === "ArrowUp" || (ev.key === "Tab" && ev.shiftKey)) move(-1);
+        else if (ev.key === "Home") highlight(0);
+        else if (ev.key === "End") highlight(matches.length - 1);
+        else if (ev.key === "Enter") choose(active);
+        else return;
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+
+      render();
+      return search;
+    },
+  }).then(
+    (commandId) => {
+      if (openInstance === instance) openInstance = null;
+      // The shared dialog restores focus before settling. Accepted commands
+      // run once, even when the desktop waits for a dialog already hiding.
+      if (commandId !== null) app.commands.run(commandId);
+    },
+    (err: unknown) => {
+      if (openInstance === instance) openInstance = null;
+      console.error("[harness] command palette failed", err);
+    },
+  );
 }
 
 /** Closes the palette if open; used when the interface is rebuilt. */

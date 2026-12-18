@@ -597,11 +597,13 @@ body {
     transform 0.15s ease,
     background 0.15s ease;
 }
-.switch.is-on .switch__track {
+.switch.is-on .switch__track,
+.topbar__switch.is-on .switch__track {
   background: var(--accent-soft);
   border-color: var(--accent);
 }
-.switch.is-on .switch__track::after {
+.switch.is-on .switch__track::after,
+.topbar__switch.is-on .switch__track::after {
   transform: translateX(13px);
   background: var(--accent);
 }
@@ -785,11 +787,11 @@ label.field {
 /* ---------------- menus ---------------- */
 
 .menu {
-  position: fixed;
-  z-index: 60;
-  min-width: 224px;
-  max-height: 80vh;
-  overflow-y: auto;
+  position: relative;
+  min-width: min(224px, var(--auto-size-available-width, calc(100vw - 12px)));
+  max-width: var(--auto-size-available-width, calc(100vw - 12px));
+  max-height: min(80vh, var(--auto-size-available-height, calc(100vh - 12px)));
+  overflow: auto;
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -805,8 +807,19 @@ label.field {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 10px;
   font-size: 12.5px;
+}
+.menu__label {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.menu__check {
+  width: 14px;
+  flex: none;
+  text-align: center;
 }
 .menu__item:hover,
 .menu__item.is-active {
@@ -1790,12 +1803,8 @@ label.field {
     border-radius: 10px;
   }
   .navsub__item {
-    justify-content: flex-start;
     width: 100%;
-    min-height: 40px;
-    padding: 6px 10px 6px 22px;
-    border-radius: 8px;
-    font-size: 13px;
+    min-width: 0;
   }
   .navsub__header {
     padding: 6px 10px 3px;

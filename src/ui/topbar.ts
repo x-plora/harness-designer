@@ -13,6 +13,7 @@
  * varying state (undo, grid, number of problems) updates in place.
  */
 import type { AppContext } from "@/app/context";
+import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
 import { desktopBridge, isDesktop } from "@/app/desktop";
 import { validateDoc } from "@/core/validate";
 import { WIRE_UNITS, unitLabel, wireUnitOf } from "@/core/wiresize";
@@ -24,6 +25,8 @@ import { THEMES, getTheme, setTheme } from "@/ui/theme";
 import { VIEW_MODES, getViewMode } from "@/ui/viewmode";
 import type { ViewMode } from "@/ui/viewmode";
 import { labelWithoutShortcut, setTip } from "@/ui/tooltip";
+import { createButton, focusWhenReady } from "@/ui/form-controls";
+import { isDialogOpen } from "@/ui/dialogs";
 
 /** Store-event unsubscribes belonging to the bar currently on screen. */
 let disposers: Array<() => void> = [];
@@ -39,28 +42,54 @@ interface ButtonOptions {
   menu?: boolean;
 }
 
-function button(options: ButtonOptions): HTMLButtonElement {
-  const el = document.createElement("button");
-  el.type = "button";
-  el.className = "btn" + (options.variant ? ` btn--${options.variant}` : "");
-  if (!options.label) el.classList.add("btn--icon");
+/** WA's actionable element lives in its shadow root. Mirror the current host
+ * attributes when it renders, so tooltip names and toggled states reach it. */
+function buttonAria(control: WaButton, attributes: Record<string, string>): void {
+  for (const [name, value] of Object.entries(attributes)) control.setAttribute(name, value);
+  const sync = (): void => {
+    if (!control.isConnected || !control.button) return;
+    for (const name of Object.keys(attributes)) {
+      const current = control.getAttribute(name);
+      if (current !== null) control.button.setAttribute(name, current);
+    }
+  };
+  if (control.isConnected && control.button) sync();
+  else void control.updateComplete.then(sync);
+}
+
+function button(options: ButtonOptions): WaButton {
+  const el = createButton("", {
+    variant: options.variant === "primary" ? "brand" : "neutral",
+    appearance:
+      options.variant === "primary" ? "accent" : options.variant === "outline" ? "outlined" : "plain",
+  });
+  el.className = "topbar__button";
+  if (options.variant === "primary") el.classList.add("topbar__button--primary");
+  if (!options.label) el.classList.add("topbar__button--icon");
   // the tooltip is the only label an icon-only button has
   setTip(el, options.tip);
   // the drawer prints this instead of the icon alone; the shortcut is dropped
   // because a phone has no keyboard to press it on
   el.dataset["label"] = labelWithoutShortcut(options.tip);
-  el.setAttribute("aria-label", options.label ? `${options.label} · ${options.tip}` : options.tip);
+  buttonAria(el, { "aria-label": options.label ? `${options.label} · ${options.tip}` : options.tip });
 
-  if (options.iconName) el.appendChild(icon(options.iconName));
-  if (options.label) {
-    const span = document.createElement("span");
-    span.textContent = options.label;
-    if (options.collapsible) span.className = "btn__label--optional";
-    el.appendChild(span);
+  if (options.iconName) {
+    const svg = icon(options.iconName);
+    svg.setAttribute("slot", "start");
+    el.appendChild(svg);
   }
+  const span = document.createElement("span");
+  span.className = "topbar__label";
+  span.textContent = options.label ?? labelWithoutShortcut(options.tip);
+  if (!options.label) span.classList.add("topbar__label--drawer");
+  if (options.collapsible) span.classList.add("btn__label--optional");
+  el.appendChild(span);
   if (options.menu) {
-    el.appendChild(icon("chevron", 13));
-    el.setAttribute("aria-haspopup", "menu");
+    const chevron = icon("chevron", 13);
+    chevron.classList.add("topbar__chevron");
+    chevron.setAttribute("slot", "end");
+    el.appendChild(chevron);
+    buttonAria(el, { "aria-haspopup": "menu" });
   }
   el.addEventListener("click", options.onClick);
   return el;
@@ -128,7 +157,7 @@ const inDrawer = (): boolean => !isDesktop && window.innerWidth <= 860;
  * list it came from, and it has to close the drawer to have room. Unfolding
  * keeps the place you were reading, which is how a menu on a phone behaves.
  */
-function expandInline(anchor: HTMLElement, items: MenuItem[]): void {
+function expandInline(anchor: WaButton, items: MenuItem[]): void {
   const group = anchor.parentElement;
   if (!group) return;
   const existing = anchor.nextElementSibling;
@@ -141,10 +170,10 @@ function expandInline(anchor: HTMLElement, items: MenuItem[]): void {
     .forEach((n) => n.remove());
   group
     .closest(".topbar__nav")
-    ?.querySelectorAll("[aria-expanded=true][aria-haspopup]")
-    .forEach((b) => b.setAttribute("aria-expanded", "false"));
+    ?.querySelectorAll<WaButton>("wa-button[aria-expanded=true][aria-haspopup]")
+    .forEach((b) => buttonAria(b, { "aria-expanded": "false" }));
   if (already) {
-    anchor.setAttribute("aria-expanded", "false");
+    buttonAria(anchor, { "aria-expanded": "false" });
     return;
   }
 
@@ -164,20 +193,31 @@ function expandInline(anchor: HTMLElement, items: MenuItem[]): void {
       sub.appendChild(head);
       continue;
     }
-    const entry = document.createElement("button");
-    entry.type = "button";
-    entry.className = "btn navsub__item" + (item.danger ? " btn--danger" : "");
-    entry.disabled = item.disabled === true;
-    entry.textContent = item.label;
+    const entry = createButton(item.label, {
+      appearance: "plain",
+      variant: item.danger ? "danger" : "neutral",
+      disabled: item.disabled === true,
+    });
+    entry.className = "topbar__button navsub__item";
+    buttonAria(entry, { "aria-label": item.label });
+    if (item.checked !== undefined) {
+      buttonAria(entry, { "aria-pressed": String(item.checked) });
+      const marker = document.createElement("span");
+      marker.className = "navsub__check";
+      marker.slot = "start";
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = item.checked ? "●" : "○";
+      entry.appendChild(marker);
+    }
     entry.addEventListener("click", item.run);
     sub.appendChild(entry);
   }
-  anchor.setAttribute("aria-expanded", "true");
+  buttonAria(anchor, { "aria-expanded": "true" });
   anchor.after(sub);
 }
 
 /** Opens a menu anchored under the button that asked for it. */
-function dropdown(anchor: HTMLElement, items: MenuItem[]): void {
+function dropdown(anchor: WaButton, items: MenuItem[]): void {
   if (inDrawer()) {
     expandInline(anchor, items);
     return;
@@ -303,11 +343,6 @@ export function languageMenuItems(app: AppContext): CheckedMenuAction[] {
   }));
 }
 
-function markedChoices(items: CheckedMenuAction[]): MenuItem[] {
-  if (desktopBridge?.menus) return items;
-  return items.map((item) => ({ ...item, label: (item.checked ? "● " : "○ ") + item.label }));
-}
-
 /**
  * Below the breakpoint the controls move into a drawer instead of being crammed
  * into one row. The markup is the same in both cases: only the container
@@ -315,7 +350,7 @@ function markedChoices(items: CheckedMenuAction[]): MenuItem[] {
  */
 function createDrawer(t: AppContext["t"]): {
   nav: HTMLElement;
-  burger: HTMLButtonElement;
+  burger: WaButton;
   backdrop: HTMLElement;
   dispose: () => void;
 } {
@@ -333,11 +368,8 @@ function createDrawer(t: AppContext["t"]): {
   const headTitle = document.createElement("span");
   headTitle.className = "navhead__title";
   headTitle.textContent = t("topbar.menu");
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "btn btn--icon navhead__close";
-  closeBtn.setAttribute("aria-label", t("topbar.menu.close"));
-  closeBtn.appendChild(icon("close"));
+  const closeBtn = button({ iconName: "close", tip: t("topbar.menu.close"), onClick: () => close() });
+  closeBtn.classList.add("navhead__close");
   head.append(headTitle, closeBtn);
   nav.append(head);
 
@@ -345,19 +377,22 @@ function createDrawer(t: AppContext["t"]): {
   backdrop.className = "nav-veil";
   backdrop.hidden = true;
 
-  const burger = document.createElement("button");
-  burger.type = "button";
-  burger.className = "btn btn--icon topbar__burger";
-  burger.setAttribute("aria-controls", nav.id);
-  burger.setAttribute("aria-expanded", "false");
-  burger.setAttribute("aria-label", t("topbar.menu"));
-  setTip(burger, t("topbar.menu"));
-  burger.appendChild(icon("menu"));
+  const burger = button({
+    iconName: "menu",
+    tip: t("topbar.menu"),
+    onClick: () => setOpen(!nav.classList.contains("is-open")),
+  });
+  burger.classList.add("topbar__burger");
+  buttonAria(burger, { "aria-controls": nav.id, "aria-expanded": "false" });
+  void burger.updateComplete.then(() => {
+    if (burger.isConnected && "ariaControlsElements" in Element.prototype)
+      burger.button.ariaControlsElements = [nav];
+  });
 
   const setOpen = (open: boolean): void => {
     nav.classList.toggle("is-open", open);
     backdrop.hidden = !open;
-    burger.setAttribute("aria-expanded", String(open));
+    buttonAria(burger, { "aria-expanded": String(open) });
     // `inert` and not `visibility: hidden`: a closed drawer has to be out of the
     // tab order, but hiding it that way would also refuse the focus we hand it
     // on opening, since the transition is still running on this frame
@@ -365,30 +400,43 @@ function createDrawer(t: AppContext["t"]): {
     else nav.setAttribute("inert", "");
     // the first real command, not the close button: the drawer was opened to
     // reach a command, and landing on the way out would be a small insult
-    if (open) nav.querySelector<HTMLElement>(".navgroup button")?.focus();
+    if (open) {
+      void focusWhenReady(
+        nav.querySelector<WaButton>(".navgroup wa-button:not([disabled]):not([hidden])"),
+        undefined,
+        () => nav.classList.contains("is-open"),
+      );
+    }
   };
   const close = (): void => {
     if (nav.classList.contains("is-open")) {
       setOpen(false);
-      burger.focus();
+      void focusWhenReady(burger);
     }
   };
 
-  burger.addEventListener("click", () => setOpen(!nav.classList.contains("is-open")));
   backdrop.addEventListener("click", close);
-  closeBtn.addEventListener("click", close);
   // Choosing a command is the end of the errand the drawer was opened for, so
   // it closes. Unfolding a section is not: it is a step towards the command,
   // and closing there would throw away what was just opened.
   nav.addEventListener("click", (ev) => {
-    const button = (ev.target as HTMLElement).closest("button");
-    if (!button || button === closeBtn) return;
-    if (button.hasAttribute("aria-haspopup")) return;
+    const control = ev
+      .composedPath()
+      .find((target) => target instanceof HTMLElement && target.localName === "wa-button");
+    if (!(control instanceof HTMLElement) || control === closeBtn) return;
+    if (control.hasAttribute("aria-haspopup")) return;
     close();
+  });
+  nav.addEventListener("keydown", (ev) => {
+    if (nav.classList.contains("is-open")) ev.stopPropagation();
   });
 
   const onKeyDown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape") close();
+    if (ev.key === "Escape" && nav.classList.contains("is-open")) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      close();
+    }
   };
   // back on a wide screen the drawer has no meaning: it must not stay latched,
   // and its controls have to be reachable again as an ordinary row
@@ -396,17 +444,19 @@ function createDrawer(t: AppContext["t"]): {
     if (!inDrawer()) {
       nav.classList.remove("is-open");
       backdrop.hidden = true;
-      burger.setAttribute("aria-expanded", "false");
+      buttonAria(burger, { "aria-expanded": "false" });
       nav.removeAttribute("inert");
       // a section unfolded in the drawer has no place in a row: it would sit
       // between two groups with nothing to explain it
       nav.querySelectorAll(".navsub").forEach((n) => n.remove());
-      nav.querySelectorAll("[aria-haspopup]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+      nav
+        .querySelectorAll<WaButton>("wa-button[aria-haspopup]")
+        .forEach((b) => buttonAria(b, { "aria-expanded": "false" }));
     } else if (!nav.classList.contains("is-open")) {
       nav.setAttribute("inert", "");
     }
   };
-  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keydown", onKeyDown, true);
   window.addEventListener("resize", onResize);
 
   return {
@@ -414,13 +464,19 @@ function createDrawer(t: AppContext["t"]): {
     burger,
     backdrop,
     dispose: () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("resize", onResize);
     },
   };
 }
 
 export function renderTopbar(app: AppContext, host: HTMLElement): void {
+  const active = document.activeElement;
+  const restoreBurger =
+    inDrawer() &&
+    active !== null &&
+    (host.querySelector(".topbar__nav.is-open")?.contains(active) ||
+      host.querySelector(".topbar__burger") === active);
   closeMenu();
   for (const off of disposers) off();
   disposers = [];
@@ -433,6 +489,19 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
   if (!isDesktop) host.append(brand(t("app.name"), t("app.tagline")));
   host.append(drawer.burger, drawer.nav, drawer.backdrop);
 
+  if (restoreBurger) {
+    // Locale/theme selection can rebuild the bar twice in the same event.
+    // Focus the last mounted burger, unless another control or dialog owns focus.
+    queueMicrotask(() => {
+      const burger = host.querySelector<WaButton>(".topbar__burger");
+      void focusWhenReady(
+        burger,
+        { preventScroll: true },
+        () => inDrawer() && !isDialogOpen() && document.activeElement === document.body,
+      );
+    });
+  }
+
   // every control goes into the drawer container: on a wide screen it is simply
   // the row of the bar, on a narrow one it slides in from the side
   const nav = drawer.nav;
@@ -444,7 +513,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
 
   /* ---------------- document ---------------- */
 
-  const fileMenu = (ev: MouseEvent): void => dropdown(ev.currentTarget as HTMLElement, fileMenuItems(app));
+  const fileMenu = (ev: MouseEvent): void => dropdown(ev.currentTarget as WaButton, fileMenuItems(app));
 
   // lit while the file on disk has been changed by something other than this window
   const reload = button({
@@ -488,16 +557,14 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
 
   /* ---------------- inserting and drawing ---------------- */
 
-  const insertMenu = (ev: MouseEvent): void =>
-    dropdown(ev.currentTarget as HTMLElement, insertMenuItems(app));
+  const insertMenu = (ev: MouseEvent): void => dropdown(ev.currentTarget as WaButton, insertMenuItems(app));
 
   /**
    * The unit wire sizes are written in. It sits with the drawing tools because
    * it changes what the tables say, and it shows the unit in force: pressing
    * the other one converts every size in the drawing.
    */
-  const unitMenu = (ev: MouseEvent): void =>
-    dropdown(ev.currentTarget as HTMLElement, markedChoices(unitMenuItems(app)));
+  const unitMenu = (ev: MouseEvent): void => dropdown(ev.currentTarget as WaButton, unitMenuItems(app));
   const unitButton = button({
     label: unitLabel(wireUnitOf(store.doc)),
     iconName: "wire",
@@ -561,6 +628,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
   // The content is a glyph or a digit: on its own it says nothing to someone
   // who cannot see the screen. The button label states the whole thing.
   checkBadge.setAttribute("aria-hidden", "true");
+  checkBadge.slot = "end";
   checkButton.appendChild(checkBadge);
 
   nav.append(
@@ -573,29 +641,19 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
 
   /* ---------------- view ---------------- */
 
-  const snap = document.createElement("button");
-  snap.type = "button";
-  snap.className = "switch";
-  setTip(snap, `${t("topbar.snap")} · ${t("topbar.snap.tip")}`);
-  const track = document.createElement("span");
-  track.className = "switch__track";
-  const snapLabel = document.createElement("span");
-  snapLabel.className = "btn__label--optional";
-  snapLabel.textContent = t("topbar.snap");
-  snap.append(track, snapLabel);
-  snap.addEventListener("click", run(app, "view.snap"));
-
-  const square = document.createElement("button");
-  square.type = "button";
-  square.className = "switch";
-  setTip(square, `${t("topbar.square")} · ${t("topbar.square.tip")}`);
-  const squareTrack = document.createElement("span");
-  squareTrack.className = "switch__track";
-  const squareLabel = document.createElement("span");
-  squareLabel.className = "btn__label--optional";
-  squareLabel.textContent = t("topbar.square");
-  square.append(squareTrack, squareLabel);
-  square.addEventListener("click", run(app, "doc.square"));
+  const toggleButton = (label: string, tip: string, action: () => void): WaButton => {
+    const control = button({ label, tip, onClick: action, collapsible: true });
+    setTip(control, `${label} · ${tip}`);
+    control.classList.add("topbar__switch");
+    const track = document.createElement("span");
+    track.className = "switch__track";
+    track.slot = "start";
+    track.setAttribute("aria-hidden", "true");
+    control.append(track);
+    return control;
+  };
+  const snap = toggleButton(t("topbar.snap"), t("topbar.snap.tip"), run(app, "view.snap"));
+  const square = toggleButton(t("topbar.square"), t("topbar.square.tip"), run(app, "doc.square"));
 
   /**
    * The three ways to look at the harness. It sits at the head of the view
@@ -603,8 +661,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
    * which one is on now: a control that switches between three things and
    * shows none of them makes you press it to find out.
    */
-  const viewMenu = (ev: MouseEvent): void =>
-    dropdown(ev.currentTarget as HTMLElement, markedChoices(viewMenuItems(app)));
+  const viewMenu = (ev: MouseEvent): void => dropdown(ev.currentTarget as WaButton, viewMenuItems(app));
   const modeIcon: Record<ViewMode, string> = { board: "wire", schematic: "schematic", split: "split" };
 
   nav.append(
@@ -630,11 +687,10 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
 
   /* ---------------- ambiente ---------------- */
 
-  const themeMenu = (ev: MouseEvent): void =>
-    dropdown(ev.currentTarget as HTMLElement, markedChoices(themeMenuItems(app)));
+  const themeMenu = (ev: MouseEvent): void => dropdown(ev.currentTarget as WaButton, themeMenuItems(app));
 
   const languageMenu = (ev: MouseEvent): void =>
-    dropdown(ev.currentTarget as HTMLElement, markedChoices(languageMenuItems(app)));
+    dropdown(ev.currentTarget as WaButton, languageMenuItems(app));
 
   const themeIcon = getTheme() === "light" ? "sun" : getTheme() === "dark" ? "moon" : "auto";
 
@@ -653,8 +709,8 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
       }),
       button({ iconName: "plugin", tip: t("topbar.plugins.tip"), onClick: run(app, "app.plugins") }),
       button({ iconName: "help", tip: `${t("cmd.guide")} (F1)`, onClick: run(app, "app.guide") }),
-      button({ iconName: themeIcon, tip: t("theme.tip"), onClick: themeMenu }),
-      button({ iconName: "language", tip: t("topbar.language.tip"), onClick: languageMenu }),
+      button({ iconName: themeIcon, tip: t("theme.tip"), onClick: themeMenu, menu: true }),
+      button({ iconName: "language", tip: t("topbar.language.tip"), onClick: languageMenu, menu: true }),
     ),
   );
 
@@ -666,10 +722,10 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
   };
   const syncSnap = (): void => {
     snap.classList.toggle("is-on", store.snapEnabled);
-    snap.setAttribute("aria-pressed", String(store.snapEnabled));
+    buttonAria(snap, { "aria-pressed": String(store.snapEnabled) });
     // squaring is a property of the drawing, so this one follows the document
     square.classList.toggle("is-on", store.doc.square === true);
-    square.setAttribute("aria-pressed", String(store.doc.square === true));
+    buttonAria(square, { "aria-pressed": String(store.doc.square === true) });
   };
   /** The problem counter is the drawing's health light. */
   const syncCheck = (): void => {
@@ -679,12 +735,14 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
     checkBadge.className = "badge" + (errors > 0 ? "" : issues.length ? " badge--muted" : " badge--ok");
     const state = issues.length ? t("topbar.check.count", { n: issues.length }) : t("topbar.check.none");
     setTip(checkButton, state);
-    checkButton.setAttribute("aria-label", state);
+    buttonAria(checkButton, { "aria-label": state });
   };
 
   const syncUnit = (): void => {
-    const label = unitButton.querySelector("span");
-    if (label) label.textContent = unitLabel(wireUnitOf(store.doc));
+    const label = unitButton.querySelector(".topbar__label");
+    const unit = unitLabel(wireUnitOf(store.doc));
+    if (label) label.textContent = unit;
+    buttonAria(unitButton, { "aria-label": `${unit} · ${t("topbar.unit.tip")}` });
   };
 
   const syncFile = (): void => {
@@ -701,7 +759,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
     reload.disabled = !file.attached;
     reload.classList.toggle("is-stale", file.stale);
     setTip(reload, tip);
-    reload.setAttribute("aria-label", tip);
+    buttonAria(reload, { "aria-label": tip });
 
     fileTag.textContent = file.name ?? t("topbar.file.none");
     fileTag.classList.toggle("is-off", !file.attached || !file.autosaving);

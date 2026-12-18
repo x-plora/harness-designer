@@ -37,6 +37,8 @@ export interface DialogConfig<T> {
   canConfirm?(): boolean;
   /** Retained for callers with long bodies. The WA dialog always scrolls its body as needed. */
   scrollBody?: boolean;
+  /** For bodies that provide their own actions and keep the title as an accessible label. */
+  bodyOnly?: boolean;
   /** absent means a notice-only window, with the confirm button on its own */
   cancelLabel?: string;
   danger?: boolean;
@@ -45,9 +47,9 @@ export interface DialogConfig<T> {
   /**
    * Fills the body and returns the element to focus when it opens. `submit`
    * closes the window as the confirm button would, for a body that holds
-   * something to click on.
+   * something to click on. `cancel` dismisses even when confirmation is disabled.
    */
-  fillBody(body: HTMLElement, submit: () => void): HTMLElement | null;
+  fillBody(body: HTMLElement, submit: () => void, cancel: () => void): HTMLElement | null;
   confirmValue(): T;
   cancelValue(): T;
 }
@@ -80,8 +82,9 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     const dialog = document.createElement("wa-dialog");
     dialog.className = "app-dialog";
     dialog.label = config.title;
-    dialog.withFooter = true;
-    dialog.withLabel = true;
+    dialog.withoutHeader = config.bodyOnly === true;
+    dialog.withFooter = !config.bodyOnly;
+    dialog.withLabel = !config.bodyOnly;
 
     const title = document.createElement("span");
     title.className = "dialog__title";
@@ -122,34 +125,38 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
       close(config.confirmValue());
     }
 
-    const initialFocus = config.fillBody(body, submit);
+    const initialFocus = config.fillBody(body, submit, cancel);
 
-    if (config.cancelLabel !== undefined) {
-      const cancelButton = createButton(config.cancelLabel, { variant: "neutral", appearance: "plain" });
-      cancelButton.addEventListener("click", cancel);
-      actions.append(cancelButton);
-    }
+    let confirmButton: ReturnType<typeof createButton> | undefined;
+    if (!config.bodyOnly) {
+      if (config.cancelLabel !== undefined) {
+        const cancelButton = createButton(config.cancelLabel, { variant: "neutral", appearance: "plain" });
+        cancelButton.addEventListener("click", cancel);
+        actions.append(cancelButton);
+      }
 
-    for (const alternative of config.extra ?? []) {
-      const button = createButton(alternative.label, { variant: "neutral", appearance: "plain" });
-      button.addEventListener("click", () => close(alternative.value));
-      actions.append(button);
-    }
+      for (const alternative of config.extra ?? []) {
+        const button = createButton(alternative.label, { variant: "neutral", appearance: "plain" });
+        button.addEventListener("click", () => close(alternative.value));
+        actions.append(button);
+      }
 
-    const confirmButton = createButton(config.confirmLabel, {
-      variant: config.danger ? "danger" : "brand",
-      appearance: config.danger ? "plain" : "accent",
-    });
-    confirmButton.addEventListener("click", submit);
-    if (config.canConfirm) {
-      const updateConfirm = (): void => {
-        confirmButton.disabled = config.canConfirm?.() === false;
-      };
-      body.addEventListener("input", updateConfirm);
-      body.addEventListener("change", updateConfirm);
-      updateConfirm();
+      const confirm = createButton(config.confirmLabel, {
+        variant: config.danger ? "danger" : "brand",
+        appearance: config.danger ? "plain" : "accent",
+      });
+      confirm.addEventListener("click", submit);
+      if (config.canConfirm) {
+        const updateConfirm = (): void => {
+          confirm.disabled = config.canConfirm?.() === false;
+        };
+        body.addEventListener("input", updateConfirm);
+        body.addEventListener("change", updateConfirm);
+        updateConfirm();
+      }
+      actions.append(confirm);
+      confirmButton = confirm;
     }
-    actions.append(confirmButton);
 
     // WA's native dialog owns the focus trap and Escape. Its select options
     // may use a document-level keyboard listener, so their events can bubble.
@@ -208,7 +215,8 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
       if (event.target === dialog) settle();
     });
 
-    dialog.append(title, body, actions);
+    if (config.bodyOnly) dialog.append(body);
+    else dialog.append(title, body, actions);
     const firstEnabled = (): HTMLElement | undefined =>
       Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
         (element) =>
@@ -216,7 +224,8 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
           !element.hasAttribute("disabled") &&
           (element.tabIndex >= 0 || element.localName.startsWith("wa-")),
       );
-    const toFocus = initialFocus ?? (confirmButton.disabled ? firstEnabled() : confirmButton);
+    const toFocus =
+      initialFocus ?? (!confirmButton || confirmButton.disabled ? firstEnabled() : confirmButton);
     toFocus?.setAttribute("autofocus", "");
     openDialogs++;
     document.body.append(dialog);

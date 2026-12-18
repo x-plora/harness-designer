@@ -10,7 +10,9 @@ import type { AppContext } from "@/app/context";
 import { desktopBridge } from "@/app/desktop";
 import type { DesktopMenuEntry, DesktopMenusBridge } from "@/app/desktop";
 import type { Point, Selection } from "@/core/types";
+import type WaPopup from "@awesome.me/webawesome/dist/components/popup/popup.js";
 import { isDialogOpen } from "./dialogs";
+import { deepActiveElement, isComposingKey } from "./focus";
 
 export type MenuItem =
   | {
@@ -60,7 +62,7 @@ interface Entry {
   run: () => void;
 }
 
-let host: HTMLDivElement | null = null;
+let host: { popup: WaPopup; menu: HTMLDivElement } | null = null;
 /** Only the entries that can really be picked: arrows skip headers and disabled items. */
 let entries: Entry[] = [];
 let activeIndex = -1;
@@ -106,7 +108,8 @@ function destroy(restoreFocus: boolean): void {
   window.removeEventListener("keydown", onKeyDown, true);
   window.removeEventListener("wheel", onWheel, true);
   window.removeEventListener("blur", onWindowBlur);
-  host.remove();
+  host.popup.active = false;
+  host.popup.remove();
   host = null;
   entries = [];
   activeIndex = -1;
@@ -130,7 +133,7 @@ export function openMenu(x: number, y: number, items: MenuItem[]): void {
     return;
   }
 
-  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  opener = deepActiveElement();
 
   const menu = document.createElement("div");
   menu.className = "menu";
@@ -157,10 +160,20 @@ export function openMenu(x: number, y: number, items: MenuItem[]): void {
 
     const row = document.createElement("div");
     row.className = "menu__item" + (item.danger ? " menu__item--danger" : "");
-    row.setAttribute("role", "menuitem");
+    row.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemcheckbox");
     row.id = `menu-item-${itemId++}`;
 
+    if (item.checked !== undefined) {
+      row.setAttribute("aria-checked", String(item.checked));
+      const marker = document.createElement("span");
+      marker.className = "menu__check";
+      marker.setAttribute("aria-hidden", "true");
+      marker.textContent = item.checked ? "●" : "○";
+      row.append(marker);
+    }
+
     const label = document.createElement("span");
+    label.className = "menu__label";
     label.textContent = item.label;
     row.append(label);
 
@@ -182,16 +195,33 @@ export function openMenu(x: number, y: number, items: MenuItem[]): void {
     menu.append(row);
   }
 
-  document.body.append(menu);
-  host = menu;
-  place(x, y);
+  const popup = document.createElement("wa-popup");
+  popup.className = "menu-popup";
+  popup.anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
+  popup.placement = "bottom-start";
+  popup.boundary = "viewport";
+  popup.flip = true;
+  popup.flipPadding = 6;
+  popup.shift = true;
+  popup.shiftPadding = 6;
+  popup.autoSize = "both";
+  popup.autoSizePadding = 6;
+  popup.active = true;
+  popup.append(menu);
+  host = { popup, menu };
+  document.body.append(popup);
 
   window.addEventListener("pointerdown", onPointerDown, true);
   window.addEventListener("keydown", onKeyDown, true);
   window.addEventListener("wheel", onWheel, { capture: true, passive: true });
   window.addEventListener("blur", onWindowBlur);
 
-  menu.focus({ preventScroll: true });
+  // The slotted menu isn't focusable before WA has rendered its popup.
+  void popup.updateComplete.then(() => {
+    requestAnimationFrame(() => {
+      if (host?.popup === popup) menu.focus({ preventScroll: true });
+    });
+  });
 }
 
 function nativeInputBlocked(): boolean {
@@ -252,18 +282,6 @@ function tidy(items: MenuItem[]): MenuItem[] {
   return out;
 }
 
-/** Places the menu, keeping it inside the window edges. */
-function place(x: number, y: number): void {
-  if (!host) return;
-  host.style.left = "0px";
-  host.style.top = "0px";
-  const r = host.getBoundingClientRect();
-  const left = Math.max(4, Math.min(x, window.innerWidth - r.width - 8));
-  const top = Math.max(4, Math.min(y, window.innerHeight - r.height - 8));
-  host.style.left = `${left}px`;
-  host.style.top = `${top}px`;
-}
-
 function setActive(index: number): void {
   if (!host || !entries.length) return;
   const next = Math.max(0, Math.min(index, entries.length - 1));
@@ -273,7 +291,7 @@ function setActive(index: number): void {
   const entry = entries[activeIndex];
   if (!entry) return;
   entry.el.classList.add("is-active");
-  host.setAttribute("aria-activedescendant", entry.el.id);
+  host.menu.setAttribute("aria-activedescendant", entry.el.id);
   entry.el.scrollIntoView({ block: "nearest" });
 }
 
@@ -291,6 +309,7 @@ function move(delta: number): void {
  * free and no element is left hanging on screen.
  */
 function activate(entry: Entry): void {
+  if (!host || !entries.includes(entry)) return;
   closeMenu();
   invokeAction(entry.run);
 }
@@ -307,14 +326,14 @@ function invokeAction(run: () => void): void {
 
 function onPointerDown(ev: PointerEvent): void {
   if (!host) return;
-  if (ev.target instanceof Node && host.contains(ev.target)) return;
+  if (ev.composedPath().includes(host.popup)) return;
   closeMenu();
 }
 
 function onWheel(ev: WheelEvent): void {
   if (!host) return;
   // the wheel scrolls a long menu from inside; from outside it closes it
-  if (ev.target instanceof Node && host.contains(ev.target)) return;
+  if (ev.composedPath().includes(host.popup)) return;
   closeMenu();
 }
 
@@ -323,7 +342,7 @@ function onWindowBlur(): void {
 }
 
 function onKeyDown(ev: KeyboardEvent): void {
-  if (!host) return;
+  if (!host || ev.defaultPrevented || isComposingKey(ev)) return;
   switch (ev.key) {
     case "Escape":
     case "Tab":

@@ -78,7 +78,13 @@ describe("protection specification number controls", () => {
       const [allowance, tape] = inputs;
       if (!allowance || !tape) throw new Error("Missing numeric fields");
       const body = new ElementStub("div");
-      expect(config.fillBody(body as unknown as HTMLElement, () => undefined)).toBe(allowance);
+      expect(
+        config.fillBody(
+          body as unknown as HTMLElement,
+          () => undefined,
+          () => undefined,
+        ),
+      ).toBe(allowance);
       expect(allowance.label).toBe("protectionSpec.conduitAllowance");
       expect(tape.label).toBe("protectionSpec.tapeConsumption");
       expect(config.canConfirm?.()).toBe(true);

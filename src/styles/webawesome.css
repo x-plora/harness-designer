@@ -348,6 +348,186 @@ wa-select.connector-assignment__pin::part(hint) {
   white-space: nowrap;
 }
 
+/* Command buttons use the same compact groups on the board and in Electron.
+ * Text and icons are slotted into WA's actual focusable button. */
+.topbar wa-button.topbar__button {
+  position: relative;
+  --wa-font-size-s: 12.5px;
+  --wa-form-control-height: 32px;
+  --wa-form-control-padding-inline: 11px;
+  --wa-color-neutral-border-loud: var(--border);
+  white-space: normal;
+  flex: none;
+}
+.topbar wa-button.topbar__button::part(button) {
+  gap: 7px;
+  white-space: nowrap;
+}
+.topbar wa-button.topbar__button:not(:has(> [slot="start"]))::part(start),
+.topbar wa-button.topbar__button:not(:has(> [slot="end"]))::part(end) {
+  display: none;
+}
+.topbar wa-button.topbar__button[hidden] {
+  display: none;
+}
+.topbar wa-button.topbar__button--icon {
+  --wa-form-control-padding-inline: 6px;
+}
+.topbar wa-button.topbar__button--icon::part(label),
+.topbar wa-button.topbar__button--icon:has(.topbar__chevron)::part(end) {
+  display: none;
+}
+.topbar .topbar__label--drawer {
+  display: none;
+}
+.topbar wa-button.topbar__button--primary::part(button) {
+  box-shadow: 0 6px 16px #6d5cff33;
+}
+.topbar wa-button.topbar__switch {
+  --wa-form-control-border-radius: 999px;
+}
+.topbar wa-button.is-stale::part(button) {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: color-mix(in srgb, var(--amber) 15%, #000);
+  animation: stale-pulse 1.8s ease-in-out infinite;
+}
+.topbar wa-button.is-stale::part(button):hover {
+  background: color-mix(in srgb, var(--amber) 80%, #fff);
+}
+@media (prefers-reduced-motion: reduce) {
+  .topbar wa-button.is-stale::part(button) {
+    animation: none;
+  }
+}
+
+/* Native Electron menus stay native; the docked bar uses the same smaller
+ * button dimensions and only hides optional labels at narrow widths. */
+:root[data-desktop="true"] .topbar wa-button.topbar__button {
+  --wa-font-size-s: 12px;
+  --wa-form-control-height: 28px;
+  --wa-form-control-padding-inline: 7px;
+  --wa-form-control-border-radius: 5px;
+}
+:root[data-desktop="true"] .topbar wa-button.topbar__button::part(button) {
+  gap: 5px;
+}
+:root[data-desktop="true"] .topbar wa-button.topbar__button--icon {
+  --wa-form-control-padding-inline: 5px;
+}
+:root[data-desktop="true"] .topbar wa-button.topbar__button--primary::part(button) {
+  box-shadow: none;
+}
+
+@media (max-width: 860px) {
+  :root[data-desktop="true"] .topbar wa-button:has(> .btn__label--optional)::part(label) {
+    display: none;
+  }
+  :root:not([data-desktop="true"]) .topbar__nav wa-button.topbar__button:not(.navhead__close) {
+    width: 100%;
+    --wa-font-size-s: 13.5px;
+    --wa-form-control-height: 44px;
+    --wa-form-control-padding-inline: 10px;
+    --wa-form-control-border-radius: 10px;
+  }
+  :root:not([data-desktop="true"]) .topbar__nav wa-button.topbar__button:not(.navhead__close)::part(button) {
+    justify-content: flex-start;
+    min-height: 44px;
+    height: auto;
+    padding-block: 6px;
+    white-space: normal;
+  }
+  :root:not([data-desktop="true"]) .topbar__nav wa-button.topbar__button:not(.navhead__close)::part(label) {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  :root:not([data-desktop="true"])
+    .topbar__nav
+    wa-button.topbar__button:not(.navhead__close)
+    > .topbar__label--drawer {
+    display: inline;
+  }
+  :root:not([data-desktop="true"]) .topbar__nav wa-button.topbar__button:has(.topbar__chevron)::part(end) {
+    display: flex;
+  }
+  .topbar__nav wa-button.navhead__close {
+    display: inline-flex;
+    flex: none;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    --wa-form-control-height: 36px;
+    --wa-form-control-padding-inline: 0;
+  }
+  .topbar__nav wa-button.navhead__close::part(label) {
+    display: none;
+  }
+  .topbar__nav wa-button.navhead__close::part(button) {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    padding: 0;
+    gap: 0;
+  }
+  .topbar__nav wa-button[aria-expanded="true"] .topbar__chevron {
+    transform: rotate(180deg);
+  }
+  :root:not([data-desktop="true"]) .topbar__nav wa-button.navsub__item::part(button) {
+    min-height: 40px;
+    border-radius: 8px;
+    padding-inline-start: 22px;
+  }
+  .navsub__check {
+    width: 14px;
+    text-align: center;
+  }
+}
+
+/* Web context menus keep their existing rows, positioned and constrained by
+ * WA's virtual-anchor popup instead of manually placing a fixed element. */
+.menu-popup::part(popup) {
+  z-index: 60;
+}
+
+/* The command palette uses the shared native dialog without the former
+ * secondary floating border. Its list remains the scrolling result area. */
+.app-dialog:has(.palette) {
+  --width: 680px;
+  --spacing: 0px;
+}
+.app-dialog:has(.palette)::part(dialog) {
+  top: clamp(8vh, 12vh, 15vh);
+  bottom: auto;
+  margin: 0 auto;
+  max-height: calc(100dvh - clamp(8vh, 12vh, 15vh) - 12px);
+}
+.app-dialog:has(.palette)::part(body) {
+  padding: 0;
+}
+.app-dialog .palette {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-dialog wa-input.palette__input {
+  --wa-font-size-s: 14.5px;
+  --wa-form-control-height: 36px;
+  --wa-form-control-padding-inline: 9px;
+  padding: 8px 12px;
+}
+.app-dialog wa-input.palette__input::part(input-wrapper) {
+  background: transparent;
+  border-color: transparent;
+}
+.app-dialog .palette__item {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 480px) {
   .app-dialog {
     --spacing: 14px;
