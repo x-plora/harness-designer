@@ -2,8 +2,10 @@ import { componentById, componentName, componentShortName } from "@/core/compone
 import { builtInConnectorTypes } from "@/core/connector-types";
 import { documentConnectorLabel } from "@/core/document-components";
 import {
+  CONNECTOR_PROJECTION_MARGIN as MARGIN,
   CONNECTOR_PROJECTIONS_HEIGHT,
   CONNECTOR_PROJECTIONS_WIDTH,
+  connectorProjectionPanel,
   connectorProjectionsSize,
 } from "@/core/schematic";
 import type { ConnectorProjection, ConnectorTypeDefinition, DocumentComponent } from "@/core/types";
@@ -15,7 +17,6 @@ import { el, ellipsize, SVGNS, text } from "./svg";
 export { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH };
 
 const PANEL_Y = 17;
-const MARGIN = 8;
 
 const bundledTypes = new Map(builtInConnectorTypes.map((type) => [type.id, type]));
 const bundledGeometry = new Map(builtInConnectorTypes.map((type) => [type.id, geometrySignature(type)]));
@@ -60,7 +61,7 @@ export function connectorDisplayLabel(
   return field === "name" ? componentName(type.id, fallback) : componentShortName(type.id, fallback);
 }
 
-function drawArtwork(parent: SVGElement, source: string, panelW: number, panelH: number): void {
+function drawArtwork(parent: SVGElement, source: string, width: number, height: number): void {
   let template = artworkTemplates.get(source);
   if (!template) {
     template = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
@@ -75,8 +76,6 @@ function drawArtwork(parent: SVGElement, source: string, panelW: number, panelH:
   const artwork = template.cloneNode(true) as Element;
   artwork.setAttribute("x", String(MARGIN));
   artwork.setAttribute("y", String(PANEL_Y + MARGIN));
-  const width = panelW - 2 * MARGIN;
-  const height = panelH - 2 * MARGIN;
   artwork.setAttribute("width", String(width));
   artwork.setAttribute("height", String(height));
   // Keep the viewport when the print stylesheet resizes the outer sheet SVG.
@@ -112,48 +111,23 @@ export function drawConnectorProjections(
           t("schematic.connector.wireSide"),
           t(type.topSide ? "schematic.connector.matingSide" : "schematic.connector.latchSide"),
         ];
-  const captions = type.topSide
-    ? ([
-        {
-          name: "wire",
-          view: type.wireSide,
-          label: wireLabel,
-          x: MARGIN,
-          y: 0,
-          w: size.w - 2 * MARGIN,
-          h: 225,
-        },
-        {
-          name: "latch",
-          view: type.latchSide,
-          label: latchLabel,
-          x: MARGIN,
-          y: 242,
-          w: size.w - 2 * MARGIN,
-          h: 225,
-        },
-        {
-          name: "top",
-          view: type.topSide,
-          label: t("schematic.connector.topSide"),
-          x: MARGIN,
-          y: 484,
-          w: size.w - 2 * MARGIN,
-          h: 141,
-        },
-      ] as const)
-    : ([
-        { name: "wire", view: type.wireSide, label: wireLabel, x: 8, y: 0, w: 114, h: 108 },
-        { name: "latch", view: type.latchSide, label: latchLabel, x: 134, y: 0, w: 114, h: 108 },
-      ] as const);
-  for (const pane of captions) {
-    const { w: panelW, h: panelH } = pane;
-    const scale = Math.min(panelW - 2 * MARGIN, panelH - 10) / 100;
+  const captions: { name: "wire" | "latch" | "top"; view: ConnectorProjection; label: string }[] = [
+    { name: "wire", view: type.wireSide, label: wireLabel },
+    { name: "latch", view: type.latchSide, label: latchLabel },
+  ];
+  if (type.topSide) {
+    captions.push({ name: "top", view: type.topSide, label: t("schematic.connector.topSide") });
+  }
+  for (const [index, pane] of captions.entries()) {
+    const { x: panelX, y: panelY, w: panelW, h: panelH } = connectorProjectionPanel(index);
+    const viewportW = panelW - 2 * MARGIN;
+    const viewportH = panelH - 2 * MARGIN;
+    const scale = Math.min(viewportW, viewportH) / 100;
     const left = (panelW - 100 * scale) / 2;
     const top = PANEL_Y + (panelH - 100 * scale) / 2;
     const view = el(
       "g",
-      { transform: `translate(${pane.x},${pane.y})`, "data-connector-view": pane.name },
+      { transform: `translate(${panelX},${panelY})`, "data-connector-view": pane.name },
       group,
     );
     text(
@@ -183,7 +157,7 @@ export function drawConnectorProjections(
     );
     const source = artwork?.[pane.name];
     if (source) {
-      drawArtwork(view, source, panelW, panelH);
+      drawArtwork(view, source, viewportW, viewportH);
       continue;
     }
     for (const outline of pane.view.outlines) {

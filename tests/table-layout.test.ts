@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { connectorTypeChoices, connectorTypeForTable } from "@/core/connector-types";
 import { emptyDoc } from "@/core/doc";
 import { titleBlock } from "@/core/factories";
-import { connectorProjectionsSize } from "@/core/schematic";
+import { connectorProjectionPanel, connectorProjectionsSize } from "@/core/schematic";
 import type { HNode, Table } from "@/core/types";
 import { t } from "@/i18n";
 import { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH } from "@/render/connector-projections";
@@ -26,6 +26,11 @@ describe("formboard table layout", () => {
     doc.tables = [table];
     const connectorType = connectorTypeForTable(doc, table);
     expect(connectorType).toBeDefined();
+    expect(connectorProjectionsSize(connectorType!)).toEqual({ w: 256, h: 145 });
+    expect([0, 1].map(connectorProjectionPanel)).toEqual([
+      { x: 8, y: 0, w: 114, h: 108 },
+      { x: 134, y: 0, w: 114, h: 108 },
+    ]);
     const size = tableSize(table, doc.meta, t, connectorType);
     const headY = table.y + ROW_H + CONNECTOR_PROJECTIONS_HEIGHT;
 
@@ -79,13 +84,21 @@ describe("formboard table layout", () => {
     const activeType = connectorTypeForTable(doc, table)!;
     expect(activeType.topSide).toBeDefined();
     const projectionSize = connectorProjectionsSize(activeType);
-    expect(projectionSize).toEqual({ w: 344, h: 660 });
+    expect(projectionSize).toEqual({ w: 382, h: 145 });
+    const panels = [0, 1, 2].map(connectorProjectionPanel);
+    expect(panels).toEqual([
+      { x: 8, y: 0, w: 114, h: 108 },
+      { x: 134, y: 0, w: 114, h: 108 },
+      { x: 260, y: 0, w: 114, h: 108 },
+    ]);
     const size = tableSize(table, doc.meta, t, activeType);
-    expect(size).toEqual({ w: 344, h: projectionSize.h + ROW_H * 26 });
+    expect(size).toEqual({ w: 382, h: projectionSize.h + ROW_H * 26 });
 
     const gridY = table.y + ROW_H + projectionSize.h;
-    for (const y of [table.y + ROW_H, table.y + ROW_H + 242, table.y + ROW_H + 484, gridY - 1]) {
-      expect(cellAt(table, { x: table.x + 172, y }, activeType)).toBeNull();
+    for (const panel of panels) {
+      for (const y of [table.y + ROW_H, table.y + ROW_H + 70, gridY - 1]) {
+        expect(cellAt(table, { x: table.x + panel.x + panel.w / 2, y }, activeType)).toBeNull();
+      }
     }
     expect(cellAt(table, { x: table.x + size.w - 8, y: gridY }, activeType)).toEqual({
       row: HEAD_ROW,

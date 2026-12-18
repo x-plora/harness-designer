@@ -33,15 +33,28 @@ export const HEAD_H = 26;
 export const PIN_H = 18;
 /** Padding under the last row, so the box does not end on the text. */
 export const BOX_PAD = 6;
+/** Fixed projection panels, with a common image limit and gap for every view. */
+export const CONNECTOR_PROJECTION_MARGIN = 8;
+const CONNECTOR_PROJECTION_PANEL_WIDTH = 114;
+const CONNECTOR_PROJECTION_PANEL_HEIGHT = 108;
+const CONNECTOR_PROJECTION_PANEL_STEP = CONNECTOR_PROJECTION_PANEL_WIDTH + 12;
 /** Footprint shared by the embedded drawing and the catalogue preview. */
-export const CONNECTOR_PROJECTIONS_WIDTH = 256;
+export const CONNECTOR_PROJECTIONS_WIDTH =
+  2 * CONNECTOR_PROJECTION_MARGIN + CONNECTOR_PROJECTION_PANEL_WIDTH + CONNECTOR_PROJECTION_PANEL_STEP;
 export const CONNECTOR_PROJECTIONS_HEIGHT = 145;
 
-/** A third view needs larger panels for the twenty-four contact labels. */
+export function connectorProjectionPanel(index: number): Rect {
+  return {
+    x: CONNECTOR_PROJECTION_MARGIN + index * CONNECTOR_PROJECTION_PANEL_STEP,
+    y: 0,
+    w: CONNECTOR_PROJECTION_PANEL_WIDTH,
+    h: CONNECTOR_PROJECTION_PANEL_HEIGHT,
+  };
+}
+
 export function connectorProjectionsSize(type: ConnectorTypeDefinition): { w: number; h: number } {
-  return type.topSide
-    ? { w: 344, h: 660 }
-    : { w: CONNECTOR_PROJECTIONS_WIDTH, h: CONNECTOR_PROJECTIONS_HEIGHT };
+  const last = connectorProjectionPanel(type.topSide ? 2 : 1);
+  return { w: last.x + last.w + CONNECTOR_PROJECTION_MARGIN, h: CONNECTOR_PROJECTIONS_HEIGHT };
 }
 
 const MIN_W = 124;
