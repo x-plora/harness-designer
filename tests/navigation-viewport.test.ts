@@ -3,6 +3,7 @@ import { Store } from "@/core/store";
 import { normalizeDoc } from "@/core/doc";
 import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
+import * as wires from "@/render/wires";
 import { t } from "@/i18n";
 import type { Point } from "@/core/types";
 
@@ -98,5 +99,239 @@ describe("navigation of the independent drawing viewports", () => {
     expect(store.historyPosition).toBe(historyPosition);
     expect(store.canUndo).toBe(false);
     expect(persist).not.toHaveBeenCalled();
+  });
+});
+
+class SvgStub {
+  readonly attributes = new Map<string, string>();
+  readonly children: SvgStub[] = [];
+  textContent = "";
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+
+  appendChild(child: SvgStub): void {
+    this.children.push(child);
+  }
+
+  replaceChildren(): void {
+    this.children.length = 0;
+  }
+
+  querySelector(): null {
+    return null;
+  }
+
+  getBoundingClientRect() {
+    return { left: 0, top: 0, width: 640, height: 480 };
+  }
+}
+
+describe("retaining the drawn SVG during navigation", () => {
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrame = 0;
+  let store: Store;
+  let board: Renderer;
+  let schematic: SchematicRenderer;
+  let boardWorld: SvgStub;
+  let schematicWorld: SvgStub;
+  let zoom: { textContent: string };
+  let schematicZoom: { textContent: string };
+
+  function flushFrame(): void {
+    for (const [id, callback] of [...frames]) {
+      frames.delete(id);
+      callback(0);
+    }
+  }
+
+  function expectSameChildren(world: SvgStub, previous: SvgStub[]): void {
+    expect(world.children).toHaveLength(previous.length);
+    previous.forEach((element, index) => expect(world.children[index]).toBe(element));
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("document", {
+      createElementNS: () => new SvgStub(),
+      createElement: () => ({ getContext: () => null }),
+    });
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      const id = ++nextFrame;
+      frames.set(id, callback);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+
+    store = new Store();
+    store.load(
+      normalizeDoc({
+        nodes: [
+          { id: "a", x: 0, y: 0, kind: "connector", name: "A" },
+          { id: "b", x: 200, y: 0, kind: "connector", name: "B" },
+        ],
+        segments: [{ id: "s1", a: "a", b: "b", len: "400 mm" }],
+        tables: [
+          {
+            id: "ta",
+            x: 0,
+            y: 120,
+            kind: "table",
+            node: "a",
+            head: ["Cavità", "Verso", "Funzione", "Colore", "Sezione"],
+            rows: [["1", "B.1", "Feed", "rosso", "1.5"]],
+          },
+        ],
+      }),
+    );
+    store.setView({ x: 30, y: 100, k: 1 });
+    const svg = new SvgStub() as unknown as SVGSVGElement;
+    boardWorld = new SvgStub();
+    schematicWorld = new SvgStub();
+    zoom = { textContent: "" };
+    schematicZoom = { textContent: "" };
+    board = new Renderer({
+      store,
+      t,
+      svg,
+      world: boardWorld as unknown as SVGGElement,
+      zoomLabel: zoom as HTMLElement,
+    });
+    schematic = new SchematicRenderer({
+      store,
+      t,
+      svg,
+      world: schematicWorld as unknown as SVGGElement,
+      zoomLabel: schematicZoom as HTMLElement,
+    });
+    store.on("doc", (event) => {
+      if (store.isViewChange(event)) {
+        board.requestViewUpdate();
+      } else {
+        if (event.reason !== "selection" && event.reason !== "tool") schematic.invalidate();
+        board.requestRedraw();
+        schematic.requestRedraw();
+      }
+    });
+    board.requestRedraw();
+    schematic.requestRedraw();
+    flushFrame();
+  });
+
+  afterEach(() => {
+    frames.clear();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("coalesces multiple camera requests and retains both scenes without recalculating unselected strands", () => {
+    const preview = vi.spyOn(wires, "drawWirePreview");
+    const previousBoard = [...boardWorld.children];
+    const previousSchematic = [...schematicWorld.children];
+    const previousModel = schematic.model();
+
+    store.setView({ x: 15, y: 20, k: 1 });
+    store.setView({ x: 30, y: 40, k: 2 });
+    expect(frames.size).toBe(1);
+    flushFrame();
+    expectSameChildren(boardWorld, previousBoard);
+    expectSameChildren(schematicWorld, previousSchematic);
+    expect(boardWorld.attributes.get("transform")).toBe("translate(30,40) scale(2)");
+    expect(zoom.textContent).toBe(t("canvas.zoom", { percent: 200 }));
+    expect(schematicWorld.attributes.get("transform")).toBe("translate(0,0) scale(1)");
+    expect(schematic.model()).toBe(previousModel);
+    expect(preview).not.toHaveBeenCalled();
+
+    schematic.zoomBy(1.5);
+    schematic.setPan(10, 20);
+    expect(frames.size).toBe(1);
+    flushFrame();
+    expectSameChildren(boardWorld, previousBoard);
+    expectSameChildren(schematicWorld, previousSchematic);
+    expect(schematicWorld.attributes.get("transform")).toBe("translate(10,20) scale(1.5)");
+    expect(schematicZoom.textContent).toBe(t("canvas.zoom", { percent: 150 }));
+    expect(preview).not.toHaveBeenCalled();
+  });
+
+  it("recalculates the selected strands for the new visible area without replacing any drawing layers", () => {
+    const preview = vi.spyOn(wires, "drawWirePreview");
+    store.select({ type: "segment", id: "s1" });
+    flushFrame();
+    const layer = preview.mock.lastCall?.[2] as unknown as SvgStub;
+    const previous = [...boardWorld.children];
+    expect(layer.children.length).toBeGreaterThan(0);
+
+    store.setView({ x: -2000, y: 100, k: 1 });
+    flushFrame();
+    expectSameChildren(boardWorld, previous);
+    expect(preview.mock.lastCall?.[2]).toBe(layer);
+    expect(layer.children).toHaveLength(0);
+
+    store.setView({ x: 30, y: 100, k: 1 });
+    flushFrame();
+    expectSameChildren(boardWorld, previous);
+    expect(preview.mock.lastCall?.[2]).toBe(layer);
+    expect(layer.children.length).toBeGreaterThan(0);
+  });
+
+  it.each([true, false])(
+    "gives a content redraw priority over a camera update (camera first: %s)",
+    (cameraFirst) => {
+      const boardGrid = boardWorld.children[0];
+      const schematicWires = schematicWorld.children[0];
+      const camera = () => {
+        store.setView({ x: 15, y: 25, k: 2 });
+        schematic.setPan(40, 50);
+      };
+      const redraw = () => {
+        store.edit((doc) => {
+          doc.nodes[0]!.x += 10;
+        });
+      };
+      if (cameraFirst) {
+        camera();
+        redraw();
+      } else {
+        redraw();
+        camera();
+      }
+      expect(frames.size).toBe(2);
+      flushFrame();
+      expect(boardWorld.children[0]).not.toBe(boardGrid);
+      expect(schematicWorld.children[0]).not.toBe(schematicWires);
+      expect(boardWorld.attributes.get("transform")).toBe("translate(15,25) scale(2)");
+      expect(schematicWorld.attributes.get("transform")).toBe("translate(40,50) scale(1)");
+    },
+  );
+
+  it("rebuilds the drawings when a document edit supplies the same reason as camera navigation", () => {
+    const boardGrid = boardWorld.children[0];
+    const schematicWires = schematicWorld.children[0];
+    const previousModel = schematic.model();
+
+    expect(
+      store.edit((doc) => {
+        doc.nodes[0]!.x += 10;
+      }, "view"),
+    ).toBe(true);
+    expect(frames.size).toBe(2);
+    flushFrame();
+    expect(boardWorld.children[0]).not.toBe(boardGrid);
+    expect(schematicWorld.children[0]).not.toBe(schematicWires);
+    expect(schematic.model()).not.toBe(previousModel);
+  });
+
+  it("replaces a queued camera update with an immediate full redraw", () => {
+    const grid = boardWorld.children[0];
+    store.setView({ x: 1, y: 2, k: 3 });
+    expect(frames.size).toBe(1);
+    board.redrawNow();
+    expect(frames.size).toBe(0);
+    expect(boardWorld.children[0]).not.toBe(grid);
+    expect(boardWorld.attributes.get("transform")).toBe("translate(1,2) scale(3)");
+    const previous = [...boardWorld.children];
+    store.setView({ x: 2, y: 2, k: 3 });
+    flushFrame();
+    expectSameChildren(boardWorld, previous);
   });
 });

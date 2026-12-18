@@ -24,7 +24,7 @@ npm run build      # verifica dei tipi e sito statico in dist/
 
 **Ogni modifica al documento passa da `store.edit(...)`.** Per i trascinamenti e la digitazione continua si usano `store.beginLive()`, `store.live(...)` e `store.endLive()`. In questo modo ogni modifica viene salvata e si annulla in un solo passo. `store.edit` registra il passo solo se il documento cambia davvero.
 
-**Il ridisegno è completo e differito.** `renderer.requestRedraw()` accorpa più richieste in un unico ridisegno al frame successivo. Ogni modifica a `doc` fa ridisegnare l'intero disegno. Questo semplifica la sincronizzazione con il documento.
+**Il ridisegno è differito.** `renderer.requestRedraw()` accorpa i ridisegni completi in un unico fotogramma. Le modifiche a `doc` ricostruiscono il disegno. Durante la navigazione i renderer riutilizzano gli elementi SVG esistenti e aggiornano il contenuto che dipende dalla vista.
 
 **Ogni stringa visibile all’utente passa da `t("chiave")`.** Aggiungi ogni nuova chiave a `i18n/it.ts`, `i18n/en.ts` e `i18n/ru.ts`. Il test `tests/i18n.test.ts` rileva le chiavi mancanti.
 

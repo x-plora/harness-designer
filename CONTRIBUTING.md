@@ -34,9 +34,9 @@ continuous typing. That is what makes a change one undo step and gets it saved.
 `store.edit` records nothing when the document does not actually change, so undo
 never takes an empty step.
 
-**Redrawing is complete and deferred.** `renderer.requestRedraw()` coalesces
-draws onto one frame. There is no diffing: any change to `doc` ends in a full
-redraw. It is cheaper than keeping a partial update correct.
+**Redrawing is deferred.** `renderer.requestRedraw()` coalesces full redraws onto
+one frame. Changes to `doc` rebuild the drawing. During navigation the renderers
+reuse the existing SVG elements and refresh the view-dependent content.
 
 **User-facing strings use i18n.** Use `t("key")`. Add new keys to `i18n/it.ts`,
 `i18n/en.ts` and `i18n/ru.ts`. The test `tests/i18n.test.ts` reports missing keys.

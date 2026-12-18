@@ -65,6 +65,7 @@ export class Store {
   private undoBytes = 0;
   private liveSnapshot: string | null = null;
   private listeners = new Map<keyof StoreEvents, Set<Listener<never>>>();
+  private readonly viewChanges = new WeakSet<StoreEvents["doc"]>();
   private persist: ((doc: HarnessDoc) => void) | null = null;
 
   /** Wires up the autosave function, injected by the I/O layer. */
@@ -89,6 +90,11 @@ export class Store {
         console.error(`[harness] a "${String(event)}" listener threw`, err);
       }
     }
+  }
+
+  /** Whether this notification was emitted by setView, even if an edit uses the same reason. */
+  isViewChange(event: StoreEvents["doc"]): boolean {
+    return this.viewChanges.has(event);
   }
 
   /* ---------------- edits ---------------- */
@@ -323,7 +329,9 @@ export class Store {
   setView(view: Viewport): void {
     this.view = view;
     this.emit("view", { view });
-    this.emit("doc", { reason: "view" });
+    const change = { reason: "view" };
+    this.viewChanges.add(change);
+    this.emit("doc", change);
   }
 
   setTool(tool: ToolName): void {

@@ -32,7 +32,7 @@ function fixture(failRegistration = false) {
       },
     },
     renderer: { requestRedraw: vi.fn(), contentBBox: () => ({ x: 0, y: 0, w: 100, h: 100 }) },
-    schematic: { requestRedraw: vi.fn() },
+    schematic: { requestRedraw: vi.fn(), invalidate: vi.fn() },
     toast,
   } as unknown as AppContext;
   return { app, toast, store, commands };

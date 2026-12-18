@@ -430,15 +430,18 @@ export function createPluginHost(opts: {
       },
 
       symbols: {
-        registerConnector: (symbol) =>
-          track(
-            entry,
-            "symbols",
-            registerConnectorSymbol({
-              ...symbol,
-              draw: guard<[SVGGElement], void>(symbol.draw.bind(symbol), undefined),
-            }),
-          ),
+        registerConnector: (symbol) => {
+          const off = registerConnectorSymbol({
+            ...symbol,
+            draw: guard<[SVGGElement], void>(symbol.draw.bind(symbol), undefined),
+          });
+          const remove = track(entry, "symbols", () => {
+            off();
+            app()?.renderer.requestRedraw();
+          });
+          app()?.renderer.requestRedraw();
+          return remove;
+        },
       },
 
       colors: {
@@ -446,6 +449,12 @@ export function createPluginHost(opts: {
         registerName: (name, hex) => {
           markContribution(entry, "colors");
           registerColorName(name, hex);
+          const ctx = app();
+          if (ctx) {
+            ctx.renderer.requestRedraw();
+            ctx.schematic.invalidate();
+            ctx.schematic.requestRedraw();
+          }
         },
       },
 

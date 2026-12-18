@@ -1,10 +1,10 @@
 /**
  * Drawing of the schematic view.
  *
- * The same engine idea as the formboard renderer: everything is redrawn from
- * the model, draws are coalesced onto a frame, and no state is kept anywhere
- * but in the document. What differs is that this view has a viewport of its
- * own: in the side-by-side mode the two views are panned and zoomed
+ * The same engine idea as the formboard renderer: content changes redraw
+ * from the model while camera updates retain the SVG elements. Requests are
+ * coalesced onto a frame. This view has a viewport of its own: in the
+ * side-by-side mode the two views are panned and zoomed
  * separately, because they are two readings of the harness and not two windows
  * onto one sheet.
  *
@@ -114,6 +114,7 @@ export class SchematicRenderer {
 
   private view = { x: 0, y: 0, k: 1 };
   private frame: number | null = null;
+  private needsRedraw = true;
   private cached: Schematic | null = null;
   /** Size of the view at the last draw, to keep the middle where it was. */
   private size = { w: 0, h: 0 };
@@ -133,6 +134,7 @@ export class SchematicRenderer {
   /** The document changed: the model has to be built again before the next draw. */
   invalidate(): void {
     this.cached = null;
+    this.needsRedraw = true;
   }
 
   model(): Schematic {
@@ -148,10 +150,25 @@ export class SchematicRenderer {
   /* ---------------- draw cycle ---------------- */
 
   requestRedraw(): void {
+    this.needsRedraw = true;
+    this.requestViewUpdate();
+  }
+
+  private requestViewUpdate(): void {
     if (this.frame !== null) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
-      this.draw();
+      this.keepCentre();
+      this.applyView();
+      if (this.needsRedraw) {
+        this.needsRedraw = false;
+        try {
+          this.draw();
+        } catch (error) {
+          this.needsRedraw = true;
+          throw error;
+        }
+      }
     });
   }
 
@@ -180,16 +197,17 @@ export class SchematicRenderer {
     this.view = { ...this.view, x: this.view.x + dx, y: this.view.y + dy };
   }
 
-  private draw(): void {
-    this.keepCentre();
-    const model = this.model();
-    const world = this.world;
-    world.replaceChildren();
-    world.setAttribute("transform", `translate(${this.view.x},${this.view.y}) scale(${this.view.k})`);
-
+  private applyView(): void {
+    this.world.setAttribute("transform", `translate(${this.view.x},${this.view.y}) scale(${this.view.k})`);
     if (this.zoomLabel) {
       this.zoomLabel.textContent = this.t("canvas.zoom", { percent: Math.round(this.view.k * 100) });
     }
+  }
+
+  private draw(): void {
+    const model = this.model();
+    const world = this.world;
+    world.replaceChildren();
 
     if (!model.boxes.length) {
       // in the middle of the box an empty model reports, so fitting the view
@@ -720,7 +738,7 @@ export class SchematicRenderer {
       y: (rect.height - box.h * k) / 2 - box.y * k,
     };
     this.fittedView = { ...this.view };
-    this.requestRedraw();
+    this.requestViewUpdate();
   }
 
   centerOn(rect: Rect): void {
@@ -731,7 +749,7 @@ export class SchematicRenderer {
       x: area.width / 2 - (rect.x + rect.w / 2) * this.view.k,
       y: area.height / 2 - (rect.y + rect.h / 2) * this.view.k,
     };
-    this.requestRedraw();
+    this.requestViewUpdate();
   }
 
   /** Brings the box of a connector into the middle of this view. */
@@ -744,7 +762,7 @@ export class SchematicRenderer {
 
   setPan(x: number, y: number): void {
     this.view = { ...this.view, x, y };
-    this.requestRedraw();
+    this.requestViewUpdate();
   }
 
   pan(): Point {
@@ -762,7 +780,7 @@ export class SchematicRenderer {
       x: px - ((px - this.view.x) * k) / this.view.k,
       y: py - ((py - this.view.y) * k) / this.view.k,
     };
-    this.requestRedraw();
+    this.requestViewUpdate();
   }
 
   screenToWorld(ev: { clientX: number; clientY: number }): Point {

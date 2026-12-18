@@ -67,14 +67,14 @@ The persistent desktop session shares language, theme and built-in plugin prefer
 
 ### `src/render/` converts the document to SVG
 
-| File            | Contents                                                                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `svg.ts`        | Helpers for creating elements in the SVG namespace and for drawing, measuring and truncating text                                                       |
-| `connectors.ts` | Registry of termination symbols (`plug`, `ring`, `faston`, `pin`, `splice`, `none`), extensible by plugins                                              |
-| `tables.ts`     | Renders tables and the title block, calculating column widths                                                                                           |
-| `boot.ts`       | The junction boot symbol                                                                                                                                |
-| `renderer.ts`   | The `Renderer` clears `#world` and redraws it, manages the view and bounding boxes, finds nearby nodes and produces standalone SVG for export and print |
-| `schematic.ts`  | Draws schematic boxes, coloured wires and highlights. It maintains its own viewport so the two views can move independently when shown side by side     |
+| File            | Contents                                                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `svg.ts`        | Helpers for creating elements in the SVG namespace and for drawing, measuring and truncating text                                                           |
+| `connectors.ts` | Registry of termination symbols (`plug`, `ring`, `faston`, `pin`, `splice`, `none`), extensible by plugins                                                  |
+| `tables.ts`     | Renders tables and the title block, calculating column widths                                                                                               |
+| `boot.ts`       | The junction boot symbol                                                                                                                                    |
+| `renderer.ts`   | Renders `#world`, updates the viewport and wire preview during navigation, manages bounding boxes, finds nearby nodes and produces SVG for export and print |
+| `schematic.ts`  | Draws schematic boxes, coloured wires and highlights. It maintains its own viewport so the two views can move independently when shown side by side         |
 
 ### `src/ui/` handles the interface
 
@@ -215,11 +215,11 @@ Several conventions are implemented by functions outside the type definitions. T
 
 ## 5. Design decisions
 
-### Full redraws
+### Redraws and viewport updates
 
-On each change, `#world` is cleared and rebuilt from `doc`. The screen is derived from the document, so there is no intermediate rendering state to keep in sync and no stale copy of an element to update.
+Changes to drawing content or presentation trigger a full redraw from the document. Panning and zooming reuse the rendered SVG elements and update the viewport transform. On the formboard, the wire preview also depends on the visible area and scale, so its layer is refreshed as needed. Each view retains its own camera.
 
-A harness drawing has hundreds of elements, and `requestRedraw()` caps the work at **one redraw per frame**. If drawing needs to be faster, `Renderer.redrawNow()` is the place to optimise it.
+The renderers combine deferred updates within a frame. A pending full redraw takes precedence over a viewport update. The Store identifies camera notifications independently of the edit reason supplied by its callers. Changes to plugin connector symbols and colour names request a redraw, with colour changes also invalidating the cached schematic model. Export and print continue to use a synchronous full redraw to generate the standalone SVG.
 
 ### Snapshot-based undo
 

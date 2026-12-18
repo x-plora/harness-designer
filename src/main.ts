@@ -336,11 +336,13 @@ store.on("connectorTypeConflict", ({ kind, name, part, pin }) => {
   if (kind === "housing") toast.error(t("connectorTypes.housingMismatch", { name, part }));
   else toast.error(t("connectorTypes.pinMismatch", { name, part, pin: pin || "?" }));
 });
-store.on("doc", ({ reason }) => {
+store.on("doc", (event) => {
+  const { reason } = event;
+  const viewChanged = store.isViewChange(event);
   // A redraw is not a rebuild. Panning, picking or changing tool alters nothing
   // the schematic is made of, and rebuilding it would route every wire in the
   // harness again on a frame that only had to move the view.
-  if (reason !== "view" && reason !== "selection" && reason !== "tool") {
+  if (!viewChanged && reason !== "selection" && reason !== "tool") {
     schematic.invalidate();
     if (schematic.focusedWire) {
       if (!schematic.model().wires.some(({ id }) => id === schematic.focusedWire))
@@ -348,7 +350,11 @@ store.on("doc", ({ reason }) => {
       syncHighlight();
     }
   }
-  drawViews();
+  if (viewChanged) {
+    if (showsBoard()) renderer.requestViewUpdate();
+  } else {
+    drawViews();
+  }
   const nextColors = store.doc.exemptColors;
   const optionsChanged =
     wireEndsWarning !== store.doc.wireEndsWarning ||

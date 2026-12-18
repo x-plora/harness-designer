@@ -92,12 +92,11 @@ export interface RendererOptions {
 }
 
 /**
- * Drawing engine. It always redraws everything: `#world` is emptied and rebuilt
- * from the document. The cost is negligible next to the complexity of a
- * differential update, and no state can drift out of step.
+ * Drawing engine. Content changes rebuild `#world` from the document. Moving
+ * the camera keeps the existing drawing and refreshes only the visible strands.
  *
- * L'unica accortezza è temporale: i ridisegni richiesti nello stesso frame
- * are coalesced, so a drag does not pay for one draw per event.
+ * Requests made in the same frame are coalesced, with a content redraw taking
+ * priority over a camera update.
  */
 export class Renderer implements RendererApi {
   hoverNodeId: string | null = null;
@@ -113,6 +112,8 @@ export class Renderer implements RendererApi {
   private readonly zoomLabel: HTMLElement | null;
 
   private frame: number | null = null;
+  private needsRedraw = true;
+  private strands: SVGGElement | null = null;
   /** Grid box during export; outside export the grid is unbounded. */
   private exportRect: Rect | null = null;
   /** Size of the sheet at the last draw, to keep the middle where it was. */
@@ -131,10 +132,25 @@ export class Renderer implements RendererApi {
   /* ---------------- draw cycle ---------------- */
 
   requestRedraw(): void {
+    this.needsRedraw = true;
+    this.requestViewUpdate();
+  }
+
+  /** Moves the camera and refreshes the layer that depends on its visible area. */
+  requestViewUpdate(): void {
     if (this.frame !== null) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
-      this.redrawNow();
+      if (this.needsRedraw) {
+        this.redrawNow();
+      } else {
+        this.keepCentre();
+        this.applyView();
+        if (this.strands && this.store.selection) {
+          this.strands.replaceChildren();
+          drawWirePreview(this.store.doc, this.store.selection, this.strands, this.sight());
+        }
+      }
     });
   }
 
@@ -143,7 +159,13 @@ export class Renderer implements RendererApi {
       cancelAnimationFrame(this.frame);
       this.frame = null;
     }
-    this.draw();
+    this.needsRedraw = false;
+    try {
+      this.draw();
+    } catch (error) {
+      this.needsRedraw = true;
+      throw error;
+    }
   }
 
   /**
@@ -176,17 +198,24 @@ export class Renderer implements RendererApi {
     this.store.setView({ k: view.k, x: view.x + dx, y: view.y + dy });
   }
 
+  private applyView(): void {
+    const view = this.store.view;
+    this.world.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+    if (this.zoomLabel) {
+      this.zoomLabel.textContent = this.t("canvas.zoom", { percent: Math.round(view.k * 100) });
+    }
+  }
+
   private draw(): void {
     // not while exporting: that draw runs at a fixed box of its own, and moving
     // the working view from inside it would be a side effect of saving a file
     if (this.exportRect === null) this.keepCentre();
     const doc = this.store.doc;
-    const view = this.store.view;
     const exporting = this.exportRect !== null;
     const world = this.world;
 
     world.replaceChildren();
-    world.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+    this.applyView();
 
     // The grid is a pattern defined in the document, so its colour has to be
     // realigned with the theme, or it would stay the light one from the HTML and on
@@ -214,6 +243,7 @@ export class Renderer implements RendererApi {
     // the branch labels have a layer of their own up here rather than sitting
     // with the branch that owns them.
     const gStrands = el("g", { "pointer-events": "none" }, world);
+    this.strands = gStrands;
     const gSegLabels = el("g", {}, world);
     const gInlines = el("g", {}, world);
     const gConnectors = el("g", {}, world);
@@ -279,10 +309,6 @@ export class Renderer implements RendererApi {
     }
 
     if (!exporting) this.drawOverlays(doc, gOverlay);
-
-    if (this.zoomLabel) {
-      this.zoomLabel.textContent = this.t("canvas.zoom", { percent: Math.round(view.k * 100) });
-    }
   }
 
   /**

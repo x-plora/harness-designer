@@ -67,14 +67,14 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 
 ### `src/render/`: dal documento all'SVG
 
-| File            | Contenuto                                                                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `svg.ts`        | Aiutanti minimi: creazione di elementi nel namespace SVG, testo, misura e troncamento delle stringhe                                                   |
-| `connectors.ts` | Registro dei simboli di terminale (`plug`, `ring`, `faston`, `pin`, `splice`, `none`), aperto ai plugin                                                |
-| `tables.ts`     | Disegno delle tabelle e del cartiglio, con il calcolo delle larghezze di colonna                                                                       |
-| `boot.ts`       | Il simbolo della giunzione (il «boot» del fascio)                                                                                                      |
-| `renderer.ts`   | Il `Renderer`: svuota `#world` e ridisegna tutto, gestisce vista, riquadri, ricerca del nodo vicino e produce l'SVG autonomo per esportazione e stampa |
-| `schematic.ts`  | Il disegno della vista schema: riquadri, fili colorati, evidenziazione, e una vista propria perché affiancate le due si muovono separatamente          |
+| File            | Contenuto                                                                                                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `svg.ts`        | Aiutanti minimi: creazione di elementi nel namespace SVG, testo, misura e troncamento delle stringhe                                                                   |
+| `connectors.ts` | Registro dei simboli di terminale (`plug`, `ring`, `faston`, `pin`, `splice`, `none`), aperto ai plugin                                                                |
+| `tables.ts`     | Disegno delle tabelle e del cartiglio, con il calcolo delle larghezze di colonna                                                                                       |
+| `boot.ts`       | Il simbolo della giunzione (il «boot» del fascio)                                                                                                                      |
+| `renderer.ts`   | Disegna `#world`, aggiorna la vista e l'anteprima dei fili durante la navigazione, gestisce i riquadri, cerca il nodo vicino e produce l'SVG per esportazione e stampa |
+| `schematic.ts`  | Il disegno della vista schema: riquadri, fili colorati, evidenziazione, e una vista propria perché affiancate le due si muovono separatamente                          |
 
 ### `src/ui/`: interfaccia
 
@@ -218,11 +218,11 @@ Convenzioni sui dati, non imposte dal tipo ma usate dalle funzioni: la colonna *
 
 ## 5. Perché queste scelte
 
-### Ridisegno completo, senza diffing
+### Ridisegno e aggiornamento della vista
 
-A ogni cambiamento `#world` viene svuotato e ridisegnato per intero da `doc`. È volutamente «ingenuo», e ha un vantaggio che vale più della raffinatezza: **non esiste uno stato intermedio da mantenere allineato**. Non ci sono bug del tipo «ho cambiato il documento ma lo schermo mostra ancora l'elemento vecchio», perché lo schermo è una funzione pura del documento.
+Le modifiche al contenuto o alla presentazione del disegno provocano un ridisegno completo a partire dal documento. Lo spostamento e lo zoom riutilizzano gli elementi SVG già disegnati e aggiornano la trasformazione della vista. L'anteprima dei fili sul disegno dipende anche dall'area visibile e dalla scala, perciò il suo livello viene aggiornato quando necessario. Ogni vista conserva la propria inquadratura.
 
-Il costo è accettabile: uno schema di cablaggio ha centinaia di elementi, non centinaia di migliaia, e `requestRedraw()` garantisce comunque **un solo** ridisegno per frame. Se un giorno servisse più velocità, il punto da ottimizzare è uno solo, `Renderer.redrawNow()`, e nient'altro nel programma cambia.
+I renderer raggruppano gli aggiornamenti differiti nello stesso fotogramma. Un ridisegno completo in attesa ha la precedenza sull'aggiornamento della vista. Lo Store riconosce le notifiche della vista indipendentemente dal motivo della modifica indicato da chi lo chiama. Le modifiche ai simboli dei connettori e ai nomi dei colori forniti dai plugin richiedono un ridisegno, e quelle dei colori invalidano anche il modello dello schema in cache. L'esportazione e la stampa continuano a usare un ridisegno completo sincrono per generare l'SVG autonomo.
 
 ### Annullamento a istantanee
 

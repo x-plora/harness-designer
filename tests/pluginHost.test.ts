@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppContext, PluginSource } from "@/app/context";
+import type { AppContext, Command, PluginSource } from "@/app/context";
+import { colorOf } from "@/core/colors";
 import { PLUGINS_KEY } from "@/plugins/api";
 import { createPluginHost } from "@/plugins/host";
+import { connectorSymbol } from "@/render/connectors";
 
 vi.mock("@/plugins/bundled", () => ({
   BUNDLED_SOURCES: {
@@ -30,6 +32,19 @@ vi.mock("@/plugins/bundled", () => ({
       id: "external", name: "External",
       activate(api) { api.storage.set("active", true); }
     }`,
+    "graphics.js": `export default {
+      id: "graphics", name: "Graphics",
+      activate(api) {
+        let revoke;
+        api.commands.register({ id: "graphics.symbol", titleKey: "graphics.symbol", run() {
+          revoke = api.symbols.registerConnector({ id: "graphics.symbol", labelKey: "graphics.symbol", tip: 10, draw() {} });
+        }});
+        api.commands.register({ id: "graphics.remove", titleKey: "graphics.remove", run() { revoke(); revoke(); }});
+        api.commands.register({ id: "graphics.color", titleKey: "graphics.color", run() {
+          api.colors.registerName("graphics-color", "#abcdef");
+        }});
+      }
+    }`,
   },
 }));
 
@@ -39,13 +54,15 @@ const delayed: PluginSource = { kind: "builtin", value: "./plugins/delayed.js" }
 const external: PluginSource = { kind: "url", value: "https://example.com/external.js" };
 const forged: PluginSource = { kind: "builtin", value: external.value };
 const inline: PluginSource = { kind: "inline", value: "export default {}" };
+const graphics: PluginSource = { kind: "builtin", value: "./plugins/graphics.js" };
 
 function fixture() {
   const dispose = vi.fn();
-  const register = vi.fn(() => dispose);
+  const register = vi.fn<(command: Command) => () => void>(() => dispose);
   const confirm = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
   const redrawBoard = vi.fn();
   const redrawSchematic = vi.fn();
+  const invalidateSchematic = vi.fn();
   const app = {
     version: "test",
     t: (key: string) => key,
@@ -54,9 +71,9 @@ function fixture() {
     commands: { register },
     dialogs: { confirm },
     renderer: { requestRedraw: redrawBoard },
-    schematic: { requestRedraw: redrawSchematic },
+    schematic: { requestRedraw: redrawSchematic, invalidate: invalidateSchematic },
   } as unknown as AppContext;
-  return { app, register, dispose, confirm, redrawBoard, redrawSchematic };
+  return { app, register, dispose, confirm, redrawBoard, redrawSchematic, invalidateSchematic };
 }
 
 const storage = new Map<string, string>();
@@ -137,6 +154,44 @@ describe("plugin host external source policy", () => {
     const record = await host.install(external);
     expect(record.status).toBe("enabled");
     expect(storage.get(keyFor("external"))).toBe("true");
+  });
+
+  it("redraws the board when a plugin registers or revokes a connector symbol", async () => {
+    const { app, register, redrawBoard } = fixture();
+    const host = createPluginHost({ getApp: () => app, builtins: [] });
+    expect((await host.install(graphics)).status).toBe("enabled");
+    const run = (id: string) => register.mock.calls.find(([cmd]) => cmd.id === id)![0].run(app);
+
+    await run("graphics.symbol");
+    expect(connectorSymbol("graphics.symbol")).toBeDefined();
+    expect(redrawBoard).toHaveBeenCalledTimes(1);
+
+    await run("graphics.remove");
+    expect(connectorSymbol("graphics.symbol")).toBeUndefined();
+    expect(redrawBoard).toHaveBeenCalledTimes(2);
+
+    await run("graphics.symbol");
+    await host.setEnabled("graphics", false);
+    expect(connectorSymbol("graphics.symbol")).toBeUndefined();
+    expect(redrawBoard).toHaveBeenCalledTimes(4);
+  });
+
+  it("redraws both views and invalidates the schematic when a plugin registers a colour", async () => {
+    const { app, register, redrawBoard, redrawSchematic, invalidateSchematic } = fixture();
+    const host = createPluginHost({ getApp: () => app, builtins: [] });
+    expect((await host.install(graphics)).status).toBe("enabled");
+
+    await register.mock.calls.find(([cmd]) => cmd.id === "graphics.color")![0].run(app);
+    expect(colorOf("graphics-color")).toBe("#abcdef");
+    expect(redrawBoard).toHaveBeenCalledTimes(1);
+    expect(invalidateSchematic).toHaveBeenCalledTimes(1);
+    expect(redrawSchematic).toHaveBeenCalledTimes(1);
+    expect(invalidateSchematic.mock.invocationCallOrder[0]).toBeLessThan(
+      redrawSchematic.mock.invocationCallOrder[0]!,
+    );
+
+    await host.setEnabled("graphics", false);
+    expect(colorOf("graphics-color")).toBe("#abcdef");
   });
 
   it("reuses legacy builtin preferences without writing during startup", async () => {

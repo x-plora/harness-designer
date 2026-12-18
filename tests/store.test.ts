@@ -297,6 +297,46 @@ describe("view, tool and grid", () => {
     expect(store.view).toEqual({ x: 10, y: 20, k: 2 });
     expect(store.snapEnabled).toBe(false);
   });
+
+  it("identifies view notifications without reserving the reason or changing the payload", () => {
+    const received = vi.fn();
+    store.on("doc", (event) => {
+      received(event, store.isViewChange(event));
+    });
+
+    store.setView({ x: 10, y: 20, k: 2 });
+    store.edit((d) => void createJunction(d, 0, 0), "view");
+    store.beginLive();
+    store.live((d) => void createJunction(d, 10, 0), "view");
+    store.endLive("view");
+    store.load(twoNodes(), { reason: "view" });
+
+    expect(received.mock.calls).toStrictEqual([
+      [{ reason: "view" }, true],
+      [{ reason: "view" }, false],
+      [{ reason: "view" }, false],
+      [{ reason: "view" }, false],
+      [{ reason: "view" }, false],
+    ]);
+    expect(store.isViewChange({ reason: "view" })).toBe(false);
+  });
+
+  it("distinguishes an edit emitted during a view notification", () => {
+    const received = vi.fn();
+    store.on("doc", (event) => {
+      if (store.isViewChange(event)) store.edit((d) => void createJunction(d, 0, 0), "view");
+    });
+    store.on("doc", (event) => {
+      received(event, store.isViewChange(event));
+    });
+
+    store.setView({ x: 10, y: 20, k: 2 });
+
+    expect(received.mock.calls).toStrictEqual([
+      [{ reason: "view" }, false],
+      [{ reason: "view" }, true],
+    ]);
+  });
 });
 
 describe("event robustness", () => {
