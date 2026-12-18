@@ -16,17 +16,17 @@
   --wa-border-radius-m: 9px;
   --wa-color-brand-fill-quiet: color-mix(in srgb, var(--accent) 8%, var(--surface));
   --wa-color-brand-fill-normal: color-mix(in srgb, var(--accent) 15%, var(--surface));
-  --wa-color-brand-fill-loud: var(--accent);
+  --wa-color-brand-fill-loud: var(--action-fill);
   --wa-color-brand-border-quiet: color-mix(in srgb, var(--accent) 20%, var(--surface));
   --wa-color-brand-border-normal: color-mix(in srgb, var(--accent) 40%, var(--surface));
   --wa-color-brand-border-loud: var(--accent-focus);
   --wa-color-brand-on-quiet: var(--accent-text-on-soft);
   --wa-color-brand-on-normal: var(--accent-text-on-soft);
-  --wa-color-brand-on-loud: var(--accent-on);
+  --wa-color-brand-on-loud: var(--action-text);
   --wa-color-neutral-fill-quiet: var(--surface-3);
   --wa-color-neutral-on-quiet: var(--txt);
   --wa-color-danger-fill-quiet: var(--danger-bg);
-  --wa-color-danger-on-quiet: var(--red);
+  --wa-color-danger-on-quiet: var(--red-text);
   --wa-form-control-background-color: var(--surface-2);
   --wa-form-control-border-color: var(--border);
   --wa-form-control-activated-color: var(--accent);
@@ -35,9 +35,23 @@
   --wa-form-control-placeholder-color: var(--txt-faint);
 }
 
-/* Preserve foreground contrast when Web Awesome mixes the pressed fill. */
+/* Preserve the brand button's previous hover and pressed fills with white text. */
 wa-button[variant="brand"][appearance="accent"] {
+  --wa-color-mix-hover: oklch(from var(--accent-on) calc(1 - l) c h) 10%;
   --wa-color-mix-active: var(--accent-on) 10%;
+}
+:root[data-theme="dark"] wa-button[variant="brand"][appearance="accent"] {
+  --wa-color-mix-hover: oklch(from var(--accent-on) calc(1 - l) c h) 20%;
+}
+
+/* Checked indicators keep the bright accent, with their dark mark. */
+wa-checkbox {
+  --checked-icon-color: var(--accent-on);
+}
+
+/* The light theme's pressed danger action gets a lighter surface mix. */
+:root[data-theme="light"] wa-button[variant="danger"][appearance="accent"]::part(button):active {
+  color: var(--accent-on);
 }
 
 /* Keep the existing size and palettes around WA's native modal. The body
@@ -309,7 +323,7 @@ wa-select.connector-assignment__pin::part(hint) {
   border-color: var(--danger-bd);
 }
 .app-toast[variant="danger"]::part(content) {
-  color: var(--red);
+  color: var(--red-text);
   font-weight: 500;
 }
 .app-toast:not(.app-toast--action)::part(close-button) {
