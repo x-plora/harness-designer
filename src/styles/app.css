@@ -693,6 +693,15 @@ label.field {
   opacity: 0.95;
   pointer-events: auto;
 }
+.sch-port--add {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.sch-port--add:active,
+[data-sch="box"]:hover .sch-port--add,
+.sch-port--add:hover {
+  opacity: 0.95;
+}
 
 /* ---------------- menus ---------------- */
 

@@ -1,5 +1,6 @@
 import { applyBirthDefaults, autoLinkRow, insertCavityRow } from "./autolink";
 import { wireColorKey } from "./colors";
+import { applyWireDefaults } from "./defaults";
 import {
   DEST_RE,
   NOT_CONNECTED_RE,
@@ -9,6 +10,7 @@ import {
   deleteEntity,
   findNode,
   findSegment,
+  isAutoLinkEnabled,
   nextName,
   resolveDest,
   splitSegment,
@@ -18,7 +20,7 @@ import type { CavityTable } from "./doc";
 import { uid } from "./ids";
 import { findPath, namedNodes, pathNodes } from "./routing";
 import type { HarnessDoc, HNode, PhysicalWire, WireUnit } from "./types";
-import { contactLabel } from "./wiring";
+import { bindNewWireRows, contactLabel, projectWiringToTables } from "./wiring";
 import { columnUnit, sameSize, sizeAcross, sizeForCell, wireUnitOf } from "./wiresize";
 
 /**
@@ -50,7 +52,7 @@ export function parseEnd(label: string): End | null {
 export const endLabel = (end: End): string => (end.cavity ? `${end.connector}.${end.cavity}` : end.connector);
 
 export type RewireOutcome =
-  | { ok: true }
+  | { ok: true; wireId?: string }
   /** the cavity asked for already has a wire, going to `other` */
   | { ok: false; reason: "occupied"; other: string }
   /** a wire from a connector to itself is not a wire */
@@ -108,6 +110,34 @@ function rowOrNew(tables: readonly CavityTable[], end: End): Found | null {
   if (!ct) return null;
   const row = insertCavityRow(ct, end.cavity);
   return { ct, index: ct.table.rows.indexOf(row), row };
+}
+
+/** A shared contact gets an independent row, leaving all its other rows intact. */
+function rowForWire(tables: readonly CavityTable[], end: End, shared: boolean): Found | null {
+  if (!shared) return rowOrNew(tables, end);
+  const ct = end.cavity && tables.find((c) => c.owner === end.connector);
+  if (!ct || !end.cavity) return null;
+  const row = Array<string>(width(ct)).fill("");
+  row[ct.cols.cavity] = end.cavity;
+  const index = ct.table.rows.length;
+  ct.table.rows.push(row);
+  return { ct, index, row };
+}
+
+/** Match autoLinkRow's conditions, before allocating a mirror row. */
+function mirrorRow(
+  tables: readonly CavityTable[],
+  source: Found,
+  target: End,
+  shared: boolean,
+): Found | null {
+  const ct = target.cavity && tables.find((c) => c.owner === target.connector);
+  if (ct && isAutoLinkEnabled(source.ct.table) && isAutoLinkEnabled(ct.table)) {
+    return rowForWire(tables, target, shared);
+  }
+  // Keep the previous free-row behaviour with tracking disabled, but never
+  // copy defaults or wire properties into a different occupied connection.
+  return shared ? null : rowOf(tables, target);
 }
 
 /** Whether a cavity has a table to be written in. */
@@ -254,9 +284,13 @@ export function detailsConflict(doc: HarnessDoc, op: WireOp, to: string): Detail
   const wire = doc.wires?.find((w) => w.id === wireId);
   if (wireId !== undefined && doc.wires && !wire) return null;
   const tables = cavityTables(doc);
-  const ft = rowOf(tables, target);
+  const ft =
+    occupiedDestination(tables, target) || modelOnlyOccupant(doc, target) ? null : rowOf(tables, target);
   if (!ft) return null;
-  const keptRow = wireEndRow(tables, kept, wire);
+  const keptRow =
+    op.kind === "new" && (occupiedDestination(tables, kept) || modelOnlyOccupant(doc, kept))
+      ? null
+      : wireEndRow(tables, kept, wire);
   const oldRow = old ? wireEndRow(tables, old, wire) : null;
   const mine = wireDetails(keptRow, oldRow);
   const fk = keptRow ?? oldRow;
@@ -301,14 +335,7 @@ function overwrite(f: Found, prop: Prop, detail: Detail, unit: WireUnit): void {
   f.row[col] = carried(f, prop, detail, unit);
 }
 
-/** A row that already has a wire, to somewhere other than `other`. */
-function occupant(f: Found | null, other: End): string | null {
-  if (!f) return null;
-  const dest = destText(f);
-  return dest && dest !== endLabel(other) ? dest : null;
-}
-
-/** A new drop must not replace a wire hidden behind the first row of a shared cavity. */
+/** A shared contact can have a wire hidden behind its first row. */
 function occupiedDestination(tables: readonly CavityTable[], end: End): string | null {
   if (!end.cavity) return null;
   for (const ct of tables) {
@@ -320,6 +347,16 @@ function occupiedDestination(tables: readonly CavityTable[], end: End): string |
     }
   }
   return pointedAt(tables, end);
+}
+
+/** A model-only wire has no destination row to reveal the occupied contact. */
+function modelOnlyOccupant(doc: HarnessDoc, end: End): boolean {
+  if (!end.cavity) return false;
+  const contact = doc.contacts?.find((c) => contactLabel(c) === endLabel(end));
+  return (
+    !!contact &&
+    !!doc.wires?.some((w) => !w.sources?.length && (w.from === contact.id || w.to === contact.id))
+  );
 }
 
 /**
@@ -340,15 +377,8 @@ function pointedAt(tables: readonly CavityTable[], end: End, besides?: End): str
   return null;
 }
 
-/** What stands in the way of a wire between two cavities: another wire at either end, written on either side. */
-const wireInTheWay = (tables: readonly CavityTable[], a: End, b: End): string | null =>
-  occupant(rowOf(tables, a), b) ??
-  occupant(rowOf(tables, b), a) ??
-  pointedAt(tables, a, b) ??
-  pointedAt(tables, b, a);
-
 /**
- * Makes a wire between two ends that have none. Mutates the document, so it has
+ * Makes a new wire, allocating independent rows for shared contacts. Mutates the document, so it has
  * to be called from inside a store edit.
  */
 export function connectEnds(doc: HarnessDoc, from: string, to: string, prefer?: Prefer): RewireOutcome {
@@ -358,29 +388,32 @@ export function connectEnds(doc: HarnessDoc, from: string, to: string, prefer?: 
   if (a.connector === b.connector) return { ok: false, reason: "same-connector" };
 
   const tables = cavityTables(doc);
-  const busy = wireInTheWay(tables, a, b);
-  if (busy) return { ok: false, reason: "occupied", other: busy };
   if (!hasTable(tables, a) && !hasTable(tables, b)) return { ok: false, reason: "no-table" };
 
   // the end that has a table is the one the wire is written on; the far end is
   // filled in by mutual linking, the way it would be had it been typed
   const [near, far] = hasTable(tables, a) ? [a, b] : [b, a];
-  const row = rowOrNew(tables, near);
+  const nearShared = !!occupiedDestination(tables, near) || modelOnlyOccupant(doc, near);
+  const farShared = !!occupiedDestination(tables, far) || modelOnlyOccupant(doc, far);
+  const row = rowForWire(tables, near, nearShared);
   if (!row) return { ok: false, reason: "no-table" };
+  const mirror = mirrorRow(tables, row, far, farShared);
   writeEnd(row, far);
-  autoLinkRow(doc, row.ct.table.id, row.index);
+  autoLinkRow(doc, row.ct.table.id, row.index, mirror?.row);
   // a wire made here is a new wire: it starts from the defaults, at both ends
-  applyBirthDefaults(doc, row.ct.table.id, row.index);
-  if (prefer) settle(doc, a, b, prefer);
-  return { ok: true };
-}
+  const unit = wireUnitOf(doc);
+  const defaultsRow = (found: Found) => ({ row: found.row, cols: found.ct.cols, head: found.ct.table.head });
+  applyWireDefaults(defaultsRow(row), mirror ? defaultsRow(mirror) : null, doc.defaults, unit);
+  if (prefer) settleRows(near === a ? row : mirror, near === a ? mirror : row, prefer, unit);
+  if (!nearShared && !farShared) return { ok: true };
 
-/** Makes the two cavities of a wire agree about it, the preferred one's details winning. */
-function settle(doc: HarnessDoc, start: End, target: End, prefer: Prefer): void {
-  const tables = cavityTables(doc);
-  const fs = rowOf(tables, start);
-  const ft = rowOf(tables, target);
-  settleRows(fs, ft, prefer, wireUnitOf(doc));
+  // Bind the new pair explicitly even when another parallel wire has exactly
+  // the same endpoints and properties (and so cannot be identified by text).
+  const sources = [{ tableId: row.ct.table.id, row: row.index }];
+  if (mirror && destText(mirror) === endLabel(near))
+    sources.push({ tableId: mirror.ct.table.id, row: mirror.index });
+  const wireId = bindNewWireRows(doc, sources);
+  return wireId ? { ok: true, wireId } : { ok: true };
 }
 
 function settleRows(fs: Found | null, ft: Found | null, prefer: Prefer, unit: WireUnit): void {
@@ -504,28 +537,13 @@ export function moveWireEnd(
   const wire = doc.wires?.find((w) => w.id === wireId);
   if (wireId !== undefined && doc.wires && !wire) return { ok: false, reason: "no-end" };
   const tables = cavityTables(doc);
-  const targetRow = rowOf(tables, target);
-  const busy = wire
-    ? occupiedDestination(tables, target)
-    : (occupant(targetRow, kept) ?? pointedAt(tables, target, kept));
-  if (busy) return { ok: false, reason: "occupied", other: busy };
+  const targetShared = !!occupiedDestination(tables, target) || modelOnlyOccupant(doc, target);
 
   if (wire && !wire.sources?.length) {
     // A model-only wire has no table row to rewrite. Move its contact reference
     // directly and preserve the physical wire's identity and properties.
     const contact = doc.contacts?.find((c) => contactLabel(c) === endLabel(target));
     if (!contact) return { ok: false, reason: "no-end" };
-    if (target.cavity) {
-      const other = doc.wires?.find(
-        (w) => w.id !== wire.id && (w.from === contact.id || w.to === contact.id),
-      );
-      if (other) {
-        const opposite = doc.contacts?.find(
-          (c) => c.id === (other.from === contact.id ? other.to : other.from),
-        );
-        return { ok: false, reason: "occupied", other: opposite ? contactLabel(opposite) : to };
-      }
-    }
     if (moving === 0) wire.from = contact.id;
     else {
       wire.to = contact.id;
@@ -547,14 +565,14 @@ export function moveWireEnd(
 
   let far: Found | null;
   if (fk) {
+    far = mirrorRow(tables, fk, target, targetShared);
     writeEnd(fk, target);
     for (const prop of PROPS) fill(fk, prop, props[prop], unit);
-    autoLinkRow(doc, fk.ct.table.id, fk.index);
+    autoLinkRow(doc, fk.ct.table.id, fk.index, far?.row);
     // the far end fills in by linking, which leaves a dash where one was typed
-    far = rowOf(cavityTables(doc), target);
     if (far) for (const prop of PROPS) fill(far, prop, props[prop], unit);
   } else {
-    const row = rowOrNew(tables, target);
+    const row = rowForWire(tables, target, targetShared);
     if (!row) return { ok: false, reason: "no-table" };
     far = row;
     writeEnd(row, kept);
@@ -572,7 +590,25 @@ export function moveWireEnd(
     const sources: NonNullable<PhysicalWire["sources"]> = [];
     if (fk) sources.push({ tableId: fk.ct.table.id, row: fk.index });
     if (far && destText(far) === endLabel(kept)) sources.push({ tableId: far.ct.table.id, row: far.index });
+    const previous = { ...wire };
     wire.sources = sources;
+    if (targetShared) {
+      // The independent destination row belongs to this physical wire. Carry
+      // its canonical fields, including those absent from the source tables.
+      const contact = doc.contacts?.find((c) => contactLabel(c) === endLabel(target));
+      const oldContact = doc.contacts?.find((c) => contactLabel(c) === endLabel(old));
+      if (contact && oldContact) {
+        if (wire.from === oldContact.id) wire.from = contact.id;
+        if (wire.to === oldContact.id) {
+          wire.to = contact.id;
+          delete wire.toDisplay;
+        }
+        delete wire.ambiguous;
+        const addedRows =
+          far && destText(far) === endLabel(kept) ? [{ tableId: far.ct.table.id, row: far.index }] : [];
+        projectWiringToTables(doc, { wire, previous, addedRows });
+      }
+    }
   }
   return { ok: true };
 }

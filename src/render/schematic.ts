@@ -23,6 +23,7 @@ import {
 } from "@/core/schematic";
 import type { Schematic, SchemBox, SchemJoint, SchemWire } from "@/core/schematic";
 import { clamp } from "@/core/geometry";
+import { overlaps } from "@/core/overlap";
 import type { Store } from "@/core/store";
 import type { Point, Rect, Viewport } from "@/core/types";
 import type { Translate } from "@/i18n";
@@ -55,6 +56,10 @@ const WIRE_W = 2;
 const WIRE_HIT = 12;
 /** Radius of the handle on the end of a wire: small, because it sits on the edge of a box that is also dragged. */
 const END_GRAB = 5;
+const ADD_PORT_RADIUS = 6;
+const ADD_PORT_OFFSET = END_GRAB + ADD_PORT_RADIUS + 2;
+const ADD_PORT_CLEARANCE = 2 * (ADD_PORT_OFFSET + ADD_PORT_RADIUS) + 2;
+const ADD_PORT_INSET = ADD_PORT_OFFSET + ADD_PORT_RADIUS - 3;
 /** Colour of a wire whose cell names nothing that can be recognized. */
 const UNKNOWN_WIRE = "#9aa3ad";
 /** Size of the colour swatch at the end of a cavity row. */
@@ -98,6 +103,21 @@ interface EndDot {
   at: Point;
   wire: string;
   end: 0 | 1;
+}
+
+/** Use the space outside a box unless another box or its opposite handle needs it. */
+export function occupiedPortX(box: SchemBox, pin: number, edge: number, boxes: readonly SchemBox[]): number {
+  const direction = edge === 0 ? -1 : 1;
+  const x = box.x + edge;
+  const y = box.y + portOffset(box, pin);
+  const clearance = {
+    x: direction < 0 ? x - ADD_PORT_CLEARANCE : x,
+    y: y - ADD_PORT_RADIUS,
+    w: ADD_PORT_CLEARANCE,
+    h: 2 * ADD_PORT_RADIUS,
+  };
+  const blocked = boxes.some((other) => other.id !== box.id && overlaps(clearance, other));
+  return edge + direction * ADD_PORT_OFFSET * (blocked ? -1 : 1);
 }
 
 export class SchematicRenderer {
@@ -216,7 +236,7 @@ export class SchematicRenderer {
     // where the wires really land, gathered once: a dot is drawn from the line
     // itself, so it can never sit at a port nothing arrives at
     const ends = new Map<string, EndDot[]>();
-    /** the cavities with a wire on them: the others are where a new one can start */
+    /** Occupied cavities need a separate handle for starting another wire. */
     const wired = new Set<string>();
     const land = (name: string, pin: number, dot: EndDot | undefined): void => {
       wired.add(`${name}:${pin}`);
@@ -236,7 +256,7 @@ export class SchematicRenderer {
       land(wire.to.box, wire.to.pin, endOf(wire, 1));
     }
     for (const box of model.boxes) {
-      this.drawBox(box, ends.get(box.id) ?? [], gBoxes, lit.boxes.has(box.id), wired);
+      this.drawBox(box, ends.get(box.id) ?? [], gBoxes, lit.boxes.has(box.id), wired, model.boxes);
     }
     for (const joint of model.joints) {
       this.drawJoint(joint, gTop, lit.boxes.has(joint.a) || lit.boxes.has(joint.b));
@@ -297,6 +317,7 @@ export class SchematicRenderer {
     parent: SVGGElement,
     lit: boolean,
     wired: ReadonlySet<string>,
+    boxes: readonly SchemBox[],
   ): void {
     // a table left behind by a connector that became a splice
     const orphan = !!box.orphan;
@@ -371,6 +392,11 @@ export class SchematicRenderer {
 
     box.pins.forEach((pin, index) => {
       const y = portOffset(box, index);
+      const occupied = wired.has(`${box.id}:${index}`);
+      const left = occupied ? occupiedPortX(box, index, 0, boxes) : 0;
+      const right = occupied ? occupiedPortX(box, index, box.w, boxes) : box.w;
+      const leftInset = left > 0 ? ADD_PORT_INSET : 0;
+      const rightInset = right < box.w ? ADD_PORT_INSET : 0;
       if (index) {
         el(
           "line",
@@ -388,37 +414,22 @@ export class SchematicRenderer {
       }
       const row = el("g", { "data-sch": "pin", "data-id": box.id, "data-pin": index }, g);
       const cavityW = Math.max(12, textWidth(pin.cavity, 10.5, true));
-      text(7, y + 3.6, pin.cavity, { "font-size": 10.5, "font-weight": 700, fill: palette().textDim }, row);
-      const labelX = 11 + cavityW;
-      const room = box.w - labelX - SWATCH_W - 12;
+      text(
+        7 + leftInset,
+        y + 3.6,
+        pin.cavity,
+        { "font-size": 10.5, "font-weight": 700, fill: palette().textDim },
+        row,
+      );
+      const labelX = 11 + cavityW + leftInset;
+      const room = box.w - labelX - SWATCH_W - 12 - rightInset;
       if (room > 10 && pin.label) {
         text(labelX, y + 3.6, ellipsize(pin.label, 11, room), { "font-size": 11, fill: palette().text }, row);
       }
-      this.drawSwatch(pin.color, box.w - SWATCH_W - 6, y - SWATCH_H / 2, row);
+      this.drawSwatch(pin.color, box.w - SWATCH_W - 6 - rightInset, y - SWATCH_H / 2, row);
 
-      // a cavity with no wire shows where one could be started when the pointer
-      // is over its box; the two sides, because the wire may leave by either
-      if (wired.has(`${box.id}:${index}`)) return;
-      for (const x of [0, box.w]) {
-        el(
-          "circle",
-          {
-            class: "sch-port",
-            cx: x,
-            cy: y,
-            r: 4.5,
-            fill: palette().tableBg,
-            stroke: palette().selection,
-            "stroke-width": 1.6,
-            "data-sch": "port",
-            "data-id": box.id,
-            "data-pin": index,
-            "data-x": x,
-            style: "cursor:crosshair",
-          },
-          g,
-        );
-      }
+      this.drawPort(g, box, index, 0, left, y, occupied);
+      this.drawPort(g, box, index, box.w, right, y, occupied);
     });
 
     this.drawSplice(
@@ -431,26 +442,9 @@ export class SchematicRenderer {
     // these, so they win where the two meet
     if (!box.pins.length) {
       const y = portOffset(box, -1);
-      for (const x of [0, box.w]) {
-        el(
-          "circle",
-          {
-            class: "sch-port",
-            cx: x,
-            cy: y,
-            r: 4.5,
-            fill: palette().tableBg,
-            stroke: palette().selection,
-            "stroke-width": 1.6,
-            "data-sch": "port",
-            "data-id": box.id,
-            "data-pin": -1,
-            "data-x": x,
-            style: "cursor:crosshair",
-          },
-          g,
-        );
-      }
+      const occupied = wired.has(`${box.id}:-1`);
+      for (const edge of [0, box.w])
+        this.drawPort(g, box, -1, edge, occupied ? occupiedPortX(box, -1, edge, boxes) : edge, y, occupied);
     }
     for (const end of ends) {
       const cx = end.at.x - box.x;
@@ -472,6 +466,64 @@ export class SchematicRenderer {
         g,
       );
     }
+  }
+
+  /** The handle can move inward or outward; its logical wire attachment stays on the edge. */
+  private drawPort(
+    parent: SVGGElement,
+    box: SchemBox,
+    pin: number,
+    edge: number,
+    x: number,
+    y: number,
+    occupied: boolean,
+  ): void {
+    const port = {
+      "data-sch": "port",
+      "data-id": box.id,
+      "data-pin": pin,
+      "data-x": edge,
+      style: "cursor:crosshair",
+    };
+    const attributes = {
+      cx: x,
+      cy: y,
+      r: occupied ? ADD_PORT_RADIUS : 4.5,
+      fill: palette().tableBg,
+      stroke: palette().selection,
+      "stroke-width": 1.6,
+    };
+    if (!occupied) {
+      el("circle", { ...port, ...attributes, class: "sch-port" }, parent);
+      return;
+    }
+    const handle = el("g", { ...port, class: "sch-port--add" }, parent);
+    // Keep the outside handle in the box's hover area while the pointer crosses the gap.
+    if (x < 0 || x > box.w) {
+      el(
+        "rect",
+        {
+          x: Math.min(x, edge),
+          y: y - ADD_PORT_RADIUS,
+          width: Math.abs(x - edge),
+          height: 2 * ADD_PORT_RADIUS,
+          fill: "transparent",
+        },
+        handle,
+      );
+    }
+    el("circle", attributes, handle);
+    el(
+      "path",
+      {
+        d: `M${x - 3},${y}h6 M${x},${y - 3}v6`,
+        stroke: palette().selection,
+        "stroke-width": 1.6,
+        "stroke-linecap": "round",
+        "pointer-events": "none",
+      },
+      handle,
+    );
   }
 
   /**

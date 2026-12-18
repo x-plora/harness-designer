@@ -45,7 +45,7 @@ interface BoxDrag {
 
 /**
  * A wire in hand: picked up by an end that is already on a cavity (it moves),
- * or started from a cavity that has no wire (it is new). Either way the other
+ * or started from a cavity's port (it is new). Either way the other
  * end is what has to be dropped on a cavity.
  */
 interface WireDrag {
@@ -149,7 +149,37 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     schematic.requestRedraw();
   };
 
-  /** Picks up a wire by one of its ends, or starts one from a free cavity. */
+  /** Resolve a visible add/free port without relying on its position relative to the box. */
+  const portTarget = (element: Element): SchemTarget | null => {
+    const box = schematic.model().byName.get(element.getAttribute("data-id") ?? "");
+    const pin = Number(element.getAttribute("data-pin"));
+    if (!box || (pin >= 0 ? !box.pins[pin] : box.pins.length > 0)) return null;
+    return { box, pin };
+  };
+
+  /** Capture changes the pointer event's target, not which visible SVG handle is under it. */
+  const targetUnderPointer = (ev: PointerEvent): SchemTarget | null => {
+    const model = schematic.model();
+    const element = svg.ownerDocument.elementFromPoint(ev.clientX, ev.clientY);
+    if (element && svg.contains(element)) {
+      const end = element.closest('[data-sch="end"]');
+      if (end) {
+        const wire = model.wires.find((item) => item.id === end.getAttribute("data-wire"));
+        const port = end.getAttribute("data-end") === "1" ? wire?.to : wire?.from;
+        const box = port && model.byName.get(port.box);
+        if (box && port && (port.pin >= 0 ? !!box.pins[port.pin] : !box.pins.length))
+          return { box, pin: port.pin };
+      }
+      const handle = element.closest('[data-sch="port"]');
+      if (handle) {
+        const target = portTarget(handle);
+        if (target) return target;
+      }
+    }
+    return targetAt(model, schematic.screenToWorld(ev));
+  };
+
+  /** Picks up a wire by one of its ends, or starts a separate wire from a port. */
   const startWireDrag = (ev: PointerEvent): boolean => {
     if (ev.button !== 0 || !(ev.target instanceof Element)) return false;
     const model = schematic.model();
@@ -174,11 +204,9 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
     const portEl = ev.target.closest('[data-sch="port"]');
     if (portEl) {
-      const box = model.byName.get(portEl.getAttribute("data-id") ?? "");
-      const pin = Number(portEl.getAttribute("data-pin"));
-      const cavity = box?.pins[pin];
-      // a cavity, or a box that has none and is joined to as a whole
-      if (!box || (pin >= 0 ? !cavity : box.pins.length > 0)) return false;
+      const target = portTarget(portEl);
+      if (!target) return false;
+      const { box, pin } = target;
       const right = portEl.getAttribute("data-x") !== "0";
       wireDrag = {
         pointerId: ev.pointerId,
@@ -186,7 +214,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
         sx: ev.clientX,
         sy: ev.clientY,
         live: false,
-        op: { kind: "new", from: cavity ? `${box.id}.${cavity.cavity}` : box.id },
+        op: { kind: "new", from: targetLabel(target) },
       };
       svg.setPointerCapture(ev.pointerId);
       return true;
@@ -207,7 +235,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       focusWire(d.op.kind === "move" ? d.op.wire.id : null);
     }
     const at = schematic.screenToWorld(ev);
-    const target: SchemTarget | null = targetAt(schematic.model(), at);
+    const target = targetUnderPointer(ev);
     let hot: { box: string; pin: number; ok: boolean } | null = null;
     if (target) {
       // asked of the drawing itself, on a copy, so the colour says what a drop would really do;
@@ -228,7 +256,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       if (d.op.kind === "move") focusWire(d.op.wire.id);
       return;
     }
-    const target = targetAt(schematic.model(), schematic.screenToWorld(ev));
+    const target = targetUnderPointer(ev);
     if (!target) return;
     const to = targetLabel(target);
     // let go on the cavity it started from: nothing was asked, so nothing is said
@@ -275,7 +303,9 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       return;
     }
     const wires = schematic.model().wires;
+    const wireId = outcome.wireId;
     const made =
+      (wireId ? wires.find((w) => w.id === wireId) : undefined) ??
       (op.kind === "move" ? wires.find((w) => w.id === op.wireId) : undefined) ??
       wires.find(
         (w) => (w.fromLabel === kept && w.toLabel === to) || (w.fromLabel === to && w.toLabel === kept),
