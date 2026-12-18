@@ -2,6 +2,7 @@ import { catalogOf, fieldColumn, usageMap } from "./catalog";
 import {
   componentById,
   componentSnapshot,
+  componentSvg,
   documentComponentLabel,
   isLibraryComponent,
   libraryComponents,
@@ -293,10 +294,30 @@ export function canUseLibraryArtwork(component: DocumentComponent, id = artworkS
   return component.unit === current.unit && sameJson(partProperties(component), partProperties(current));
 }
 
+/** Older heat-shrink variants can share a view without sharing a component identifier. */
+function recoverHeatShrinkArtwork(component: DocumentComponent): Record<string, string> | undefined {
+  if (component.type !== "heat-shrink" || !record(component.views)) return undefined;
+  const resolved: [string, string][] = [];
+  for (const [role, file] of Object.entries(component.views)) {
+    if (typeof file !== "string") continue;
+    const candidates = new Set<string>();
+    for (const part of libraryComponents) {
+      if (part.type !== component.type || !Object.hasOwn(part.views, role) || part.views[role] !== file)
+        continue;
+      const svg = componentSvg(part.id, role);
+      if (svg !== undefined) candidates.add(svg);
+    }
+    const [svg] = candidates;
+    if (candidates.size === 1 && svg !== undefined) resolved.push([role, svg]);
+  }
+  return resolved.length ? Object.fromEntries(resolved) : undefined;
+}
+
 function completeArtwork(component: DocumentComponent): DocumentComponent {
-  if (component.artwork !== undefined || !canUseLibraryArtwork(component)) return component;
-  const current = componentSnapshot(artworkSource(component));
-  return current?.artwork ? { ...component, artwork: current.artwork } : component;
+  if (component.artwork !== undefined) return component;
+  const current = canUseLibraryArtwork(component) ? componentSnapshot(artworkSource(component)) : undefined;
+  const artwork = current?.artwork ?? recoverHeatShrinkArtwork(component);
+  return artwork ? { ...component, artwork } : component;
 }
 
 /** A saved label belongs to the resolved connector definition only if its snapshot is valid and equivalent. */

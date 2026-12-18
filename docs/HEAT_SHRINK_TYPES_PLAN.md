@@ -10,3 +10,11 @@ The user approved adding adhesive-lined and unlined heat-shrink tubing using the
 - [x] Add type selection and an SVG preview to `src/ui/connector-end-protection.ts`. Display the short name and supplied SVG of the selected tubing on the formboard (`src/render/connector-end-protection.ts`).
 - [x] Distinguish the types in the specification and CSV (`src/core/protection-specification.ts`, `src/io/protection-specification.ts`), keeping the quantity calculation by application scope and older unspecified assignments.
 - [x] Update translations, library documentation and regression tests for compatibility, selection, saving and quantity calculation. Verify Vitest, the build and the interface, and update graphify.
+
+## Rendering correction, 2026-12-19
+
+- [x] When opening a saved drawing whose heat-shrink description references an SVG without carrying the image itself, restore the referenced view from an available library by component type, role and exact file name when the SVG content is unambiguous. Save the recovered SVG in the component snapshot (`src/core/document-components.ts`).
+- [x] Group identical heat-shrink assignments in the formboard table by component identifier and equivalent application scope, including the wire count for wire-level assignments. Show the description, contact list and one SVG per group (`src/render/connector-end-protection.ts`).
+- [x] Check the drawing with W05 and W07 on a test copy, including rendering, saving, reopening and export. Add regression checks for grouping and SVG recovery, run the editor checks and update Graphify.
+
+Results. All 1,239 Vitest tests, TypeScript, ESLint, Prettier, review and Windows/macOS packaging passed. In an isolated drawing copy, E12 shows W05 and W07 together with one SVG. The heat-shrink SVG for E29 W20 was also recovered. Saving the copy, reopening without the library, and exporting SVG and PDF were checked in Electron on macOS. The increased E29 table height overlaps the manually positioned symbol; the drawing coordinates are preserved. D5 has a manual designation without a part number or SVG, and the user will select a specific catalogue terminal manually. Graphify was updated.

@@ -12,7 +12,7 @@ import {
 import { emptyDoc, normalizeDoc } from "@/core/doc";
 import { canUseLibraryArtwork, sourceComponentId } from "@/core/document-components";
 import { Store } from "@/core/store";
-import type { HarnessDoc } from "@/core/types";
+import type { DocumentComponent, HarnessDoc } from "@/core/types";
 import { serializeDoc } from "@/io/file";
 import { t } from "@/i18n";
 
@@ -48,6 +48,39 @@ function storeWithConnector() {
 }
 
 afterEach(() => setLibraryComponents(original));
+
+const shrinkId = "heat-shrink-adhesive-black-6-1p5";
+const shrinkSource = original.find(({ descriptor }) => descriptor.id === "heat-shrink-adhesive")!;
+
+function legacyShrink(): DocumentComponent {
+  return {
+    ...structuredClone(shrinkSource.descriptor),
+    id: shrinkId,
+    properties: { adhesiveLined: true, expandedDiameterMm: 6, recoveredDiameterMm: 1.5, color: "black" },
+  };
+}
+
+function drawingWithShrink(component = legacyShrink()): HarnessDoc {
+  return {
+    ...emptyDoc(),
+    componentAssignments: true,
+    components: [component],
+    nodes: [
+      {
+        id: "bare",
+        kind: "connector",
+        name: "E12",
+        style: "none",
+        x: 0,
+        y: 0,
+        refs: "",
+        endProtection: {
+          contacts: [{ contactId: "", heatShrink: { mode: "terminal", productId: shrinkId } }],
+        },
+      },
+    ],
+  };
+}
 
 describe("portable component snapshots", () => {
   it("captures artwork on assignment, keeps prior versions and reuses the new version's local ID", () => {
@@ -186,6 +219,74 @@ describe("portable component snapshots", () => {
     const reopened = normalizeDoc({ ...legacy, components: [modified] });
     expect(reopened.components?.find(({ id }) => id === connector)?.artwork).toBeUndefined();
     expect(reopened.connectorTypes?.[0]?.wireSide.contacts[0]?.x).toBe(projected.wireSide.contacts[0]!.x);
+  });
+
+  it("recovers a referenced heat-shrink view from a different library component and makes it portable", () => {
+    const raw = drawingWithShrink();
+    const store = new Store();
+    store.load(raw);
+    const expected = { ...legacyShrink(), artwork: shrinkSource.artwork };
+    expect(store.doc.components?.find(({ id }) => id === shrinkId)).toEqual(expected);
+    expect(raw.components?.[0]?.artwork).toBeUndefined();
+    const saved = serializeDoc(store.doc);
+    setLibraryComponents([]);
+    store.load(JSON.parse(saved));
+    expect(store.doc.components?.find(({ id }) => id === shrinkId)).toEqual(expected);
+    expect(store.doc.nodes[0]?.endProtection?.contacts[0]?.heatShrink?.productId).toBe(shrinkId);
+    expect(serializeDoc(store.doc)).toBe(saved);
+  });
+
+  it("recovers only unambiguous heat-shrink views with the exact saved role and file name", () => {
+    const extra = structuredClone(shrinkSource);
+    extra.descriptor.id = "another-shrink";
+    setLibraryComponents([...original, extra]);
+    expect(normalizeDoc(drawingWithShrink()).components?.[0]?.artwork).toEqual(shrinkSource.artwork);
+
+    extra.artwork.preview += "\n<!-- different view -->";
+    setLibraryComponents([...original, extra]);
+    expect(normalizeDoc(drawingWithShrink()).components?.[0]?.artwork).toBeUndefined();
+
+    const file = (legacyShrink().views as { preview: string }).preview;
+    const otherType = structuredClone(original.find(({ descriptor }) => descriptor.type === "terminal")!);
+    otherType.descriptor.id = "another-terminal";
+    otherType.descriptor.views = { preview: file };
+    otherType.artwork = extra.artwork;
+    setLibraryComponents([...original, otherType]);
+    expect(normalizeDoc(drawingWithShrink()).components?.[0]?.artwork).toEqual(shrinkSource.artwork);
+
+    const missing = { ...legacyShrink(), views: { preview: "missing.svg" } };
+    const wrongRole = { ...legacyShrink(), views: { side: file } };
+    expect(normalizeDoc(drawingWithShrink(missing)).components?.[0]?.artwork).toBeUndefined();
+    expect(normalizeDoc(drawingWithShrink(wrongRole)).components?.[0]?.artwork).toBeUndefined();
+  });
+
+  it("keeps saved artwork and recovers legacy raw drawings without changing their input", () => {
+    const savedViews: Record<string, string>[] = [{}, { preview: "<svg><!-- user view --></svg>" }];
+    for (const artwork of savedViews) {
+      expect(
+        normalizeDoc(drawingWithShrink({ ...legacyShrink(), artwork })).components?.[0]?.artwork,
+      ).toEqual(artwork);
+    }
+    const raw = drawingWithShrink();
+    delete raw.componentAssignments;
+    const serialized = JSON.parse(serializeDoc(raw)) as HarnessDoc;
+    expect(serialized.components?.[0]?.artwork).toEqual(shrinkSource.artwork);
+    expect(raw.components?.[0]?.artwork).toBeUndefined();
+  });
+
+  it("does not recover a view into an open drawing just because a library becomes available", () => {
+    setLibraryComponents([]);
+    const store = new Store();
+    store.load(drawingWithShrink());
+    const before = serializeDoc(store.doc);
+    setLibraryComponents(original);
+    expect(serializeDoc(store.doc)).toBe(before);
+    store.edit((doc) => {
+      doc.meta.title = "Updated title";
+    });
+    expect(store.doc.components?.[0]?.artwork).toBeUndefined();
+    store.load(JSON.parse(before));
+    expect(store.doc.components?.[0]?.artwork).toEqual(shrinkSource.artwork);
   });
 
   it("keeps unresolved old references stable when a library becomes available", () => {

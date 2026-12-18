@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { componentShortName } from "@/core/component-library";
+import { componentShortName, componentSnapshot } from "@/core/component-library";
 import {
   END_BOOT_CATALOGUE,
   END_HEAT_SHRINK_CATALOGUE,
@@ -8,7 +8,7 @@ import {
 } from "@/core/connector-end-protection";
 import { emptyDoc } from "@/core/doc";
 import { cavityTableFor } from "@/core/factories";
-import type { HNode, PhysicalWire } from "@/core/types";
+import type { EndHeatShrink, HNode, PhysicalWire } from "@/core/types";
 import { t } from "@/i18n";
 import {
   connectorEndProtectionPreview,
@@ -100,8 +100,8 @@ describe("connector end protection artwork", () => {
       componentShortName("G155"),
       componentShortName("G155-insulator"),
       componentShortName(ferrule.id),
-      `A1 · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
-      `A2 · ${t("connectorEndProtection.sheet.heatShrinkWire")}`,
+      t("connectorEndProtection.sheet.heatShrinkTerminal"),
+      t("connectorEndProtection.sheet.heatShrinkWire"),
     ]);
     const terminal = layout.items[1]!;
     const insulator = layout.items[2]!;
@@ -111,6 +111,8 @@ describe("connector end protection artwork", () => {
     expect(insulator.artwork).not.toEqual(terminal.artwork);
     expect(layout.items[3]?.artwork).toHaveLength(1);
     expect(layout.items[3]?.contacts).toEqual(["A3"]);
+    expect(layout.items[4]?.contacts).toEqual(["A1"]);
+    expect(layout.items[5]?.contacts).toEqual(["A2"]);
     expect(layout.h).toBeGreaterThan(layout.items.reduce((sum, item) => sum + item.h, 0));
 
     body.endProtection.contacts[0]!.heatShrink = { mode: "terminal", productId: "heat-shrink-adhesive" };
@@ -154,6 +156,171 @@ describe("connector end protection artwork", () => {
     expect(layoutTableEndProtection(doc, table, t)).toBeUndefined();
   });
 
+  it("groups identical heat shrink by saved product and application while preserving contact labels and views", () => {
+    const doc = emptyDoc();
+    const body = connector("E12", 0);
+    const remote = connector("C2", 100);
+    const table = cavityTableFor(t, body);
+    doc.nodes = [body, remote];
+    doc.tables = [table];
+    doc.componentAssignments = true;
+    const id = "heat-shrink-adhesive-black-6-1p5";
+    const separateId = `${id}~2`;
+    const partName = "ТУТсК 6/1,5 чёрная";
+    const snapshot = {
+      ...componentSnapshot("heat-shrink-adhesive")!,
+      id,
+      shortName: { en: partName, ru: partName, it: partName },
+    };
+    doc.components = [
+      snapshot,
+      { ...snapshot, id: separateId, sourceComponentId: id },
+      componentSnapshot("heat-shrink")!,
+    ];
+    const assignments: [string, EndHeatShrink][] = [
+      ["W05", { mode: "terminal", productId: id }],
+      ["W07", { mode: "terminal", productId: id }],
+      ["W08", { mode: "terminal", productId: separateId }],
+      ["W09", { mode: "wires", productId: id, wireIds: ["w09"] }],
+      ["W10", { mode: "wires", productId: id, wireIds: ["w10", "w10", "stale"] }],
+      ["W11", { mode: "wires", productId: id, wireIds: ["w11a", "w11b"] }],
+      ["W12", { mode: "terminal", productId: "heat-shrink" }],
+      ["W13", { mode: "terminal" }],
+      ["W14", { mode: "wires", wireIds: ["w14"] }],
+    ];
+    doc.contacts = [
+      ...assignments.map(([label]) => ({
+        id: label,
+        owner: body.name,
+        nodeId: body.id,
+        tableId: table.id,
+        cavity: label,
+      })),
+      { id: "remote", owner: remote.name, nodeId: remote.id, cavity: "A" },
+    ];
+    doc.wires = [
+      wire("w09", "W09", "remote"),
+      wire("w10", "W10", "remote"),
+      wire("w11a", "W11", "remote"),
+      wire("w11b", "W11", "remote"),
+      wire("w14", "W14", "remote"),
+    ];
+    body.endProtection = {
+      contacts: assignments.map(([contactId, heatShrink]) => ({ contactId, heatShrink })),
+    };
+
+    const before = JSON.stringify(doc);
+    const items = layoutTableEndProtection(doc, table, t)!.items;
+    const terminal = t("connectorEndProtection.sheet.heatShrinkTerminal");
+    const singleWire = t("connectorEndProtection.sheet.heatShrinkWire");
+    const twoWires = t("connectorEndProtection.sheet.heatShrinkWires", { count: 2 });
+    expect(
+      items.map(({ productId, title, contacts, artwork }) => [productId, title, contacts, artwork?.length]),
+    ).toEqual([
+      [id, `${partName} · ${terminal}`, ["W05, W07"], 1],
+      [separateId, `${partName} · ${terminal}`, ["W08"], 1],
+      [id, `${partName} · ${singleWire}`, ["W09, W10"], 1],
+      [id, `${partName} · ${twoWires}`, ["W11"], 1],
+      [undefined, terminal, ["W12, W13"], undefined],
+      [undefined, singleWire, ["W14"], undefined],
+    ]);
+    expect(items.every(({ heatShrink }) => heatShrink === true)).toBe(true);
+    expect(items.slice(0, 4).every(({ artwork }) => artwork?.[0].includes("<svg"))).toBe(true);
+    expect(JSON.stringify(doc)).toBe(before);
+
+    const extraLabels = Array.from({ length: 20 }, (_, i) => `Additional contact ${i + 1}`);
+    for (const label of extraLabels) {
+      doc.contacts.push({ id: label, owner: body.name, nodeId: body.id, tableId: table.id, cavity: label });
+      body.endProtection.contacts.push({ contactId: label, heatShrink: { mode: "terminal", productId: id } });
+    }
+    const wrapped = layoutTableEndProtection(doc, table, t)!.items[0]!;
+    expect(wrapped.contacts.length).toBeGreaterThan(1);
+    expect(wrapped.contacts.join(", ")).toBe(["W05", "W07", ...extraLabels].join(", "));
+    expect(wrapped.artwork).toHaveLength(1);
+    expect(wrapped.h).toBeGreaterThan(items[0]!.h);
+  });
+
+  it.each([
+    {
+      description: "specific material without artwork",
+      properties: { adhesiveLined: true },
+      view: false,
+      art: false,
+    },
+    { description: "declared view with saved artwork", properties: {}, view: true, art: true },
+    { description: "saved artwork without a view declaration", properties: {}, view: false, art: true },
+    { description: "declared view not yet recovered", properties: {}, view: true, art: false },
+    {
+      description: "numbered custom material with a diameter",
+      properties: { expandedDiameterMm: 6 },
+      view: false,
+      art: false,
+      partNumber: "ABC-6",
+      shortName: { ru: "ТУ ABC-6", en: "ABC-6", it: "ABC-6" },
+    },
+    {
+      description: "physical dimension only",
+      properties: { expandedDiameterMm: 6 },
+      view: false,
+      art: false,
+    },
+    { description: "article number only", properties: {}, view: false, art: false, partNumber: "ABC-6" },
+    { description: "manufacturer only", properties: {}, view: false, art: false, manufacturer: "ABC" },
+    { description: "series only", properties: {}, view: false, art: false, series: "ABC" },
+  ])(
+    "retains an explicit generic ID with $description separately from implicit heat shrink",
+    ({ properties, view, art, partNumber = "", shortName, manufacturer, series }) => {
+      const doc = emptyDoc();
+      const body = connector("E12", 0);
+      const table = cavityTableFor(t, body);
+      doc.nodes = [body];
+      doc.tables = [table];
+      doc.componentAssignments = true;
+      const source = componentSnapshot("heat-shrink-adhesive")!;
+      const stock = componentSnapshot("heat-shrink")!;
+      doc.components = [
+        {
+          ...stock,
+          partNumber,
+          shortName: shortName ?? stock.shortName,
+          manufacturer,
+          series,
+          properties,
+          views: view ? source.views : {},
+          artwork: art ? source.artwork : {},
+        },
+      ];
+      doc.contacts = ["W05", "W07", "W08"].map((cavity) => ({
+        id: cavity,
+        cavity,
+        owner: body.name,
+        nodeId: body.id,
+        tableId: table.id,
+      }));
+      body.endProtection = {
+        contacts: [
+          { contactId: "W05", heatShrink: { mode: "terminal", productId: "heat-shrink" } },
+          { contactId: "W07", heatShrink: { mode: "terminal", productId: "heat-shrink" } },
+          { contactId: "W08", heatShrink: { mode: "terminal" } },
+        ],
+      };
+
+      const items = layoutTableEndProtection(doc, table, t)!.items;
+      const terminal = t("connectorEndProtection.sheet.heatShrinkTerminal");
+      expect(
+        items.map(({ productId, title, contacts, artwork }) => [productId, title, contacts, artwork?.length]),
+      ).toEqual([
+        [
+          "heat-shrink",
+          `${shortName?.en ?? componentShortName("heat-shrink")} · ${terminal}`,
+          ["W05, W07"],
+          art ? 1 : undefined,
+        ],
+        [undefined, terminal, ["W08"], undefined],
+      ]);
+    },
+  );
+
   it("keeps connector end details in contact tables and lays out only known boots beside symbols", () => {
     const doc = emptyDoc();
     const left = connector("C1", 0);
@@ -189,12 +356,12 @@ describe("connector end protection artwork", () => {
       componentShortName("RTI-102M"),
       componentShortName("G155"),
       componentShortName("G155-insulator"),
-      `A · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
-      `B · ${t("connectorEndProtection.sheet.heatShrinkWires", { count: 2 })}`,
+      t("connectorEndProtection.sheet.heatShrinkTerminal"),
+      t("connectorEndProtection.sheet.heatShrinkWires", { count: 2 }),
     ]);
     expect(layoutTableEndProtection(doc, rightTable, t)?.items.map(({ title }) => title)).toEqual([
       componentShortName("1/02497-06"),
-      `1 · ${t("connectorEndProtection.sheet.heatShrinkWire")}`,
+      t("connectorEndProtection.sheet.heatShrinkWire"),
     ]);
     const anchor = { node: left, angle: 0, tip: 26 };
     const boot = layoutConnectorEndBoot(doc, anchor)!;
@@ -234,6 +401,7 @@ describe("connector end protection artwork", () => {
     };
     const titles = () => layoutTableEndProtection(doc, table, t)?.items.map(({ title }) => title);
     expect(titles()).toEqual([componentShortName("G155"), t("connectorEndProtection.sheet.heatShrinkWire")]);
+    expect(layoutTableEndProtection(doc, table, t)?.items[1]?.contacts).toEqual([]);
 
     doc.wires.shift();
     expect(titles()).toEqual([componentShortName("G155")]);
@@ -286,7 +454,7 @@ describe("connector end protection artwork", () => {
       componentShortName("RTI-102M"),
       componentShortName("G155"),
       componentShortName("G155-insulator"),
-      `B · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
+      t("connectorEndProtection.sheet.heatShrinkTerminal"),
     ];
     expect(titles()).toEqual(complete);
     const contactProtection = body.endProtection.contacts[0]!;

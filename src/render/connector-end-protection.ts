@@ -1,4 +1,4 @@
-import { componentById, type LibraryComponentType } from "@/core/component-library";
+import { componentById, isLibraryComponent, type LibraryComponentType } from "@/core/component-library";
 import {
   assignedComponentSnapshot,
   assignedComponentLabel,
@@ -57,24 +57,35 @@ const partLabel = (doc: HarnessDoc, id: string, type: LibraryComponentType, fall
 const FONT = 11;
 const ROW = 15;
 
-function heatShrinkLabel(
-  doc: HarnessDoc,
-  heatShrink: ActiveEndContactProtection["heatShrink"],
-  t: Translate,
-): string {
+function heatShrinkScope(heatShrink: ActiveEndContactProtection["heatShrink"], t: Translate): string {
   if (!heatShrink) return "";
   const count = heatShrink.mode === "wires" ? heatShrink.wireIds.length : 0;
   if (heatShrink.mode === "wires" && !count) return "";
-  const scope =
-    heatShrink.mode === "terminal"
-      ? t("connectorEndProtection.sheet.heatShrinkTerminal")
-      : t(
-          count === 1
-            ? "connectorEndProtection.sheet.heatShrinkWire"
-            : "connectorEndProtection.sheet.heatShrinkWires",
-          { count },
-        );
-  return heatShrink.productId ? `${partLabel(doc, heatShrink.productId, "heat-shrink")} · ${scope}` : scope;
+  return heatShrink.mode === "terminal"
+    ? t("connectorEndProtection.sheet.heatShrinkTerminal")
+    : t(
+        count === 1
+          ? "connectorEndProtection.sheet.heatShrinkWire"
+          : "connectorEndProtection.sheet.heatShrinkWires",
+        { count },
+      );
+}
+
+/** Old assignments without a material and the unnamed stock part share a card. */
+function heatShrinkProductId(doc: HarnessDoc, id: string | undefined): string | undefined {
+  if (id !== "heat-shrink") return id;
+  const component = assignedComponentSnapshot(doc, id, "heat-shrink");
+  if (!isLibraryComponent(component) || component.type !== "heat-shrink") return id;
+  // An explicit ID can represent a user-supplied definition with its own
+  // physical properties, article or artwork.
+  const generic =
+    !component.partNumber.trim() &&
+    !component.manufacturer?.trim() &&
+    !component.series?.trim() &&
+    Object.keys(component.properties).length === 0 &&
+    Object.keys(component.views).length === 0 &&
+    Object.keys(component.artwork ?? {}).length === 0;
+  return generic ? undefined : id;
 }
 
 const PADDING = 8;
@@ -92,6 +103,13 @@ interface ProtectionTableItem {
   artwork?: ProtectionArtwork;
   heatShrink?: true;
   h: number;
+}
+
+interface ProtectionGroup {
+  id?: string;
+  type: ProtectionType;
+  title: string;
+  contacts: Set<string>;
 }
 
 export interface ConnectorEndProtectionTableLayout {
@@ -127,22 +145,26 @@ export function layoutTableEndProtection(
   const node = nodeForTable(doc, table);
   if (!node?.endProtection) return undefined;
   const { boot, contacts } = activeConnectorEndProtection(doc, node);
-  const products = new Map<
-    string,
-    { id: string; type: ProtectionType; title: string; contacts: Set<string> }
-  >();
-  const addProduct = (id: string, type: ProtectionType, title: string, contact = ""): void => {
-    const key = `${type}:${id}`;
-    let entry = products.get(key);
+  const products = new Map<string, ProtectionGroup>();
+  const shrink = new Map<string, ProtectionGroup>();
+  const addProduct = (
+    id: string | undefined,
+    type: ProtectionType,
+    title: string,
+    contact = "",
+    scope = "",
+  ): void => {
+    const groups = type === "heat-shrink" ? shrink : products;
+    const key = JSON.stringify([type, id, scope]);
+    let entry = groups.get(key);
     if (!entry) {
       entry = { id, type, title, contacts: new Set<string>() };
-      products.set(key, entry);
+      groups.set(key, entry);
     }
     if (contact) entry.contacts.add(contact);
   };
   if (boot) addProduct(boot.id, "boot", partLabel(doc, boot.id, "boot", boot.partNumber));
 
-  const shrink: ProtectionTableItem[] = [];
   for (const { label, terminal, insulator, heatShrink } of contacts) {
     if (terminal)
       addProduct(
@@ -158,36 +180,30 @@ export function layoutTableEndProtection(
         partLabel(doc, insulator.id, "insulator", insulator.partNumber || insulator.terminalId),
         label,
       );
-    const scope = heatShrinkLabel(doc, heatShrink, t);
-    if (scope) {
-      const productId = heatShrink?.productId;
-      const artwork = productId ? protectionArtwork(productId, doc, "heat-shrink") : undefined;
-      shrink.push({
-        title: [label, scope].filter(Boolean).join(" · "),
-        contacts: [],
-        productId,
-        artwork,
-        heatShrink: true,
-        h: ROW + 2 * CARD_PADDING + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
-      });
+    const scope = heatShrinkScope(heatShrink, t);
+    if (heatShrink && scope) {
+      const productId = heatShrinkProductId(doc, heatShrink.productId);
+      const title = productId ? `${partLabel(doc, productId, "heat-shrink")} · ${scope}` : scope;
+      const count = heatShrink.mode === "wires" ? heatShrink.wireIds.length : 0;
+      addProduct(productId, "heat-shrink", title, label, `${heatShrink.mode}:${count}`);
     }
   }
 
   const items = Array.from(
-    products.values(),
+    [...products.values(), ...shrink.values()],
     ({ id: productId, type, title, contacts }): ProtectionTableItem => {
-      const artwork = protectionArtwork(productId, doc, type);
+      const artwork = productId ? protectionArtwork(productId, doc, type) : undefined;
       const lines = contactLines([...contacts]);
       return {
         title,
         contacts: lines,
         productId,
         artwork,
+        ...(type === "heat-shrink" ? { heatShrink: true } : {}),
         h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
       };
     },
   );
-  items.push(...shrink);
   if (!items.length) return undefined;
 
   const w =
