@@ -13,6 +13,7 @@ import {
 } from "./doc";
 import type { CavityTable, Destination } from "./doc";
 import { junctionFittingProblems } from "./junction-fittings";
+import { parseLengthMm } from "./length";
 import { routeWires } from "./routing";
 import { checkWireEnds } from "./wireends";
 import { wireColorKey } from "./colors";
@@ -79,6 +80,33 @@ const noteReferences: ValidationRule = {
     for (const s of doc.segments) {
       if (!s.refs) continue;
       check(s.refs, t("validate.segmentLabel", { len: s.len }), { type: "segment", id: s.id });
+    }
+    return issues;
+  },
+};
+
+/** A branch needs a readable positive length for material and wire calculations. */
+const branchLengths: ValidationRule = {
+  id: "branch-lengths",
+  run({ doc, t }) {
+    const issues: Issue[] = [];
+    const nodes = new Map(doc.nodes.map((node) => [node.id, node]));
+    const nodeName = (id: string): string => {
+      const node = nodes.get(id);
+      return node?.name.trim() || (node ? `${Math.round(node.x)},${Math.round(node.y)}` : id);
+    };
+
+    for (const segment of doc.segments) {
+      const length = parseLengthMm(segment.len);
+      if (length !== null && Number.isFinite(length)) continue;
+      issues.push({
+        rule: "branch-lengths",
+        severity: "warning",
+        message: t("validate.branchLengthMissing", {
+          branch: `${nodeName(segment.a)} → ${nodeName(segment.b)}`,
+        }),
+        target: { type: "segment", id: segment.id },
+      });
     }
     return issues;
   },
@@ -644,6 +672,7 @@ const connectorEndProtection: ValidationRule = {
 
 export const builtinRules: ValidationRule[] = [
   noteReferences,
+  branchLengths,
   duplicateTables,
   duplicateCavities,
   crossReferences,

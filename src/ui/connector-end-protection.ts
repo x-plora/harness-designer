@@ -2,23 +2,32 @@ import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
 import { componentById, componentName, componentViewPath } from "@/core/component-library";
 import {
+  activeConnectorEndProtection,
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
   connectorEndTargets,
+  connectorTerminalChoices,
   END_BOOT_CATALOGUE,
   END_HEAT_SHRINK_CATALOGUE,
   END_INSULATOR_CATALOGUE,
-  END_TERMINAL_CATALOGUE,
   setConnectorEndProtection,
 } from "@/core/connector-end-protection";
 import type { ConnectorEndTarget } from "@/core/connector-end-protection";
-import { findNode, tableForNode } from "@/core/doc";
-import type { ConnectorEndProtection, EndContactProtection, HarnessDoc } from "@/core/types";
+import { cell, findNode, nodeForTable, renameNode, tableColumns, tableForNode } from "@/core/doc";
+import { nextConnectorName } from "@/core/connector-types";
+import type {
+  ConnectorEndProtection,
+  DocumentComponent,
+  EndContactProtection,
+  HarnessDoc,
+  Table,
+} from "@/core/types";
 import { sizeForCell, wireUnitOf } from "@/core/wiresize";
 import type { Translate } from "@/i18n";
 import { connectorEndProtectionPreview } from "@/render/connector-end-protection";
 import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
 import { swatch } from "./colorpicker";
+import { createUserComponent } from "./catalog";
 import { openDialog } from "./dialogs";
 import {
   createButton,
@@ -29,7 +38,7 @@ import {
   type SelectChoice,
 } from "./form-controls";
 
-type Part = { id: string; partNumber: string };
+type Part = { id: string; partNumber: string; name?: string };
 
 function selectField(select: WaSelect, text: string): HTMLElement {
   const field = document.createElement("div");
@@ -53,7 +62,9 @@ function selectPart(
   const choices: SelectChoice[] = [emptyChoice];
   for (const id of options) {
     const part = catalogue.find((item) => item.id === id);
-    const name = part ? componentName(id, part.partNumber || id) : t("connectorEnd.unknown", { id });
+    const name = part
+      ? part.name || componentName(id, part.partNumber || id)
+      : t("connectorEnd.unknown", { id });
     choices.push({ value: id, label: name, partNumber: part?.partNumber });
   }
   return createSelect(choices, value ?? "");
@@ -95,10 +106,19 @@ function drawPreview(
   }
 }
 
+/** Resolve a clicked cavity cell to its independent physical contact. */
+export function connectorEndTargetForRow(doc: HarnessDoc, table: Table, row: number): string | undefined {
+  const node = nodeForTable(doc, table);
+  if (!node || row < 0 || !table.rows[row]) return undefined;
+  const label = cell(table.rows[row], tableColumns(table).cavity);
+  return connectorEndTargets(doc, node.id).find((target) => target.label === label)?.contactId;
+}
+
 export async function openConnectorEndProtection(
   app: AppContext,
   id: string,
   opened: HarnessDoc,
+  initialContactId?: string,
 ): Promise<void> {
   const { t, store } = app;
   const node = findNode(opened, id);
@@ -118,6 +138,7 @@ export async function openConnectorEndProtection(
       current,
       wireUnitOf(opened),
       connectorEndCanAssignTerminal(opened, id),
+      opened.components,
     ]);
   const before = signature(targets);
   const stillCurrent = (): boolean => app.doc === opened && signature() === before;
@@ -140,6 +161,9 @@ export async function openConnectorEndProtection(
     if (entry.heatShrink?.mode === "wires") historicalWires.set(contactId, [...entry.heatShrink.wireIds]);
   }
   const terminalAllowed = canEdit && connectorEndCanAssignTerminal(opened, id);
+  const draft = structuredClone(opened);
+  const createdComponents: DocumentComponent[] = [];
+  let terminals = connectorTerminalChoices(draft);
   const byId = new Map(targets.map((target) => [target.contactId, target]));
   const contactIds = new Set([...byId.keys(), ...contacts.keys()]);
   let bootId = node.endProtection?.bootId;
@@ -175,7 +199,7 @@ export async function openConnectorEndProtection(
     ) {
       return t("connectorEnd.wireSelectionRequired");
     }
-    return canSetConnectorEndProtection(opened, id, value()) ? "" : t("connectorEnd.invalid");
+    return canSetConnectorEndProtection(draft, id, value()) ? "" : t("connectorEnd.invalid");
   };
   let draftProblem = "";
 
@@ -206,6 +230,7 @@ export async function openConnectorEndProtection(
             : t("connectorEnd.missingContact", { id: contactId || t("connectorEnd.bare") });
           return { value: contactId, label };
         }),
+        initialContactId !== undefined && contactIds.has(initialContactId) ? initialContactId : undefined,
       );
       const contactFields = document.createElement("div");
       const status = document.createElement("p");
@@ -304,8 +329,8 @@ export async function openConnectorEndProtection(
         contacts.set(contactId, entry);
         const terminal = selectPart(
           t,
-          END_TERMINAL_CATALOGUE,
-          terminalAllowed ? END_TERMINAL_CATALOGUE : [],
+          terminals,
+          terminalAllowed ? terminals : [],
           entry.terminalId,
           previous?.terminalId,
         );
@@ -412,11 +437,21 @@ export async function openConnectorEndProtection(
           statusUpdate();
         });
         contactFields.append(selectField(terminal, t("connectorEnd.terminal")));
-        if (!terminalAllowed) {
-          const note = document.createElement("p");
-          note.className = "small";
-          note.textContent = t("connectorEnd.housedTerminal");
-          contactFields.append(note);
+        if (terminalAllowed) {
+          const add = createButton(t("catalog.new"), { variant: "neutral", appearance: "outlined" });
+          const addTerminal = async (): Promise<void> => {
+            const component = await createUserComponent(app, draft, "terminations");
+            if (!component || !stillCurrent()) return;
+            createdComponents.push(component);
+            terminals = connectorTerminalChoices(draft);
+            entry.terminalId = component.id;
+            drawContact();
+            statusUpdate();
+            void focusWhenReady(contactFields.querySelector("wa-select"));
+            contactFields.dispatchEvent(new Event("change", { bubbles: true }));
+          };
+          add.addEventListener("click", () => void addTerminal());
+          contactFields.append(add);
         }
         contactFields.append(
           terminalPreview,
@@ -456,6 +491,20 @@ export async function openConnectorEndProtection(
     app.toast.error(t("connectorEnd.stale"));
     return;
   }
-  if (store.edit((doc) => void setConnectorEndProtection(doc, id, result), "connector-end-protection"))
+  if (
+    store.edit((doc) => {
+      if (createdComponents.length) (doc.components ??= []).push(...createdComponents);
+      setConnectorEndProtection(doc, id, result);
+      const target = findNode(doc, id);
+      if (
+        target?.kind === "connector" &&
+        target.style !== "splice" &&
+        !target.name.trim() &&
+        activeConnectorEndProtection(doc, target).contacts.some((contact) => contact.terminal)
+      ) {
+        renameNode(doc, target, nextConnectorName(doc));
+      }
+    }, "connector-end-protection")
+  )
     app.refreshProps();
 }

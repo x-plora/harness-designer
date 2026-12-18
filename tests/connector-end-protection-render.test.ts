@@ -129,10 +129,13 @@ describe("connector end protection artwork", () => {
     body.endProtection.contacts[0]!.heatShrink = { mode: "terminal" };
     body.endProtection.contacts[1]!.heatShrink = { mode: "wires", wireIds: ["selected", "old-wire"] };
 
-    // A housing can retain the boot and heat shrink, but terminals/insulators are no longer active.
+    // Components on the contacts remain active when a housing is assigned.
     table.housing = "Housing";
     expect(layoutTableEndProtection(doc, table, t)?.items.map(({ productId }) => productId)).toEqual([
       "RTI-102M",
+      "G155",
+      "G155-insulator",
+      ferrule.id,
       undefined,
       undefined,
     ]);
@@ -254,7 +257,7 @@ describe("connector end protection artwork", () => {
     expect(body.endProtection.contacts).toHaveLength(2);
   });
 
-  it("keeps the boot and heat shrink when a formerly bare connector gains a housing", () => {
+  it("keeps assigned end components when a formerly bare connector gains a housing", () => {
     const doc = emptyDoc();
     const body = connector("C1", 0);
     const table = cavityTableFor(t, body);
@@ -285,7 +288,7 @@ describe("connector end protection artwork", () => {
     table.connectorTypeId = "delphi-15300027";
     expect(rows()).toEqual([
       componentShortName("RTI-102M"),
-      `B · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
+      `B · ${componentShortName("G155")} · ${componentShortName("G155-insulator")} · ${t("connectorEndProtection.sheet.heatShrinkTerminal")}`,
     ]);
     expect(body.endProtection.contacts[0]?.terminalId).toBe("G155");
     expect(body.endProtection.contacts[0]?.insulatorId).toBe("G155-insulator");

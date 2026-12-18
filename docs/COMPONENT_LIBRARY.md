@@ -18,7 +18,7 @@ The library in [`libs/x-components/`](../libs/x-components/) holds component des
 
 Conduits and wrapping tapes are both route protection materials. A component belongs in the folder for its type, with one JSON file beside its SVG views.
 
-The library includes two types of heat-shrink tubing, with and without an adhesive lining. Choose the type when assigning heat shrink in connector end protection. Assignments from earlier drawings with an unspecified type retain that value until the user chooses a specific tube.
+The library includes two types of heat-shrink tubing, with and without an adhesive lining. Choose the type when assigning heat shrink under **Termination…**. Assignments from earlier drawings with an unspecified type retain that value until the user chooses a specific tube.
 
 ## Component description
 
@@ -53,5 +53,7 @@ For connector housings, `properties.pins` lists contact identifiers and `propert
 When the application saves a drawing, the `components` array holds the descriptions of the components used in the drawing in the library JSON format. Existing descriptions are preserved. For a known assigned component without a saved description, the application copies its description from the built-in library. Identifiers without a known description remain in the drawing as references. Each description in a drawing is identified by its type and ID, which preserves older custom components with IDs shared by components of other types. Library IDs are unique across all types.
 
 The application also opens drawings with the earlier `connectorTypes` array. The next save writes their connector snapshots in the new `components` array, preserving custom names, part numbers, contact identifiers and projection geometry. If both representations are present, a valid description in `components` takes precedence. If the saved connector description contains custom localized names, the application gives them priority when displaying that connector. Saving updates the component descriptions and preserves wiring, assignments and manually entered catalogue data.
+
+A drawing from an older version may have manually maintained housing and termination tables. The editor moves their component definitions into `components` when opening the drawing and calculates the displayed report rows from assignments. Saved custom parts are available in the component picker, and **+ New** creates a component in the current drawing. The editor retains the old component data even when a drawing lacks a known projection. Removing a housing or termination report from the sheet leaves the component assignments in place.
 
 For the starting list of part numbers and source documentation, see the [initial component nomenclature](HARNESS_COMPONENT_NOMENCLATURE.md).

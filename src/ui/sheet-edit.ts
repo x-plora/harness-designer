@@ -1,6 +1,6 @@
 import type { AppContext } from "@/app/context";
 import { applyBirthDefaults, autoLinkRow, rowHasDestination } from "@/core/autolink";
-import { isCatalog, isDerivedColumn, nameIsFree, renameEntry } from "@/core/catalog";
+import { isCatalog } from "@/core/catalog";
 import { connectorTypeForTable } from "@/core/connector-types";
 import {
   findInline,
@@ -23,7 +23,7 @@ import { HEAD_ROW, ROW_H, TITLE_ROW, cellAt, cellRect, titleBlockLayout } from "
 import { layoutTableEndProtection } from "@/render/connector-end-protection";
 import { textWidth } from "@/render/svg";
 import { columnUnit, parseSize, sameSize, sizeChoices, wireUnitOf } from "@/core/wiresize";
-import { assignTermination } from "./catalog";
+import { connectorEndTargetForRow, openConnectorEndProtection } from "./connector-end-protection";
 import { WIRE_TYPES } from "@/core/wiretype";
 import { openColorPicker } from "./colorpicker";
 import { openInlineEditor } from "./inline-edit";
@@ -129,12 +129,14 @@ function editTable(app: AppContext, id: string, row?: number, col?: number): boo
   );
   if (!rect) return false;
 
-  // quantity and where-used are worked out from the cavity tables, never typed
-  if (row >= 0 && isCatalog(table) && isDerivedColumn(table.kind, col)) return false;
+  // Derived component reports permit changing only the title.
+  if (isCatalog(table) && row !== TITLE_ROW) return false;
 
-  // a cavity's termination is picked from the termination table, not typed
-  if (row >= 0 && isCavityTable(table) && col === tableColumns(table).termination) {
-    void assignTermination(app, id, row);
+  // Compatibility column: assignment is made through the same end dialog as on the node.
+  if (isCavityTable(table) && col === tableColumns(table).termination && row !== TITLE_ROW) {
+    const node = nodeForTable(doc, table);
+    if (row < 0 || node?.kind !== "connector" || node.style === "splice") return false;
+    void openConnectorEndProtection(app, node.id, doc, connectorEndTargetForRow(doc, table, row));
     return true;
   }
 
@@ -184,19 +186,6 @@ const readCell = (table: Table, row: number, col: number): string => {
 };
 
 function commitCell(app: AppContext, id: string, row: number, col: number, value: string): void {
-  // The name of a housing or a termination is what the cavity tables point at.
-  // It has to stay one a row can be told apart by, and renaming it takes the
-  // cavity tables along rather than leaving them naming something that is gone.
-  const named = findTable(app.store.doc, id);
-  if (named && isCatalog(named) && row >= 0 && col === 0 && value !== (named.rows[row]?.[0] ?? "")) {
-    if (!nameIsFree(named, value, row)) {
-      app.toast.error(
-        app.t(value.trim() ? "catalog.nameTaken" : "catalog.nameRequired", { name: value.trim() }),
-      );
-      return;
-    }
-  }
-
   let refused: TitleProblem | null = null;
   let owner = "";
   // a destination written into a row that had none makes a new wire
@@ -221,9 +210,7 @@ function commitCell(app: AppContext, id: string, row: number, col: number, value
     const cells = table.rows[row];
     if (!cells) return;
     while (cells.length <= col) cells.push("");
-    const before = cells[col] ?? "";
     cells[col] = value;
-    if (isCatalog(table) && col === 0) renameEntry(doc, table, before, value);
   }, "cell");
 
   if (refused) {

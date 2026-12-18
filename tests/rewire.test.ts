@@ -7,8 +7,10 @@ import {
   detailsConflict,
   connectionCount,
   deleteConnector,
+  detachConnector,
   disconnectWire,
   endLabel,
+  linkCavityTable,
   moveWireEnd,
   parseEnd,
 } from "@/core/rewire";
@@ -16,6 +18,7 @@ import { routeWires } from "@/core/routing";
 import { Store } from "@/core/store";
 import type { HarnessDoc } from "@/core/types";
 import { syncWiringFromTables } from "@/core/wiring";
+import { serializeDoc } from "@/io/file";
 
 const HEAD = ["Cavity", "To", "Function", "Colour", "Section", "Wire type"];
 const SPLIT = ["Cavity", "Dest", "PIN", "Function", "Colour", "Section", "Wire type"];
@@ -654,6 +657,147 @@ describe("a wire joining cavities that disagree about it", () => {
   });
 });
 
+describe("linkCavityTable", () => {
+  it.each([false, true])(
+    "refuses binding both wire ends to the same owner without changing the document (rebind: %s)",
+    (linked) => {
+      const store = new Store();
+      store.load({
+        nodes: [
+          { id: "a", name: "A", kind: "connector" },
+          ...(linked ? [{ id: "b", name: "B", kind: "connector" }] : []),
+        ],
+        tables: [
+          {
+            id: "tb",
+            ...(linked ? { node: "b" } : {}),
+            title: "B",
+            kind: "table",
+            head: HEAD,
+            rows: [["1", "A", "supply", "Red", "1.5", "GXL"]],
+          },
+        ],
+      });
+      expect(store.doc.wires).toHaveLength(1);
+      expect(store.doc.contacts?.map(({ owner, cavity }) => [owner, cavity])).toEqual([
+        ["B", "1"],
+        ["A", ""],
+      ]);
+      const before = store.snapshot();
+      expect(
+        store.edit((doc) => {
+          expect(linkCavityTable(doc, "tb", "a")).toBe(false);
+        }),
+      ).toBe(false);
+      expect(store.doc).toEqual(before);
+    },
+  );
+
+  it("links an orphan table under a new owner and keeps all contact and wire IDs, including legacy termination", () => {
+    const doc = harness();
+    const table = doc.tables.find(({ id }) => id === "tb")!;
+    table.title = "B terminals";
+    delete table.node;
+    table.head!.push("Termination");
+    table.rows[0]!.push("Legacy blade");
+    doc.nodes = doc.nodes.filter(({ id }) => id !== "b");
+    doc.segments = doc.segments.filter(({ id }) => id !== "s2");
+    doc.nodes.push({ id: "d", name: "D", kind: "connector", style: "plug", x: 200, y: 0, refs: "" });
+    const store = new Store();
+    store.load(doc);
+    const before = store.snapshot();
+    const original = before.contacts!.find(({ owner, cavity }) => owner === "B" && cavity === "1")!;
+    expect(
+      store.edit((drawing) => {
+        expect(linkCavityTable(drawing, "tb", "d")).toBe(true);
+      }),
+    ).toBe(true);
+    const check = () => {
+      expect(store.doc.tables.find(({ id }) => id === "tb")).toMatchObject({
+        node: "d",
+        title: "D terminals",
+      });
+      expect(rowOf(store.doc, "ta", "1")[1]).toBe("D.1");
+      expect(store.doc.contacts!.find(({ id }) => id === original.id)).toMatchObject({
+        nodeId: "d",
+        tableId: "tb",
+        owner: "D",
+        cavity: "1",
+      });
+      expect(store.doc.contacts?.map(({ id }) => id).sort()).toEqual(
+        before.contacts?.map(({ id }) => id).sort(),
+      );
+      expect(store.doc.wires?.map(({ id, from, to }) => ({ id, from, to }))).toEqual(
+        before.wires?.map(({ id, from, to }) => ({ id, from, to })),
+      );
+      const terminal = store.doc.nodes
+        .find(({ id }) => id === "d")
+        ?.endProtection?.contacts.find(({ contactId }) => contactId === original.id);
+      expect(terminal?.terminalId).toBeTruthy();
+      expect(rowOf(store.doc, "tb", "1").at(-1)).toBe("Legacy blade");
+    };
+    check();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.redo()).toBe(true);
+    check();
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    check();
+  });
+
+  it("rebinds an attached table to a free connector and moves the contacts' protection with it", () => {
+    const doc = harness();
+    doc.nodes.push({ id: "d", name: "D", kind: "connector", style: "plug", x: 300, y: 0, refs: "" });
+    const store = new Store();
+    store.load(doc);
+    const contactId = store.doc.contacts!.find(({ owner, cavity }) => owner === "B" && cavity === "1")!.id;
+    const wireId = store.doc.wires![0]!.id;
+    store.edit((drawing) => {
+      drawing.nodes.find(({ id }) => id === "b")!.endProtection = {
+        bootId: "5903-3724242-01",
+        contacts: [
+          {
+            contactId,
+            terminalId: "G155",
+            heatShrink: { mode: "wires", productId: "heat-shrink-adhesive", wireIds: [wireId] },
+          },
+        ],
+      };
+    });
+    const before = store.snapshot();
+    expect(linkCavityTable(store.doc, "tb", "c")).toBe(false); // C already owns its table.
+    expect(store.doc).toEqual(before);
+    expect(
+      store.edit((drawing) => {
+        expect(linkCavityTable(drawing, "tb", "d")).toBe(true);
+      }),
+    ).toBe(true);
+    const check = () => {
+      expect(store.doc.nodes.find(({ id }) => id === "b")?.endProtection).toEqual({
+        bootId: "5903-3724242-01",
+        contacts: [],
+      });
+      expect(store.doc.nodes.find(({ id }) => id === "d")?.endProtection?.contacts).toEqual(
+        before.nodes.find(({ id }) => id === "b")?.endProtection?.contacts,
+      );
+      expect(store.doc.contacts!.find(({ id }) => id === contactId)).toMatchObject({
+        owner: "D",
+        nodeId: "d",
+      });
+      expect(store.doc.wires?.map(({ id }) => id)).toEqual([wireId]);
+      expect(store.doc.tables.find(({ id }) => id === "tb")?.node).toBe("d");
+      expect(rowOf(store.doc, "ta", "1")[1]).toBe("D.1");
+    };
+    check();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.redo()).toBe(true);
+    check();
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    check();
+  });
+});
+
 describe("deleteConnector", () => {
   it("counts the wires that touch a connector once each, whichever end says so", () => {
     const doc = harness();
@@ -669,6 +813,147 @@ describe("deleteConnector", () => {
     expect(doc.tables.map((t) => t.id)).toEqual(["ta", "tc"]);
     expect(doc.nodes.some((n) => n.id === "b")).toBe(false);
     expect(rowOf(doc, "ta", "1")).toEqual(["1", "", "Power", "Red", "1.5", "GXL"]);
+  });
+
+  it("deletes parallel and model-only physical wires, their contacts and the node in one edit", () => {
+    const store = new Store();
+    store.load(parallel());
+    store.edit((doc) => {
+      const contact = (owner: string, cavity: string) =>
+        doc.contacts!.find((candidate) => candidate.owner === owner && candidate.cavity === cavity)!.id;
+      doc.wires!.push(
+        {
+          id: "model-only",
+          from: contact("B", "2"),
+          to: contact("C", "1"),
+          label: "W",
+          color: "Blue",
+          section: "1",
+          func: "",
+        },
+        {
+          id: "survivor",
+          from: contact("A", "2"),
+          to: contact("C", "2"),
+          label: "X",
+          color: "Red",
+          section: "2",
+          func: "",
+        },
+      );
+    });
+    const before = store.snapshot();
+    expect(connectionCount(store.doc, "B", "b")).toBe(3);
+    expect(
+      store.edit((doc) => {
+        expect(deleteConnector(doc, "B", "b")).toBe(3);
+      }),
+    ).toBe(true);
+    const check = () => {
+      expect(store.doc.wires?.map(({ id }) => id)).toEqual(["survivor"]);
+      expect(store.doc.contacts?.some(({ owner }) => owner === "B")).toBe(false);
+      expect(store.doc.tables.some(({ id }) => id === "tb")).toBe(false);
+      expect(store.doc.nodes.some(({ id }) => id === "b")).toBe(false);
+      expect(store.doc.segments.some(({ id }) => id === "s2")).toBe(false);
+      expect(rowOf(store.doc, "ta", "1").slice(1)).toEqual(["", "Power", "Red", "1.5", "GXL"]);
+      expect(buildSchematic(store.doc).wires.map(({ id }) => id)).toEqual(["survivor"]);
+      expect(buildSchematic(store.doc).byName.has("B")).toBe(false);
+    };
+    check();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.redo()).toBe(true);
+    check();
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    check();
+  });
+
+  it("clears annotated destinations as well as numbered contacts", () => {
+    const doc = harness();
+    doc.tables[0]!.rows[1]![1] = "S1 (via fuse)";
+    expect(deleteConnector(doc, "S1", "s")).toBe(1);
+    expect(rowOf(doc, "ta", "2")[1]).toBe("");
+  });
+
+  it("leaves free independent wire ends and their route behind when removing the physical connector", () => {
+    const doc = harness();
+    connectEnds(doc, "A.2", "B.2");
+    doc.nodes.find(({ id }) => id === "b")!.mate = "c";
+    doc.nodes.find(({ id }) => id === "c")!.mate = "b";
+    const store = new Store();
+    store.load(doc);
+    const before = store.snapshot();
+    const wireIds = before.wires?.map(({ id }) => id);
+    expect(
+      store.edit((drawing) => {
+        expect(detachConnector(drawing, "B", "b")).toBe(true);
+      }),
+    ).toBe(true);
+    const check = () => {
+      expect(store.doc.nodes.find(({ id }) => id === "b")).toMatchObject({
+        style: "none",
+        name: "B",
+        x: 200,
+        y: 0,
+      });
+      expect(store.doc.nodes.find(({ id }) => id === "b")?.mate).toBeUndefined();
+      expect(store.doc.nodes.find(({ id }) => id === "c")?.mate).toBeUndefined();
+      expect(store.doc.segments).toEqual(before.segments);
+      expect(store.doc.contacts).toEqual(before.contacts);
+      expect(store.doc.wires?.map(({ id }) => id)).toEqual(wireIds);
+      expect(new Set(store.doc.wires?.map(({ to }) => to)).size).toBe(2);
+      expect(routeWires(store.doc).map(({ path }) => path)).toEqual([
+        ["s1", "s2"],
+        ["s1", "s2"],
+      ]);
+      expect(store.doc.tables.find(({ id }) => id === "tb")?.rows).toEqual(
+        before.tables.find(({ id }) => id === "tb")?.rows,
+      );
+    };
+    check();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.redo()).toBe(true);
+    check();
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    check();
+  });
+
+  it("keeps protection specifically assigned to the surviving wires when a connector is removed", () => {
+    const store = new Store();
+    store.load(harness());
+    const contactId = store.doc.contacts!.find(({ owner, cavity }) => owner === "B" && cavity === "1")!.id;
+    const wireId = store.doc.wires![0]!.id;
+    store.edit((doc) => {
+      doc.nodes.find(({ id }) => id === "b")!.endProtection = {
+        contacts: [
+          {
+            contactId,
+            terminalId: "G155",
+            insulatorId: "G155-insulator",
+            heatShrink: { mode: "wires", productId: "heat-shrink-adhesive", wireIds: [wireId] },
+          },
+        ],
+      };
+    });
+    expect(
+      store.edit((doc) => {
+        expect(detachConnector(doc, "B", "b")).toBe(true);
+      }),
+    ).toBe(true);
+    expect(store.doc.nodes.find(({ id }) => id === "b")?.endProtection).toEqual({
+      contacts: [
+        { contactId, heatShrink: { mode: "wires", productId: "heat-shrink-adhesive", wireIds: [wireId] } },
+      ],
+    });
+    expect(store.doc.wires?.map(({ id }) => id)).toEqual([wireId]);
+    expect(store.doc.contacts?.some(({ id }) => id === contactId)).toBe(true);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(store.doc.nodes.find(({ id }) => id === "b")?.endProtection?.contacts[0]?.heatShrink).toEqual({
+      mode: "wires",
+      productId: "heat-shrink-adhesive",
+      wireIds: [wireId],
+    });
   });
 
   it("leaves nothing in the schematic pointing at it", () => {

@@ -5,6 +5,7 @@ import { routeWires } from "@/core/routing";
 import { validateDoc } from "@/core/validate";
 import { setWireColor } from "@/core/wirecolor";
 import { buildWireList } from "@/core/wirelist";
+import { createPhysicalWire } from "@/core/wire-edit";
 
 const head = ["Cavity", "To", "Function", "Colour", "Section", "Notes"];
 
@@ -80,6 +81,46 @@ describe("wire model in the store", () => {
     check();
     expect(store.undo()).toBe(true);
     expect(buildWireList(store.doc)).toEqual(original);
+    expect(store.redo()).toBe(true);
+    check();
+    store.load(JSON.parse(JSON.stringify(store.doc)));
+    check();
+  });
+
+  it("keeps explicit IDs when contacts and table projections are created in a single transaction", () => {
+    const store = new Store();
+    store.load(legacy());
+    const before = store.snapshot();
+    let wireId = "";
+    store.edit((doc) => {
+      doc.contacts!.push(
+        { id: "explicit-a", owner: "A", cavity: "2", nodeId: "n1", tableId: "ta" },
+        { id: "explicit-b", owner: "B", cavity: "2", nodeId: "n2", tableId: "tb" },
+        { id: "unwired-a", owner: "A", cavity: "3", nodeId: "n1", tableId: "ta" },
+      );
+      wireId = createPhysicalWire(doc, {
+        from: "explicit-a",
+        to: "explicit-b",
+        label: "W",
+        color: "red",
+        section: "1",
+        func: "",
+      })!.id;
+      doc.tables.find(({ id }) => id === "ta")!.rows.push(["3", "", "", "", "", "new note"]);
+    });
+    const check = () => {
+      expect(store.doc.contacts?.map(({ id }) => id).sort()).toEqual(
+        [...before.contacts!.map(({ id }) => id), "explicit-a", "explicit-b", "unwired-a"].sort(),
+      );
+      expect(store.doc.wires?.find(({ id }) => id === wireId)).toMatchObject({
+        from: "explicit-a",
+        to: "explicit-b",
+      });
+      expect(store.doc.wires?.filter(({ id }) => id !== wireId)).toEqual(before.wires);
+    };
+    check();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
     expect(store.redo()).toBe(true);
     check();
     store.load(JSON.parse(JSON.stringify(store.doc)));

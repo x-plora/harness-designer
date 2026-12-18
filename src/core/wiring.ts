@@ -19,7 +19,7 @@ const blank = (value: string | undefined): boolean => !value || NOT_CONNECTED_RE
 const pairKey = (from: string, to: string): string => JSON.stringify([from, to].sort());
 const contactKey = (owner: string, cavity: string): string => JSON.stringify([owner, cavity]);
 const sourceKey = (source: WireSource): string => JSON.stringify([source.tableId, source.row]);
-const labelColumn = (head?: string[]): number | undefined =>
+export const labelColumn = (head?: string[]): number | undefined =>
   head?.findIndex((heading) =>
     /^(wire(?:[ -](?:label|marking|id))?|filo|sigla filo|маркировка(?: провода)?)$/i.test(heading.trim()),
   );
@@ -261,9 +261,8 @@ export function projectWiringToTables(doc: HarnessDoc, edit?: WireProjectionEdit
   }
 }
 
-function contactRegistry(doc: HarnessDoc, previous: HarnessDoc | undefined) {
+function contactRegistry(doc: HarnessDoc, existing: readonly WireContact[]) {
   const contacts = new Map<string, WireContact>();
-  const existing = previous?.contacts ?? [];
   const used = new Set(existing.map((contact) => contact.id));
   const matched = new Set<string>();
   const nodes = new Map<string, string>();
@@ -571,7 +570,10 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
       ?.filter(({ id, cavity }) => oldPins.has(id) && oldPins.get(id) !== cavity)
       .map(({ id }) => id),
   );
-  const { contacts, get } = contactRegistry(doc, relabelled.size ? doc : previous);
+  // An import or another canonical edit can create contacts and their contact
+  // table rows together. Preserve these explicit contact IDs in reconciliation.
+  const priorContacts = doc.contacts ?? previous?.contacts ?? [];
+  const { contacts, get } = contactRegistry(doc, priorContacts);
   const oldWires = doc.wires ?? previous?.wires ?? [];
   const used = new Set(oldWires.map((wire) => wire.id));
   const currentWires = new Map(oldWires.map((wire) => [wire.id, wire]));
@@ -598,7 +600,10 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
   const before = new Map<string, LegacyWire>();
   const beforeContacts = new Set<string>();
   if (previous?.wires) {
-    const { contacts: priorContacts, get: getPreviousContact } = contactRegistry(previous, previous);
+    const { contacts: priorContacts, get: getPreviousContact } = contactRegistry(
+      previous,
+      previous.contacts ?? [],
+    );
     const previousDrafts = physicalWires(
       legacyDeclarations(previous, getPreviousContact, knownRows(previous)),
     );
@@ -623,7 +628,6 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
     });
   const matched = reuseIds(drafts, identities);
 
-  const priorContacts = doc.contacts ?? previous?.contacts ?? [];
   const owners = new Map(doc.nodes.map((node) => [node.id, node.name]));
   doc.contacts = [...contacts.values()];
   const active = new Set(doc.contacts.map((contact) => contact.id));

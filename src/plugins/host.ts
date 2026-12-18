@@ -103,11 +103,26 @@ function readStored(): StoredPlugin[] {
     const out: StoredPlugin[] = [];
     for (const item of parsed) {
       const entry = readStoredEntry(item);
-      if (entry) out.push(entry);
+      if (entry && !isRemovedBundledReport(entry)) out.push(entry);
     }
     return out;
   } catch {
     return [];
+  }
+}
+
+/** Older versions documented installing the retired built-in report by relative URL. */
+function isRemovedBundledReport(entry: StoredPlugin): boolean {
+  if (entry.id !== "metraggi" || entry.source.kind !== "url" || typeof document === "undefined") {
+    return false;
+  }
+  try {
+    return (
+      new URL(entry.source.value, document.baseURI).href ===
+      new URL("./plugins/metraggi.js", document.baseURI).href
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -200,25 +215,16 @@ function errorText(err: unknown): string {
   return String(err);
 }
 
-/** Localized metadata for the two shipped plugins, also before activation. */
+/** Localized metadata for the shipped plugin, also before activation. */
 export function pluginDisplayMetadata(
   record: PluginRecord,
   t: Translate,
 ): Pick<PluginRecord, "name" | "description"> {
-  if (record.source.kind === "builtin") {
-    const filename = record.source.value.split("/").pop();
-    const key =
-      filename === "metraggi.js"
-        ? "metraggi"
-        : filename === "connettore-tondo.js"
-          ? "connettoreTondo"
-          : undefined;
-    if (key) {
-      return {
-        name: t(`plugins.builtin.${key}.name`),
-        description: t(`plugins.builtin.${key}.description`),
-      };
-    }
+  if (record.source.kind === "builtin" && record.source.value.split("/").pop() === "connettore-tondo.js") {
+    return {
+      name: t("plugins.builtin.connettoreTondo.name"),
+      description: t("plugins.builtin.connettoreTondo.description"),
+    };
   }
   return {
     name: record.name,

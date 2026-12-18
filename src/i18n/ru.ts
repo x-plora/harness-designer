@@ -166,7 +166,6 @@ export const ru = {
     "Несовместимые замкнутые контуры, геометрия сохранена (ID участков): {segments}",
   "dialog.normalizeLengths.degenerate":
     "Участки с заданной физической длиной и нулевой длиной полилинии (ID): {segments}",
-  "menu.covering": "Защита / ссылки…",
   "menu.addBend": "Добавить изгиб здесь",
   "menu.flipBend": "Повернуть угол в другую сторону",
   "menu.removeBend": "Удалить этот изгиб",
@@ -190,6 +189,7 @@ export const ru = {
   "menu.editCell": "Редактировать ячейку",
   "menu.columnHeader": "Столбец {n}",
   "menu.insertColumn": "Вставить столбец справа",
+  "menu.createLinkedConnector": "Создать связанный разъём",
   "menu.linkToConnector": "Привязать к разъёму…",
   "menu.noteRefs": "Ссылки на примечания…",
   "menu.coordinates": "Точные координаты…",
@@ -276,7 +276,6 @@ export const ru = {
   "props.delete": "Удалить",
   "props.segment.title": "Ветвь жгута",
   "props.field.length": "Длина (например 12 ft, 30 cm)",
-  "props.field.covering": "Защита / ссылки (например [20, 14])",
   "props.addInline": "Добавить метку",
   "props.split": "Разделить ветвь",
   "props.inline.title": "Метка на ветви / компонент",
@@ -355,6 +354,7 @@ export const ru = {
 
   /* ---------------- validation ---------------- */
   "validate.title": "Проверка соединений",
+  "validate.branchLengthMissing": "Ветвь {branch}: длина не указана или не распознана.",
   "validate.ok": "✓ Перекрёстные ссылки, контактные позиции и ссылки на примечания согласованы.",
   "validate.count": "Замечаний: {n}. Щёлкните по записи для перехода к элементу.",
   "validate.countOne": "Одно замечание. Щёлкните по записи для перехода к элементу.",
@@ -460,7 +460,7 @@ export const ru = {
     "Узел {name}. Проверьте ветвь, назначенную выходу {outlet} переходника {part}.",
   "junctionProtection.nwMismatch":
     "Узел {name}. Гофра на выходе {outlet} переходника {part} имеет NW {nw}. Для выхода нужен NW {expected}.",
-  "connectorEnd.title": "Защита оконцевания",
+  "connectorEnd.title": "Оконцевание…",
   "connectorEnd.duplicateContact": "Для этого контакта сохранено несколько настроек защиты.",
   "connectorEnd.checkNode": "Для защиты оконцевания в {name} нужен конечный узел.",
   "connectorEnd.checkContact":
@@ -501,7 +501,6 @@ export const ru = {
   "connectorEnd.selectedWires": "Выбранные провода",
   "connectorEnd.wires": "Провода на этом контакте",
   "connectorEnd.noWires": "К этому контакту провода не подключены.",
-  "connectorEnd.housedTerminal": "Назначен корпус разъёма. Текущую клемму можно оставить или удалить.",
   "connectorEnd.unknown": "Неизвестный компонент {id}",
   "connectorEnd.missingContact": "Недоступный контакт {id}",
   "connectorEnd.missingWire": "Недоступный провод {id}",
@@ -649,6 +648,14 @@ export const ru = {
   "wire.import.field.fromTermination": "Оконцевание начала",
   "wire.import.field.toTermination": "Оконцевание конца",
   "wire.import.field.key": "Ключ импорта",
+  "wire.import.field.toPin": "ПИН назначения",
+  "wire.import.targetTable": "Таблица контактов: {name}",
+  "wire.import.status.contact": "Данные контакта",
+  "wire.import.reason.table-unavailable": "Таблица контактов недоступна",
+  "wire.import.reason.ambiguous-row": "Невозможно однозначно определить строку таблицы",
+  "wire.import.reason.invalid-cavity": "Контакт отсутствует в распиновке разъёма",
+  "wire.import.reason.ambiguous-column": "Столбцы с одинаковыми заголовками",
+  "wire.import.reason.source-table": "Начальный контакт должен принадлежать выбранной таблице",
   "wire.import.reason.missing-endpoint": "Укажите оба конца провода",
   "wire.import.reason.unknown-endpoint": "Один из концов провода отсутствует на чертеже",
   "wire.import.reason.ambiguous-endpoint":
@@ -705,8 +712,6 @@ export const ru = {
   "dialog.rename.label": "Имя (например, C1, P1, QC1)",
   "dialog.length.title": "Длина ветви",
   "dialog.length.label": "Длина (например, 12 ft, 30 cm)",
-  "dialog.covering.title": "Покрытия и ссылки",
-  "dialog.covering.label": "Покрытия (например, [20, 14])",
   "dialog.text.title": "Текст надписи",
   "dialog.text.label": "Текст",
   "dialog.tableTitle.title": "Заголовок таблицы",
@@ -776,12 +781,8 @@ export const ru = {
   "plugins.disabled": "отключён",
   "plugins.failed": "сбой",
   "plugins.builtin": "встроенный",
-  "plugins.builtin.metraggi.name": "Длины ветвей",
-  "plugins.builtin.metraggi.description":
-    "Отчёт по длинам ветвей с группировкой по защитному покрытию и проверкой ветвей без указанной длины.",
   "plugins.builtin.connettoreTondo.name": "Круглый разъём (DIN)",
-  "plugins.builtin.connettoreTondo.description":
-    "Условное обозначение круглого разъёма для таблицы корпусов и цветовые коды DIN 47002.",
+  "plugins.builtin.connettoreTondo.description": "Обозначение круглого разъёма и коды цветов DIN 47002.",
   "plugins.author": "Автор: {author}",
   "plugins.contributes": "Добавляет: {list}",
   "plugins.trustWarning":
@@ -857,6 +858,11 @@ export const ru = {
   "menu.zoomToFit": "Уместить в окне",
   "menu.deleteConnector": "Удалить разъём",
   "menu.deleteSplice": "Удалить соединение",
+  "dialog.deleteConnector.detach": "Снять разъём, оставив провода",
+  "dialog.deleteConnector.deleteAll": "Удалить разъём и провода",
+  "dialog.deleteConnector.choiceBody":
+    "Снимите разъём, чтобы сохранить провода и трассу, или удалите разъём вместе с ними.",
+  "dialog.deleteConnector.stale": "Разъём изменился. Повторите действие.",
   "dialog.deleteConnector.title": "Удалить разъём {name}?",
   "dialog.deleteSplice.title": "Удалить соединение {name}?",
   "dialog.deleteConnector.body": "{name} будет удалён с монтажного листа вместе с его таблицей.",
@@ -980,6 +986,8 @@ export const ru = {
   "toast.mated": "{a} и {b} состыкованы. Контактные позиции с одинаковыми номерами соответствуют одной точке",
   "toast.mateRefused":
     "Стыковать можно только два разъёма на концах ветвей. Узел, через который проходит жгут, не является концом",
+  "toast.tableLinkUnavailable":
+    "Не удалось связать таблицу с разъёмом. Проверьте связанные таблицы и контакты.",
   "toast.tableLinked": "Таблица привязана к {name}",
   "toast.autoLinked": "Автоматическая привязка к {target}",
   "toast.autoLinkUpdated": "Ответный контакт {target} также обновлён ({fields})",
@@ -1025,10 +1033,6 @@ export const ru = {
   /* ---------------- housings and terminations ---------------- */
   "menu.splice": "Соединение",
   "menu.connector": "Разъём",
-  "menu.housing": "Корпус…",
-  "menu.housingIs": "Корпус: {name}…",
-  "menu.termination": "Оконцевание…",
-  "menu.addTerminationColumn": "Добавить столбец «Оконцевание»",
   "table.title.housings": "Корпуса",
   "table.title.terminations": "Оконцевания",
   "table.head.termination": "Оконцевание",
@@ -1040,23 +1044,21 @@ export const ru = {
   "catalog.head.quantity": "Количество",
   "catalog.head.whereUsed": "Где используется",
   "catalog.head.termination": "Тип оконцевания",
-  "catalog.form.none": "Не указано",
-  "catalog.form.plug": "Вилка",
-  "catalog.form.receptacle": "Розетка",
-  "catalog.symbol": "Обозначение",
   "catalog.choose": "Выбрать",
   "catalog.search": "Поиск…",
   "catalog.none": "Нет",
   "catalog.new": "+ Создать",
   "catalog.newTable": "+ Новая таблица контактов",
-  "catalog.new.housing": "Новый корпус",
-  "catalog.new.termination": "Новое оконцевание",
   "catalog.empty": "Таблица пуста. Нажмите «+ Создать», чтобы добавить первую запись.",
   "catalog.noMatch": "Совпадений нет.",
+  "catalog.new.housing": "Новый корпус",
+  "catalog.new.termination": "Новое оконцевание",
   "catalog.nameRequired": "Укажите наименование.",
-  "catalog.nameTaken": "Запись «{name}» уже есть в таблице.",
-  "catalog.pick.housing": "Корпус разъёма {name}",
-  "catalog.pick.termination": "Оконцевание контакта {cavity} разъёма {name}",
+  "catalog.nameTaken": "В каталоге уже есть компонент с названием «{name}».",
+  "catalog.symbol": "Обозначение",
+  "catalog.form.none": "Не указано",
+  "catalog.form.plug": "Вилка",
+  "catalog.form.receptacle": "Розетка",
   "catalog.pick.table": "Таблица контактов разъёма",
   "catalog.cavityCount": "Строк: {n}",
   "insert.housings": "+ Корпуса",
@@ -1066,27 +1068,9 @@ export const ru = {
   "toast.housingsExist": "На чертеже уже есть таблица корпусов",
   "toast.terminationsExist": "На чертеже уже есть таблица оконцеваний",
   "toast.connectorNameTaken": "Другой разъём уже имеет имя {name}",
-  "dialog.deleteEntry.title": "Удалить {name}?",
-  "dialog.deleteCatalog.title": "Удалить «{title}»?",
   "dialog.makeSplice.title": "Преобразовать {name} в соединение?",
   "dialog.makeSplice.body":
     "У соединения нет таблицы контактов. Таблица останется на монтажном листе как самостоятельная таблица под именем {name}, чтобы сохранить ссылки проводов. Соединение получит новое имя.",
-  "dialog.deleteEntry.housing.one":
-    "Корпус {name} назначен разъёму {owners}. Перед удалением корпуса назначение будет снято.",
-  "dialog.deleteEntry.housing.other":
-    "Корпус {name} назначен разъёмам ({n}): {owners}. Перед удалением корпуса все назначения будут сняты.",
-  "dialog.deleteEntry.termination.one":
-    "Оконцевание {name} назначено одной контактной позиции, в {owners}. Перед удалением назначение будет снято.",
-  "dialog.deleteEntry.termination.other":
-    "Оконцевание {name} назначено контактным позициям ({n}), в {owners}. Перед удалением все назначения будут сняты.",
-  "dialog.deleteCatalog.housings.one":
-    "Корпус из этой таблицы назначен одному разъёму: {owners}. Перед удалением таблицы назначение будет снято.",
-  "dialog.deleteCatalog.housings.other":
-    "Корпуса из этой таблицы назначены разъёмам ({n}): {owners}. Перед удалением таблицы все назначения будут сняты.",
-  "dialog.deleteCatalog.terminations.one":
-    "Оконцевание из этой таблицы назначено одной контактной позиции в {owners}. Перед удалением таблицы назначение будет снято.",
-  "dialog.deleteCatalog.terminations.other":
-    "Оконцевания из этой таблицы назначены контактным позициям ({n}), в {owners}. Перед удалением таблицы все назначения будут сняты.",
   "toast.cavitiesAdded": "Добавлено строк контактов по числу позиций корпуса: {n}",
   "toast.cavitiesRemoved": "Удалено пустых строк контактов по числу позиций корпуса: {n}",
   "toast.cavitiesOver": "{name}: используется контактных позиций — {rows}. В корпусе позиций — {n}",

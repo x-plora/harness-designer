@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeDoc } from "@/core/doc";
 import { notesTable } from "@/core/factories";
+import { parseLengthMm } from "@/core/length";
 import { sampleDoc } from "@/core/sample";
 import { allRules, registerRule, validateDoc } from "@/core/validate";
 import type { ValidationRule } from "@/core/validate";
@@ -71,6 +72,78 @@ describe("sample document", () => {
     const issues = validateDoc(doc, t);
     expect(issues.map((i) => i.severity)).toEqual(["error", "warning"]);
     expect(messages(issues)).toEqual(["validate.unknownTarget", "validate.colorMismatch"]);
+  });
+});
+
+describe("branch lengths", () => {
+  it("reports missing and unreadable lengths without plugins and accepts the core length units", () => {
+    const russianUnits = ["миллиметр", "сантиметр", "дециметр", "метр", "километр"].flatMap((stem) =>
+      ["", "а", "ы", "ов"].map((ending) => `${stem}${ending}`),
+    );
+    const valid = [
+      "600 мм",
+      "4,2 СМ.",
+      "2 дм",
+      "1,2 м",
+      "0,005 км",
+      "600 mm",
+      "12 ft",
+      "1,2 metri",
+      ...russianUnits.map((unit) => `1,5 ${unit}`),
+    ];
+    const invalid = ["", "не измерена", "12 мм плюс запас", "-5 см", "0 mm", "42 parsecs"];
+    for (const length of valid) expect(parseLengthMm(length)).not.toBeNull();
+    const lengths = [...valid, ...invalid];
+    const doc = normalizeDoc({
+      nodes: Array.from({ length: lengths.length + 1 }, (_, index) => ({
+        id: `n${index}`,
+        x: index * 100,
+        y: 0,
+        kind: "junction",
+      })),
+      segments: lengths.map((len, index) => ({
+        id: `s${index}`,
+        a: `n${index}`,
+        b: `n${index + 1}`,
+        len,
+      })),
+    });
+
+    expect(validateDoc(doc, t).filter(({ rule }) => rule === "branch-lengths")).toEqual(
+      invalid.map((_, index) => ({
+        rule: "branch-lengths",
+        severity: "warning",
+        message: "validate.branchLengthMissing",
+        target: { type: "segment", id: `s${valid.length + index}` },
+      })),
+    );
+  });
+
+  it("identifies the branch in its warning and preserves an existing report table", () => {
+    const report = {
+      id: "t-metraggi-legacy",
+      kind: "table",
+      title: "Lengths by covering",
+      x: 10,
+      y: 20,
+      head: ["Covering", "Length (mm)"],
+      rows: [["Conduit", "100"]],
+    };
+    const doc = normalizeDoc({
+      nodes: [
+        { id: "a", kind: "connector", name: "A", x: 0, y: 0 },
+        { id: "b", kind: "junction", x: 100, y: 50 },
+      ],
+      segments: [{ id: "s1", a: "a", b: "b", len: "" }],
+      tables: [report],
+    });
+    const translate: Translate = (key, vars) =>
+      key === "validate.branchLengthMissing" ? String(vars?.branch) : key;
+
+    expect(validateDoc(doc, translate).find(({ rule }) => rule === "branch-lengths")?.message).toBe(
+      "A → 100,50",
+    );
+    expect(doc.tables.find(({ id }) => id === report.id)).toMatchObject(report);
   });
 });
 

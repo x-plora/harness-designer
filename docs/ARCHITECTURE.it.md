@@ -50,20 +50,24 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 
 ### `src/core/`: modello e logica, senza DOM
 
-| File           | Contenuto                                                                                                                                                                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `types.ts`     | Il modello dati: `HarnessDoc`, `HNode`, `Segment`, `Inline`, `Table`, `DocMeta`, `Selection`, `Issue`, `WireRow` e `DOC_VERSION`                                                                                                                        |
-| `ids.ts`       | `uid(prefisso)` genera identificativi univoci; `seedIds(n)` riparte oltre il massimo trovato in un documento aperto                                                                                                                                     |
-| `geometry.ts`  | Passo della griglia, `clamp`/`snapTo`, distanze, punto lungo un segmento, proiezione parametrica, angoli sempre leggibili, unione di riquadri                                                                                                           |
-| `colors.ts`    | Dai nomi colore italiani, inglesi e russi (e dai `#hex`) ai campioni a fasce dei fili bicolore; i plugin registrano nomi nuovi                                                                                                                          |
-| `doc.ts`       | Costruzione, **normalizzazione** e interrogazione del documento: creazione di nodi e rami, divisione di un ramo, rinomina propagata alle tabelle, riconoscimento delle colonne e delle tabelle cavità, eliminazione con le sue conseguenze              |
-| `catalog.ts`   | Le tabelle degli **alloggiamenti** e dei **terminali**: chi usa cosa, rinomina ed eliminazione che portano con sé le tabelle cavità, e `syncCatalogs`, che dopo ogni modifica riscrive quantità e «dove si usa» e sceglie il simbolo di ogni connettore |
-| `store.ts`     | Lo `Store`: unico punto di modifica, cronologia annulla/ripristina, selezione, vista, strumento attivo, eventi                                                                                                                                          |
-| `validate.ts`  | Le regole della verifica di coerenza, in un registro estendibile dai plugin                                                                                                                                                                             |
-| `wirelist.ts`  | Distinta fili ricavata dalle tabelle cavità (le coppie speculari contano una volta sola), esportazione e lettura CSV                                                                                                                                    |
-| `factories.ts` | Tabelle predefinite già intestate nella lingua attiva: cavità, note, revisioni, cartiglio                                                                                                                                                               |
-| `sample.ts`    | Il documento di esempio caricato al primo avvio                                                                                                                                                                                                         |
-| `schematic.ts` | La vista schema ricavata dal documento: un riquadro per connettore con le sue cavità, un filo per riga di distinta, disposizione a colonne che riduce gli incroci, percorso squadrato di ogni filo e corrispondenze fra le due viste                    |
+| File                          | Contenuto                                                                                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `types.ts`                    | Il modello dati: `HarnessDoc`, `HNode`, `Segment`, `Inline`, `Table`, `DocMeta`, `Selection`, `Issue`, `WireRow` e `DOC_VERSION`                                                                                                           |
+| `ids.ts`                      | `uid(prefisso)` genera identificativi univoci; `seedIds(n)` riparte oltre il massimo trovato in un documento aperto                                                                                                                        |
+| `geometry.ts`                 | Passo della griglia, `clamp`/`snapTo`, distanze, punto lungo un segmento, proiezione parametrica, angoli sempre leggibili, unione di riquadri                                                                                              |
+| `colors.ts`                   | Dai nomi colore italiani, inglesi e russi (e dai `#hex`) ai campioni a fasce dei fili bicolore; i plugin registrano nomi nuovi                                                                                                             |
+| `doc.ts`                      | Costruzione, **normalizzazione** e interrogazione del documento: creazione di nodi e rami, divisione di un ramo, rinomina propagata alle tabelle, riconoscimento delle colonne e delle tabelle cavità, eliminazione con le sue conseguenze |
+| `catalog.ts`                  | Migrazione delle vecchie voci dei componenti, ricerca nei componenti salvati e inclusi e tabelle derivate degli alloggiamenti e dei terminali. `syncCatalogs` aggiorna quantità, utilizzi e simboli dei connettori dopo ogni modifica      |
+| `connector-types.ts`          | Selezione e assegnazione degli alloggiamenti, associazione dei contatti e rimozione dei componenti                                                                                                                                         |
+| `connector-end-protection.ts` | Assegnazione di terminali, cuffie, isolanti e guaine termorestringenti per contatto                                                                                                                                                        |
+| `wire-edit.ts`                | Operazioni sui fili fisici per ID, compresa la modifica delle proprietà e l’eliminazione                                                                                                                                                   |
+| `wire-import.ts`              | Anteprima e applicazione dell’importazione dei fili e dei dati delle tabelle contatti                                                                                                                                                      |
+| `store.ts`                    | Lo `Store`: unico punto di modifica, cronologia annulla/ripristina, selezione, vista, strumento attivo, eventi                                                                                                                             |
+| `validate.ts`                 | Le regole della verifica di coerenza, in un registro estendibile dai plugin                                                                                                                                                                |
+| `wirelist.ts`                 | Distinta fili ricavata dalle tabelle cavità (le coppie speculari contano una volta sola), esportazione e lettura CSV                                                                                                                       |
+| `factories.ts`                | Tabelle predefinite già intestate nella lingua attiva: cavità, note, revisioni, cartiglio                                                                                                                                                  |
+| `sample.ts`                   | Il documento di esempio caricato al primo avvio                                                                                                                                                                                            |
+| `schematic.ts`                | La vista schema ricavata dal documento: un riquadro per connettore con le sue cavità, un filo per riga di distinta, disposizione a colonne che riduce gli incroci, percorso squadrato di ogni filo e corrispondenze fra le due viste       |
 
 ### `src/render/`: dal documento all'SVG
 
@@ -80,27 +84,30 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 
 L’interfaccia condivisa usa TypeScript e web component. Il modello del documento, Store, il rendering SVG, l’API dei plugin e i menu nativi di Electron mantengono le rispettive responsabilità. Gli elenchi con ricerca e le tabelle di modifica usano HTML e SVG propri dell’editor. Componenti e icone si caricano dalla build locale.
 
-| File               | Contenuto                                                                                                                                          |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `interaction.ts`   | Puntatore sul foglio: selezione, trascinamenti, panoramica, zoom, disegno del ramo. Usa i **Pointer Events**, quindi vale anche per dita e pennino |
-| `schematic.ts`     | Puntatore sullo schema: scelta di riquadri e fili, trascinamento dei riquadri, panoramica e zoom                                                   |
-| `menu.ts`          | Menu contestuale con `wa-popup`, voci, separatori, intestazioni e navigazione da tastiera                                                          |
-| `contextmenu.ts`   | Quali voci mostrare per il bersaglio del clic destro, comprese quelle dei plugin                                                                   |
-| `commands.ts`      | Registro dei comandi e comandi di serie: sono l'unica definizione di ogni azione, e da lì li pescano barra, palette e tastiera                     |
-| `keyboard.ts`      | Scorciatoie globali: confronta l'evento con le scorciatoie dichiarate dai comandi                                                                  |
-| `palette.ts`       | Elenco ricercabile dei comandi `Ctrl+K`, basato su HTML nativo e controlli condivisi                                                               |
-| `topbar.ts`        | Pulsanti Web Awesome della barra, accessi ai menu, lingua, plugin e stato delle azioni da annullare o ripristinare                                 |
-| `viewmode.ts`      | Quale vista è a schermo (foglio, schema o entrambe), ricordata come il tema e la lingua                                                            |
-| `sheet-edit.ts`    | Apre l'editor per un elemento sul foglio e aggiorna i collegamenti quando cambia una riga di cavità                                                |
-| `report.ts`        | Rapporto della verifica nel pannello flottante; ogni voce porta al colpevole                                                                       |
-| `catalog.ts`       | Scegliere un alloggiamento o un terminale dalla tabella (con «+ Nuovo»), aggiungerne uno, chiedere prima di eliminarne uno in uso                  |
-| `webawesome.ts`    | Registra i componenti di Web Awesome utilizzati, gli stili, le traduzioni e le icone offline all’avvio del browser                                 |
-| `form-controls.ts` | Funzioni comuni per creare e leggere pulsanti, campi, aree di testo, selettori e caselle di controllo                                              |
-| `focus.ts`         | Funzioni per tastiera e focus negli elementi HTML nativi e nello Shadow DOM                                                                        |
-| `tooltip.ts`       | Suggerimenti condivisi con `wa-tooltip` e `data-tip`, anche nello Shadow DOM e nel livello superiore dei modali                                    |
-| `dialogs.ts`       | Conferme, richieste di testo e avvisi asincroni con `wa-dialog`, gestione degli eventi e ripristino del focus                                      |
-| `toast.ts`         | Notifiche di Web Awesome in coda, in una regione accessibile che segue il dialogo modale attivo                                                    |
-| `pluginsPanel.ts`  | Elenco dei plugin installati con installazione, attivazione e rimozione                                                                            |
+| File                  | Contenuto                                                                                                                                          |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interaction.ts`      | Puntatore sul foglio: selezione, trascinamenti, panoramica, zoom, disegno del ramo. Usa i **Pointer Events**, quindi vale anche per dita e pennino |
+| `schematic.ts`        | Puntatore sullo schema: scelta di riquadri e fili, trascinamento dei riquadri, panoramica e zoom                                                   |
+| `menu.ts`             | Menu contestuale con `wa-popup`, voci, separatori, intestazioni e navigazione da tastiera                                                          |
+| `contextmenu.ts`      | Quali voci mostrare per il bersaglio del clic destro, comprese quelle dei plugin                                                                   |
+| `commands.ts`         | Registro dei comandi e comandi di serie: sono l'unica definizione di ogni azione, e da lì li pescano barra, palette e tastiera                     |
+| `keyboard.ts`         | Scorciatoie globali: confronta l'evento con le scorciatoie dichiarate dai comandi                                                                  |
+| `palette.ts`          | Elenco ricercabile dei comandi `Ctrl+K`, basato su HTML nativo e controlli condivisi                                                               |
+| `topbar.ts`           | Pulsanti Web Awesome della barra, accessi ai menu, lingua, plugin e stato delle azioni da annullare o ripristinare                                 |
+| `viewmode.ts`         | Quale vista è a schermo (foglio, schema o entrambe), ricordata come il tema e la lingua                                                            |
+| `sheet-edit.ts`       | Apre l'editor per un elemento sul foglio e aggiorna i collegamenti quando cambia una riga di cavità                                                |
+| `report.ts`           | Rapporto della verifica nel pannello flottante; ogni voce porta al colpevole                                                                       |
+| `catalog.ts`          | Ricerca comune nel catalogo, inserimento e rimozione delle tabelle dei componenti e selezione di una tabella cavità esistente                      |
+| `connector-delete.ts` | Finestra comune per la rimozione del connettore nel formboard e nello schema                                                                       |
+| `wire-actions.ts`     | Conferma ed eliminazione condivise dei fili selezionati                                                                                            |
+| `wire-import.ts`      | Anteprima dell’importazione e associazione delle colonne                                                                                           |
+| `webawesome.ts`       | Registra i componenti di Web Awesome utilizzati, gli stili, le traduzioni e le icone offline all’avvio del browser                                 |
+| `form-controls.ts`    | Funzioni comuni per creare e leggere pulsanti, campi, aree di testo, selettori e caselle di controllo                                              |
+| `focus.ts`            | Funzioni per tastiera e focus negli elementi HTML nativi e nello Shadow DOM                                                                        |
+| `tooltip.ts`          | Suggerimenti condivisi con `wa-tooltip` e `data-tip`, anche nello Shadow DOM e nel livello superiore dei modali                                    |
+| `dialogs.ts`          | Conferme, richieste di testo e avvisi asincroni con `wa-dialog`, gestione degli eventi e ripristino del focus                                      |
+| `toast.ts`            | Notifiche di Web Awesome in coda, in una regione accessibile che segue il dialogo modale attivo                                                    |
+| `pluginsPanel.ts`     | Elenco dei plugin installati con installazione, attivazione e rimozione                                                                            |
 
 `src/ui/navigation.ts` normalizza gli incrementi della rotella e i gesti espliciti di zoom a due dita,
 classifica automaticamente le sequenze di input e le indirizza alle viste indipendenti del foglio e dello schema.

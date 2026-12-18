@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { addEntry, catalogOf, entryRow, fieldColumn, removeEntry } from "@/core/catalog";
+import { addEntry, catalogOf, entryRow, fieldColumn, legacyHousingChoices } from "@/core/catalog";
 import {
   assignTypedConnector,
   connectorAssignmentPins,
@@ -456,6 +456,7 @@ describe("connector type snapshots", () => {
 describe("typed connector integrity", () => {
   function placed(): { store: Store; id: string } {
     const store = new Store();
+    store.load(emptyDoc());
     let id = "";
     store.edit((doc) => {
       id = placeTypedConnector(doc, t, first(doc), boardAt, schematicAt).table.id;
@@ -540,29 +541,34 @@ describe("typed connector integrity", () => {
     ["manufacturer", "another maker"],
     ["series", ""],
     ["cavities", "3"],
-  ] as const)("rejects an incompatible change in housing %s", (key, value) => {
+  ] as const)("regenerates the derived housing report if its %s is edited", (key, value) => {
     const { store } = placed();
     const before = store.snapshot();
-    const conflict = vi.fn();
-    store.on("connectorTypeConflict", conflict);
     expect(
       store.edit((doc) => {
         catalogOf(doc, "housings")!.rows[0]![fieldColumn("housings", key)] = value;
       }),
     ).toBe(false);
     expect(store.snapshot()).toEqual(before);
-    expect(conflict).toHaveBeenCalledWith({ kind: "housing", name: "C1", part: "15300027", pin: undefined });
+    expect(connectorTypeConflicts(store.doc)).toEqual([]);
   });
 
   it("preserves conflicting saved data, suppresses the physical projections and allows repair", () => {
     const { store, id } = placed();
     const raw = store.snapshot();
+    // The old file format kept two separate sources of component information.
+    delete raw.componentAssignments;
     raw.tables.find((table) => table.id === id)!.rows[0]![0] = "C";
     catalogOf(raw, "housings")!.rows[0]![fieldColumn("housings", "partNumber")] = "unknown";
     store.load(raw);
     const table = store.doc.tables.find((candidate) => candidate.id === id)!;
     expect(table.connectorTypeId).toBe("delphi-15300027");
     expect(table.rows[0]?.[0]).toBe("C");
+    expect(table.legacyHousingId).toBeDefined();
+    const original = store.doc.components?.find((part) => part.id === table.legacyHousingId);
+    expect(original?.partNumber).toBe("unknown");
+    const properties = original?.properties as { legacyCatalogRow?: string[] } | undefined;
+    expect(properties?.legacyCatalogRow?.[fieldColumn("housings", "partNumber")]).toBe("unknown");
     expect(catalogOf(store.doc, "housings")?.rows[0]?.[fieldColumn("housings", "partNumber")]).toBe(
       "unknown",
     );
@@ -580,10 +586,23 @@ describe("typed connector integrity", () => {
     ).toBe(true);
     expect(
       store.edit((doc) => {
-        catalogOf(doc, "housings")!.rows[0]![fieldColumn("housings", "partNumber")] = "15300027";
+        expect(
+          assignTypedConnector(
+            doc,
+            t,
+            "C1",
+            first(doc),
+            new Map([
+              ["A", "A"],
+              ["B", "B"],
+            ]),
+          ),
+        ).toBe(true);
       }),
     ).toBe(true);
     expect(connectorTypeConflicts(store.doc)).toEqual([]);
+    expect(store.doc.tables.find((item) => item.id === id)?.legacyHousingId).toBeUndefined();
+    expect(store.doc.components?.some((part) => part.id === original?.id)).toBe(true);
   });
 
   it("reports an unused canonical contact that is outside its assigned housing", () => {
@@ -783,27 +802,40 @@ describe("placing specific connectors", () => {
       placed = placeTypedConnector(doc, t, type, boardAt, schematicAt);
     });
     expect(placed.node.name).toBe("C2");
-    expect(placed.table.housing).not.toBe(type.name);
+    expect(placed.table.connectorTypeId).toBe(type.id);
     const catalog = catalogOf(store.doc, "housings")!;
     const article = fieldColumn("housings", "partNumber");
-    expect(catalog.rows[entryRow(catalog, type.name)]?.[article]).toBe("different");
+    expect(legacyHousingChoices(store.doc)).toContainEqual(
+      expect.objectContaining({ name: type.name, partNumber: "different" }),
+    );
+    expect(catalog.rows).toHaveLength(1);
     expect(catalog.rows[entryRow(catalog, placed.table.housing!)]?.[article]).toBe(type.partNumber);
   });
 
-  it("clears the type binding when its housing entry or housing catalogue is removed", () => {
+  it("preserves the type binding when its derived housing entry or report is removed", () => {
     for (const entireCatalogue of [false, true]) {
       const store = new Store();
+      store.load(emptyDoc());
       const type = first(store.doc);
       store.edit((doc) => placeTypedConnector(doc, t, type, boardAt, schematicAt));
-      store.edit((doc) => {
-        const catalog = catalogOf(doc, "housings")!;
-        if (entireCatalogue) doc.tables = doc.tables.filter((table) => table !== catalog);
-        else removeEntry(doc, catalog, 0);
-      });
+      const before = store.snapshot();
+      expect(
+        store.edit((doc) => {
+          const catalog = catalogOf(doc, "housings")!;
+          if (entireCatalogue) doc.tables = doc.tables.filter((table) => table !== catalog);
+          else catalog.rows.splice(0, 1);
+        }),
+      ).toBe(entireCatalogue);
       const table = store.doc.tables.find((table) => table.kind === "table")!;
-      expect(table.housing).toBeUndefined();
-      expect(table.connectorTypeId).toBeUndefined();
+      expect(table.housing).toBe(type.name);
+      expect(table.connectorTypeId).toBe(type.id);
+      expect(connectorTypeForTable(store.doc, table)?.id).toBe(type.id);
       expect(connectorTypeChoices(store.doc).find((choice) => choice.id === type.id)).toEqual(type);
+      if (entireCatalogue) {
+        expect(catalogOf(store.doc, "housings")).toBeUndefined();
+        expect(store.undo()).toBe(true);
+      }
+      expect(store.snapshot()).toEqual(before);
     }
   });
 });

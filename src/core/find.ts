@@ -1,4 +1,14 @@
-import { findInline, findNode, findSegment, findTable, nodeForTable, renameNode, titleProblem } from "./doc";
+import {
+  findInline,
+  findNode,
+  findSegment,
+  findTable,
+  nodeForTable,
+  renameNode,
+  tableColumns,
+  titleProblem,
+} from "./doc";
+import { isCatalog } from "./catalog";
 import { setUnconfirmedLength } from "./length";
 import type { DocMeta, HarnessDoc } from "./types";
 
@@ -78,14 +88,27 @@ function setText(doc: HarnessDoc, target: FindTarget, value: string): boolean {
       return true;
     }
     case "head": {
-      const head = findTable(doc, target.table)?.head;
-      if (!head || target.col >= head.length) return false;
+      const table = findTable(doc, target.table);
+      const head = table?.head;
+      if (
+        !table ||
+        !head ||
+        target.col >= head.length ||
+        (doc.componentAssignments && (isCatalog(table) || tableColumns(table).termination === target.col))
+      )
+        return false;
       head[target.col] = value;
       return true;
     }
     case "cell": {
-      const row = findTable(doc, target.table)?.rows[target.row];
-      if (!row) return false;
+      const table = findTable(doc, target.table);
+      const row = table?.rows[target.row];
+      if (
+        !table ||
+        !row ||
+        (doc.componentAssignments && (isCatalog(table) || tableColumns(table).termination === target.col))
+      )
+        return false;
       while (row.length <= target.col) row.push("");
       row[target.col] = value;
       return true;
@@ -126,7 +149,7 @@ export function findAll(doc: HarnessDoc, query: string, options: FindOptions): F
   const test = (text: string | undefined): boolean => text !== undefined && matches(text, query, options);
 
   for (const table of doc.tables) {
-    if (table.kind !== "table") continue;
+    if (table.kind !== "table" && !(doc.componentAssignments && isCatalog(table))) continue;
     if (test(table.title)) hits.push({ kind: "title", table: table.id });
     table.head?.forEach((heading, col) => {
       if (test(heading)) hits.push({ kind: "head", table: table.id, col });

@@ -169,7 +169,6 @@ export const en = {
   "dialog.normalizeLengths.loops": "Incompatible closed loops, geometry preserved (segment IDs): {segments}",
   "dialog.normalizeLengths.degenerate":
     "Segments with a specified physical length and zero drawn length (IDs): {segments}",
-  "menu.covering": "Coverings / references…",
   "menu.addBend": "Add a bend here",
   "menu.flipBend": "Turn the corner the other way",
   "menu.removeBend": "Remove this bend",
@@ -193,6 +192,7 @@ export const en = {
   "menu.editCell": "Edit cell",
   "menu.columnHeader": "Column {n}",
   "menu.insertColumn": "Insert column to the right",
+  "menu.createLinkedConnector": "Create linked connector",
   "menu.linkToConnector": "Link to a connector…",
   "menu.noteRefs": "Note references…",
   "menu.coordinates": "Exact coordinates…",
@@ -281,7 +281,6 @@ export const en = {
 
   "props.segment.title": "Harness branch",
   "props.field.length": "Length (e.g. 12 ft, 30 cm)",
-  "props.field.covering": "Coverings / references (e.g. [20, 14])",
   "props.addInline": "Add inline label",
   "props.split": "Split branch",
 
@@ -363,6 +362,7 @@ export const en = {
 
   /* ---------------- validation ---------------- */
   "validate.title": "Consistency check",
+  "validate.branchLengthMissing": "Branch {branch}: length is missing or could not be read.",
   "validate.ok": "✓ No problems: cross-references, cavities and note references are consistent.",
   "validate.count": "{n} problems: click an entry to jump to the element.",
   "validate.countOne": "1 problem: click the entry to jump to the element.",
@@ -465,7 +465,7 @@ export const en = {
     "Junction {name}: check the branch assignment for outlet {outlet} of fitting {part}.",
   "junctionProtection.nwMismatch":
     "Junction {name}: the conduit at outlet {outlet} of fitting {part} has NW {nw}. The outlet requires NW {expected}.",
-  "connectorEnd.title": "End protection",
+  "connectorEnd.title": "Termination…",
   "connectorEnd.duplicateContact": "This contact has more than one saved protection setting.",
   "connectorEnd.checkNode": "End protection at {name} requires an endpoint.",
   "connectorEnd.checkContact":
@@ -504,7 +504,6 @@ export const en = {
   "connectorEnd.selectedWires": "Selected wires",
   "connectorEnd.wires": "Wires on this contact",
   "connectorEnd.noWires": "No wires on this contact.",
-  "connectorEnd.housedTerminal": "A housing is assigned. You can keep or clear the current terminal.",
   "connectorEnd.unknown": "Unknown part {id}",
   "connectorEnd.missingContact": "Unavailable contact {id}",
   "connectorEnd.missingWire": "Unavailable wire {id}",
@@ -654,6 +653,14 @@ export const en = {
   "wire.import.field.fromTermination": "Start termination",
   "wire.import.field.toTermination": "End termination",
   "wire.import.field.key": "Import key",
+  "wire.import.field.toPin": "Destination PIN",
+  "wire.import.targetTable": "Contact table: {name}",
+  "wire.import.status.contact": "Contact data",
+  "wire.import.reason.table-unavailable": "Contact table is unavailable",
+  "wire.import.reason.ambiguous-row": "Could not identify a unique table row",
+  "wire.import.reason.invalid-cavity": "Contact is missing from the connector pinout",
+  "wire.import.reason.ambiguous-column": "Columns have identical headings",
+  "wire.import.reason.source-table": "The starting contact must belong to the selected table",
   "wire.import.reason.missing-endpoint": "Enter both endpoints",
   "wire.import.reason.unknown-endpoint": "An endpoint could not be found in the drawing",
   "wire.import.reason.ambiguous-endpoint":
@@ -711,8 +718,6 @@ export const en = {
   "dialog.rename.label": "Name (e.g. C1, P1, QC1)",
   "dialog.length.title": "Branch length",
   "dialog.length.label": "Length (e.g. 12 ft, 30 cm)",
-  "dialog.covering.title": "Coverings / references",
-  "dialog.covering.label": "Coverings (e.g. [20, 14])",
   "dialog.text.title": "Label text",
   "dialog.text.label": "Text",
   "dialog.tableTitle.title": "Table title",
@@ -781,12 +786,8 @@ export const en = {
   "plugins.disabled": "disabled",
   "plugins.failed": "failed",
   "plugins.builtin": "built-in",
-  "plugins.builtin.metraggi.name": "Branch lengths",
-  "plugins.builtin.metraggi.description":
-    "Branch length report grouped by covering, plus a check for branches without length.",
   "plugins.builtin.connettoreTondo.name": "Round connector (DIN)",
-  "plugins.builtin.connettoreTondo.description":
-    "Round connector symbol for the housing table and DIN 47002 colour codes.",
+  "plugins.builtin.connettoreTondo.description": "Round connector symbol and DIN 47002 colour codes.",
   "plugins.author": "by {author}",
   "plugins.contributes": "Adds: {list}",
   "plugins.trustWarning":
@@ -862,6 +863,11 @@ export const en = {
   "menu.zoomToFit": "Zoom to fit",
   "menu.deleteConnector": "Delete connector",
   "menu.deleteSplice": "Delete splice",
+  "dialog.deleteConnector.detach": "Remove connector, keep wires",
+  "dialog.deleteConnector.deleteAll": "Delete connector and wires",
+  "dialog.deleteConnector.choiceBody":
+    "Remove the connector to keep the wires and their route, or delete it together with them.",
+  "dialog.deleteConnector.stale": "The connector has changed. Repeat the action.",
   "dialog.deleteConnector.title": "Delete connector {name}?",
   "dialog.deleteSplice.title": "Delete splice {name}?",
   "dialog.deleteConnector.body": "{name} is taken off the sheet, with its table.",
@@ -981,6 +987,8 @@ export const en = {
   "toast.mated": "{a} and {b} mated: cavities of the same number are the same point",
   "toast.mateRefused":
     "Only two branch-end connectors can be mated: a node the bundle runs through is not an end",
+  "toast.tableLinkUnavailable":
+    "Could not link the table to the connector. Check linked tables and contacts.",
   "toast.tableLinked": "Table linked to {name}",
   "toast.autoLinked": "Automatically linked: {target}",
   "toast.autoLinkUpdated": "Other end {target} updated as well: {fields}",
@@ -1026,10 +1034,6 @@ export const en = {
   /* ---------------- housings and terminations ---------------- */
   "menu.splice": "Splice",
   "menu.connector": "Connector",
-  "menu.housing": "Housing…",
-  "menu.housingIs": "Housing: {name}…",
-  "menu.termination": "Termination…",
-  "menu.addTerminationColumn": "Add termination column",
   "table.title.housings": "Housings",
   "table.title.terminations": "Terminations",
   "table.head.termination": "Termination",
@@ -1041,23 +1045,21 @@ export const en = {
   "catalog.head.quantity": "Quantity",
   "catalog.head.whereUsed": "Where Used",
   "catalog.head.termination": "Termination Type",
-  "catalog.form.none": "Not given",
-  "catalog.form.plug": "Plug",
-  "catalog.form.receptacle": "Receptacle",
-  "catalog.symbol": "Symbol",
   "catalog.choose": "Choose",
   "catalog.search": "Search…",
   "catalog.none": "None",
   "catalog.new": "+ New",
   "catalog.newTable": "+ New cavity table",
-  "catalog.new.housing": "New housing",
-  "catalog.new.termination": "New termination",
   "catalog.empty": "Nothing in the table yet. Use + New to add the first.",
   "catalog.noMatch": "Nothing matches.",
+  "catalog.new.housing": "New housing",
+  "catalog.new.termination": "New termination",
   "catalog.nameRequired": "A name is required.",
-  "catalog.nameTaken": "“{name}” is already in the table.",
-  "catalog.pick.housing": "Housing of {name}",
-  "catalog.pick.termination": "Termination of {name}, cavity {cavity}",
+  "catalog.nameTaken": "A component named “{name}” already exists in the catalogue.",
+  "catalog.symbol": "Symbol",
+  "catalog.form.none": "Not given",
+  "catalog.form.plug": "Plug",
+  "catalog.form.receptacle": "Receptacle",
   "catalog.pick.table": "Cavity table of the connector",
   "catalog.cavityCount": "{n} rows",
   "insert.housings": "+ Housings",
@@ -1067,27 +1069,9 @@ export const en = {
   "toast.housingsExist": "The drawing already has a housing table",
   "toast.terminationsExist": "The drawing already has a termination table",
   "toast.connectorNameTaken": "Another connector is already called {name}",
-  "dialog.deleteEntry.title": "Delete {name}?",
-  "dialog.deleteCatalog.title": "Delete “{title}”?",
   "dialog.makeSplice.title": "Make {name} a splice?",
   "dialog.makeSplice.body":
     "A splice takes no cavity table. The table stays on the sheet as a table of its own, still called {name}, so the wires that go to it keep going to it, and the splice gets a new name.",
-  "dialog.deleteEntry.housing.one":
-    "{name} is the housing of {owners}. It will be unassigned from it before it is deleted.",
-  "dialog.deleteEntry.housing.other":
-    "{name} is the housing of {n} connectors: {owners}. It will be unassigned from all of them before it is deleted.",
-  "dialog.deleteEntry.termination.one":
-    "{name} is the termination of 1 cavity, in {owners}. It will be unassigned from it before it is deleted.",
-  "dialog.deleteEntry.termination.other":
-    "{name} is the termination of {n} cavities, in {owners}. It will be unassigned from all of them before it is deleted.",
-  "dialog.deleteCatalog.housings.one":
-    "1 connector has a housing from this table: {owners}. It will be left with no housing before the table is deleted.",
-  "dialog.deleteCatalog.housings.other":
-    "{n} connectors have a housing from this table: {owners}. They will be left with no housing before the table is deleted.",
-  "dialog.deleteCatalog.terminations.one":
-    "1 cavity has a termination from this table, in {owners}. It will be left with no termination before the table is deleted.",
-  "dialog.deleteCatalog.terminations.other":
-    "{n} cavities have a termination from this table, in {owners}. They will be left with no termination before the table is deleted.",
   "toast.cavitiesAdded": "Cavity rows added to match the housing: {n}",
   "toast.cavitiesRemoved": "Empty cavity rows removed to match the housing: {n}",
   "toast.cavitiesOver": "{name} uses {rows} contact positions. The housing has {n} cavities",

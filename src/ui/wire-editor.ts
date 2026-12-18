@@ -2,12 +2,7 @@ import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
 import { routeWires } from "@/core/routing";
 import type { PhysicalWire, WireContact } from "@/core/types";
-import {
-  createPhysicalWire,
-  removePhysicalWire,
-  updatePhysicalWire,
-  type WireFields,
-} from "@/core/wire-edit";
+import { createPhysicalWire, updatePhysicalWire, type WireFields } from "@/core/wire-edit";
 import { contactLabel } from "@/core/wiring";
 import { swatch } from "./colorpicker";
 import {
@@ -24,6 +19,7 @@ import {
 } from "./form-controls";
 import { openPanel } from "./panel";
 import { openWireRouting } from "./wire-routing";
+import { deleteWiresFlow } from "./wire-actions";
 
 const PANEL = "wire-editor";
 const PROPERTIES = ["label", "color", "section", "func", "type"] as const;
@@ -324,7 +320,11 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     );
   }
 
-  function validatedEnds(from: string, to: string): [WireContact, WireContact] | undefined {
+  function validatedEnds(
+    from: string,
+    to: string,
+    previous?: Pick<PhysicalWire, "from" | "to">,
+  ): [WireContact, WireContact] | undefined {
     const contacts = new Map((app.doc.contacts ?? []).map((contact) => [contact.id, contact]));
     const fromContact = contacts.get(from);
     const toContact = contacts.get(to);
@@ -332,7 +332,10 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       app.toast.error(t("wire.editor.invalid"));
       return;
     }
-    if (fromContact.owner === toContact.owner) {
+    const sameConnector =
+      fromContact.owner === toContact.owner ||
+      (fromContact.nodeId && fromContact.nodeId === toContact.nodeId);
+    if (sameConnector && (from !== previous?.from || to !== previous?.to)) {
       app.toast.error(t("toast.rewire.same-connector"));
       return;
     }
@@ -390,13 +393,13 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       endpoints: Pick<WireFields, "from" | "to">,
       properties: Pick<WireFields, Property> | undefined,
     ): Promise<void> {
-      const contacts = validatedEnds(endpoints.from, endpoints.to);
-      if (!contacts) return;
       const current = wire ? app.doc.wires?.find(({ id }) => id === wire.id) : undefined;
       if (wire && !current) {
         close();
         return;
       }
+      const contacts = validatedEnds(endpoints.from, endpoints.to, current);
+      if (!contacts) return;
       const previous = new Set([current?.from, current?.to]);
       const shared = contacts.filter(
         ({ id }) => !previous.has(id) && app.doc.wires?.some(({ from, to }) => from === id || to === id),
@@ -439,7 +442,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
         app.toast.error(t("wire.editor.invalid"));
         return;
       }
-      if (!validatedEnds(current.from, current.to)) return;
+      if (!validatedEnds(current.from, current.to, current)) return;
       let updated = false;
       const changed = store.edit((doc) => {
         updated = updatePhysicalWire(doc, wire.id, { section: textValue(section) });
@@ -470,19 +473,10 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
 
   async function deleteSelected(): Promise<void> {
     const ids = selectedIds();
-    const documentAtPrompt = app.doc;
-    if (!ids.length) return;
-    const accepted = await app.dialogs.confirm({
-      title: t("wire.editor.deleteTitle"),
-      body: t("wire.editor.deleteBody", { n: ids.length }),
-      danger: true,
-    });
-    if (!accepted || !content.isConnected || app.doc !== documentAtPrompt) return;
-    const hadFocus = focused !== null && ids.includes(focused);
-    store.edit((doc) => {
-      for (const id of ids) removePhysicalWire(doc, id);
-    }, "wire-editor-delete");
-    if (hadFocus) focusOnSheet(null);
+    const hadFocus = app.schematic.focusedWire;
+    if (await deleteWiresFlow(app, ids, () => content.isConnected)) {
+      if (hadFocus && ids.includes(hadFocus) && app.schematic.focusedWire === hadFocus) focusOnSheet(null);
+    }
   }
 
   const search = createInput({ type: "search" });

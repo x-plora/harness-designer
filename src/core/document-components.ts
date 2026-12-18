@@ -193,6 +193,11 @@ export function savedDocumentComponents(doc: HarnessDoc): DocumentComponent[] {
     }
   }
 
+  if (doc.componentAssignments)
+    return [...components.values()].sort(
+      (a, b) => a.type.localeCompare(b.type, "en") || a.id.localeCompare(b.id, "en"),
+    );
+
   // A manually filled catalogue entry is linked only by a uniquely known part
   // number of the appropriate kind. Its name, other cells and generic drawing
   // geometry are not changed by including the description.

@@ -1,5 +1,8 @@
-import { cell, ownerName, tableColumns, tableForNode } from "./doc";
-import type { HarnessDoc, Table } from "./types";
+import { cell, nodeForTable, ownerName, tableColumns, tableForNode } from "./doc";
+import { componentById, componentName, documentComponentLabel, libraryComponents } from "./component-library";
+import { builtInConnectorTypes } from "./connector-types";
+import { activeConnectorEndProtection } from "./connector-end-protection";
+import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, HNode, Table } from "./types";
 
 /**
  * The two catalogues a drawing keeps of what its connectors are made of.
@@ -94,6 +97,10 @@ const cavityLike = (doc: HarnessDoc): Table[] => doc.tables.filter((t) => t.kind
 
 /** The uses of every entry of a catalogue at once, keyed by lower-case name. */
 export function usageMap(doc: HarnessDoc, kind: CatalogKind): Map<string, Usage> {
+  if (doc.componentAssignments)
+    return new Map(
+      componentUses(doc, kind).map(({ name, count, owners }) => [name.toLowerCase(), { count, owners }]),
+    );
   const out = new Map<string, Usage>();
   const note = (name: string, owner: string): void => {
     const key = name.trim().toLowerCase();
@@ -145,6 +152,7 @@ export function totalUsage(doc: HarnessDoc, kind: CatalogKind): Usage {
 
 /** Takes every use of an entry away: a cavity table loses its housing, a cavity its termination. */
 export function unassignEntry(doc: HarnessDoc, kind: CatalogKind, name: string): void {
+  if (doc.componentAssignments) return;
   for (const table of cavityLike(doc)) {
     if (kind === "housings") {
       if (table.housing && same(table.housing, name)) {
@@ -161,7 +169,7 @@ export function unassignEntry(doc: HarnessDoc, kind: CatalogKind, name: string):
 
 /** Renames an entry and everything that points at it, so nothing is left naming a thing that is gone. */
 export function renameEntry(doc: HarnessDoc, table: Table, from: string, to: string): void {
-  if (!isCatalog(table) || !from.trim() || same(from, to)) return;
+  if (doc.componentAssignments || !isCatalog(table) || !from.trim() || same(from, to)) return;
   for (const other of cavityLike(doc)) {
     if (table.kind === "housings") {
       if (other.housing && same(other.housing, from)) other.housing = to.trim();
@@ -193,7 +201,7 @@ export function nameIsFree(table: Table, name: string, row = -1): boolean {
  */
 export function removeEntry(doc: HarnessDoc, table: Table, row: number): Usage {
   const none: Usage = { count: 0, owners: [] };
-  if (!isCatalog(table) || row < 0 || row >= table.rows.length) return none;
+  if (!isCatalog(table) || row < 0 || row >= table.rows.length || doc.componentAssignments) return none;
   const name = (table.rows[row]?.[0] ?? "").trim();
   const usage = name ? usageOf(doc, table.kind, name) : none;
   if (name) unassignEntry(doc, table.kind, name);
@@ -268,6 +276,10 @@ function symbolOf(table: Table, name: string): string | undefined {
  * would lose it. It simply counts for nothing.
  */
 export function syncCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
+  if (doc.componentAssignments) {
+    syncComponentCatalogs(doc, previous);
+    return;
+  }
   const housings = catalogOf(doc, "housings");
   for (const table of cavityLike(doc)) {
     if (table.housing === undefined) continue;
@@ -332,6 +344,14 @@ export function namesATermination(table: Table): boolean {
 
 /** How many cavities a housing has, when its row says: a blank or a non-number says nothing. */
 export function housingCavities(doc: HarnessDoc, name: string): number | undefined {
+  if (doc.componentAssignments) {
+    const id = componentUses(doc, "housings").find((use) => same(use.name, name))?.id;
+    if (!id) return undefined;
+    const definition =
+      doc.connectorTypes?.find((item) => item.id === id) ??
+      builtInConnectorTypes.find((item) => item.id === id);
+    return definition?.pins.length ?? legacyHousingChoices(doc).find((item) => item.id === id)?.cavities;
+  }
   const housings = catalogOf(doc, "housings");
   const at = housings ? entryRow(housings, name) : -1;
   const value = at < 0 ? "" : (housings?.rows[at]?.[fieldColumn("housings", "cavities")] ?? "").trim();
@@ -350,7 +370,11 @@ export interface Fitted {
  * Fits the physical cavity positions to the housing. Several wire rows can
  * share one position, and only empty rows may be removed.
  */
-export function fitCavityRows(table: Table, count: number): Fitted {
+export function fitCavityRows(
+  table: Table,
+  count: number,
+  protectedLabels: ReadonlySet<string> = new Set(),
+): Fitted {
   const cavity = tableColumns(table).cavity;
   const none: Fitted = { added: 0, removed: 0, over: 0 };
   if (table.kind !== "table" || cavity === undefined) return none;
@@ -379,6 +403,7 @@ export function fitCavityRows(table: Table, count: number): Fitted {
     const last = table.rows[table.rows.length - 1];
     if (!last || !empty(last)) break;
     const name = cell(last, cavity);
+    if (protectedLabels.has(name)) break;
     const used = positions.get(name) ?? 0;
     if (used > 1) positions.set(name, used - 1);
     else positions.delete(name);
@@ -394,6 +419,17 @@ export function fitCavityRows(table: Table, count: number): Fitted {
  * a drawing is better told about than left to a crimper to find.
  */
 export function contactGenders(doc: HarnessDoc, table: Table): { pins: boolean; sockets: boolean } {
+  if (doc.componentAssignments) {
+    const node = nodeForTable(doc, table);
+    if (!node) return { pins: false, sockets: false };
+    const terminals = activeConnectorEndProtection(doc, node).contacts.flatMap((contact) =>
+      contact.terminal ? [contact.terminal] : [],
+    );
+    return {
+      pins: terminals.some((terminal) => terminal.kind === "male" || terminal.symbol === "pin"),
+      sockets: terminals.some((terminal) => terminal.kind === "female" || terminal.symbol === "socket"),
+    };
+  }
   const terminations = catalogOf(doc, "terminations");
   const col = tableColumns(table).termination;
   const out = { pins: false, sockets: false };
@@ -405,4 +441,664 @@ export function contactGenders(doc: HarnessDoc, table: Table): { pins: boolean; 
     if (symbol === "socket") out.sockets = true;
   }
   return out;
+}
+
+/** Resolve saved component definitions first, keeping the drawing portable. */
+export function assignedComponent(
+  doc: HarnessDoc,
+  id: string,
+  type: "connector" | "terminal",
+): DocumentComponent | undefined {
+  const saved = doc.components?.find((item) => item.id === id && item.type === type);
+  const bundled = componentById(id);
+  return saved ?? (bundled?.type === type ? { ...bundled } : undefined);
+}
+
+const componentProps = (component: DocumentComponent): Record<string, unknown> =>
+  component.properties && typeof component.properties === "object" && !Array.isArray(component.properties)
+    ? (component.properties as Record<string, unknown>)
+    : {};
+const textValue = (value: unknown): string => (typeof value === "string" ? value : "");
+const legacyRow = (component: DocumentComponent): string[] | undefined => {
+  const row = componentProps(component).legacyCatalogRow;
+  return Array.isArray(row) && row.every((cell) => typeof cell === "string") ? row : undefined;
+};
+
+export interface LegacyHousingChoice {
+  legacy: true;
+  id: string;
+  name: string;
+  partNumber: string;
+  manufacturer: string;
+  series: string;
+  cavities?: number;
+  symbol?: string;
+}
+
+export function legacyHousingChoices(doc: HarnessDoc): LegacyHousingChoice[] {
+  return (doc.components ?? []).flatMap((component) => {
+    if (component.type !== "connector") return [];
+    const row = legacyRow(component);
+    if (!row) return [];
+    const at = (field: CatalogField) => cell(row, fieldColumn("housings", field));
+    const cavities = Number(at("cavities"));
+    const symbol = textValue(componentProps(component).symbol);
+    return [
+      {
+        legacy: true as const,
+        id: component.id,
+        name: at("name"),
+        partNumber: at("partNumber"),
+        manufacturer: at("manufacturer"),
+        series: at("series"),
+        ...(Number.isSafeInteger(cavities) && cavities > 0 ? { cavities } : {}),
+        ...(symbol ? { symbol } : {}),
+      },
+    ];
+  });
+}
+
+export function componentTerminalSymbol(component: DocumentComponent): string | undefined {
+  const properties = componentProps(component);
+  return (
+    textValue(properties.symbol) ||
+    ({ male: "pin", female: "socket", ring: "ring", ferrule: "pin" } as Record<string, string>)[
+      textValue(properties.kind)
+    ]
+  );
+}
+
+export function componentTerminalName(doc: HarnessDoc, id: string): string {
+  const part = assignedComponent(doc, id, "terminal");
+  return part
+    ? legacyRow(part)?.[0] ||
+        textValue(componentProps(part).catalogName) ||
+        documentComponentLabel(doc.components, id, "terminal", "name") ||
+        componentName(id)
+    : id;
+}
+
+function legacyPart(
+  doc: HarnessDoc,
+  kind: CatalogKind,
+  name: string,
+  row?: readonly string[],
+  symbol?: string,
+): string {
+  const type = kind === "housings" ? "connector" : "terminal";
+  const value = row ? Array.from(row) : [name];
+  // Retain every original cell, including user-entered descriptions and extra columns.
+  const idBase = `legacy-${type}-${encodeURIComponent(name.trim().toLowerCase())}`;
+  const existing = doc.components?.find(
+    (part) =>
+      part.type === type &&
+      part.id.startsWith(idBase) &&
+      JSON.stringify(legacyRow(part)) === JSON.stringify(value) &&
+      textValue(componentProps(part).symbol) === (symbol ?? ""),
+  );
+  if (existing) return existing.id;
+  let id = idBase;
+  for (let suffix = 2; assignedComponent(doc, id, type); suffix++) id = `${idBase}-${suffix}`;
+  const properties: Record<string, unknown> = { catalogName: name, legacyCatalogRow: value };
+  if (symbol) properties.symbol = symbol;
+  const terminalKind = ({ pin: "male", socket: "female", ring: "ring" } as Record<string, string>)[
+    symbol ?? ""
+  ];
+  if (type === "terminal" && terminalKind) properties.kind = terminalKind;
+  (doc.components ??= []).push({
+    id,
+    type,
+    schemaVersion: 1,
+    name: { en: name, it: name, ru: name },
+    shortName: { en: name, it: name, ru: name },
+    unit: "piece",
+    views: {},
+    partNumber: cell(value, fieldColumn(kind, "partNumber")),
+    manufacturer: cell(value, fieldColumn(kind, "manufacturer")),
+    ...(kind === "housings" ? { series: cell(value, fieldColumn(kind, "series")) } : {}),
+    properties,
+  });
+  return id;
+}
+
+/** Add a user-defined component to this drawing using the same portable descriptor as migrated rows. */
+export function addUserComponent(
+  doc: HarnessDoc,
+  kind: CatalogKind,
+  values: EntryValues,
+  symbol: string,
+): DocumentComponent | undefined {
+  const name = values.name?.trim();
+  if (!name) return undefined;
+  const article = values.partNumber?.trim();
+  const count = values.cavities?.trim();
+  if (
+    kind === "housings" &&
+    count &&
+    (!/^\d+$/.test(count) || !Number.isSafeInteger(Number(count)) || Number(count) < 1)
+  )
+    return undefined;
+  const rows =
+    kind === "housings"
+      ? [...builtInConnectorTypes, ...(doc.connectorTypes ?? []), ...legacyHousingChoices(doc)].map(
+          (item) => item.name,
+        )
+      : [
+          ...new Set(
+            [...(doc.components ?? []), ...libraryComponents]
+              .filter(({ type }) => type === "terminal")
+              .map(({ id }) => id),
+          ),
+        ].map((id) => componentTerminalName(doc, id));
+  if (rows.some((item) => same(item, name))) return undefined;
+  const value = catalogFields(kind).map((field) =>
+    field === "quantity" || field === "whereUsed" ? "" : (values[field] ?? "").trim(),
+  );
+  if (article) value[fieldColumn(kind, "partNumber")] = article;
+  const id = legacyPart(doc, kind, name, value, symbol);
+  return assignedComponent(doc, id, kind === "housings" ? "connector" : "terminal");
+}
+
+function terminalPart(doc: HarnessDoc, name: string, known: Map<string, string> = new Map()): string {
+  const id = known.get(name.trim().toLowerCase());
+  if (id) return id;
+  const part = assignedComponent(doc, name, "terminal");
+  if (part) return part.id;
+  if (doc.componentAssignments) {
+    const projected = componentUses(doc, "terminations").find((use) => same(use.name, name));
+    if (projected) return projected.id;
+  }
+  const choices = [
+    ...(doc.components ?? []).filter(({ type }) => type === "terminal"),
+    ...libraryComponents.filter(({ type }) => type === "terminal"),
+  ];
+  const matching = new Set(
+    choices
+      .filter(
+        (candidate) =>
+          same(textValue(candidate.partNumber), name) || same(componentTerminalName(doc, candidate.id), name),
+      )
+      .map(({ id }) => id),
+  );
+  return matching.size === 1 ? [...matching][0]! : legacyPart(doc, "terminations", name);
+}
+
+function addMigratedTerminal(node: HNode, contactId: string, terminalId: string): void {
+  const protection = (node.endProtection ??= { contacts: [] });
+  const sameContact = protection.contacts.filter((entry) => entry.contactId === contactId);
+  if (sameContact.some((entry) => entry.terminalId === terminalId)) return;
+  const incomplete = sameContact.find((entry) => !entry.terminalId);
+  if (incomplete) incomplete.terminalId = terminalId;
+  else protection.contacts.push({ contactId, terminalId });
+}
+
+function contactOwners(doc: HarnessDoc): Map<string, HNode> {
+  const nodes = doc.nodes.filter((node) => node.kind === "connector" && node.style !== "splice");
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const byName = new Map<string, HNode | undefined>();
+  for (const node of nodes) byName.set(node.name, byName.has(node.name) ? undefined : node);
+  const byTable = new Map(
+    doc.tables.filter((table) => table.kind === "table").map((table) => [table.id, nodeForTable(doc, table)]),
+  );
+  const result = new Map<string, HNode>();
+  for (const contact of doc.contacts ?? []) {
+    const node = contact.nodeId
+      ? byId.get(contact.nodeId)
+      : contact.tableId
+        ? byTable.get(contact.tableId)
+        : byName.get(contact.owner);
+    if (node && byId.has(node.id)) result.set(contact.id, node);
+  }
+  return result;
+}
+
+function rememberCatalogueMetadata(
+  doc: HarnessDoc,
+  id: string,
+  type: "connector" | "terminal",
+  row: string[],
+  symbol?: string,
+): void {
+  const existing = doc.components?.find((part) => part.id === id && part.type === type);
+  const bundled = componentById(id);
+  const props = {
+    ...(existing ? componentProps(existing) : bundled?.properties),
+    legacyCatalogRow: row.slice(),
+    ...(symbol ? { symbol } : {}),
+  };
+  if (existing) existing.properties = props;
+  else (doc.components ??= []).push({ ...(bundled ?? {}), id, type, properties: props });
+}
+
+/** A separate legacy catalogue identity can reuse the same validated connector geometry. */
+function rememberConnectorAlias(
+  doc: HarnessDoc,
+  type: ConnectorTypeDefinition,
+  row: string[],
+  symbol?: string,
+): string {
+  const name = cell(row, 0).trim();
+  const idBase = `legacy-connector-${encodeURIComponent(name.toLowerCase())}`;
+  let id = idBase;
+  for (
+    let suffix = 2;
+    assignedComponent(doc, id, "connector") || doc.connectorTypes?.some((snapshot) => snapshot.id === id);
+    suffix++
+  )
+    id = `${idBase}-${suffix}`;
+  const snapshot = { ...structuredClone(type), id, name };
+  (doc.connectorTypes ??= []).push(snapshot);
+  const source = assignedComponent(doc, type.id, "connector");
+  const sourceProperties = source ? structuredClone(componentProps(source)) : {};
+  delete sourceProperties.symbol;
+  delete sourceProperties.topSide;
+  const properties = {
+    ...sourceProperties,
+    catalogName: name,
+    pins: snapshot.pins,
+    wireSide: snapshot.wireSide,
+    latchSide: snapshot.latchSide,
+    ...(snapshot.topSide ? { topSide: snapshot.topSide } : {}),
+    sourceConnectorId: type.id,
+    legacyCatalogRow: row.slice(),
+    ...(symbol ? { symbol } : {}),
+  };
+  const labels = { en: name, it: name, ru: name };
+  (doc.components ??= []).push({
+    ...(source ? structuredClone(source) : {}),
+    schemaVersion: 1,
+    id,
+    type: "connector",
+    name: labels,
+    shortName: labels,
+    unit: "piece",
+    partNumber: snapshot.partNumber,
+    manufacturer: snapshot.manufacturer,
+    series: snapshot.series,
+    properties,
+  });
+  return id;
+}
+
+/** Retain legacy catalogue definitions and explicitly reconcile their assignments once. */
+export function migrateLegacyComponents(doc: HarnessDoc): void {
+  if (doc.componentAssignments || !doc.contacts) return;
+  const maps = new Map<CatalogKind, Map<string, string>>();
+  const typedAliases = new Map<string, { originalId: string; assignedId: string }>();
+  const migratedTypeIds = new Set<string>();
+  for (const kind of CATALOG_KINDS) {
+    const names = new Map<string, string>();
+    maps.set(kind, names);
+    const catalogue = catalogOf(doc, kind);
+    if (!catalogue) continue;
+    for (const row of catalogue.rows) {
+      const name = cell(row, 0).trim();
+      if (!name) continue;
+      if (kind === "housings") {
+        const typed = cavityLike(doc).find(
+          (table) => table.connectorTypeId && table.housing && same(table.housing, name),
+        );
+        const type =
+          typed &&
+          (doc.connectorTypes?.find(({ id }) => id === typed.connectorTypeId) ??
+            builtInConnectorTypes.find(({ id }) => id === typed.connectorTypeId));
+        if (
+          type &&
+          Number(cell(row, fieldColumn(kind, "cavities"))) === type.pins.length &&
+          ["partNumber", "manufacturer", "series"].every((field) =>
+            same(
+              cell(row, fieldColumn(kind, field as CatalogField)),
+              type[field as "partNumber" | "manufacturer" | "series"],
+            ),
+          )
+        ) {
+          const symbol = symbolOf(catalogue, name);
+          const needsMetadata =
+            name !== type.name ||
+            !!symbol ||
+            !!cell(row, fieldColumn(kind, "description")) ||
+            !!cell(row, fieldColumn(kind, "form")) ||
+            row.length > catalogWidth(kind);
+          // Distinct old entries can share a single typed snapshot. Preserve the first ID and
+          // create a separate descriptor with identical projections for every subsequent entry.
+          let assignedId = type.id;
+          if (migratedTypeIds.has(type.id)) {
+            assignedId = rememberConnectorAlias(doc, type, row, symbol);
+          } else if (needsMetadata) {
+            rememberCatalogueMetadata(doc, type.id, "connector", row, symbol);
+          }
+          migratedTypeIds.add(type.id);
+          if (!names.has(name.toLowerCase())) {
+            names.set(name.toLowerCase(), assignedId);
+            typedAliases.set(name.toLowerCase(), { originalId: type.id, assignedId });
+          }
+          continue;
+        }
+      } else {
+        const article = cell(row, fieldColumn(kind, "partNumber"));
+        const symbol = symbolOf(catalogue, name);
+        const maker = cell(row, fieldColumn(kind, "manufacturer"));
+        const matches = [
+          ...new Set(
+            [...(doc.components ?? []), ...libraryComponents]
+              .filter(
+                (part) => part.type === "terminal" && !!article && same(textValue(part.partNumber), article),
+              )
+              .map(({ id }) => id),
+          ),
+        ];
+        const matched = matches.length === 1 ? assignedComponent(doc, matches[0]!, "terminal") : undefined;
+        if (
+          matched &&
+          (!maker || same(maker, textValue(matched.manufacturer))) &&
+          (!symbol || symbol === componentTerminalSymbol(matched)) &&
+          ![...names.values()].includes(matched.id) &&
+          !legacyRow(matched)
+        ) {
+          rememberCatalogueMetadata(doc, matched.id, "terminal", row, symbol);
+          names.set(name.toLowerCase(), matched.id);
+          continue;
+        }
+      }
+      names.set(name.toLowerCase(), legacyPart(doc, kind, name, row, symbolOf(catalogue, name)));
+    }
+  }
+  for (const table of cavityLike(doc)) {
+    if (table.housing) {
+      const id =
+        maps.get("housings")?.get(table.housing.toLowerCase()) ?? legacyPart(doc, "housings", table.housing);
+      const alias = typedAliases.get(table.housing.toLowerCase());
+      if (!table.connectorTypeId) table.connectorTypeId = id;
+      else if (alias?.originalId === table.connectorTypeId) table.connectorTypeId = alias.assignedId;
+      else if (table.connectorTypeId !== id) table.legacyHousingId = id;
+    }
+    migrateTableTerminals(doc, table, maps.get("terminations"));
+  }
+  reconcileWireTerminals(doc, undefined, maps.get("terminations"));
+  doc.componentAssignments = true;
+}
+
+function migrateTableTerminals(doc: HarnessDoc, table: Table, names?: Map<string, string>): void {
+  const cols = tableColumns(table);
+  if (cols.termination === undefined) return;
+  const node = nodeForTable(doc, table);
+  if (!node || node.kind !== "connector" || node.style === "splice") return;
+  for (const row of table.rows) {
+    const name = cell(row, cols.termination);
+    if (!name) continue;
+    const cavity = cell(row, cols.cavity);
+    const contact = doc.contacts?.find(
+      (entry) =>
+        entry.cavity === cavity &&
+        (entry.tableId === table.id || entry.nodeId === node.id || entry.owner === node.name),
+    );
+    if (contact) addMigratedTerminal(node, cavity ? contact.id : "", terminalPart(doc, name, names));
+  }
+  // Old independent tables can carry terminal declarations only in wire metadata.
+  const owners = contactOwners(doc);
+  const owned = new Map(
+    (doc.contacts ?? [])
+      .filter((entry) => owners.get(entry.id)?.id === node.id)
+      .map((entry) => [entry.id, entry]),
+  );
+  for (const wire of doc.wires ?? []) {
+    for (const [end, field] of [
+      ["from", "fromTermination"],
+      ["to", "toTermination"],
+    ] as const) {
+      const contact = owned.get(wire[end]);
+      const name = wire[field];
+      if (contact && name)
+        addMigratedTerminal(node, contact.cavity ? contact.id : "", terminalPart(doc, name, names));
+    }
+  }
+}
+
+/** Convert terminal values supplied in the imported contact table, including rows without wires. */
+function reconcileImportedTerminalRows(
+  doc: HarnessDoc,
+  previous: HarnessDoc,
+  changedNodes: ReadonlySet<string>,
+): void {
+  const owners = contactOwners(doc);
+  for (const table of cavityLike(doc)) {
+    const node = nodeForTable(doc, table);
+    if (!node || node.kind !== "connector" || node.style === "splice") continue;
+    if (changedNodes.has(node.id)) continue;
+    const cols = tableColumns(table);
+    if (cols.termination === undefined) continue;
+    const oldTable = previous.tables.find(({ id }) => id === table.id);
+    const oldCols = oldTable && tableColumns(oldTable);
+    const oldValues = new Set(
+      (oldTable?.rows ?? []).map((row) =>
+        JSON.stringify([cell(row, oldCols?.cavity), cell(row, oldCols?.termination)]),
+      ),
+    );
+    for (const row of table.rows) {
+      const name = cell(row, cols.termination);
+      const cavity = cell(row, cols.cavity);
+      if (!name || oldValues.has(JSON.stringify([cavity, name]))) continue;
+      const contact = doc.contacts?.find(
+        (entry) => entry.cavity === cavity && owners.get(entry.id)?.id === node.id,
+      );
+      if (contact) addMigratedTerminal(node, cavity ? contact.id : "", terminalPart(doc, name));
+    }
+  }
+}
+
+/** Import terminal metadata supplied by external wire imports into the physical contact. */
+function reconcileWireTerminals(
+  doc: HarnessDoc,
+  previous?: HarnessDoc,
+  names?: Map<string, string>,
+  changedNodes: ReadonlySet<string> = new Set(),
+): void {
+  const owners = contactOwners(doc);
+  const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
+  const oldWires = new Map(previous?.wires?.map((wire) => [wire.id, wire]));
+
+  for (const wire of doc.wires ?? []) {
+    for (const [end, field] of [
+      ["from", "fromTermination"],
+      ["to", "toTermination"],
+    ] as const) {
+      const name = wire[field];
+      if (!name) continue;
+      const old = oldWires.get(wire.id);
+      if (previous && old?.[field] === name) continue;
+      const contact = contacts.get(wire[end]);
+      const node = contact && owners.get(contact.id);
+      if (!contact || !node) continue;
+      if (changedNodes.has(node.id)) continue;
+      addMigratedTerminal(node, contact.cavity ? contact.id : "", terminalPart(doc, name, names));
+    }
+  }
+}
+
+interface ComponentUse {
+  id: string;
+  name: string;
+  count: number;
+  owners: string[];
+}
+
+function componentUses(doc: HarnessDoc, kind: CatalogKind): ComponentUse[] {
+  const out = new Map<string, ComponentUse>();
+  const usedNames = new Set<string>();
+  const note = (id: string, owner: string, name: string) => {
+    let use = out.get(id);
+    if (!use) {
+      let label = name || id;
+      for (let suffix = 2; usedNames.has(label.toLowerCase()); suffix++) label = `${name || id} (${suffix})`;
+      usedNames.add(label.toLowerCase());
+      use = { id, name: label, count: 0, owners: [] };
+      out.set(id, use);
+    }
+    use.count++;
+    if (!use.owners.includes(owner)) use.owners.push(owner);
+  };
+  if (kind === "housings") {
+    for (const table of cavityLike(doc)) {
+      if (!table.connectorTypeId) continue;
+      const id = table.legacyHousingId ?? table.connectorTypeId;
+      const definition =
+        doc.connectorTypes?.find((type) => type.id === id) ??
+        builtInConnectorTypes.find((type) => type.id === id);
+      const part = assignedComponent(doc, id, "connector");
+      note(
+        id,
+        ownerLabel(doc, table),
+        (part && legacyRow(part)?.[0]) ?? definition?.name ?? table.housing ?? id,
+      );
+    }
+  } else {
+    for (const node of doc.nodes) {
+      const active = activeConnectorEndProtection(doc, node);
+      for (const contact of active.contacts)
+        if (contact.terminal)
+          note(contact.terminal.id, node.name || "?", componentTerminalName(doc, contact.terminal.id));
+    }
+  }
+  return [...out.values()];
+}
+
+function componentReportRow(
+  doc: HarnessDoc,
+  kind: CatalogKind,
+  use: ComponentUse,
+): { row: string[]; symbol?: string } {
+  const component = assignedComponent(doc, use.id, kind === "housings" ? "connector" : "terminal");
+  const definition =
+    kind === "housings"
+      ? (doc.connectorTypes?.find((type) => type.id === use.id) ??
+        builtInConnectorTypes.find((type) => type.id === use.id))
+      : undefined;
+  const original = component && legacyRow(component);
+  const row = original?.slice() ?? new Array<string>(catalogWidth(kind)).fill("");
+  while (row.length < catalogWidth(kind)) row.push("");
+  const assign = (field: CatalogField, value: string) => {
+    const col = fieldColumn(kind, field);
+    if (col >= 0) row[col] = value;
+  };
+  assign("name", use.name);
+  if (!original) {
+    assign("partNumber", definition?.partNumber ?? textValue(component?.partNumber));
+    assign("manufacturer", definition?.manufacturer ?? textValue(component?.manufacturer));
+    assign("series", definition?.series ?? textValue(component?.series));
+    if (definition) assign("cavities", String(definition.pins.length));
+  }
+  assign("quantity", String(use.count));
+  assign("whereUsed", use.owners.join(", "));
+  const symbol = component
+    ? kind === "housings"
+      ? textValue(componentProps(component).symbol)
+      : componentTerminalSymbol(component)
+    : undefined;
+  return { row, ...(symbol ? { symbol } : {}) };
+}
+
+function syncComponentCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
+  if (previous) {
+    for (const table of cavityLike(doc)) {
+      const old = previous.tables.find(({ id }) => id === table.id);
+      if (old && !nodeForTable(previous, old) && nodeForTable(doc, table)) migrateTableTerminals(doc, table);
+    }
+    const oldNodes = new Map(previous.nodes.map((node) => [node.id, node]));
+    const changedNodes = new Set(
+      doc.nodes
+        .filter(
+          (node) =>
+            oldNodes.has(node.id) &&
+            JSON.stringify(node.endProtection) !== JSON.stringify(oldNodes.get(node.id)?.endProtection),
+        )
+        .map(({ id }) => id),
+    );
+    reconcileWireTerminals(doc, previous, undefined, changedNodes);
+    reconcileImportedTerminalRows(doc, previous, changedNodes);
+  }
+  const houses = componentUses(doc, "housings");
+  const terminalUses = componentUses(doc, "terminations");
+  const houseNames = new Map(houses.map((use) => [use.id, use.name]));
+  const terminalNames = new Map(terminalUses.map((use) => [use.id, use.name]));
+  for (const table of cavityLike(doc)) {
+    if (table.connectorTypeId)
+      table.housing =
+        houseNames.get(table.legacyHousingId ?? table.connectorTypeId) ??
+        table.housing ??
+        table.connectorTypeId;
+    else delete table.housing;
+  }
+  // The components are authoritative. Rebuild the old table cells and wire metadata as display projections.
+  const assignments = new Map<string, string>();
+  const owners = contactOwners(doc);
+  for (const node of doc.nodes) {
+    if (node.kind !== "connector" || node.style === "splice") continue;
+    const active = activeConnectorEndProtection(doc, node);
+    for (const contact of doc.contacts ?? []) {
+      if (owners.get(contact.id)?.id !== node.id) continue;
+      const id = contact.cavity ? contact.id : "";
+      if (active.conflictingContactIds.has(id)) continue;
+      const terminal = active.contacts.find((entry) => entry.contactId === id)?.terminal;
+      if (
+        !terminal &&
+        node.endProtection?.contacts.some((entry) => entry.contactId === id && entry.terminalId)
+      )
+        continue;
+      assignments.set(
+        contact.id,
+        terminal ? (terminalNames.get(terminal.id) ?? componentTerminalName(doc, terminal.id)) : "",
+      );
+    }
+    const table = tableForNode(doc, node.id);
+    if (!table?.connectorTypeId) {
+      const terminal = active.contacts.find((entry) => entry.terminal)?.terminal;
+      const part = terminal && assignedComponent(doc, terminal.id, "terminal");
+      if (part) node.style = componentTerminalSymbol(part) ?? node.style;
+      else if (
+        !node.endProtection?.contacts.some(({ terminalId }) => terminalId) &&
+        previous?.nodes
+          .find(({ id }) => id === node.id)
+          ?.endProtection?.contacts.some(({ terminalId }) => terminalId)
+      )
+        node.style = "none";
+    } else if (table.connectorTypeId) {
+      const part = assignedComponent(doc, table.connectorTypeId, "connector");
+      node.style = (part && textValue(componentProps(part).symbol)) || "plug";
+    }
+  }
+  for (const table of cavityLike(doc)) {
+    const node = nodeForTable(doc, table);
+    const cols = tableColumns(table);
+    if (cols.termination === undefined || !node) continue;
+    for (const row of table.rows) {
+      const contact = doc.contacts?.find(
+        (entry) => entry.cavity === cell(row, cols.cavity) && owners.get(entry.id)?.id === node.id,
+      );
+      if (contact && assignments.has(contact.id)) row[cols.termination] = assignments.get(contact.id)!;
+    }
+  }
+  for (const wire of doc.wires ?? []) {
+    for (const [end, field] of [
+      ["from", "fromTermination"],
+      ["to", "toTermination"],
+    ] as const) {
+      const value = assignments.get(wire[end]);
+      if (value) wire[field] = value;
+      else if (value !== undefined) delete wire[field];
+    }
+  }
+  for (const [kind, uses] of [
+    ["housings", houses],
+    ["terminations", terminalUses],
+  ] as const) {
+    const table = catalogOf(doc, kind);
+    if (!table) continue;
+    const items = uses.map((use) => componentReportRow(doc, kind, use));
+    table.rows = items.map(({ row }) => row);
+    const symbols = Object.fromEntries(
+      items.filter(({ symbol }) => symbol).map(({ row, symbol }) => [row[0]!, symbol!]),
+    );
+    if (Object.keys(symbols).length) table.symbols = symbols;
+    else delete table.symbols;
+  }
 }

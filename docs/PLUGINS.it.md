@@ -19,12 +19,11 @@ Un plugin **non** è compilato insieme all'applicazione: è JavaScript puro, ser
 usare gli alias `@/...`, non può importare i moduli interni e non ha bisogno di alcun passo di build.
 Tutto ciò che gli serve arriva dall'oggetto `api` passato ad `activate`.
 
-Due esempi pronti si trovano in `public/plugins/`:
+Un esempio pronto si trova in `public/plugins/`.
 
-| file                                 | id                 | cosa aggiunge                                                          |
-| ------------------------------------ | ------------------ | ---------------------------------------------------------------------- |
-| `public/plugins/metraggi.js`         | `metraggi`         | comando "metraggio per copertura" + regola di verifica sulle lunghezze |
-| `public/plugins/connettore-tondo.js` | `connettore-tondo` | simbolo di connettore circolare + sigle colore DIN 47002               |
+| file                                 | id                 | cosa aggiunge                                            |
+| ------------------------------------ | ------------------ | -------------------------------------------------------- |
+| `public/plugins/connettore-tondo.js` | `connettore-tondo` | simbolo di connettore circolare + sigle colore DIN 47002 |
 
 ## L'oggetto da esportare
 
@@ -66,8 +65,7 @@ dall'host: il plugin viene segnato come _fallito_ nel pannello Plugin e l'applic
 Due accortezze pratiche:
 
 - **guardia dopo la disattivazione**: una voce di menù già aperta può essere premuta dopo che il plugin è
-  stato disabilitato; tenere un flag `disposed` impostato da `onDispose` ed uscire subito (entrambi gli
-  esempi lo fanno);
+  stato disabilitato; tenere un flag `disposed` impostato da `onDispose` e uscire subito;
 - **i nomi colore e i messaggi non si tolgono**: `api.colors.registerName` e `api.i18n.add` alimentano
   registri di sola aggiunta: dopo la disattivazione un colore e una traduzione restano riconosciuti. Non è
   un contributo visibile nell'interfaccia, quindi non lascia funzionalità attive.
@@ -187,7 +185,7 @@ interface ConnectorSymbol {
   tip: number; // distanza dall'origine alla punta, per collocare l'etichetta
   draw(group: SVGGElement): void;
   hidden?: boolean;
-  role?: "housing" | "termination"; // listato nella tabella degli alloggiamenti o dei terminali; nessuno = non listato
+  role?: "housing" | "termination"; // classificazione del simbolo del componente
 }
 ```
 
@@ -215,8 +213,8 @@ hai cambiato il documento senza passare da `store` (cosa che comunque non dovres
 
 Dalla barra superiore, pulsante **Plugin**:
 
-- **Da URL**: indirizzo di un modulo ES, per esempio uno dei plugin distribuiti con l'applicazione:
-  `plugins/metraggi.js` oppure `plugins/connettore-tondo.js` (i file di `public/plugins/` finiscono nella
+- **Da URL**: indirizzo di un modulo ES, per esempio il plugin incluso
+  `plugins/connettore-tondo.js` (i file di `public/plugins/` finiscono nella
   radice del sito). Un indirizzo esterno deve essere raggiungibile e servito con gli header CORS adatti.
 - **Da file**: si sceglie un `.js` dal disco: il contenuto viene letto e conservato come sorgente
   incorporata, quindi il plugin continua a funzionare anche offline e dopo un riavvio del browser.
@@ -270,31 +268,11 @@ export default {
 
 Il comando compare subito nella palette (`Ctrl+K`) con il titolo tradotto.
 
-## I due esempi
-
-### `public/plugins/metraggi.js`
-
-Cosa mostra: **comando che scrive sul foglio**, **regola di verifica**, **traduzioni**, **memoria del
-plugin**.
-
-- `parseLengthMm(value)` converte in millimetri le lunghezze scritte a mano (`"600 mm"`, `"1,2 m"`,
-  `"30 cm"`, `"12 ft"`, `"18\""`) e restituisce `null` per tutto il resto (`"da definire"` non è un
-  errore di battitura da correggere). Un numero senza unità è inteso in millimetri, l'unità di quotatura
-  del disegno.
-- La **copertura** non è un campo del modello dati: è scritta come etichetta inline sul ramo
-  (`COR ø13`, `GUAINA`, `NASTRO`). Il plugin riconosce le etichette che nominano una protezione con
-  un'espressione regolare e ignora le altre (un `FUS 15A` non è una copertura); i rami senza etichette di
-  protezione finiscono nel gruppo "Senza copertura".
-- Il comando somma i millimetri per gruppo, ordina dal più lungo, aggiunge la riga dei rami non
-  quantificati e il totale, poi scrive la tabella con `api.edit`. La tabella è **unica**: il suo id viene
-  ricordato con `api.storage`, quindi ripetere il comando la riscrive invece di accumularne copie. La prima
-  volta viene collocata a destra del disegno usando `app.renderer.contentBBox()`.
-- La regola `metraggi.missing-length` percorre i rami e segnala con un avviso quelli la cui lunghezza non è
-  interpretabile, indicando in `target` il ramo: nel rapporto di verifica il problema diventa cliccabile.
+## L’esempio incluso
 
 ### `public/plugins/connettore-tondo.js`
 
-Cosa mostra: **simbolo di connettore**, **il suo posto nella tabella degli alloggiamenti**, **nomi colore**.
+Questo esempio registra un simbolo di connettore e i nomi dei colori.
 
 - `api.symbols.registerConnector` aggiunge lo stile `round`. Il gruppo SVG ricevuto da `draw(g)` è già
   ruotato in modo che il filo entri **da destra**, con l'origine sul nodo: il simbolo si sviluppa quindi
@@ -302,9 +280,7 @@ Cosa mostra: **simbolo di connettore**, **il suo posto nella tabella degli allog
   collocare l'etichetta del nodo senza sovrapposizioni.
 - L'id dello stile (`"round"`) finisce dentro `node.style` e quindi nel file `.json`: se il plugin non è
   installato, quel connettore viene disegnato con lo stile di ripiego, ma il dato non va perso.
-- `role: "housing"` mette il simbolo fra quelli della tabella degli alloggiamenti (`"termination"` fra
-  quella dei terminali; senza `role` non compare in nessuna). Un connettore con quell'alloggiamento viene
-  disegnato con il simbolo.
+- `role: "housing"` classifica il simbolo come simbolo di alloggiamento. È disponibile quando si crea un alloggiamento personalizzato o si seleziona un simbolo per un alloggiamento personalizzato salvato che ne è privo. Il ruolo `"termination"` aggiunge il simbolo al modulo dei terminali personalizzati. Le righe delle tabelle sono calcolate in base alle assegnazioni dei componenti.
 - `api.colors.registerName` registra le sigle DIN 47002 (`sw` nero, `rt` rosso, `ge` giallo, `gn` verde,
   `bl` blu, `br` marrone, `ws` bianco, `gr` grigio) con le stesse tinte dei nomi italiani, così una cella
   scritta `ge/sw` produce lo stesso campione a due bande di `giallo/nero`.

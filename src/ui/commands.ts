@@ -10,7 +10,7 @@
 import type { AppContext, Command, CommandRegistry } from "@/app/context";
 import { isCatalog } from "@/core/catalog";
 import { desktopBridge } from "@/app/desktop";
-import { deleteEntity, emptyDoc, findTable } from "@/core/doc";
+import { deleteEntity, emptyDoc, findNode, findTable, tableForNode } from "@/core/doc";
 import { autoLinkAll } from "@/core/autolink";
 import {
   previewUnitChange,
@@ -42,6 +42,7 @@ import {
   printDrawing,
 } from "@/io/exporters";
 import { deleteCatalogFlow, insertCatalog, startingCatalogs } from "@/ui/catalog";
+import { deleteConnectorFlow } from "@/ui/connector-delete";
 import { insertConnectorFromCatalogue } from "@/ui/connector-types";
 import { insertTable, viewCenter } from "@/ui/insert";
 import { openFind } from "@/ui/find";
@@ -351,7 +352,7 @@ export function registerBuiltinCommands(app: AppContext): void {
     {
       id: "doc.new",
       titleKey: "cmd.new",
-      // a new drawing starts with the two catalogues its connectors are made from
+      // A new drawing starts with empty component reports.
       run: (a) => {
         if (desktopBridge?.tabs) return desktopBridge.tabs.newTab("new");
         return replaceDocument(a, "dialog.new.title", "dialog.new.body", () => {
@@ -484,11 +485,18 @@ export function registerBuiltinCommands(app: AppContext): void {
       run: (a) => {
         const sel = a.store.selection;
         if (!sel) return;
-        // a housing or termination table that is in use asks before it goes
+        // Component reports are separate from physical assignments.
         const table = sel.type === "table" ? findTable(a.doc, sel.id) : undefined;
-        if (table && isCatalog(table)) {
-          void deleteCatalogFlow(a, sel.id);
-          return;
+        if (table && isCatalog(table)) return deleteCatalogFlow(a, sel.id).then(() => undefined);
+        const node = sel.type === "node" ? findNode(a.doc, sel.id) : undefined;
+        if (node?.kind === "connector") {
+          return deleteConnectorFlow(
+            a,
+            node.name,
+            node.id,
+            node.style === "splice",
+            !!tableForNode(a.doc, node.id),
+          );
         }
         a.store.edit((doc) => deleteEntity(doc, sel.type, sel.id), "delete");
         a.store.select(null);

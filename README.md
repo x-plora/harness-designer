@@ -30,10 +30,10 @@ every branch it runs through lit along the harness._
 | **Wire colours**            | Multi-colour wires marked the way they really are: the first colour is the ground, the rest are bands across it, leaning as if wound round it                              |
 | **Schematic view**          | The same harness read as circuits: one box per connector, one line per connection. On its own, or beside the sheet, where what you pick in one view lights up in the other |
 | **Cavity tables**           | Pin-outs edited straight on the sheet, tied to their connector                                                                                                             |
-| **Housings, terminations**  | Housing and termination tables; a cavity table picks its housing, each cavity its contact, and the counts keep themselves                                                  |
+| **Housings, terminations**  | Assign components from X-Components or the drawing’s saved definitions. Housing and termination tables show the assigned parts and quantities.                             |
 | **Automatic linking**       | Fill in a destination and the matching cavity at the far end fills itself, colour and section included                                                                     |
 | **Joints**                  | Two connectors mated: the wire ends there and another begins, so the colour may change and the checks allow it                                                             |
-| **Consistency check**       | Mismatched cross-references, missing cavities, one-way links and disagreeing wire properties, each clickable                                                               |
+| **Consistency check**       | Mismatched cross-references, missing cavities, one-way links, disagreeing wire properties and missing or unreadable branch lengths                                         |
 | **Two-ends rule**           | The optional colour-convention warning is off by default. Turn it on in the Check panel. Wires that share a colour can belong to independent circuits.                     |
 | **Wire list**               | Generated from the tables, mirrored pairs collapsed, cut lengths summed, exportable as CSV                                                                                 |
 | **Languages**               | English, Italian and Russian; follows the preferred system or browser language until you choose a language manually. The choice is saved. English is the fallback.         |
@@ -44,6 +44,10 @@ every branch it runs through lit along the harness._
 | **Single file**             | One HTML file that opens on a double click, with no server at all                                                                                                          |
 
 The Aptiv 33504115 BLACK connector has 24 contacts and three views (mating face, wire side and top view) in the catalogue, formboard contact table and schematic. The BLACK key pattern is a schematic reconstruction with approximate geometry. Check the exact shape and pin orientation against the actual connector housing.
+
+Right-click a connector and choose **Assign connector type** or **Termination…** to select its components. A detached contact table must be linked to an existing connector or a new linked connector first. The **Delete connector** command lets you remove the connector and its wires, or remove the components while retaining the wires, independent contacts and their route.
+
+Choose **Import CSV…** in the contact table’s context menu or **Import wires** in the command palette to preview imported connections and table data. Use **+ New** in the component picker to add a custom part to the current drawing.
 
 The cavity table shows the selected connector boot, terminals and terminal insulators at the top, beside the connector views when available. It includes part numbers and component drawings where available, contact numbers for individual assignments, and whether heat shrink is assigned to the terminal or wires. The same information is included in SVG and PNG exports and on printed sheets.
 
@@ -159,8 +163,7 @@ export default {
 };
 ```
 
-Two examples ship under `public/plugins/`: branch length totals grouped by covering, and a round DIN
-connector symbol with the DIN 47002 colour codes.
+The bundled example in `public/plugins/` adds a round connector symbol and DIN 47002 colour codes.
 
 > **Note.** Plugins run with the same permissions as the page. External ones are only imported over
 > `https:`. See [SECURITY.md](SECURITY.md).

@@ -1,4 +1,13 @@
-import { addEntry, catalogOf, entryRow, fieldColumn, nameIsFree } from "./catalog";
+import {
+  addEntry,
+  catalogOf,
+  entryRow,
+  fieldColumn,
+  fitCavityRows,
+  legacyHousingChoices,
+  nameIsFree,
+} from "./catalog";
+import type { LegacyHousingChoice } from "./catalog";
 import { libraryComponents } from "./component-library";
 import {
   cavityTables,
@@ -8,6 +17,8 @@ import {
   NOT_CONNECTED_RE,
   ownerName,
   resolveDest,
+  findNode,
+  tableForNode,
   tableColumns,
   writeDest,
 } from "./doc";
@@ -184,11 +195,18 @@ export function connectorTypeConflicts(doc: HarnessDoc): ConnectorTypeConflict[]
       tableId: table.id,
     };
     if (!definition) {
+      if (
+        doc.componentAssignments &&
+        legacyHousingChoices(doc).some(({ id }) => id === table.connectorTypeId)
+      )
+        continue;
       conflicts.push({ ...base, kind: "housing", housingField: "type" });
       continue;
     }
 
-    if (table.housing) {
+    if (doc.componentAssignments && table.legacyHousingId) {
+      conflicts.push({ ...base, kind: "housing", housingField: "entry" });
+    } else if (!doc.componentAssignments && table.housing) {
       const row = housing?.rows[entryRow(housing, table.housing)];
       for (const housingField of housingDifferences(row, definition)) {
         conflicts.push({ ...base, kind: "housing", housingField });
@@ -263,6 +281,7 @@ function ensureHousing(
     catalog = catalogTable(t, "housings", at.x + 60, at.y + 120);
     doc.tables.push(catalog);
   }
+  if (doc.componentAssignments) return definition.name;
   const existing =
     definition.partNumber && catalog.rows.find((row) => !housingDifferences(row, definition).length);
   if (existing?.[0]) return existing[0].trim();
@@ -289,6 +308,16 @@ function ensureHousing(
   return name;
 }
 
+export function nextConnectorName(doc: HarnessDoc): string {
+  const owners = new Set(doc.nodes.map((node) => node.name.toLowerCase()));
+  for (const table of doc.tables) {
+    if (isCavityTable(table)) owners.add(ownerName(doc, table).toLowerCase());
+  }
+  let name = nextName(doc, "C");
+  for (let suffix = Number(name.slice(1)) + 1; owners.has(name.toLowerCase()); suffix++) name = `C${suffix}`;
+  return name;
+}
+
 /** Place a typed instance in the caller's single store transaction. */
 export function placeTypedConnector(
   doc: HarnessDoc,
@@ -302,12 +331,7 @@ export function placeTypedConnector(
   if (!snapshot) throw new TypeError("Invalid connector type");
   if (!saved) (doc.connectorTypes ??= []).push(snapshot);
 
-  const owners = new Set(doc.nodes.map((node) => node.name.toLowerCase()));
-  for (const table of doc.tables) {
-    if (isCavityTable(table)) owners.add(ownerName(doc, table).toLowerCase());
-  }
-  let name = nextName(doc, "C");
-  for (let suffix = Number(name.slice(1)) + 1; owners.has(name.toLowerCase()); suffix++) name = `C${suffix}`;
+  const name = nextConnectorName(doc);
 
   const node: HNode = {
     id: uid("n"),
@@ -337,6 +361,107 @@ export interface ConnectorAssignmentPin {
   required: boolean;
   /** Changing this label would alter a mated connector's electrical connection. */
   fixed?: boolean;
+}
+
+export type ConnectorCatalogueChoice = ConnectorTypeDefinition | LegacyHousingChoice;
+
+export function connectorCatalogueChoices(doc: HarnessDoc): ConnectorCatalogueChoice[] {
+  const types = connectorTypeChoices(doc);
+  const ids = new Set(types.map(({ id }) => id));
+  return [...types, ...legacyHousingChoices(doc).filter(({ id }) => !ids.has(id))];
+}
+
+/** A previously saved part without projections may specify a count, but its exact pin numbering is unknown. */
+export function assignCatalogueConnector(
+  doc: HarnessDoc,
+  t: Translate,
+  owner: string,
+  choice: ConnectorCatalogueChoice,
+  mappings: ReadonlyMap<string, string>,
+): boolean {
+  if (!("legacy" in choice)) return assignTypedConnector(doc, t, owner, choice, mappings);
+  const target = assignmentTarget(doc, owner);
+  if (!target || !legacyHousingChoices(doc).some(({ id }) => id === choice.id)) return false;
+  const table = target.current?.table ?? cavityTableFor(t, target.node, doc.wireUnit);
+  table.node = target.node.id;
+  if (!target.current) {
+    const width = table.head?.length ?? 0;
+    table.rows = target.contacts
+      .filter(({ cavity }) => !!cavity)
+      .map(({ cavity }) => {
+        const row = Array<string>(width).fill("");
+        row[0] = cavity;
+        return row;
+      });
+    if (!choice.cavities && !table.rows.length) table.rows.push(Array<string>(width).fill(""));
+  }
+  if (choice.cavities) {
+    const required = new Set(
+      collectAssignmentPins(doc, target)
+        .filter(({ required }) => required)
+        .map(({ label }) => label),
+    );
+    fitCavityRows(table, choice.cavities, required);
+  }
+  table.connectorTypeId = choice.id;
+  table.housing = choice.name;
+  delete table.legacyHousingId;
+  target.node.style = choice.symbol || "plug";
+  if (!target.current) doc.tables.push(table);
+  if (!catalogOf(doc, "housings"))
+    doc.tables.push(catalogTable(t, "housings", target.node.x + 60, target.node.y + 120));
+  return true;
+}
+
+export function placeCatalogueConnector(
+  doc: HarnessDoc,
+  t: Translate,
+  choice: ConnectorCatalogueChoice,
+  boardAt: Point,
+  schematicAt: Point,
+): { node: HNode; table: Table } {
+  if (!("legacy" in choice)) return placeTypedConnector(doc, t, choice, boardAt, schematicAt);
+  const name = nextConnectorName(doc);
+  const node: HNode = {
+    id: uid("n"),
+    name,
+    kind: "connector",
+    style: choice.symbol || "plug",
+    refs: "",
+    ...boardAt,
+  };
+  doc.nodes.push(node);
+  if (!assignCatalogueConnector(doc, t, name, choice, new Map()))
+    throw new TypeError("Unknown connector component");
+  (doc.schematic ??= {})[name] = { ...schematicAt };
+  return { node, table: tableForNode(doc, node.id)! };
+}
+
+/** Remove installed physical components while preserving independently shrunk wires. */
+export function stripConnectorComponents(doc: HarnessDoc, nodeId: string): boolean {
+  const node = findNode(doc, nodeId);
+  if (!node) return false;
+  const table = tableForNode(doc, nodeId);
+  if (table) {
+    delete table.connectorTypeId;
+    delete table.housing;
+    delete table.legacyHousingId;
+    const col = tableColumns(table).termination;
+    if (col !== undefined) for (const row of table.rows) row[col] = "";
+  }
+  const contacts = (node.endProtection?.contacts ?? [])
+    .filter(({ heatShrink }) => heatShrink?.mode === "wires")
+    .map(({ contactId, heatShrink }) => ({ contactId, heatShrink }));
+  if (contacts.length) node.endProtection = { contacts };
+  else delete node.endProtection;
+  const ids = new Set(
+    doc.contacts?.filter((contact) => ownedContact(contact, node, table)).map(({ id }) => id),
+  );
+  for (const wire of doc.wires ?? []) {
+    if (ids.has(wire.from)) delete wire.fromTermination;
+    if (ids.has(wire.to)) delete wire.toTermination;
+  }
+  return true;
 }
 
 export type ConnectorAssignmentWire = Pick<PhysicalWire, "id" | "label" | "color" | "section">;
@@ -401,9 +526,13 @@ function collectAssignmentPins(
     }
   }
   const wireEnds = new Set((doc.wires ?? []).flatMap((wire) => [wire.from, wire.to]));
+  const protectedContacts = new Set(node.endProtection?.contacts.map(({ contactId }) => contactId));
+  // The unnumbered physical end can already have an assigned part even before any wire exists.
+  if (protectedContacts.has("")) add("", true);
   for (const contact of contacts) {
     const hasWire = wireEnds.has(contact.id);
-    if (contact.cavity || hasWire) add(contact.cavity, hasWire);
+    const hasProtection = protectedContacts.has(contact.cavity ? contact.id : "");
+    if (contact.cavity || hasWire || hasProtection) add(contact.cavity, hasWire || hasProtection);
     if (hasWire) live.add(contact.cavity);
   }
   for (const { table, cols } of allTables)
@@ -523,6 +652,10 @@ export function assignTypedConnector(
       dropped.add(contact.id);
       continue;
     }
+    if (!contact.cavity && label) {
+      for (const protection of node.endProtection?.contacts ?? [])
+        if (!protection.contactId) protection.contactId = contact.id;
+    }
     contact.cavity = label;
     contact.owner = owner;
     contact.nodeId = node.id;
@@ -530,6 +663,26 @@ export function assignTypedConnector(
     delete contact.unconfirmed;
   }
   if (dropped.size && doc.contacts) doc.contacts = doc.contacts.filter((contact) => !dropped.has(contact.id));
+  const bareProtection = node.endProtection?.contacts.filter(({ contactId }) => !contactId) ?? [];
+  const mappedBare = mappings.get("");
+  if (mappedBare !== undefined && bareProtection.length) {
+    // There may be no prior electrical contact at all when the user selected a terminal on a bare end.
+    const existing = doc.contacts?.find(
+      (contact) => ownedContact(contact, node, table) && contact.cavity === mappedBare,
+    );
+    let contactId = existing?.id;
+    if (!contactId) {
+      contactId = uid("contact-");
+      (doc.contacts ??= []).push({
+        id: contactId,
+        owner,
+        cavity: mappedBare,
+        nodeId: node.id,
+        tableId: table.id,
+      });
+    }
+    for (const protection of bareProtection) protection.contactId = contactId;
+  }
   for (const wire of doc.wires ?? []) {
     for (const source of wire.sources ?? []) {
       if (source.tableId !== table.id) continue;
@@ -564,5 +717,6 @@ export function assignTypedConnector(
   if (!saved) (doc.connectorTypes ??= []).push(snapshot);
   table.housing = ensureHousing(doc, t, snapshot, node);
   table.connectorTypeId = snapshot.id;
+  delete table.legacyHousingId;
   return true;
 }

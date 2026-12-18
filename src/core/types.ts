@@ -163,8 +163,10 @@ export interface Table {
    * goes back to when that housing is deleted from the table.
    */
   housing?: string;
-  /** Geometry and contact numbering of this specific connector housing. */
+  /** Component ID of the assigned connector housing. */
   connectorTypeId?: string;
+  /** Original conflicting housing definition from a legacy drawing, pending reassignment. */
+  legacyHousingId?: string;
   /**
    * In a housing or termination table: the symbol each entry is drawn with,
    * keyed by its name. An entry with none is drawn with the generic one.
@@ -269,6 +271,8 @@ export interface HarnessDoc {
   segments: Segment[];
   inlines: Inline[];
   tables: Table[];
+  /** Catalogues and legacy assignment cells have been migrated to component assignments. */
+  componentAssignments?: true;
   /** Portable descriptions of the components saved with this drawing. */
   components?: DocumentComponent[];
   /** Connector geometry adapter, rebuilt from components when loading a new-format drawing. */

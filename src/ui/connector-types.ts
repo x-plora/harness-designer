@@ -1,21 +1,23 @@
 import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
 import {
-  assignTypedConnector,
+  assignCatalogueConnector,
   connectorAssignmentPins,
   connectorAssignmentWires,
-  connectorTypeChoices,
-  placeTypedConnector,
+  connectorCatalogueChoices,
+  nextConnectorName,
+  placeCatalogueConnector,
 } from "@/core/connector-types";
-import type { ConnectorAssignmentWire } from "@/core/connector-types";
-import { findNode, tableForNode } from "@/core/doc";
+import type { ConnectorAssignmentWire, ConnectorCatalogueChoice } from "@/core/connector-types";
+import { findNode, isTerminalNode, renameNode, tableForNode } from "@/core/doc";
 import { GRID, snapTo } from "@/core/geometry";
+import { linkCavityTable } from "@/core/rewire";
 import { freeSpot } from "@/core/overlap";
 import { buildSchematic, connectorProjectionsSize } from "@/core/schematic";
-import type { ConnectorTypeDefinition, DocumentComponent, Point, WireUnit } from "@/core/types";
+import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, Point, WireUnit } from "@/core/types";
 import { nearestSize, parseSize, sizeForCell, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { connectorDisplayLabel, drawConnectorProjections } from "@/render/connector-projections";
-import { createCatalogueSearch } from "./catalog";
+import { createCatalogueSearch, createUserComponent } from "./catalog";
 import { swatch } from "./colorpicker";
 import { openDialog } from "./dialogs";
 import { createSelect, focusWhenReady, getSelectValue, textValue } from "./form-controls";
@@ -44,16 +46,23 @@ function drawPreview(
   drawConnectorProjections(svg, type, t, { components });
 }
 
-function chooseType(
+async function chooseType(
   app: AppContext,
-  choices: readonly ConnectorTypeDefinition[],
+  draft: HarnessDoc,
   assign = false,
-): Promise<ConnectorTypeDefinition | null> {
+  current?: string,
+): Promise<ConnectorCatalogueChoice | null> {
   const { t } = app;
-  const items = choices.map((type) => {
-    const name = connectorDisplayLabel(type, app.doc.components, "name");
-    const shortName = connectorDisplayLabel(type, app.doc.components, "shortName");
-    const detail = [type.manufacturer, type.series, t("connectorTypes.pinCount", { pins: type.pins.length })]
+  const items = connectorCatalogueChoices(draft).map((type) => {
+    const name = "legacy" in type ? type.name : connectorDisplayLabel(type, draft.components, "name");
+    const shortName =
+      "legacy" in type ? type.name : connectorDisplayLabel(type, draft.components, "shortName");
+    const pinCount = "legacy" in type ? type.cavities : type.pins.length;
+    const detail = [
+      type.manufacturer,
+      type.series,
+      pinCount === undefined ? "" : t("connectorTypes.pinCount", { pins: pinCount }),
+    ]
       .filter(Boolean)
       .join(" · ");
     return {
@@ -64,11 +73,15 @@ function chooseType(
     };
   });
   let visible = items;
-  let selected = 0;
-  return openDialog<ConnectorTypeDefinition | null>({
+  let selected = Math.max(
+    0,
+    items.findIndex(({ type }) => type.id === current),
+  );
+  const selectedChoice = await openDialog<ConnectorCatalogueChoice | "new" | null>({
     title: t("connectorTypes.catalogueTitle"),
     confirmLabel: t(assign ? "catalog.choose" : "connectorTypes.insert"),
     cancelLabel: t("dialog.cancel"),
+    extra: [{ label: t("catalog.new"), value: "new" }],
     canConfirm: () => visible.length > 0,
     confirmValue: () => visible[selected]?.type ?? null,
     cancelValue: () => null,
@@ -95,7 +108,7 @@ function chooseType(
         list.replaceChildren();
         svg.replaceChildren();
         const type = visible[selected]?.type;
-        preview.hidden = !type;
+        preview.hidden = !type || "legacy" in type;
         if (!type) {
           const empty = document.createElement("div");
           empty.className = "picker__empty";
@@ -127,7 +140,7 @@ function chooseType(
           list.append(row);
         });
         updateSelection();
-        drawPreview(svg, type, t, app.doc.components);
+        if (!("legacy" in type)) drawPreview(svg, type, t, draft.components);
       };
 
       search.addEventListener("input", () => {
@@ -155,6 +168,9 @@ function chooseType(
       return search;
     },
   });
+  if (selectedChoice !== "new") return selectedChoice;
+  const component = await createUserComponent(app, draft, "housings");
+  return component ? (connectorCatalogueChoices(draft).find(({ id }) => id === component.id) ?? null) : null;
 }
 
 type AssignmentPins = NonNullable<ReturnType<typeof connectorAssignmentPins>>;
@@ -287,59 +303,68 @@ function choosePinMapping(
   });
 }
 
-export async function assignConnectorFromCatalogue(app: AppContext, nodeId: string): Promise<void> {
+/** Prepare the target of an assignment, including an untyped terminal end or a free table. */
+function prepareAssignment(doc: HarnessDoc, nodeId: string, tableId?: string): string | undefined {
+  const node = findNode(doc, nodeId);
+  if (!node || !isTerminalNode(doc, nodeId)) return undefined;
+  if (node.kind !== "connector" || node.style === "splice") node.style = "none";
+  node.kind = "connector";
+  if (tableId) {
+    if (!linkCavityTable(doc, tableId, nodeId)) return undefined;
+  } else if (!node.name) renameNode(doc, node, nextConnectorName(doc));
+  return node.name;
+}
+
+export async function assignConnectorFromCatalogue(
+  app: AppContext,
+  nodeId: string,
+  tableId?: string,
+): Promise<void> {
   const opened = app.doc;
   const node = findNode(opened, nodeId);
-  if (!node || node.kind !== "connector" || node.style === "splice") return;
-  const owner = node.name;
-  const pins = connectorAssignmentPins(opened, owner);
-  if (!pins) {
+  if (!node) return;
+  // Pin mapping is also used when creating or linking a connector. Plan the complete
+  // conversion before touching the drawing, so cancellation leaves the old end intact.
+  const before = JSON.stringify(opened);
+  const prepared = structuredClone(opened);
+  const owner = prepareAssignment(prepared, nodeId, tableId);
+  const pins = owner && connectorAssignmentPins(prepared, owner);
+  if (!owner || !pins) {
     app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
     return;
   }
-  const snapshot = (): string => {
-    const contacts =
-      opened.contacts?.filter((contact) => contact.nodeId === nodeId || contact.owner === owner) ?? [];
-    const ids = new Set(contacts.map((contact) => contact.id));
-    const wires = opened.wires?.filter((wire) => ids.has(wire.from) || ids.has(wire.to));
-    return JSON.stringify([findNode(opened, nodeId), tableForNode(opened, nodeId), contacts, wires]);
-  };
-  const before = snapshot();
-  // Both dialogs can outlive a Reload or an edit submitted through a plugin.
-  const stillCurrent = (): boolean =>
-    app.doc === opened &&
-    snapshot() === before &&
-    JSON.stringify(connectorAssignmentPins(opened, owner)) === JSON.stringify(pins);
-  const choice = await chooseType(app, connectorTypeChoices(opened), true);
+  const stillCurrent = (): boolean => app.doc === opened && JSON.stringify(opened) === before;
+  const choice = await chooseType(app, prepared, true, tableForNode(prepared, nodeId)?.connectorTypeId);
   if (!choice) return;
   if (!stillCurrent()) {
     app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
     return;
   }
 
-  const chosenPins = new Set(choice.pins);
+  const chosenPins = new Set("legacy" in choice ? pins.map(({ label }) => label) : choice.pins);
   const direct = new Map<string, string>();
   for (const { label } of pins) if (chosenPins.has(label)) direct.set(label, label);
   const mappings =
-    direct.size === pins.length
+    "legacy" in choice || direct.size === pins.length
       ? direct
-      : await choosePinMapping(app, pins, choice, direct, connectorAssignmentWires(opened, owner));
+      : await choosePinMapping(app, pins, choice, direct, connectorAssignmentWires(prepared, owner));
   if (!mappings) return;
   if (!stillCurrent()) {
     app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
     return;
   }
 
-  let assigned = false;
-  app.store.edit((doc) => {
-    const tableCount = doc.tables.length;
-    assigned = assignTypedConnector(doc, app.t, owner, choice, mappings);
-    if (!assigned) return;
-    const added = doc.tables.slice(tableCount).find((table) => table.node === nodeId);
+  const tableCount = prepared.tables.length;
+  if (!assignCatalogueConnector(prepared, app.t, owner, choice, mappings)) {
+    app.toast.error(app.t("connectorTypes.assignmentConflict"));
+    return;
+  }
+  const added = prepared.tables.slice(tableCount).find((table) => table.node === nodeId);
+  const changed = app.store.edit((doc) => {
+    Object.assign(doc, prepared);
     if (added) settleNewTable(doc, app.renderer, app.store.snapEnabled, added.id);
   }, "assign-connector-type");
-  if (assigned) app.store.select({ type: "node", id: nodeId });
-  else app.toast.error(app.t("connectorTypes.assignmentConflict"));
+  if (changed) app.store.select({ type: "node", id: nodeId });
 }
 
 function schematicCenter(app: AppContext): Point {
@@ -353,8 +378,15 @@ function schematicCenter(app: AppContext): Point {
 
 export async function insertConnectorFromCatalogue(app: AppContext, at?: Point): Promise<void> {
   const opened = app.doc;
-  const choice = await chooseType(app, connectorTypeChoices(opened));
-  if (!choice || app.doc !== opened) return;
+  const before = JSON.stringify(opened);
+  const prepared = structuredClone(opened);
+  const choice = await chooseType(app, prepared);
+  if (!choice || app.doc !== opened || JSON.stringify(opened) !== before) return;
+  const createdComponents =
+    prepared.components?.filter(
+      (part) =>
+        !opened.components?.some((existing) => existing.type === part.type && existing.id === part.id),
+    ) ?? [];
 
   const snap = app.store.snapEnabled;
   const center = viewCenter(app);
@@ -363,7 +395,8 @@ export async function insertConnectorFromCatalogue(app: AppContext, at?: Point):
   const schematicAt = at ?? schematicCenter(app);
   let nodeId: string | undefined;
   app.store.edit((doc) => {
-    const { node, table } = placeTypedConnector(doc, app.t, choice, boardAt, schematicAt);
+    if (createdComponents.length) (doc.components ??= []).push(...createdComponents);
+    const { node, table } = placeCatalogueConnector(doc, app.t, choice, boardAt, schematicAt);
     nodeId = node.id;
     const bounds = app.renderer.entityBBox({ type: "node", id: node.id });
     if (bounds) {

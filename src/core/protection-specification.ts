@@ -3,7 +3,7 @@ import {
   END_BOOT_CATALOGUE,
   END_HEAT_SHRINK_CATALOGUE,
   END_INSULATOR_CATALOGUE,
-  END_TERMINAL_CATALOGUE,
+  connectorTerminalChoices,
 } from "./connector-end-protection";
 import { normalizeProtectionSpecificationSettings } from "./doc";
 import { JUNCTION_FITTING_CATALOGUE, junctionFittingProblems } from "./junction-fittings";
@@ -69,7 +69,6 @@ const routeProducts = new Map(ROUTE_PROTECTION_CATALOGUE.map((product) => [produ
 const fittingProducts = new Map(JUNCTION_FITTING_CATALOGUE.map((product) => [product.id, product]));
 const endProducts = {
   boot: new Map(END_BOOT_CATALOGUE.map((product) => [product.id, product])),
-  terminal: new Map(END_TERMINAL_CATALOGUE.map((product) => [product.id, product])),
   insulator: new Map(END_INSULATOR_CATALOGUE.map((product) => [product.id, product])),
 };
 const heatShrinkProducts = new Map(END_HEAT_SHRINK_CATALOGUE.map((product) => [product.id, product]));
@@ -206,14 +205,18 @@ function fittingContributions(doc: HarnessDoc, add: AddContribution): void {
 }
 
 function assignedEndPart(
-  kind: keyof typeof endProducts,
+  kind: keyof typeof endProducts | "terminal",
   id: string | undefined,
   active: boolean,
   conflicting: boolean,
   add: AddContribution,
+  doc: HarnessDoc,
 ): void {
   if (!id) return;
-  const product = endProducts[kind].get(id);
+  const product =
+    kind === "terminal"
+      ? connectorTerminalChoices(doc).find((component) => component.id === id)
+      : endProducts[kind].get(id);
   const statuses: ProtectionSpecificationStatus[] = [];
   if (conflicting) statuses.push("conflictingAssignment");
   if (!product) {
@@ -233,13 +236,13 @@ function endContributions(doc: HarnessDoc, add: AddContribution): void {
     const protection = node.endProtection;
     if (!protection) continue;
     const active = activeConnectorEndProtection(doc, node);
-    assignedEndPart("boot", protection.bootId, !!active.boot, false, add);
+    assignedEndPart("boot", protection.bootId, !!active.boot, false, add, doc);
     const contacts = new Map(active.contacts.map((contact) => [contact.contactId, contact]));
     for (const contact of protection.contacts) {
       const current = contacts.get(contact.contactId);
       const conflicting = active.conflictingContactIds.has(contact.contactId);
-      assignedEndPart("terminal", contact.terminalId, !!current?.terminal, conflicting, add);
-      assignedEndPart("insulator", contact.insulatorId, !!current?.insulator, conflicting, add);
+      assignedEndPart("terminal", contact.terminalId, !!current?.terminal, conflicting, add, doc);
+      assignedEndPart("insulator", contact.insulatorId, !!current?.insulator, conflicting, add, doc);
       if (!contact.heatShrink) continue;
 
       const { mode, productId: heatShrinkProductId } = contact.heatShrink;

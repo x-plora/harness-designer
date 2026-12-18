@@ -2,12 +2,15 @@ import type { AppContext } from "@/app/context";
 import type { HarnessDoc } from "@/core/types";
 import {
   applyWireImport,
+  guessContactWireImportColumns,
   guessWireImportColumns,
   parseWireImport,
+  previewContactTableImport,
   previewWireImport,
 } from "@/core/wire-import";
 import type { WireImportColumns, WireImportRow } from "@/core/wire-import";
 import { contactLabel } from "@/core/wiring";
+import { findTable, ownerName } from "@/core/doc";
 import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
 import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
 import type WaTextarea from "@awesome.me/webawesome/dist/components/textarea/textarea.js";
@@ -44,8 +47,13 @@ interface Preview {
   fingerprint: string;
 }
 
-const panels = new WeakMap<AppContext, () => void>();
-const permitted = (row: WireImportRow): boolean => row.status === "add" || row.status === "update";
+export interface WireImportRequest {
+  tableId: string;
+}
+
+const panels = new WeakMap<AppContext, (request?: WireImportRequest) => void>();
+const permitted = (row: WireImportRow): boolean =>
+  row.status === "add" || row.status === "update" || row.status === "contact";
 
 function button(text: string, primary = false): WaButton {
   return createButton(
@@ -76,14 +84,15 @@ function needsContact(row: WireImportRow): boolean {
   );
 }
 
-export function openWireImport(app: AppContext): void {
+export function openWireImport(app: AppContext, request?: WireImportRequest): void {
   const existing = panels.get(app);
   if (existing) {
-    existing();
+    existing(request);
     return;
   }
 
   const { t } = app;
+  let tableId = request?.tableId;
   let text = "";
   let parsedText: string | null = null;
   let header: string[] = [];
@@ -114,7 +123,7 @@ export function openWireImport(app: AppContext): void {
       const [first, ...remaining] = parseWireImport(text);
       header = first ?? [];
       dataRows = remaining;
-      columns = guessWireImportColumns(header);
+      columns = tableId ? guessContactWireImportColumns(header) : guessWireImportColumns(header);
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       malformed = true;
@@ -130,7 +139,7 @@ export function openWireImport(app: AppContext): void {
     const doc = app.doc;
     let rows = dataRows;
     let map = columns;
-    if (overrides.size) {
+    if (!tableId && overrides.size) {
       // Give the core explicit contact IDs in two extra columns, retaining the
       // original text for every row whose endpoints were not overridden.
       const endColumns = { from: header.length, to: header.length + 1 };
@@ -145,14 +154,17 @@ export function openWireImport(app: AppContext): void {
       });
     }
 
-    const results = previewWireImport(doc, rows, map);
+    const results = tableId
+      ? previewContactTableImport(doc, tableId, header, rows, map, overrides)
+      : previewWireImport(doc, rows, map);
     const mentioned = new Set(results.flatMap((row) => (row.id ? [row.id] : [])));
     const endpoints = new Set(results.flatMap(({ fields }) => (fields ? [fields.from, fields.to] : [])));
     const affected = doc.wires?.filter(
       (wire) => mentioned.has(wire.id) || endpoints.has(wire.from) || endpoints.has(wire.to),
     );
     const contacts = doc.contacts?.filter((contact) => endpoints.has(contact.id));
-    return { doc, rows: results, fingerprint: JSON.stringify([results, affected, contacts]) };
+    const table = tableId ? findTable(doc, tableId) : undefined;
+    return { doc, rows: results, fingerprint: JSON.stringify([results, affected, contacts, table]) };
   }
 
   function contactChoices(row: WireImportRow, refresh: () => void): HTMLElement {
@@ -162,7 +174,13 @@ export function openWireImport(app: AppContext): void {
       const select = createSelect(
         [
           option("", t("wire.import.useMappedContact")),
-          ...(app.doc.contacts ?? []).map((contact) => option(contact.id, contactLabel(contact))),
+          ...(app.doc.contacts ?? [])
+            .filter((contact) => {
+              if (end !== "from" || !tableId) return true;
+              const table = findTable(app.doc, tableId);
+              return !!table && contact.owner === ownerName(app.doc, table);
+            })
+            .map((contact) => option(contact.id, contactLabel(contact))),
         ],
         overrides.get(row.line)?.[end] ?? "",
       );
@@ -221,10 +239,11 @@ export function openWireImport(app: AppContext): void {
       heading.className = "field__label";
       heading.textContent = t("wire.import.columns");
       mapping.append(heading);
-      for (let index = 0; index < FIELDS.length; index += 2) {
+      const fields = tableId ? [...FIELDS, "toPin" as const] : FIELDS;
+      for (let index = 0; index < fields.length; index += 2) {
         const group = document.createElement("div");
         group.className = "row2";
-        for (const key of FIELDS.slice(index, index + 2)) {
+        for (const key of fields.slice(index, index + 2)) {
           const select = createSelect(
             [
               option("", t("wire.import.skipColumn")),
@@ -263,6 +282,9 @@ export function openWireImport(app: AppContext): void {
       const contacts = new Map(
         (app.doc.contacts ?? []).map((contact) => [contact.id, contactLabel(contact)]),
       );
+      for (const { table } of preview.rows) {
+        if (table) contacts.set(table.contact.id, contactLabel(table.contact));
+      }
       const connections = new Map<string, number>();
       const countEnds = (from: string, to: string): void => {
         for (const id of [from, to]) connections.set(id, (connections.get(id) ?? 0) + 1);
@@ -295,6 +317,12 @@ export function openWireImport(app: AppContext): void {
           if (row.status === "add" && shared.length)
             details.push(t("wire.editor.sharedBody", { contacts: shared.join(", ") }));
         }
+        if (row.table) {
+          if (!fields) details.unshift(contactLabel(row.table.contact));
+          for (const { heading, value } of row.table.cells) {
+            if (value !== undefined) details.push(`${heading}: ${value || "—"}`);
+          }
+        }
         item.append(title);
         const summary = details.filter(Boolean).join(" · ");
         if (summary) item.append(document.createTextNode(` · ${summary}`));
@@ -325,7 +353,7 @@ export function openWireImport(app: AppContext): void {
         }
         let imported = 0;
         const changed = app.store.edit((doc) => {
-          imported = applyWireImport(doc, current.rows.filter(permitted));
+          imported = applyWireImport(doc, current.rows);
         }, "wire-import");
         preview = prepare();
         message = null;
@@ -377,6 +405,15 @@ export function openWireImport(app: AppContext): void {
     parse();
     renderMapping();
     renderPreview();
+    if (tableId) {
+      const target = document.createElement("p");
+      const table = findTable(app.doc, tableId);
+      target.textContent = table
+        ? t("wire.import.targetTable", { name: ownerName(app.doc, table) })
+        : t("wire.import.reason.table-unavailable");
+      target.className = "small";
+      body.append(target);
+    }
     body.append(field(t("wire.import.input"), input), actions, mapping, output);
     body.scrollTop = scroll;
     const initialScroll = body.scrollTop;
@@ -434,6 +471,15 @@ export function openWireImport(app: AppContext): void {
     });
   }
 
-  panels.set(app, showPanel);
+  panels.set(app, (next) => {
+    if (tableId !== next?.tableId) {
+      tableId = next?.tableId;
+      preview = null;
+      parsedText = null;
+      message = null;
+      pickerRequest++;
+    }
+    showPanel();
+  });
   showPanel();
 }

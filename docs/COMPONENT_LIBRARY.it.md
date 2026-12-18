@@ -18,7 +18,7 @@ La libreria in [`libs/x-components/`](../libs/x-components/) raccoglie le descri
 
 Le guaine corrugate e i nastri per avvolgimento proteggono il percorso del cablaggio. Ogni componente ha un file JSON nella cartella del proprio tipo, insieme alle relative viste SVG.
 
-La libreria contiene due tipi di guaina termorestringente, con e senza adesivo. Seleziona il tipo quando assegni la guaina nella protezione del connettore. Le assegnazioni dei disegni precedenti con tipo non specificato conservano tale valore finché non viene selezionata una guaina specifica.
+La libreria contiene due tipi di guaina termorestringente, con e senza adesivo. Seleziona il tipo quando assegni la guaina in **Terminale…**. Le assegnazioni dei disegni precedenti con tipo non specificato conservano tale valore finché non viene selezionata una guaina specifica.
 
 ## Descrizione del componente
 
@@ -53,5 +53,7 @@ Per i corpi connettore, `properties.pins` elenca le sigle dei contatti e `proper
 Quando l’applicazione salva un disegno, l’array `components` contiene le descrizioni dei componenti utilizzati nel disegno, nel formato JSON della libreria. Le descrizioni esistenti vengono conservate. Per un componente assegnato, noto e privo di descrizione salvata, l’applicazione copia la descrizione dalla libreria integrata. Gli identificatori privi di una descrizione nota rimangono nel disegno come riferimenti. In ciascun disegno il tipo e il codice ID distinguono le descrizioni dei componenti e consentono di conservare i vecchi componenti personalizzati che condividono un ID con componenti di un altro tipo. Gli ID della libreria sono univoci per tutti i tipi.
 
 L’applicazione apre anche i disegni con il precedente array `connectorTypes`. Al salvataggio successivo, trasferisce le definizioni dei connettori nel nuovo array `components`, conservando nomi personalizzati, codici articolo, sigle dei contatti e geometria delle proiezioni. Se sono presenti entrambe le rappresentazioni, una descrizione valida in `components` ha la precedenza. I nomi localizzati personalizzati presenti nella descrizione salvata di un connettore hanno la precedenza nella visualizzazione del connettore. Il salvataggio aggiorna le descrizioni dei componenti e conserva i collegamenti elettrici, le assegnazioni e i dati inseriti manualmente nel catalogo.
+
+Un disegno di una versione precedente può contenere tabelle degli alloggiamenti e dei terminali compilate manualmente. All’apertura, l’editor trasferisce le definizioni dei componenti in `components` e calcola le righe delle tabelle in base alle assegnazioni. I componenti personalizzati salvati sono disponibili nel catalogo e **+ Nuovo** crea un componente nel disegno corrente. L’editor conserva i dati precedenti del componente anche se manca una proiezione nota. La rimozione dal foglio di una tabella degli alloggiamenti o dei terminali conserva le assegnazioni dei componenti.
 
 Per l’elenco iniziale dei codici articolo e la documentazione di riferimento, consulta la [nomenclatura iniziale dei componenti](HARNESS_COMPONENT_NOMENCLATURE.it.md).

@@ -1,5 +1,6 @@
 import { applyBirthDefaults, autoLinkRow, insertCavityRow } from "./autolink";
 import { wireColorKey } from "./colors";
+import { stripConnectorComponents } from "./connector-types";
 import {
   DEST_RE,
   NOT_CONNECTED_RE,
@@ -9,16 +10,24 @@ import {
   deleteEntity,
   findNode,
   findSegment,
+  findTable,
+  isCavityTable,
   nextName,
+  nodeForTable,
+  normalizeMates,
+  ownerName,
   resolveDest,
   splitSegment,
+  tableForNode,
+  titleMatchesName,
   writeDest,
 } from "./doc";
 import type { CavityTable } from "./doc";
 import { uid } from "./ids";
-import { findPath, namedNodes, pathNodes } from "./routing";
+import { endpointConnector, findPath, namedNodes, pathNodes } from "./routing";
 import type { HarnessDoc, HNode, PhysicalWire, WireUnit } from "./types";
-import { contactLabel } from "./wiring";
+import { removePhysicalWire } from "./wire-edit";
+import { contactLabel, projectWiringToTables } from "./wiring";
 import { columnUnit, sameSize, sizeAcross, sizeForCell, wireUnitOf } from "./wiresize";
 
 /**
@@ -402,19 +411,12 @@ function settleRows(fs: Found | null, ft: Found | null, prefer: Prefer, unit: Wi
 export function disconnectWire(doc: HarnessDoc, ends: readonly [string, string], wireId?: string): number {
   const tables = cavityTables(doc);
   if (wireId !== undefined && doc.wires) {
-    const wireIndex = doc.wires.findIndex((w) => w.id === wireId);
-    const wire = doc.wires[wireIndex];
+    const wire = doc.wires.find((candidate) => candidate.id === wireId);
     if (!wire) return 0;
-    let cleared = 0;
-    for (const { tableId, row: index } of wire.sources ?? []) {
-      const ct = tables.find((c) => c.table.id === tableId);
-      const row = ct?.table.rows[index];
-      if (!ct || !row) continue;
-      clearEnd({ ct, index, row }, true);
-      cleared++;
-    }
-    doc.wires.splice(wireIndex, 1);
-    return cleared || 1;
+    const rows = wire.sources?.filter(({ tableId, row }) =>
+      tables.some(({ table }) => table.id === tableId && !!table.rows[row]),
+    );
+    return removePhysicalWire(doc, wireId) ? rows?.length || 1 : 0;
   }
   const a = parseEnd(ends[0]);
   const b = parseEnd(ends[1]);
@@ -433,14 +435,44 @@ export function disconnectWire(doc: HarnessDoc, ends: readonly [string, string],
   return cleared;
 }
 
-/** A row that sends its wire to the connector, by cavity or by its bare name. */
-const pointsAt = (f: Found, name: string): boolean => {
-  const dest = destText(f);
-  return dest === name || dest.startsWith(`${name}.`);
-};
+/** A row that sends its wire to the connector, including annotated bare destinations. */
+const pointsAt = (f: Found, name: string): boolean => !!name && endpointConnector(destText(f)) === name;
 
-/** How many wires touch a connector or splice: its own rows with a destination, and every row that goes to it. */
-export function connectionCount(doc: HarnessDoc, name: string): number {
+function connectorTables(doc: HarnessDoc, name: string, nodeId?: string): Set<string> {
+  const ids = new Set(doc.tables.filter((table) => !!nodeId && table.node === nodeId).map(({ id }) => id));
+  for (const { table, owner } of cavityTables(doc)) {
+    if (owner === name && (!nodeId || !table.node || table.node === nodeId)) ids.add(table.id);
+  }
+  return ids;
+}
+
+function connectorContacts(
+  doc: HarnessDoc,
+  name: string,
+  nodeId: string | undefined,
+  tables: ReadonlySet<string>,
+): Set<string> {
+  return new Set(
+    (doc.contacts ?? [])
+      .filter((contact) => {
+        if (nodeId && contact.nodeId) return contact.nodeId === nodeId;
+        if (contact.tableId) return tables.has(contact.tableId);
+        return !!name && contact.owner === name;
+      })
+      .map(({ id }) => id),
+  );
+}
+
+function connectorWires(doc: HarnessDoc, contacts: ReadonlySet<string>): PhysicalWire[] {
+  return (doc.wires ?? []).filter(({ from, to }) => contacts.has(from) || contacts.has(to));
+}
+
+/** Counts physical wires once, even when several share a contact or have no table projection. */
+export function connectionCount(doc: HarnessDoc, name: string, nodeId?: string): number {
+  if (doc.contacts && doc.wires) {
+    const tables = connectorTables(doc, name, nodeId);
+    return connectorWires(doc, connectorContacts(doc, name, nodeId, tables)).length;
+  }
   const wires = new Set<string>();
   for (const ct of cavityTables(doc)) {
     ct.table.rows.forEach((row, index) => {
@@ -453,28 +485,130 @@ export function connectionCount(doc: HarnessDoc, name: string): number {
   return wires.size;
 }
 
-/**
- * Takes a connector, or a splice, out of the drawing: every other cavity that
- * went to it lets go of its wire, its own cavity table goes, and the node goes
- * from the sheet with the branches attached to it, which is what deleting it on the
- * sheet does. What those cavities say about their wires stays, as it does when
- * a wire is deleted. Returns how many wires were disconnected.
- */
+/** Delete a connector or splice and its electrical connections in the caller's store transaction. */
 export function deleteConnector(doc: HarnessDoc, name: string, nodeId?: string): number {
-  const wires = connectionCount(doc, name);
-  const tables = cavityTables(doc);
-  for (const ct of tables) {
-    if (ct.owner === name) continue;
+  const count = connectionCount(doc, name, nodeId);
+  const own = connectorTables(doc, name, nodeId);
+  const contacts = connectorContacts(doc, name, nodeId, own);
+  for (const wire of connectorWires(doc, contacts)) removePhysicalWire(doc, wire.id);
+  if (doc.contacts) doc.contacts = doc.contacts.filter(({ id }) => !contacts.has(id));
+
+  // Clear remaining legacy declarations before reconciliation can create a wire
+  // leading back to the deleted connector. Preserve each row's other details.
+  for (const ct of cavityTables(doc)) {
+    if (own.has(ct.table.id)) continue;
     ct.table.rows.forEach((row, index) => {
       const found = { ct, index, row };
       if (pointsAt(found, name)) clearEnd(found, true);
     });
   }
-  const own = new Set(tables.filter((ct) => ct.owner === name).map((ct) => ct.table.id));
-  doc.tables = doc.tables.filter((t) => !own.has(t.id));
+  doc.tables = doc.tables.filter((table) => !own.has(table.id));
   if (doc.schematic) delete doc.schematic[name];
   if (nodeId) deleteEntity(doc, "node", nodeId);
-  return wires;
+  return count;
+}
+
+/** Attach a standalone contact table to a connector without renumbering its contacts or wires. */
+export function linkCavityTable(doc: HarnessDoc, tableId: string, nodeId: string): boolean {
+  const table = findTable(doc, tableId);
+  const node = findNode(doc, nodeId);
+  if (!table || !isCavityTable(table) || node?.kind !== "connector" || node.style === "splice") return false;
+  const source = nodeForTable(doc, table);
+  const linked = tableForNode(doc, nodeId);
+  if (linked && linked.id !== tableId) return false;
+  const previousNode = source && source.id !== nodeId ? source : undefined;
+  // Rebinding a table must not silently change a physical mated joint.
+  if (previousNode?.mate) return false;
+
+  const owner = ownerName(doc, table);
+  const name = node.name.trim() || owner || nextName(doc, "C");
+  if (!NAME_RE.test(name) || doc.nodes.some((other) => other.id !== nodeId && other.name === name))
+    return false;
+  const contacts = (doc.contacts ?? []).filter(
+    (contact) =>
+      contact.tableId === tableId ||
+      (!contact.tableId && !!source && contact.nodeId === source.id && !!contact.cavity) ||
+      (!contact.nodeId && !contact.tableId && !!owner && contact.owner === owner),
+  );
+  const moved = new Set(contacts.map(({ id }) => id));
+  const cavities = new Set(contacts.map(({ cavity }) => cavity));
+  if (
+    cavities.size !== contacts.length ||
+    (doc.contacts ?? []).some(
+      (contact) =>
+        !moved.has(contact.id) &&
+        cavities.has(contact.cavity) &&
+        (contact.nodeId === nodeId || contact.owner === name),
+    )
+  )
+    return false;
+
+  const transferring = contacts.some((contact) => contact.nodeId !== nodeId || contact.owner !== name);
+  const destinationContacts = new Set(
+    (doc.contacts ?? [])
+      .filter((contact) => moved.has(contact.id) || contact.nodeId === nodeId || contact.owner === name)
+      .map(({ id }) => id),
+  );
+  if (
+    transferring &&
+    doc.wires?.some(
+      ({ from, to }) =>
+        (moved.has(from) || moved.has(to)) && destinationContacts.has(from) && destinationContacts.has(to),
+    )
+  )
+    return false;
+
+  const protection = previousNode?.endProtection;
+  const movingProtection = protection?.contacts.filter(({ contactId }) => moved.has(contactId)) ?? [];
+  if (node.endProtection?.contacts.some(({ contactId }) => moved.has(contactId)) && previousNode)
+    return false;
+
+  node.name = name;
+  table.node = nodeId;
+  if (previousNode && protection) {
+    protection.contacts = protection.contacts.filter(({ contactId }) => !moved.has(contactId));
+    if (!protection.contacts.length && !protection.bootId) delete previousNode.endProtection;
+    if (movingProtection.length) (node.endProtection ??= { contacts: [] }).contacts.push(...movingProtection);
+  }
+  if (
+    previousNode &&
+    table.connectorTypeId &&
+    !previousNode.endProtection?.contacts.some(({ terminalId }) => terminalId)
+  )
+    previousNode.style = "none";
+  const title = table.title ?? "";
+  table.title = titleMatchesName(title, owner)
+    ? name + title.slice(owner.length)
+    : title
+      ? `${name} ${title}`
+      : name;
+  if (!previousNode && owner && owner !== name && doc.schematic?.[owner]) {
+    doc.schematic[name] ??= doc.schematic[owner];
+    delete doc.schematic[owner];
+  }
+  for (const contact of contacts) {
+    contact.owner = name;
+    contact.nodeId = nodeId;
+    if (contact.cavity) contact.tableId = tableId;
+  }
+  for (const wire of doc.wires ?? []) {
+    if (wire.toDisplay && moved.has(wire.to) && endpointConnector(wire.toDisplay) === owner)
+      wire.toDisplay = name + wire.toDisplay.slice(owner.length);
+  }
+  // Use the canonical wire projections for both the linked and the remote contact tables.
+  projectWiringToTables(doc);
+  return true;
+}
+
+/** Remove the physical connector, retaining its individual conductors, their contacts and cable route. */
+export function detachConnector(doc: HarnessDoc, name: string, nodeId?: string): boolean {
+  const node = nodeId ? findNode(doc, nodeId) : doc.nodes.find((candidate) => candidate.name === name);
+  if (node?.kind !== "connector" || node.style === "splice") return false;
+  const changed = stripConnectorComponents(doc, node.id) || node.style !== "none" || !!node.mate;
+  node.style = "none";
+  delete node.mate;
+  normalizeMates(doc);
+  return changed;
 }
 
 /**

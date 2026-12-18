@@ -1,4 +1,4 @@
-import { syncCatalogs } from "./catalog";
+import { migrateLegacyComponents, syncCatalogs } from "./catalog";
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
 import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
@@ -126,6 +126,7 @@ export class Store {
         projectWiringToTables(this.doc);
       }
     }
+    migrateLegacyComponents(this.doc);
     syncCatalogs(this.doc, previous);
     if (before === JSON.stringify(this.doc)) return false;
     const conflicts = connectorTypeConflicts(this.doc);
@@ -255,8 +256,9 @@ export class Store {
 
   /** Replaces the document: file opened, new, or sample. */
   load(input: unknown, options: { resetHistory?: boolean; reason?: string } = {}): void {
-    const next = normalizeDoc(input);
+    const next = normalizeDoc(input, true);
     if (!next.contacts || !next.wires) syncWiringFromTables(next);
+    migrateLegacyComponents(next);
     syncCatalogs(next);
     if (options.resetHistory !== false) {
       this.undoStack = [];

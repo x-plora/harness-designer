@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { Store } from "@/core/store";
 import {
   applyWireImport,
+  guessContactWireImportColumns,
   guessWireImportColumns,
   parseWireImport,
+  previewContactTableImport,
   previewWireImport,
 } from "@/core/wire-import";
 import { parseCsv } from "@/core/wirelist";
@@ -208,5 +210,156 @@ describe("wire import preview and apply", () => {
       ]);
       expect(applyWireImport(doc, preview)).toBe(0);
     }
+  });
+});
+
+describe("contact-table CSV in the wire importer", () => {
+  const targetStore = (): Store => {
+    const store = new Store();
+    store.load({
+      nodes: [
+        { id: "a", kind: "connector", name: "A", style: "plug", x: 0, y: 0 },
+        { id: "b", kind: "connector", name: "B", style: "plug", x: 100, y: 0 },
+      ],
+      tables: [
+        {
+          id: "tb",
+          node: "b",
+          kind: "table",
+          title: "B",
+          x: 0,
+          y: 0,
+          head: ["Cavity", "To", "Color"],
+          rows: [
+            ["2", "A.1", "BK"],
+            ["3", "", ""],
+          ],
+        },
+        {
+          id: "ta",
+          node: "a",
+          kind: "table",
+          title: "A",
+          x: 0,
+          y: 0,
+          head: ["Cavity", "To", "Color", "Existing custom"],
+          rows: [
+            ["1", "B.2", "BK", "preserve"],
+            ["2", "", "", "note"],
+          ],
+        },
+      ],
+    });
+    return store;
+  };
+  const preview = (store: Store, text: string) => {
+    const [header = [], ...rows] = parseWireImport(text);
+    return previewContactTableImport(store.doc, "ta", header, rows, guessContactWireImportColumns(header));
+  };
+  it("updates an existing reversed wire by identity and keeps contact-only rows and arbitrary CSV columns", () => {
+    const store = targetStore();
+    const existing = store.doc.wires?.[0]?.id;
+    const csv =
+      "Cavity;To;PIN;Color;Notes\n1;B;2;RD;connected\n2;;;BL;no connection\n3;B;3;BK;added\n4;;;;new unwired";
+    const rows = preview(store, csv);
+    expect(rows.map(({ status }) => status)).toEqual(["update", "contact", "add", "contact"]);
+    expect(() => JSON.stringify(rows)).not.toThrow();
+    expect(
+      store.edit((doc) => {
+        expect(applyWireImport(doc, rows)).toBe(4);
+      }),
+    ).toBe(true);
+    const table = store.doc.tables.find(({ id }) => id === "ta");
+    expect(table?.head).toEqual(["Cavity", "To", "Color", "Existing custom", "Notes"]);
+    expect(table?.rows).toEqual([
+      ["1", "B.2", "RD", "preserve", "connected"],
+      ["2", "", "BL", "note", "no connection"],
+      ["3", "B.3", "BK", "", "added"],
+      ["4", "", "", "", "new unwired"],
+    ]);
+    expect(store.doc.wires).toHaveLength(2);
+    expect(store.doc.wires?.find(({ id }) => id === existing)?.color).toBe("RD");
+    expect(preview(store, csv).map(({ status }) => status)).toEqual(["same", "same", "same", "same"]);
+    expect(store.undo()).toBe(true);
+    expect(store.doc.wires).toHaveLength(1);
+    expect(store.redo()).toBe(true);
+    expect(store.doc.wires).toHaveLength(2);
+  });
+  it("keeps an unwired record even if another imported row wires the same contact", () => {
+    const store = targetStore();
+    const csv = "Cavity;To;Color;Existing custom\n2;;;note\n2;B.3;BK;connected";
+    const rows = preview(store, csv);
+    expect(rows.map(({ status }) => status)).toEqual(["same", "add"]);
+    store.edit((doc) => void applyWireImport(doc, rows));
+    const table = store.doc.tables.find(({ id }) => id === "ta");
+    expect(table?.rows.filter((row) => row[0] === "2")).toEqual([
+      ["2", "", "", "note"],
+      ["2", "B.3", "BK", "connected"],
+    ]);
+    expect(preview(store, csv).map(({ status }) => status)).toEqual(["same", "same"]);
+  });
+
+  it("accepts legacy PIN headings in both source and destination roles", () => {
+    const store = targetStore();
+    store.edit((doc) => {
+      const table = doc.tables.find(({ id }) => id === "ta")!;
+      table.head = ["PIN", "Dest", "PIN", "Color", "Existing custom"];
+      table.rows = [
+        ["1", "B", "2", "BK", "preserve"],
+        ["2", "", "", "", "note"],
+      ];
+    });
+    const csv = "PIN;Dest;PIN;Color;Notes\n1;B;2;RD;connected\n2;NC;NC;BL;free";
+    const rows = preview(store, csv);
+    expect(rows.map(({ status }) => status)).toEqual(["update", "contact"]);
+    store.edit((doc) => void applyWireImport(doc, rows));
+    expect(store.doc.tables.find(({ id }) => id === "ta")?.rows).toEqual([
+      ["1", "B", "2", "RD", "preserve", "connected"],
+      ["2", "NC", "NC", "BL", "note", "free"],
+    ]);
+    expect(preview(store, csv).map(({ status }) => status)).toEqual(["same", "same"]);
+  });
+
+  it("preserves mapped data in headers that are not projected by the wire editor", () => {
+    const store = targetStore();
+    const csv = "Cavity;To;Color;Description;Type\n1;B.2;RD;data saved;custom type";
+    const rows = preview(store, csv);
+    store.edit((doc) => void applyWireImport(doc, rows));
+    const table = store.doc.tables.find(({ id }) => id === "ta");
+    expect(table?.head).toContain("Description");
+    expect(table?.head).toContain("Type");
+    expect(table?.rows[0]).toEqual(["1", "B.2", "RD", "preserve", "data saved", "custom type"]);
+    expect(store.doc.wires?.[0]).toMatchObject({ func: "data saved", type: "custom type" });
+    expect(preview(store, csv).map(({ status }) => status)).toEqual(["same"]);
+  });
+
+  it("uses distinct wire labels to update or add parallel wires on the same pair", () => {
+    const store = targetStore();
+    const existing = store.doc.wires?.[0]?.id;
+    store.edit((doc) => {
+      if (doc.wires?.[0]) doc.wires[0].label = "W1";
+    });
+    const csv = "Cavity;To;Color;Wire label\n1;B.2;RD;W1\n1;B.2;BL;W2";
+    const rows = preview(store, csv);
+    expect(rows.map(({ status }) => status)).toEqual(["update", "add"]);
+    store.edit((doc) => void applyWireImport(doc, rows));
+    expect(store.doc.wires?.find(({ id }) => id === existing)).toMatchObject({ label: "W1", color: "RD" });
+    expect(store.doc.wires?.find(({ label }) => label === "W2")).toMatchObject({ color: "BL" });
+    expect(store.doc.wires).toHaveLength(2);
+    expect(preview(store, csv).map(({ status }) => status)).toEqual(["same", "same"]);
+    expect(
+      preview(store, "Cavity;To;Color;Wire label\n1;B.2;RD;W1\n1;B.2;BK;W1").map(({ status }) => status),
+    ).toEqual(["conflict", "conflict"]);
+    expect(
+      preview(store, "Cavity;To;Color;Wire label\n1;B.2;RD;\n1;B.2;BK;W1").map(({ status }) => status),
+    ).toEqual(["conflict", "conflict"]);
+  });
+
+  it("reports duplicate arbitrary headings and unresolved wire destinations without changing the table", () => {
+    const store = targetStore();
+    const before = JSON.stringify(store.doc);
+    expect(preview(store, "Cavity;To;Notes;Notes\n1;B.2;a;b")[0]?.reason).toBe("ambiguous-column");
+    expect(preview(store, "Cavity;To;Notes\n1;Z.2;a")[0]?.reason).toBe("unknown-endpoint");
+    expect(JSON.stringify(store.doc)).toBe(before);
   });
 });

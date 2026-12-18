@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { copySelection, pasteClipping } from "@/core/clipboard";
+import { catalogOf, componentTerminalName } from "@/core/catalog";
 import {
   activeConnectorEndProtection,
   canSetConnectorEndProtection,
@@ -8,12 +9,14 @@ import {
   hasConnectorEndMergeConflict,
   setConnectorEndProtection,
 } from "@/core/connector-end-protection";
+import { assignTypedConnector, connectorTypeChoices } from "@/core/connector-types";
 import { findNode, findTable, mergeNodes, normalizeDoc } from "@/core/doc";
 import { buildProtectionSpecification } from "@/core/protection-specification";
 import { Store } from "@/core/store";
 import type { ConnectorEndProtection, HarnessDoc } from "@/core/types";
 import { validateDoc } from "@/core/validate";
 import { serializeDoc } from "@/io/file";
+import { t } from "@/i18n";
 
 function harness() {
   return normalizeDoc({
@@ -217,33 +220,79 @@ describe("connector end protection", () => {
     expect(check(doc)).toEqual([]);
   });
 
-  it("preserves the legacy Termination table and limits standalone terminals when a housing is assigned", () => {
-    const doc = harness();
-    const table = findTable(doc, "t1")!;
-    const originalRows = JSON.stringify(table.rows);
+  it("uses the same terminal assignment for bare and housed contacts and derives their report", () => {
+    const store = new Store();
+    store.load(harness());
+    const old = store.doc.components?.find(
+      (part) => part.type === "terminal" && componentTerminalName(store.doc, part.id) === "old tab",
+    );
+    expect(old).toBeDefined();
+    expect(findNode(store.doc, "pinned")?.endProtection?.contacts).toContainEqual({
+      contactId: "one",
+      terminalId: old?.id,
+    });
     const terminal: ConnectorEndProtection = {
       contacts: [{ contactId: "one", terminalId: "G156", insulatorId: "G156-insulator" }],
     };
-    expect(connectorEndCanAssignTerminal(doc, "pinned")).toBe(true);
-    expect(setConnectorEndProtection(doc, "pinned", terminal)).toBe(true);
-    expect(JSON.stringify(table.rows)).toBe(originalRows);
-    table.housing = "existing housing";
-    expect(connectorEndCanAssignTerminal(doc, "pinned")).toBe(false);
-    expect(check(doc).map(({ message }) => message)).toEqual(["connectorEnd.checkHousing"]);
+    expect(connectorEndCanAssignTerminal(store.doc, "pinned")).toBe(true);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "pinned", terminal))).toBe(true);
+    const type = connectorTypeChoices(store.doc).find((part) => part.id === "delphi-15300027")!;
     expect(
-      setConnectorEndProtection(doc, "pinned", {
-        contacts: [{ contactId: "one", terminalId: "G155", insulatorId: "G155-insulator" }],
+      store.edit((doc) => {
+        expect(
+          assignTypedConnector(
+            doc,
+            t,
+            "C1",
+            type,
+            new Map([
+              ["1", "A"],
+              ["2", "B"],
+            ]),
+          ),
+        ).toBe(true);
       }),
-    ).toBe(false);
-    const shrink: ConnectorEndProtection = {
-      contacts: [{ contactId: "one", heatShrink: { mode: "terminal" } }],
+    ).toBe(true);
+    expect(findTable(store.doc, "t1")?.connectorTypeId).toBe(type.id);
+    expect(connectorEndCanAssignTerminal(store.doc, "pinned")).toBe(true);
+    expect(check(store.doc)).toEqual([]);
+    expect(findNode(store.doc, "pinned")?.endProtection).toEqual(terminal);
+    const replacement: ConnectorEndProtection = {
+      contacts: [
+        {
+          contactId: "one",
+          terminalId: "G155",
+          insulatorId: "G155-insulator",
+          heatShrink: { mode: "terminal" },
+        },
+      ],
     };
-    expect(setConnectorEndProtection(doc, "pinned", shrink)).toBe(true);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "pinned", replacement))).toBe(true);
+    const doc = store.doc;
     expect(check(doc)).toEqual([]);
-    expect(JSON.stringify(table.rows)).toBe(originalRows);
-    delete table.housing;
-    table.connectorTypeId = "typed housing";
-    expect(connectorEndCanAssignTerminal(doc, "pinned")).toBe(false);
+    const name = componentTerminalName(doc, "G155");
+    const termination = catalogOf(doc, "terminations");
+    expect(termination?.rows).toHaveLength(1);
+    expect(termination?.rows[0]?.[0]).toBe(name);
+    expect(termination?.rows[0]?.slice(4)).toEqual(["1", "C1"]);
+    expect(findTable(doc, "t1")?.rows.find((row) => row[0] === "A")?.[3]).toBe(name);
+    expect(doc.components?.some((part) => part.id === old?.id)).toBe(true);
+    expect(buildProtectionSpecification(doc).find((row) => row.productId === "G155")?.quantity).toBe(1);
+    expect(store.undo()).toBe(true);
+    expect(findNode(store.doc, "pinned")?.endProtection).toEqual(terminal);
+    expect(store.redo()).toBe(true);
+    expect(findNode(store.doc, "pinned")?.endProtection).toEqual(replacement);
+    const reportId = catalogOf(store.doc, "terminations")!.id;
+    expect(
+      store.edit((doc) => {
+        doc.tables = doc.tables.filter((table) => table.id !== reportId);
+      }),
+    ).toBe(true);
+    expect(catalogOf(store.doc, "terminations")).toBeUndefined();
+    expect(findNode(store.doc, "pinned")?.endProtection).toEqual(replacement);
+    expect(buildProtectionSpecification(store.doc).find((row) => row.productId === "G155")?.quantity).toBe(1);
+    expect(store.undo()).toBe(true);
+    expect(catalogOf(store.doc, "terminations")?.rows[0]?.slice(4)).toEqual(["1", "C1"]);
   });
 
   it("round-trips an unknown part and contact, without allowing new invalid protection", () => {

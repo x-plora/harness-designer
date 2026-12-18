@@ -9,7 +9,7 @@ import type {
   Segment,
   Table,
 } from "./types";
-import { CATALOG_KINDS, catalogWidth, syncCatalogs } from "./catalog";
+import { CATALOG_KINDS, catalogWidth, migrateLegacyComponents, syncCatalogs } from "./catalog";
 import { normalizeDefaults } from "./defaults";
 import { normalizeExemptColors } from "./exempt";
 import { documentConnectorTypes, normalizeDocumentComponents } from "./document-components";
@@ -101,7 +101,7 @@ export function normalizeProtectionSpecificationSettings(
  * It also accepts documents written before the format carried a version
  * field, and files edited by hand.
  */
-export function normalizeDoc(input: unknown): HarnessDoc {
+export function normalizeDoc(input: unknown, preserveLegacyComponents = false): HarnessDoc {
   const raw = (typeof input === "object" && input !== null ? input : {}) as Partial<HarnessDoc>;
   const doc = emptyDoc();
   // a file that does not mention it was drawn before this existed, and squaring
@@ -120,6 +120,7 @@ export function normalizeDoc(input: unknown): HarnessDoc {
   if (raw.wireEndsWarning === true) doc.wireEndsWarning = true;
   const exemptColors = normalizeExemptColors(raw.exemptColors);
   if (exemptColors) doc.exemptColors = exemptColors;
+  if (raw.componentAssignments === true) doc.componentAssignments = true;
   const components = normalizeDocumentComponents(raw.components);
   if (components.length) doc.components = components;
   const connectorTypes = documentConnectorTypes(components, raw.connectorTypes);
@@ -258,6 +259,8 @@ export function normalizeDoc(input: unknown): HarnessDoc {
     if (kind === "table" && typeof src.connectorTypeId === "string" && src.connectorTypeId.trim()) {
       table.connectorTypeId = src.connectorTypeId.trim();
     }
+    if (kind === "table" && str(src.legacyHousingId).trim())
+      table.legacyHousingId = str(src.legacyHousingId).trim();
     if (kind === "table" && str(src.spliced).trim()) table.spliced = str(src.spliced).trim();
     const symbols =
       kind === "housings" || kind === "terminations" ? normalizeSymbols(src.symbols) : undefined;
@@ -272,7 +275,8 @@ export function normalizeDoc(input: unknown): HarnessDoc {
   doc.version = DOC_VERSION;
   normalizeConnectors(doc);
   normalizeWiring(doc, raw);
-  syncCatalogs(doc);
+  if (doc.contacts) migrateLegacyComponents(doc);
+  if (!preserveLegacyComponents || doc.componentAssignments) syncCatalogs(doc);
   seedIds(doc.nodes.length + doc.segments.length + doc.inlines.length + doc.tables.length);
   return doc;
 }

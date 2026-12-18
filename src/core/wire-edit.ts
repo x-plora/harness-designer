@@ -25,10 +25,15 @@ type WireSource = NonNullable<PhysicalWire["sources"]>[number];
 const optional = ["type", "importKey", "sourceRoute", "fromTermination", "toTermination"] as const;
 const sourceKey = ({ tableId, row }: WireSource): string => JSON.stringify([tableId, row]);
 
-function ends(doc: HarnessDoc, from: string, to: string): [WireContact, WireContact] | undefined {
+function ends(
+  doc: HarnessDoc,
+  from: string,
+  to: string,
+  unchanged = false,
+): [WireContact, WireContact] | undefined {
   const a = doc.contacts?.find((contact) => contact.id === from);
   const b = doc.contacts?.find((contact) => contact.id === to);
-  if (!a || !b || a.id === b.id || a.owner === b.owner) return undefined;
+  if (!a || !b || a.id === b.id || (!unchanged && a.owner === b.owner)) return undefined;
   return [a, b];
 }
 
@@ -167,7 +172,11 @@ export function createPhysicalWire(doc: HarnessDoc, fields: WireFields): Physica
 export function updatePhysicalWire(doc: HarnessDoc, id: string, patch: Partial<WireFields>): boolean {
   const wire = doc.wires?.find((candidate) => candidate.id === id);
   if (!wire) return false;
-  const contacts = ends(doc, patch.from ?? wire.from, patch.to ?? wire.to);
+  const from = patch.from ?? wire.from;
+  const to = patch.to ?? wire.to;
+  // Existing legacy connections may violate the current endpoint rules. Their
+  // details remain editable, provided neither endpoint is actually changed.
+  const contacts = ends(doc, from, to, from === wire.from && to === wire.to);
   if (!contacts) return false;
   const previous = { ...wire };
   applyFields(doc, wire, patch);

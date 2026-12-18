@@ -10,12 +10,11 @@ A plugin is **not** compiled with the application: it is plain JavaScript, serve
 `@/...` aliases, cannot import internal modules and needs no build step. Everything it needs comes from the
 `api` object passed to `activate`.
 
-Two ready-made examples live in `public/plugins/`:
+A ready-made example lives in `public/plugins/`.
 
-| file                                 | id                 | what it adds                                                     |
-| ------------------------------------ | ------------------ | ---------------------------------------------------------------- |
-| `public/plugins/metraggi.js`         | `metraggi`         | "length by covering" command + validation rule on branch lengths |
-| `public/plugins/connettore-tondo.js` | `connettore-tondo` | round connector symbol + DIN 47002 colour codes                  |
+| file                                 | id                 | what it adds                                    |
+| ------------------------------------ | ------------------ | ----------------------------------------------- |
+| `public/plugins/connettore-tondo.js` | `connettore-tondo` | round connector symbol + DIN 47002 colour codes |
 
 ## The object to export
 
@@ -56,7 +55,7 @@ is marked _failed_ in the Plugins panel and the application keeps working.
 Two practical points:
 
 - **guard after disposal**: an already open menu entry can be clicked after the plugin was disabled; keep a
-  `disposed` flag set from `onDispose` and return immediately (both examples do this);
+  `disposed` flag set from `onDispose` and return immediately;
 - **colour names and messages are not removed**: `api.colors.registerName` and `api.i18n.add` feed
   append-only registries: after disabling, a colour and a translation stay recognised. Neither is a visible
   contribution, so nothing keeps working behind the user's back.
@@ -176,7 +175,7 @@ interface ConnectorSymbol {
   tip: number; // origin-to-tip distance, used to place the node label
   draw(group: SVGGElement): void;
   hidden?: boolean;
-  role?: "housing" | "termination"; // listed in the housing or termination table; none = not listed
+  role?: "housing" | "termination"; // classification of a component symbol
 }
 ```
 
@@ -202,8 +201,8 @@ not be doing anyway).
 
 From the top bar, **Plugins** button:
 
-- **From URL**: the address of an ES module, for example one of the plugins shipped with the application:
-  `plugins/metraggi.js` or `plugins/connettore-tondo.js` (files in `public/plugins/` land in the site root).
+- **From URL**: the address of an ES module, for example the bundled plugin
+  `plugins/connettore-tondo.js` (files in `public/plugins/` land in the site root).
   An external address must be reachable and served with suitable CORS headers.
 - **From file**: pick a `.js` from disk: its content is read and kept as inlined source, so the plugin keeps
   working offline and across browser restarts.
@@ -256,29 +255,11 @@ export default {
 
 The command shows up straight away in the palette (`Ctrl+K`) with its translated title.
 
-## The two examples
-
-### `public/plugins/metraggi.js`
-
-Shows: **a command that writes on the sheet**, **a validation rule**, **translations**, **plugin storage**.
-
-- `parseLengthMm(value)` converts hand-written lengths to millimetres (`"600 mm"`, `"1,2 m"`, `"30 cm"`,
-  `"12 ft"`, `"18\""`) and returns `null` for anything else (`"tbd"` is not a typo waiting to be fixed).
-  A bare number is read as millimetres, the drawing's dimensioning unit.
-- **Covering** is not a field of the data model: it is written as an inline label on the branch
-  (`COR ø13`, `GUAINA`, `NASTRO`). The plugin recognises labels naming a protection through a regular
-  expression and ignores the others (a `FUS 15A` is not a covering); branches with no protection label fall
-  into the "no covering" group.
-- The command sums millimetres per group, sorts longest first, appends the unmeasured-branches row and the
-  total, then writes the table through `api.edit`. There is a **single** table: its id is remembered with
-  `api.storage`, so running the command again rewrites it instead of piling up copies. The first time, it is
-  placed to the right of the drawing using `app.renderer.contentBBox()`.
-- Rule `metraggi.missing-length` walks the branches and warns about those whose length cannot be read,
-  pointing `target` at the branch so the issue is clickable in the validation report.
+## Bundled example
 
 ### `public/plugins/connettore-tondo.js`
 
-Shows: **a connector symbol**, **its place in the housing table**, **colour names**.
+This example registers a connector symbol and colour names.
 
 - `api.symbols.registerConnector` adds the `round` style. The SVG group handed to `draw(g)` is already
   rotated so that the wire comes in **from the right**, with the origin on the node: the symbol therefore
@@ -286,9 +267,7 @@ Shows: **a connector symbol**, **its place in the housing table**, **colour name
   node label without overlaps.
 - The style id (`"round"`) is stored in `node.style` and hence in the `.json` file: without the plugin
   installed that connector falls back to a default symbol, but the data is not lost.
-- `role: "housing"` lists the symbol with the entries of the housing table (`"termination"` puts it in the
-  termination table; without a `role` it is in neither). A connector whose housing is that entry is drawn
-  with the symbol.
+- `role: "housing"` classifies the symbol as a housing symbol. It is available when creating a custom housing or selecting a symbol for a saved custom housing without one. The `"termination"` role adds a symbol to the custom terminal form. Report rows are calculated from component assignments.
 - `api.colors.registerName` registers the DIN 47002 codes (`sw` black, `rt` red, `ge` yellow, `gn` green,
   `bl` blue, `br` brown, `ws` white, `gr` grey) with the same tints as the built-in names, so a cell reading
   `ge/sw` yields the same two-band swatch as `yellow/black`.

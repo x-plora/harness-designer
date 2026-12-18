@@ -50,20 +50,24 @@ The persistent desktop session shares language, theme and built-in plugin prefer
 
 ### `src/core/` model and logic independent of the DOM
 
-| File           | Contents                                                                                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `types.ts`     | The data model, including `HarnessDoc`, `HNode`, `Segment`, `Inline`, `Table`, `DocMeta`, `Selection`, `Issue`, `WireRow` and `DOC_VERSION`                                                                                          |
-| `ids.ts`       | `uid(prefix)` generates unique identifiers. `seedIds(n)` starts beyond the highest identifier found in an opened document                                                                                                            |
-| `geometry.ts`  | Grid spacing, `clamp`/`snapTo`, distances, points along segments, parametric projection, angles that keep text readable and union of bounding boxes                                                                                  |
-| `colors.ts`    | Converts Italian, English and Russian colour names and `#hex` values into wire colour swatches, including bands for two-colour wires. Plugins can register new names                                                                 |
-| `doc.ts`       | Document construction, **normalisation** and queries. Creates nodes and branches, splits branches, propagates renames to tables, recognises columns and cavity tables, and handles deletions and their effects                       |
-| `catalog.ts`   | **Housing** and **termination** tables, usage lookups, and renames and deletions that update cavity tables. `syncCatalogs` updates quantities and usage after each edit and chooses each connector's symbol                          |
-| `store.ts`     | The `Store` handles edits, undo and redo history, selection, the view, the active tool and events                                                                                                                                    |
-| `validate.ts`  | Consistency rules in a registry that plugins can extend                                                                                                                                                                              |
-| `wirelist.ts`  | Builds the wire list from cavity tables, counting mirrored pairs once, and reads and exports CSV                                                                                                                                     |
-| `factories.ts` | Templates for cavity, notes and revision tables and the title block, with headings in the active language                                                                                                                            |
-| `sample.ts`    | The sample document loaded on first startup                                                                                                                                                                                          |
-| `schematic.ts` | Derives the schematic from the document. It creates a box per connector with its cavities and a wire per wire-list row, arranges boxes in columns to reduce crossings, routes each wire orthogonally and maps entities between views |
+| File                          | Contents                                                                                                                                                                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `types.ts`                    | The data model, including `HarnessDoc`, `HNode`, `Segment`, `Inline`, `Table`, `DocMeta`, `Selection`, `Issue`, `WireRow` and `DOC_VERSION`                                                                                          |
+| `ids.ts`                      | `uid(prefix)` generates unique identifiers. `seedIds(n)` starts beyond the highest identifier found in an opened document                                                                                                            |
+| `geometry.ts`                 | Grid spacing, `clamp`/`snapTo`, distances, points along segments, parametric projection, angles that keep text readable and union of bounding boxes                                                                                  |
+| `colors.ts`                   | Converts Italian, English and Russian colour names and `#hex` values into wire colour swatches, including bands for two-colour wires. Plugins can register new names                                                                 |
+| `doc.ts`                      | Document construction, **normalisation** and queries. Creates nodes and branches, splits branches, propagates renames to tables, recognises columns and cavity tables, and handles deletions and their effects                       |
+| `catalog.ts`                  | Migration of older component entries, lookup of saved and bundled components, and derived housing and termination reports. `syncCatalogs` updates quantities, usage and connector symbols after edits                                |
+| `connector-types.ts`          | Selection and assignment of connector housings, contact mapping and component removal                                                                                                                                                |
+| `connector-end-protection.ts` | Terminal, boot, insulator and heat-shrink assignments by contact                                                                                                                                                                     |
+| `wire-edit.ts`                | Operations on physical wires by ID, including property updates and deletion                                                                                                                                                          |
+| `wire-import.ts`              | Preview and application of wire imports, including contact table data                                                                                                                                                                |
+| `store.ts`                    | The `Store` handles edits, undo and redo history, selection, the view, the active tool and events                                                                                                                                    |
+| `validate.ts`                 | Consistency rules in a registry that plugins can extend                                                                                                                                                                              |
+| `wirelist.ts`                 | Builds the wire list from cavity tables, counting mirrored pairs once, and reads and exports CSV                                                                                                                                     |
+| `factories.ts`                | Templates for cavity, notes and revision tables and the title block, with headings in the active language                                                                                                                            |
+| `sample.ts`                   | The sample document loaded on first startup                                                                                                                                                                                          |
+| `schematic.ts`                | Derives the schematic from the document. It creates a box per connector with its cavities and a wire per wire-list row, arranges boxes in columns to reduce crossings, routes each wire orthogonally and maps entities between views |
 
 ### `src/render/` converts the document to SVG
 
@@ -80,27 +84,30 @@ The persistent desktop session shares language, theme and built-in plugin prefer
 
 The shared UI uses TypeScript and web components. The document model, Store, SVG rendering, plugin API and native Electron menus retain their existing module boundaries. Searchable lists and editing tables use the editor’s own HTML and SVG. Interface components and icons load from the local build.
 
-| File               | Contents                                                                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `interaction.ts`   | Selection, dragging, panning, zooming and branch drawing on the sheet. **Pointer Events** also support touch and pen input            |
-| `schematic.ts`     | Pointer interaction in the schematic, including box and wire selection, box dragging, panning and zooming                             |
-| `menu.ts`          | Context menu on `wa-popup` with entries, separators, headings and keyboard navigation                                                 |
-| `contextmenu.ts`   | Chooses which menu entries to show for a right-click target, including plugin entries                                                 |
-| `commands.ts`      | Command registry and built-in commands. Each action is defined here and shared by the toolbar, command palette and keyboard shortcuts |
-| `keyboard.ts`      | Global shortcuts. Matches events against the shortcuts declared by commands                                                           |
-| `palette.ts`       | The `Ctrl+K` searchable command list based on native HTML and shared form controls                                                    |
-| `topbar.ts`        | Web Awesome toolbar buttons, menu entry points, language, plugins and undo and redo state                                             |
-| `viewmode.ts`      | Tracks whether the sheet, the schematic or both are shown. The choice is saved, like the theme and language                           |
-| `sheet-edit.ts`    | Opens the editor for an element on the sheet and runs automatic linking when a cavity row changes                                     |
-| `report.ts`        | Consistency report in a floating panel. Each entry takes you to the element it refers to                                              |
-| `catalog.ts`       | Picks a housing or termination from a table, adds one with _+ New_ and asks before deleting one in use                                |
-| `webawesome.ts`    | Registers the used Web Awesome components, styles, translations and offline icons at the browser entry point                          |
-| `form-controls.ts` | Shared factories and value helpers for buttons, inputs, textareas, selects and checkboxes                                             |
-| `focus.ts`         | Keyboard and focus helpers for native HTML elements and shadow DOM                                                                    |
-| `tooltip.ts`       | Shared `wa-tooltip` anchored via `data-tip`, including shadow DOM and the modal top layer                                             |
-| `dialogs.ts`       | Async confirmations, text prompts and alerts using `wa-dialog`, with focus restoration and lifecycle handling                         |
-| `toast.ts`         | Queued Web Awesome notifications in a live region that follows the active modal dialog                                                |
-| `pluginsPanel.ts`  | Lists installed plugins and lets users install, activate and remove them                                                              |
+| File                  | Contents                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `interaction.ts`      | Selection, dragging, panning, zooming and branch drawing on the sheet. **Pointer Events** also support touch and pen input            |
+| `schematic.ts`        | Pointer interaction in the schematic, including box and wire selection, box dragging, panning and zooming                             |
+| `menu.ts`             | Context menu on `wa-popup` with entries, separators, headings and keyboard navigation                                                 |
+| `contextmenu.ts`      | Chooses which menu entries to show for a right-click target, including plugin entries                                                 |
+| `commands.ts`         | Command registry and built-in commands. Each action is defined here and shared by the toolbar, command palette and keyboard shortcuts |
+| `keyboard.ts`         | Global shortcuts. Matches events against the shortcuts declared by commands                                                           |
+| `palette.ts`          | The `Ctrl+K` searchable command list based on native HTML and shared form controls                                                    |
+| `topbar.ts`           | Web Awesome toolbar buttons, menu entry points, language, plugins and undo and redo state                                             |
+| `viewmode.ts`         | Tracks whether the sheet, the schematic or both are shown. The choice is saved, like the theme and language                           |
+| `sheet-edit.ts`       | Opens the editor for an element on the sheet and runs automatic linking when a cavity row changes                                     |
+| `report.ts`           | Consistency report in a floating panel. Each entry takes you to the element it refers to                                              |
+| `catalog.ts`          | Shared catalogue search, placement and removal of component reports, and selection of an existing cavity table                        |
+| `connector-delete.ts` | Shared connector removal dialog for the formboard and schematic                                                                       |
+| `wire-actions.ts`     | Shared confirmation and deletion of selected wires                                                                                    |
+| `wire-import.ts`      | Import preview and column mapping                                                                                                     |
+| `webawesome.ts`       | Registers the used Web Awesome components, styles, translations and offline icons at the browser entry point                          |
+| `form-controls.ts`    | Shared factories and value helpers for buttons, inputs, textareas, selects and checkboxes                                             |
+| `focus.ts`            | Keyboard and focus helpers for native HTML elements and shadow DOM                                                                    |
+| `tooltip.ts`          | Shared `wa-tooltip` anchored via `data-tip`, including shadow DOM and the modal top layer                                             |
+| `dialogs.ts`          | Async confirmations, text prompts and alerts using `wa-dialog`, with focus restoration and lifecycle handling                         |
+| `toast.ts`            | Queued Web Awesome notifications in a live region that follows the active modal dialog                                                |
+| `pluginsPanel.ts`     | Lists installed plugins and lets users install, activate and remove them                                                              |
 
 `src/ui/navigation.ts` normalizes wheel deltas and explicit pinch gestures, automatically classifies input
 sequences and routes them to the independent sheet and schematic cameras. In the web, standalone and Electron

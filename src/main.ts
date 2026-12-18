@@ -16,6 +16,7 @@ import { attachInteraction } from "./ui/interaction";
 import { setNavigationDebug } from "./ui/navigation";
 import type { Prefer } from "./core/rewire";
 import { attachSchematicInteraction } from "./ui/schematic";
+import { deleteWiresFlow } from "./ui/wire-actions";
 import { openWireEditor } from "./ui/wire-editor";
 import { initViewMode, onViewModeChange, setViewMode, showsBoard, showsSchematic } from "./ui/viewmode";
 import { closeMenu, closeMenuOnBlur, isNativeMenuOpen, openMenu } from "./ui/menu";
@@ -248,10 +249,7 @@ const app: AppContext = {
 app.plugins = createPluginHost({
   getApp: () => app,
   allowExternal: !isDesktop,
-  builtins: [
-    { kind: "builtin", value: new URL("./plugins/metraggi.js", document.baseURI).href },
-    { kind: "builtin", value: new URL("./plugins/connettore-tondo.js", document.baseURI).href },
-  ],
+  builtins: [{ kind: "builtin", value: new URL("./plugins/connettore-tondo.js", document.baseURI).href }],
 });
 
 /* ---------------- autosave ---------------- */
@@ -471,6 +469,7 @@ attachSchematicInteraction({
   svg: schematicSvg,
   onFocusChange: syncHighlight,
   onEditWire: (request) => openWireEditor(app, request),
+  onDeleteWires: (ids) => deleteWiresFlow(app, ids),
   menuFor: (target) => schematicMenuItems(app, target),
   notify: (message, kind) => (kind === "error" ? toast.error(message) : toast.show(message)),
   askDetails: (conflict) =>
@@ -543,7 +542,7 @@ function initialDoc(): unknown {
   const saved = safeGet(DOC_KEY);
   if (saved) {
     try {
-      return normalizeDoc(JSON.parse(saved));
+      return normalizeDoc(JSON.parse(saved), true);
     } catch {
       // unreadable autosave: start from the sample rather than stall
     }

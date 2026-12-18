@@ -94,13 +94,19 @@ export function drawConnectorProjections(
   const { x = 0, y = 0 } = options;
   const group = el("g", { transform: `translate(${x},${y})`, "pointer-events": "none" }, parent);
   const theme = palette();
-  const entry = componentById(type.id);
-  const matchesGeometry = geometrySignature(type) === bundledGeometry.get(type.id);
+  const descriptor = options.components?.find(
+    (component) => component.type === "connector" && component.id === type.id,
+  );
+  const properties = descriptor?.properties as Record<string, unknown> | undefined;
+  // Aliases migrated from an old catalogue keep the source artwork only when the saved geometry matches.
+  const sourceId = typeof properties?.sourceConnectorId === "string" ? properties.sourceConnectorId : type.id;
+  const entry = componentById(sourceId);
+  const matchesGeometry = geometrySignature(type) === bundledGeometry.get(sourceId);
   const artwork = matchesGeometry
     ? {
-        wire: componentArtwork(type.id, "wireSide"),
-        latch: componentArtwork(type.id, "latchSide"),
-        top: componentArtwork(type.id, "topSide"),
+        wire: componentArtwork(sourceId, "wireSide"),
+        latch: componentArtwork(sourceId, "latchSide"),
+        top: componentArtwork(sourceId, "topSide"),
       }
     : undefined;
   const size = connectorProjectionsSize(type);

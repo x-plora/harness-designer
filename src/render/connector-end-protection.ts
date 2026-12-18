@@ -122,7 +122,8 @@ export function layoutTableEndProtection(
 
   const shrink: ProtectionTableItem[] = [];
   for (const { label, terminal, insulator, heatShrink } of contacts) {
-    if (terminal) addProduct(terminal.id, componentShortName(terminal.id, terminal.partNumber), label);
+    if (terminal)
+      addProduct(terminal.id, componentShortName(terminal.id, terminal.name ?? terminal.partNumber), label);
     if (insulator)
       addProduct(
         insulator.id,
@@ -307,7 +308,7 @@ export function layoutConnectorEndProtection(
     if (boot) rows.push(componentShortName(boot.id, boot.partNumber));
     for (const { label, terminal, insulator, heatShrink } of contacts) {
       const parts: string[] = [];
-      if (terminal) parts.push(componentShortName(terminal.id, terminal.partNumber));
+      if (terminal) parts.push(componentShortName(terminal.id, terminal.name ?? terminal.partNumber));
       if (insulator)
         parts.push(componentShortName(insulator.id, insulator.partNumber || insulator.terminalId));
       const scope = heatShrinkLabel(heatShrink, t);

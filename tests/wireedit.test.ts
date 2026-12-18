@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { componentTerminalName } from "@/core/catalog";
 import { buildSchematic } from "@/core/schematic";
 import { Store } from "@/core/store";
-import type { HarnessDoc } from "@/core/types";
+import type { HarnessDoc, PhysicalWire } from "@/core/types";
 import { createPhysicalWire, removePhysicalWire, updatePhysicalWire } from "@/core/wire-edit";
 import type { WireFields } from "@/core/wire-edit";
 import { applyWireImport, previewWireImport } from "@/core/wire-import";
@@ -80,6 +81,63 @@ const fields = (doc: HarnessDoc): WireFields => ({
 });
 
 describe("physical wire editing", () => {
+  it("edits details of a saved same-owner wire without allowing new same-owner endpoints", () => {
+    const store = new Store();
+    store.load({
+      nodes: [{ id: "a", name: "A", kind: "connector" }],
+      tables: [
+        {
+          id: "ta",
+          node: "a",
+          kind: "table",
+          head,
+          rows: [
+            ["1", "A", "2", "W1", "before", "Red", "0.5", "GXL"],
+            ["2", "A", "1", "W1", "before", "Red", "0.5", "GXL"],
+            ["3"],
+          ],
+        },
+      ],
+    });
+    expect(store.doc.wires).toHaveLength(1);
+    const before = store.snapshot();
+    const wire = before.wires![0]!;
+    const patch = {
+      from: wire.from,
+      to: wire.to,
+      color: "Blue",
+      section: "1.5 mm²",
+      label: "W2",
+      func: "after",
+      type: "TXL",
+    };
+    expect(store.edit((doc) => updatePhysicalWire(doc, wire.id, patch))).toBe(true);
+    const check = () => {
+      expect(store.doc.wires).toHaveLength(1);
+      expect(store.doc.wires![0]).toMatchObject({ id: wire.id, ...patch });
+      expect(
+        rows(store.doc, "ta")
+          .slice(0, 2)
+          .map((row) => row.slice(3, 8)),
+      ).toEqual([
+        ["W2", "after", "Blue", "1.5 mm²", "TXL"],
+        ["W2", "after", "Blue", "1.5 mm²", "TXL"],
+      ]);
+    };
+    check();
+    const changed = store.snapshot();
+    const to = contact(store.doc, "A", "3");
+    expect(updatePhysicalWire(store.doc, wire.id, { to })).toBe(false);
+    expect(createPhysicalWire(store.doc, { ...patch, to })).toBeUndefined();
+    expect(store.doc).toEqual(changed);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.redo()).toBe(true);
+    check();
+    store.load(JSON.parse(JSON.stringify(store.doc)));
+    check();
+  });
+
   it("edits a legacy schematic wire's section and endpoints without changing its other details", () => {
     const store = new Store();
     store.load({
@@ -301,9 +359,31 @@ describe("physical wire editing", () => {
         importKey: "updated",
         sourceRoute: "B → C",
       };
+      const checkSharedTerminals = (wire: PhysicalWire) => {
+        // A terminal belongs to the contact. Its display projection must agree on every
+        // wire sharing that contact while preserving all unrelated declarations and IDs.
+        const terminals = new Map([
+          [wire.from, details.fromTermination],
+          [wire.to, details.toTermination],
+        ]);
+        const expected = otherWires.map((other) => ({
+          ...other,
+          ...(terminals.has(other.from) ? { fromTermination: terminals.get(other.from) } : {}),
+          ...(terminals.has(other.to) ? { toTermination: terminals.get(other.to) } : {}),
+        }));
+        expect(store.doc.wires!.filter(({ id }) => id !== moving.id)).toEqual(expected);
+        for (const [contactId, name] of terminals) {
+          const owner = store.doc.contacts!.find(({ id }) => id === contactId)!.owner;
+          const node = store.doc.nodes.find(({ name }) => name === owner)!;
+          const assigned = node.endProtection?.contacts.filter((entry) => entry.contactId === contactId);
+          expect(assigned).toHaveLength(1);
+          expect(componentTerminalName(store.doc, assigned![0]!.terminalId!)).toBe(name);
+        }
+      };
       expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, details))).toBe(true);
-      expect(store.doc.wires!.find(({ id }) => id === moving.id)).toEqual({ ...moving, ...details });
-      expect(store.doc.wires!.filter(({ id }) => id !== moving.id)).toEqual(otherWires);
+      const withDetails = store.doc.wires!.find(({ id }) => id === moving.id)!;
+      expect(withDetails).toEqual({ ...moving, ...details });
+      checkSharedTerminals(withDetails);
       expect(store.undo()).toBe(true);
       expect(store.doc).toEqual(resizedLegacy);
       expect(store.undo()).toBe(true);
@@ -342,7 +422,7 @@ describe("physical wire editing", () => {
           tableId === "pin-B" ? details.fromTermination : details.toTermination,
         ]);
       }
-      expect(store.doc.wires!.filter(({ id }) => id !== moving.id)).toEqual(otherWires);
+      checkSharedTerminals(edited);
       expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, details))).toBe(false);
       const reopened = new Store();
       reopened.load(JSON.parse(JSON.stringify(store.doc)));

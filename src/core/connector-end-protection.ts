@@ -1,4 +1,5 @@
 import { libraryComponents } from "./component-library";
+import { componentTerminalName, componentTerminalSymbol } from "./catalog";
 import { findNode, tableForNode } from "./doc";
 import { contactLabel } from "./wiring";
 import type { ConnectorEndProtection, EndContactProtection, HarnessDoc, HNode } from "./types";
@@ -9,7 +10,9 @@ interface EndProduct {
 }
 
 export interface EndTerminalProduct extends EndProduct {
-  kind: "male" | "female" | "ring" | "ferrule";
+  kind?: "male" | "female" | "ring" | "ferrule";
+  name?: string;
+  symbol?: string;
 }
 
 export interface EndInsulatorProduct extends EndProduct {
@@ -35,7 +38,24 @@ export const END_HEAT_SHRINK_CATALOGUE: readonly EndProduct[] = libraryComponent
   )
   .map(({ id, partNumber }) => ({ id, partNumber }));
 
-const terminals = new Map(END_TERMINAL_CATALOGUE.map((product) => [product.id, product]));
+/** Saved terminal components take precedence over library descriptions. */
+export function connectorTerminalChoices(doc: HarnessDoc): EndTerminalProduct[] {
+  const saved = (doc.components ?? []).filter(({ type }) => type === "terminal");
+  const products = saved.map((component): EndTerminalProduct => {
+    const properties = component.properties as Record<string, unknown> | undefined;
+    const kind = properties?.kind;
+    const symbol = componentTerminalSymbol(component);
+    return {
+      id: component.id,
+      name: componentTerminalName(doc, component.id),
+      partNumber: typeof component.partNumber === "string" ? component.partNumber : "",
+      ...(kind === "male" || kind === "female" || kind === "ring" || kind === "ferrule" ? { kind } : {}),
+      ...(symbol ? { symbol } : {}),
+    };
+  });
+  const ids = new Set(products.map(({ id }) => id));
+  return [...products, ...END_TERMINAL_CATALOGUE.filter(({ id }) => !ids.has(id))];
+}
 const boots = new Map(END_BOOT_CATALOGUE.map((product) => [product.id, product]));
 const insulators = new Map(END_INSULATOR_CATALOGUE.map((product) => [product.id, product]));
 const heatShrinks = new Set(END_HEAT_SHRINK_CATALOGUE.map(({ id }) => id));
@@ -94,8 +114,7 @@ export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly C
 
 export function connectorEndCanAssignTerminal(doc: HarnessDoc, nodeId: string): boolean {
   if (findNode(doc, nodeId)?.kind !== "connector") return false;
-  const table = tableForNode(doc, nodeId);
-  return !table?.housing && !table?.connectorTypeId;
+  return findNode(doc, nodeId)?.style !== "splice";
 }
 
 export interface ActiveEndContactProtection {
@@ -131,6 +150,7 @@ export function activeConnectorEndProtection(
       : [],
   );
   const terminalAllowed = protection.contacts.length > 0 && connectorEndCanAssignTerminal(doc, node.id);
+  const terminals = new Map(connectorTerminalChoices(doc).map((part) => [part.id, part]));
   for (const item of protection.contacts) {
     const target = targets.get(item.contactId);
     if (!target || conflictingContactIds.has(item.contactId)) continue;
@@ -226,6 +246,7 @@ function protectionProblems(
     add("checkPart", { part: protection.bootId }, "boot");
   const targets = new Map(connectorEndTargets(doc, nodeId).map((target) => [target.contactId, target]));
   const terminalAllowed = connectorEndCanAssignTerminal(doc, nodeId);
+  const terminals = new Map(connectorTerminalChoices(doc).map((part) => [part.id, part]));
   const seen = new Set<string>();
   for (const entry of protection.contacts) {
     const { contactId, terminalId, insulatorId, heatShrink } = entry;

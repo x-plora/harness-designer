@@ -5,8 +5,8 @@ const PAGE = "https://example.com/harness/";
 
 describe("checkModuleUrl", () => {
   it("accepts a path relative to the page", () => {
-    const out = checkModuleUrl("plugins/metraggi.js", PAGE);
-    expect(out).toEqual({ ok: true, href: "https://example.com/harness/plugins/metraggi.js" });
+    const out = checkModuleUrl("plugins/connettore-tondo.js", PAGE);
+    expect(out).toEqual({ ok: true, href: "https://example.com/harness/plugins/connettore-tondo.js" });
   });
 
   it("accepts an external https address", () => {

@@ -1,4 +1,3 @@
-import metraggi from "../../public/plugins/metraggi.js?raw";
 import connettoreTondo from "../../public/plugins/connettore-tondo.js?raw";
 
 /**
@@ -10,6 +9,5 @@ import connettoreTondo from "../../public/plugins/connettore-tondo.js?raw";
  * plugins are declared with in `main.ts`.
  */
 export const BUNDLED_SOURCES: Record<string, string> = {
-  "metraggi.js": metraggi,
   "connettore-tondo.js": connettoreTondo,
 };

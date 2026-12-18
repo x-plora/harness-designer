@@ -6,8 +6,26 @@ import {
   componentViewPath,
   libraryComponents,
 } from "@/core/component-library";
-import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
-import { emptyDoc, normalizeDoc } from "@/core/doc";
+import {
+  assignTypedConnector,
+  connectorAssignmentPins,
+  connectorCatalogueChoices,
+  connectorTypeChoices,
+  connectorTypeForTable,
+  placeCatalogueConnector,
+  placeTypedConnector,
+} from "@/core/connector-types";
+import { addUserComponent, catalogOf, fieldColumn } from "@/core/catalog";
+import {
+  activeConnectorEndProtection,
+  connectorTerminalChoices,
+  setConnectorEndProtection,
+} from "@/core/connector-end-protection";
+import { catalogTable } from "@/core/factories";
+import { copySelection, pasteClipping } from "@/core/clipboard";
+import { Store } from "@/core/store";
+import { findAll, replaceAt, DEFAULT_FIND_OPTIONS } from "@/core/find";
+import { emptyDoc, normalizeDoc, tableColumns, tableForNode } from "@/core/doc";
 import type { HarnessDoc } from "@/core/types";
 import { serializeDoc } from "@/io/file";
 import { t } from "@/i18n";
@@ -184,5 +202,350 @@ describe("X-Components library", () => {
       doc.nodes.at(-1)?.endProtection,
     );
     expect((JSON.parse(serializeDoc(reopened)) as HarnessDoc).components).toEqual(saved.components);
+  });
+
+  it("moves old user parts, including unused definitions and unknown assignments, into portable components", () => {
+    const store = new Store();
+    const legacy = {
+      ...emptyDoc(),
+      nodes: [{ id: "n1", name: "C1", kind: "connector", style: "plug" }],
+      tables: [
+        {
+          id: "h",
+          kind: "housings",
+          rows: [
+            ["Manual", "2", "CUSTOM", "Vendor", "Series", "", "Notes", "0", "", "Extra"],
+            ["Spare", "", "SPARE"],
+          ],
+          symbols: { Manual: "plug" },
+        },
+        {
+          id: "t",
+          node: "n1",
+          kind: "table",
+          title: "C1",
+          head: ["Cavity", "Dest", "Termination"],
+          housing: "Unlisted housing",
+          rows: [
+            ["A", "", "Custom clamp"],
+            ["B", "", ""],
+          ],
+        },
+      ],
+    };
+    store.load(normalizeDoc(legacy, true)); // the same two-stage input used by browser autosave startup
+    expect(store.doc.componentAssignments).toBe(true);
+    expect(store.doc.tables.find(({ id }) => id === "t")?.connectorTypeId).toBeDefined();
+    const custom = connectorCatalogueChoices(store.doc).filter((choice) => "legacy" in choice);
+    expect(custom.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(["Manual", "Spare", "Unlisted housing"]),
+    );
+    const manual = store.doc.components?.find((part) => part.partNumber === "CUSTOM");
+    const original = manual?.properties as { legacyCatalogRow?: string[] } | undefined;
+    expect(original?.legacyCatalogRow).toEqual(expect.arrayContaining(["Notes", "Extra"]));
+    expect(catalogOf(store.doc, "housings")?.rows.map((row) => row[0])).toEqual(["Unlisted housing"]);
+    const node = store.doc.nodes[0]!;
+    expect(activeConnectorEndProtection(store.doc, node).contacts).toMatchObject([
+      { label: "A", terminal: { name: "Custom clamp" } },
+    ]);
+    const snapshot = JSON.parse(serializeDoc(store.doc)) as HarnessDoc;
+    const reopened = new Store();
+    reopened.load(snapshot);
+    expect(JSON.parse(serializeDoc(reopened.doc))).toEqual(snapshot);
+  });
+
+  it("retains typed connector row labels and custom metadata without creating a spurious conflict", () => {
+    const doc = emptyDoc();
+    const type = connectorTypeChoices(doc)[0]!;
+    const { table } = placeTypedConnector(doc, t, type, { x: 0, y: 0 }, { x: 0, y: 0 });
+    const catalog = catalogOf(doc, "housings")!;
+    catalog.rows[0]![0] = "Custom alias";
+    catalog.rows[0]![fieldColumn("housings", "description")] = "Original user notes";
+    catalog.rows[0]!.push("Extra field");
+    table.housing = "Custom alias";
+    const store = new Store();
+    store.load(doc);
+    const restored = store.doc.tables.find(({ id }) => id === table.id)!;
+    expect(restored.connectorTypeId).toBe(type.id);
+    expect(restored.legacyHousingId).toBeUndefined();
+    expect(catalogOf(store.doc, "housings")?.rows[0]).toEqual(
+      expect.arrayContaining(["Custom alias", "Original user notes", "Extra field"]),
+    );
+    const saved = store.doc.components?.find(({ id }) => id === type.id)?.properties as
+      { legacyCatalogRow?: string[] } | undefined;
+    expect(saved?.legacyCatalogRow).toContain("Original user notes");
+  });
+
+  it("creates a saved user component, assigns it in one edit, and projects terminal cells/report without duplicate assignment", () => {
+    const store = new Store();
+    store.load(emptyDoc());
+    let nodeId = "";
+    expect(
+      store.edit((doc) => {
+        const part = addUserComponent(
+          doc,
+          "housings",
+          { name: "Manual housing", partNumber: "H-01", cavities: "2" },
+          "plug",
+        )!;
+        expect(addUserComponent(doc, "housings", { name: "manual housing" }, "plug")).toBeUndefined();
+        const choice = connectorCatalogueChoices(doc).find(({ id }) => id === part.id)!;
+        expect(choice).toMatchObject({ legacy: true, cavities: 2 });
+        expect(choice).not.toHaveProperty("wireSide");
+        const { node } = placeCatalogueConnector(doc, t, choice, { x: 0, y: 0 }, { x: 0, y: 0 });
+        nodeId = node.id;
+      }),
+    ).toBe(true);
+    const contact = store.doc.contacts!.find((entry) => entry.nodeId === nodeId)!;
+    expect(contact).toBeDefined();
+    expect(
+      store.edit((doc) => {
+        const part = addUserComponent(
+          doc,
+          "terminations",
+          { name: "Custom contact", partNumber: "T-1" },
+          "pin",
+        )!;
+        expect(connectorTerminalChoices(doc).some(({ id }) => id === part.id)).toBe(true);
+        doc.tables.push(catalogTable(t, "terminations", 100, 100));
+        expect(
+          setConnectorEndProtection(doc, nodeId, {
+            contacts: [{ contactId: contact.id, terminalId: part.id }],
+          }),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    expect(catalogOf(store.doc, "terminations")?.rows[0]?.[fieldColumn("terminations", "quantity")]).toBe(
+      "1",
+    );
+    const hits = findAll(store.doc, "Custom contact", DEFAULT_FIND_OPTIONS);
+    expect(hits.length).toBeGreaterThan(1);
+    for (const target of hits)
+      expect(replaceAt(store.doc, target, "Custom contact", "Edited", DEFAULT_FIND_OPTIONS)).toBe(false);
+    expect(store.undo()).toBe(true);
+    expect(connectorTerminalChoices(store.doc).some(({ name }) => name === "Custom contact")).toBe(false);
+    expect(store.redo()).toBe(true);
+    const reopened = new Store();
+    reopened.load(JSON.parse(serializeDoc(store.doc)));
+    expect(reopened.doc.contacts?.find(({ id }) => id === contact.id)).toBeDefined();
+    expect(catalogOf(reopened.doc, "terminations")?.rows[0]?.[fieldColumn("terminations", "quantity")]).toBe(
+      "1",
+    );
+  });
+
+  it("migrates orphan table terminal declarations on attachment and retains imported unwired contact assignments", () => {
+    const store = new Store();
+    store.load({
+      nodes: [{ id: "n1", kind: "connector", name: "C1", style: "plug" }],
+      tables: [
+        {
+          id: "orphan",
+          kind: "table",
+          title: "Independent",
+          head: ["Cavity", "Dest", "Termination"],
+          rows: [["1", "", "Old clamp"]],
+        },
+      ],
+    });
+    expect(store.doc.nodes[0]?.endProtection).toBeUndefined();
+    expect(store.doc.tables[0]?.rows[0]?.[2]).toBe("Old clamp");
+    expect(
+      store.edit((doc) => {
+        const table = doc.tables[0]!;
+        table.node = "n1";
+        table.title = "C1";
+      }),
+    ).toBe(true);
+    expect(activeConnectorEndProtection(store.doc, store.doc.nodes[0]!).contacts).toMatchObject([
+      { label: "1", terminal: { name: "Old clamp" } },
+    ]);
+    expect(
+      store.edit((doc) => {
+        doc.tables[0]!.rows.push(["2", "", "CSV contact"]);
+      }),
+    ).toBe(true);
+    expect(activeConnectorEndProtection(store.doc, store.doc.nodes[0]!).contacts).toMatchObject([
+      { label: "1", terminal: { name: "Old clamp" } },
+      { label: "2", terminal: { name: "CSV contact" } },
+    ]);
+  });
+
+  it("preserves separate legacy aliases and their metadata when two connectors share a typed snapshot", () => {
+    const legacy = emptyDoc();
+    const type = connectorTypeChoices(legacy).find(({ id }) => id === "delphi-15300027")!;
+    const first = placeTypedConnector(legacy, t, type, { x: 10, y: 20 }, { x: 0, y: 0 });
+    const second = placeTypedConnector(legacy, t, type, { x: 80, y: 30 }, { x: 0, y: 0 });
+    const catalog = catalogOf(legacy, "housings")!;
+    const row = catalog.rows[0]!;
+    const description = fieldColumn("housings", "description");
+    const firstRow = [...row];
+    firstRow[0] = "my alias first";
+    firstRow[description] = "first custom description";
+    const secondRow = [...row];
+    secondRow[0] = "my alias second";
+    secondRow[description] = "second custom description";
+    catalog.rows = [firstRow, secondRow];
+    first.table.housing = firstRow[0];
+    second.table.housing = secondRow[0];
+    const store = new Store();
+    store.load(legacy);
+    const a = tableForNode(store.doc, first.node.id)!;
+    const b = tableForNode(store.doc, second.node.id)!;
+    expect(a.connectorTypeId).toBe(type.id);
+    expect(b.connectorTypeId).not.toBe(a.connectorTypeId);
+    expect([a.housing, b.housing]).toEqual(["my alias first", "my alias second"]);
+    expect([a.legacyHousingId, b.legacyHousingId]).toEqual([undefined, undefined]);
+    for (const table of [a, b]) {
+      const snapshot = connectorTypeForTable(store.doc, table)!;
+      expect(snapshot.pins).toEqual(type.pins);
+      expect(snapshot.wireSide).toEqual(type.wireSide);
+      expect(snapshot.latchSide).toEqual(type.latchSide);
+    }
+    expect(
+      catalogOf(store.doc, "housings")?.rows.map((entry) => [
+        entry[0],
+        entry[description],
+        entry[fieldColumn("housings", "quantity")],
+      ]),
+    ).toEqual([
+      ["my alias first", "first custom description", "1"],
+      ["my alias second", "second custom description", "1"],
+    ]);
+    const saved = JSON.parse(serializeDoc(store.doc)) as HarnessDoc;
+    const reopened = new Store();
+    reopened.load(saved);
+    expect(JSON.parse(serializeDoc(reopened.doc))).toEqual(saved);
+    const descriptors = saved.components?.filter(
+      ({ id }) => id === a.connectorTypeId || id === b.connectorTypeId,
+    );
+    expect(
+      descriptors
+        ?.map((part) => (part.properties as { legacyCatalogRow: string[] }).legacyCatalogRow[description])
+        .sort(),
+    ).toEqual(["first custom description", "second custom description"]);
+  });
+
+  it("keeps copied terminal assignments with independent contact IDs when the node also has a boot", () => {
+    const store = new Store();
+    store.load(emptyDoc());
+    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "delphi-15300027")!;
+    let nodeId = "";
+    let tableId = "";
+    expect(
+      store.edit((doc) => {
+        const { node, table } = placeTypedConnector(doc, t, type, { x: 0, y: 0 }, { x: 0, y: 0 });
+        nodeId = node.id;
+        tableId = table.id;
+      }),
+    ).toBe(true);
+    const contact = store.doc.contacts!.find(
+      (candidate) => candidate.nodeId === nodeId && candidate.cavity === "B",
+    )!;
+    let terminal = "";
+    expect(
+      store.edit((doc) => {
+        const part = addUserComponent(doc, "terminations", { name: "my ring" }, "ring")!;
+        terminal = part.id;
+        doc.tables.push(catalogTable(t, "terminations", 100, 100));
+        expect(
+          setConnectorEndProtection(doc, nodeId, {
+            bootId: "RTI-102M",
+            contacts: [{ contactId: contact.id, terminalId: terminal }],
+          }),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    const clipping = copySelection(store.doc, [
+      { type: "node", id: nodeId },
+      { type: "table", id: tableId },
+    ]);
+    expect(
+      store.edit((doc) => {
+        pasteClipping(doc, clipping, { x: 200, y: 200 }, false);
+      }),
+    ).toBe(true);
+    const copied = store.doc.nodes.find(({ id }) => id !== nodeId)!;
+    expect(copied.endProtection?.bootId).toBe("RTI-102M");
+    const copiedContact = store.doc.contacts!.find(
+      (candidate) => candidate.nodeId === copied.id && candidate.cavity === "B",
+    )!;
+    expect(copiedContact.id).not.toBe(contact.id);
+    expect(copied.endProtection?.contacts).toEqual([{ contactId: copiedContact.id, terminalId: terminal }]);
+    const table = tableForNode(store.doc, copied.id)!;
+    const cols = tableColumns(table);
+    expect(table.rows.find((row) => row[cols.cavity!] === "B")?.[cols.termination!]).toBe("my ring");
+    expect(catalogOf(store.doc, "terminations")?.rows[0]?.[fieldColumn("terminations", "quantity")]).toBe(
+      "2",
+    );
+    expect(store.undo()).toBe(true);
+    expect(store.doc.nodes).toHaveLength(1);
+    expect(catalogOf(store.doc, "terminations")?.rows[0]?.[fieldColumn("terminations", "quantity")]).toBe(
+      "1",
+    );
+    expect(store.redo()).toBe(true);
+    expect(store.doc.nodes.find(({ id }) => id === copied.id)?.endProtection?.contacts[0]?.contactId).toBe(
+      copiedContact.id,
+    );
+  });
+
+  it("requires a mapping for a protected bare end without wires and preserves the assignment on a new contact", () => {
+    const store = new Store();
+    store.load({
+      nodes: [
+        {
+          id: "bare",
+          name: "C1",
+          kind: "connector",
+          style: "none",
+          endProtection: {
+            bootId: "RTI-102M",
+            contacts: [
+              {
+                contactId: "",
+                terminalId: "G155",
+                insulatorId: "G155-insulator",
+                heatShrink: { mode: "terminal" },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(store.doc.contacts).toEqual([]);
+    expect(connectorAssignmentPins(store.doc, "C1")).toEqual([{ label: "", required: true }]);
+    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "delphi-15300027")!;
+    expect(assignTypedConnector(store.doc, t, "C1", type, new Map())).toBe(false);
+    expect(
+      store.edit((doc) => {
+        expect(assignTypedConnector(doc, t, "C1", type, new Map([["", "B"]]))).toBe(true);
+      }),
+    ).toBe(true);
+    const mapped = store.doc.contacts!.find(({ cavity }) => cavity === "B")!;
+    expect(store.doc.contacts?.filter(({ cavity }) => cavity === "B")).toHaveLength(1);
+    expect(store.doc.nodes[0]?.endProtection).toMatchObject({
+      bootId: "RTI-102M",
+      contacts: [
+        {
+          contactId: mapped.id,
+          terminalId: "G155",
+          insulatorId: "G155-insulator",
+          heatShrink: { mode: "terminal" },
+        },
+      ],
+    });
+    expect(
+      activeConnectorEndProtection(store.doc, store.doc.nodes[0]!).contacts.find(
+        ({ contactId }) => contactId === mapped.id,
+      )?.terminal?.id,
+    ).toBe("G155");
+    const saved = JSON.parse(serializeDoc(store.doc)) as HarnessDoc;
+    const reopened = new Store();
+    reopened.load(saved);
+    expect(reopened.doc.nodes[0]?.endProtection).toEqual(store.doc.nodes[0]?.endProtection);
+    expect(reopened.doc.contacts?.some(({ id }) => id === mapped.id)).toBe(true);
+    expect(store.undo()).toBe(true);
+    expect(store.doc.nodes[0]?.endProtection?.contacts[0]?.contactId).toBe("");
+    expect(store.redo()).toBe(true);
+    expect(store.doc.nodes[0]?.endProtection?.contacts[0]?.contactId).toBe(mapped.id);
   });
 });

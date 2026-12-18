@@ -1,48 +1,25 @@
-/**
- * Picking from the housing and termination tables, adding to them, and asking
- * before something that is in use is deleted.
- *
- * A cavity table points at one housing, and each of its rows at one
- * termination. Neither is typed: it is picked from the catalogue, and when the
- * one needed is not there yet "+ New" adds it on the spot and picks it, so the
- * person never has to leave what they were doing to go and fill in a table.
- */
+/** Derived component reports and shared catalogue pickers. */
 import type { AppContext } from "@/app/context";
-import {
-  addEntry,
-  catalogFields,
-  catalogOf,
-  fieldColumn,
-  fitCavityRows,
-  housingCavities,
-  isCatalog,
-  nameIsFree,
-  removeEntry,
-  totalUsage,
-  unassignEntry,
-  usageOf,
-} from "@/core/catalog";
-import type { CatalogField, CatalogKind, EntryValues, Fitted } from "@/core/catalog";
-import { cell, deleteEntity, findTable, isCavityTable, ownerName, tableColumns } from "@/core/doc";
+import { addUserComponent, catalogFields, catalogOf, isCatalog } from "@/core/catalog";
+import type { CatalogKind, EntryValues } from "@/core/catalog";
+import { deleteEntity, findTable } from "@/core/doc";
 import { catalogTable } from "@/core/factories";
-import { snapTo } from "@/core/geometry";
-import type { HarnessDoc, Table } from "@/core/types";
+import type { DocumentComponent, HarnessDoc, Table } from "@/core/types";
 import { symbolsWithRole } from "@/render/connectors";
 import { tableSize } from "@/render/tables";
 import { openDialog } from "./dialogs";
-import { createButton, createInput, createSelect, getSelectValue, textValue } from "./form-controls";
+import {
+  createButton,
+  createInput,
+  createSelect,
+  getSelectValue,
+  optionalNumberValue,
+  textValue,
+} from "./form-controls";
 import { isComposingKey } from "./focus";
-import { insertTable, placeTable, tellPlacedFar, viewCenter } from "./insert";
+import { insertTable } from "./insert";
 
-/* ============================ the tables themselves ============================ */
-
-/** The entries a new catalogue starts with: every symbol the program has for it. */
-function seedsFor(app: AppContext, kind: CatalogKind) {
-  const role = kind === "housings" ? "housing" : "termination";
-  return symbolsWithRole(role).map((symbol) => ({ name: app.t(symbol.labelKey), symbol: symbol.id }));
-}
-
-/** Puts the housing or termination table on the sheet, or shows the one that is already there. */
+/** Put a component report on the sheet, or show the one that is already there. */
 export function insertCatalog(app: AppContext, kind: CatalogKind): void {
   const existing = catalogOf(app.doc, kind);
   if (existing) {
@@ -50,15 +27,14 @@ export function insertCatalog(app: AppContext, kind: CatalogKind): void {
     app.toast.show(app.t(kind === "housings" ? "toast.housingsExist" : "toast.terminationsExist"));
     return;
   }
-  insertTable(app, catalogTable(app.t, kind, 0, 0, seedsFor(app, kind)));
+  insertTable(app, catalogTable(app.t, kind, 0, 0));
 }
 
-/** Each of the two for a new drawing, one under the other. */
+/** The two component reports begin empty. Components are counted as they are assigned. */
 export function startingCatalogs(app: AppContext): Table[] {
-  const housings = catalogTable(app.t, "housings", 0, 0, seedsFor(app, "housings"));
-  const gap = 40;
-  const below = tableSize(housings, app.doc.meta, app.t).h + gap;
-  return [housings, catalogTable(app.t, "terminations", 0, below, seedsFor(app, "terminations"))];
+  const housings = catalogTable(app.t, "housings", 0, 0);
+  const below = tableSize(housings, app.doc.meta, app.t).h + 40;
+  return [housings, catalogTable(app.t, "terminations", 0, below)];
 }
 
 /* ============================ choosing ============================ */
@@ -236,32 +212,6 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
   });
 }
 
-const detailOf = (kind: CatalogKind, row: readonly string[]): string => {
-  const at = (field: CatalogField): string => (row[fieldColumn(kind, field)] ?? "").trim();
-  return [at("partNumber"), at("series"), at("manufacturer")].filter(Boolean).join(" · ");
-};
-
-function pickEntry(
-  app: AppContext,
-  kind: CatalogKind,
-  title: string,
-  current: string,
-): Promise<Choice | null> {
-  const table = catalogOf(app.doc, kind);
-  const items: Pickable[] = (table?.rows ?? [])
-    .map((row) => ({ key: (row[0] ?? "").trim(), name: (row[0] ?? "").trim(), detail: detailOf(kind, row) }))
-    .filter((item) => item.name);
-  return pickFrom(app, {
-    title,
-    items,
-    current,
-    clearable: current.trim() !== "",
-    newLabel: app.t("catalog.new"),
-  });
-}
-
-/* ============================ adding ============================ */
-
 interface FormResult {
   values: EntryValues;
   symbol: string;
@@ -277,6 +227,7 @@ function entryForm(
   const fields = catalogFields(kind).filter((f) => f !== "quantity" && f !== "whereUsed");
   const symbols = symbolsWithRole(kind === "housings" ? "housing" : "termination");
   const readValues = new Map<string, () => string>();
+  let cavitiesInput: ReturnType<typeof createInput> | undefined;
 
   const labelOf: Record<string, string> = {
     name: kind === "housings" ? "catalog.head.name" : "catalog.head.termination",
@@ -299,6 +250,13 @@ function entryForm(
     title: t(kind === "housings" ? "catalog.new.housing" : "catalog.new.termination"),
     confirmLabel: t("dialog.ok"),
     cancelLabel: t("dialog.cancel"),
+    canConfirm: () => {
+      const cavities = cavitiesInput ? optionalNumberValue(cavitiesInput) : undefined;
+      return (
+        !!readValues.get("name")?.().trim() &&
+        (cavities === undefined || (Number.isSafeInteger(cavities) && cavities > 0))
+      );
+    },
     fillBody: (body) => {
       const made = new Map<string, HTMLElement>();
       let first: HTMLElement | null = null;
@@ -324,10 +282,12 @@ function entryForm(
           const input = createInput({
             label,
             type: name === "cavities" ? "number" : "text",
-            ...(name === "cavities" && { min: 1 }),
+            ...(name === "cavities" && { min: 1, step: 1 }),
+            ...(name === "name" && { required: true }),
             autocomplete: "off",
             value: initial[name] ?? "",
           });
+          if (name === "cavities") cavitiesInput = input;
           readValues.set(name, () => textValue(input));
           control = input;
         }
@@ -353,10 +313,13 @@ function entryForm(
       pair("partNumber", "manufacturer");
       for (const field of made.values()) body.append(field);
 
-      if (symbols.length > 1) {
+      if (symbols.length) {
         const select = createSelect(
-          symbols.map((symbol) => ({ value: symbol.id, label: t(symbol.labelKey) })),
-          initial["symbol"] ?? symbols[0]?.id ?? "",
+          [
+            { value: "", label: t("catalog.form.none") },
+            ...symbols.map((symbol) => ({ value: symbol.id, label: t(symbol.labelKey) })),
+          ],
+          initial["symbol"] ?? "",
           { label: t("catalog.symbol") },
         );
         select.id = "catalog-symbol";
@@ -368,242 +331,49 @@ function entryForm(
     confirmValue: () => {
       const values: Record<string, string> = {};
       for (const name of fields) values[name] = readValues.get(name)?.() ?? "";
-      return { values, symbol: readValues.get("symbol")?.() ?? symbols[0]?.id ?? "" };
+      return { values, symbol: readValues.get("symbol")?.() ?? "" };
     },
     cancelValue: () => null,
   });
 }
 
-/** A new entry the person has filled in, not yet written into the drawing. */
-interface NewEntry {
-  name: string;
-  values: EntryValues;
-  symbol: string;
-}
-
-/**
- * Asks for a new entry, again with what was typed still in it until the name
- * is one the table can take. Writes nothing, so that the caller can add it in
- * the same undo step as whatever it was asked for. Returns null if it was given
- * up.
- */
-async function askEntry(app: AppContext, kind: CatalogKind): Promise<NewEntry | null> {
+/** Add a user component to the caller's draft. The caller commits it with the assignment. */
+export async function createUserComponent(
+  app: AppContext,
+  draft: HarnessDoc,
+  kind: CatalogKind,
+): Promise<DocumentComponent | undefined> {
   let initial: Record<string, string> = {};
   for (;;) {
     const result = await entryForm(app, kind, initial);
-    if (!result) return null;
-    const name = (result.values.name ?? "").trim();
-    const existing = catalogOf(app.doc, kind);
-    if (!name) {
-      app.toast.error(app.t("catalog.nameRequired"));
-    } else if (existing && !nameIsFree(existing, name)) {
-      app.toast.error(app.t("catalog.nameTaken", { name }));
-    } else {
-      return { name, ...result };
-    }
+    if (!result) return undefined;
+    const component = addUserComponent(draft, kind, result.values, result.symbol);
+    if (component) return component;
+    const name = result.values.name?.trim() ?? "";
+    app.toast.error(app.t(name ? "catalog.nameTaken" : "catalog.nameRequired", { name }));
     initial = { ...result.values, symbol: result.symbol };
   }
 }
 
-/**
- * Adds an entry, creating the catalogue first if the drawing has none. Inside a
- * store edit. Returns true when the new catalogue had to go far off to find room.
- */
-function putEntry(app: AppContext, doc: HarnessDoc, kind: CatalogKind, entry: NewEntry): boolean {
-  let table = catalogOf(doc, kind);
-  let far = false;
-  if (!table) {
-    table = catalogTable(app.t, kind, 0, 0);
-    const centre = viewCenter(app);
-    table.x = snapTo(centre.x, app.store.snapEnabled);
-    table.y = snapTo(centre.y, app.store.snapEnabled);
-    far = placeTable(app, doc, table);
-  }
-  addEntry(table, entry.values, entry.symbol);
-  return far;
-}
-
-// the view stays on the connector being given a housing or a termination
-const sayIfFar = (app: AppContext, far: boolean, kind: CatalogKind): void => {
-  const table = far ? catalogOf(app.doc, kind) : undefined;
-  if (table) tellPlacedFar(app, table.id, false);
-};
-
-/** Asks for a new entry and adds it. Returns the name, or null if it was given up. */
-export async function createEntry(app: AppContext, kind: CatalogKind): Promise<string | null> {
-  const entry = await askEntry(app, kind);
-  if (!entry) return null;
-  let far = false;
-  app.store.edit((doc) => {
-    far = putEntry(app, doc, kind, entry);
-  }, "catalog-add");
-  sayIfFar(app, far, kind);
-  return entry.name;
-}
-
-/* ============================ assigning ============================ */
-
-/** The name a cavity table goes by in a question: its connector's. */
-const nameOf = (app: AppContext, table: Table): string =>
-  ownerName(app.doc, table) || (table.title ?? "").trim() || app.t("props.linkedNode.unnamed");
-
-/** Picks the housing of a cavity table, or takes it away. */
-export async function assignHousing(app: AppContext, tableId: string): Promise<void> {
-  const table = findTable(app.doc, tableId);
-  if (!table || !isCavityTable(table)) return;
-  const choice = await pickEntry(
-    app,
-    "housings",
-    app.t("catalog.pick.housing", { name: nameOf(app, table) }),
-    table.housing ?? "",
-  );
-  if (!choice) return;
-  let name: string | null = null;
-  let entry: NewEntry | null = null;
-  if (choice.type === "pick") name = choice.key;
-  if (choice.type === "new") {
-    // made and given in one undo step
-    entry = await askEntry(app, "housings");
-    if (!entry) return;
-    name = entry.name;
-  }
-  // The table is made as long as the housing has cavities: longer, it grows;
-  // shorter, it loses only the empty rows at its end.
-  let fitted: Fitted = { added: 0, removed: 0, over: 0 };
-  let cavities = 0;
-  let far = false;
-  app.store.edit((doc) => {
-    const target = findTable(doc, tableId);
-    if (!target) return;
-    if (entry) far = putEntry(app, doc, "housings", entry);
-    if (target.housing?.trim().toLowerCase() !== name?.trim().toLowerCase()) delete target.connectorTypeId;
-    if (name === null) {
-      delete target.housing;
-      return;
-    }
-    target.housing = name;
-    cavities = housingCavities(doc, name) ?? 0;
-    if (cavities) fitted = fitCavityRows(target, cavities);
-  }, "housing");
-  sayIfFar(app, far, "housings");
-  const who = nameOf(app, table);
-  if (fitted.added) app.toast.show(app.t("toast.cavitiesAdded", { n: fitted.added }));
-  else if (fitted.removed) app.toast.show(app.t("toast.cavitiesRemoved", { n: fitted.removed }));
-  if (fitted.over) {
-    app.toast.error(app.t("toast.cavitiesOver", { name: who, rows: cavities + fitted.over, n: cavities }));
-  }
-  app.refreshProps();
-}
-
-/** Picks the termination of one cavity, or takes it away. */
-export async function assignTermination(app: AppContext, tableId: string, row: number): Promise<void> {
-  const table = findTable(app.doc, tableId);
-  const col = table ? tableColumns(table).termination : undefined;
-  if (!table || !isCavityTable(table) || col === undefined || row < 0 || row >= table.rows.length) return;
-
-  const cavity = cell(table.rows[row], tableColumns(table).cavity) || String(row + 1);
-  const choice = await pickEntry(
-    app,
-    "terminations",
-    app.t("catalog.pick.termination", { name: nameOf(app, table), cavity }),
-    cell(table.rows[row], col),
-  );
-  if (!choice) return;
-  let name = "";
-  let entry: NewEntry | null = null;
-  if (choice.type === "pick") name = choice.key;
-  if (choice.type === "new") {
-    // made and given in one undo step
-    entry = await askEntry(app, "terminations");
-    if (!entry) return;
-    name = entry.name;
-  }
-  let far = false;
-  app.store.edit((doc) => {
-    if (entry) far = putEntry(app, doc, "terminations", entry);
-    const target = findTable(doc, tableId);
-    const cells = target?.rows[row];
-    if (!cells) return;
-    while (cells.length <= col) cells.push("");
-    cells[col] = name;
-  }, "termination");
-  sayIfFar(app, far, "terminations");
-}
-
-/** Gives a cavity table the column its terminations are picked in, after the wire's colour and size. */
-export function addTerminationColumn(app: AppContext, tableId: string): void {
-  app.store.edit((doc) => {
-    const table = findTable(doc, tableId);
-    if (!table || !isCavityTable(table) || tableColumns(table).termination !== undefined) return;
-    const cols = tableColumns(table);
-    const after = cols.section ?? cols.color ?? cols.cavity;
-    const at = after === undefined ? (table.head?.length ?? 0) : after + 1;
-    const head = table.head ?? (table.head = []);
-    const width = Math.max(head.length, ...table.rows.map((r) => r.length), 1);
-    while (head.length < width) head.push("");
-    head.splice(at, 0, app.t("table.head.termination"));
-    for (const row of table.rows) {
-      while (row.length < width) row.push("");
-      row.splice(at, 0, "");
-    }
-  }, "termination-column");
-}
-
-/* ============================ deleting ============================ */
-
-/**
- * Deleting an entry lets go of everything that used it, so when anything does
- * the person is told how much, and which connectors, before it happens.
- */
-export async function deleteEntryFlow(app: AppContext, tableId: string, row: number): Promise<void> {
-  const table = findTable(app.doc, tableId);
-  if (!table || !isCatalog(table)) return;
-  const name = (table.rows[row]?.[0] ?? "").trim();
-  const usage = name ? usageOf(app.doc, table.kind, name) : { count: 0, owners: [] };
-  if (usage.count > 0) {
-    const ok = await app.dialogs.confirm({
-      title: app.t("dialog.deleteEntry.title", { name }),
-      body: app.t(
-        `dialog.deleteEntry.${table.kind === "housings" ? "housing" : "termination"}.${usage.count === 1 ? "one" : "other"}`,
-        { name, n: usage.count, owners: usage.owners.join(", ") },
-      ),
-      confirmLabel: app.t("props.delete"),
-      danger: true,
-    });
-    if (!ok) return;
-  }
-  app.store.edit((doc) => {
-    const target = findTable(doc, tableId);
-    if (target) removeEntry(doc, target, row);
-  }, "catalog-delete");
-}
-
-/** Deleting a whole catalogue lets go of every use at once, so it asks about all of them. */
+/** A component report can be removed from the sheet without changing the wiring or assignments. */
 export async function deleteCatalogFlow(app: AppContext, tableId: string): Promise<boolean> {
-  const table = findTable(app.doc, tableId);
+  const opened = app.doc;
+  const table = findTable(opened, tableId);
   if (!table || !isCatalog(table)) return false;
-  const usage = totalUsage(app.doc, table.kind);
-  if (usage.count > 0) {
+  if (table.rows.some((row) => row.some((value) => value.trim() !== ""))) {
     const ok = await app.dialogs.confirm({
-      title: app.t("dialog.deleteCatalog.title", { title: table.title ?? "" }),
-      body: app.t(
-        `dialog.deleteCatalog.${table.kind === "housings" ? "housings" : "terminations"}.${usage.count === 1 ? "one" : "other"}`,
-        { n: usage.count, owners: usage.owners.join(", ") },
-      ),
+      title: app.t("menu.deleteTable"),
+      body: app.t("dialog.deleteTable.body", { title: table.title ?? app.t("props.table.title") }),
       confirmLabel: app.t("props.delete"),
       danger: true,
     });
     if (!ok) return false;
   }
-  app.store.edit((doc) => {
-    const target = findTable(doc, tableId);
-    if (!target || !isCatalog(target)) return;
-    for (const row of target.rows) unassignEntry(doc, target.kind, row[0] ?? "");
-    deleteEntity(doc, "table", tableId);
-  }, "delete");
+  if (app.doc !== opened || findTable(opened, tableId) !== table) return false;
+  const changed = app.store.edit((doc) => deleteEntity(doc, "table", tableId), "delete");
   const selection = app.store.selection;
-  if (selection?.type === "table" && selection.id === tableId) app.store.select(null);
-  return true;
+  if (changed && selection?.type === "table" && selection.id === tableId) app.store.select(null);
+  return changed;
 }
 
 /** Picks one of the cavity tables that belong to no connector, for a connector to take. */

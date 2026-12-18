@@ -174,7 +174,6 @@ export const it = {
     "Circuiti chiusi incompatibili, geometria conservata (ID dei segmenti): {segments}",
   "dialog.normalizeLengths.degenerate":
     "Segmenti con lunghezza fisica indicata e lunghezza disegnata nulla (ID): {segments}",
-  "menu.covering": "Coperture / riferimenti…",
   "menu.addBend": "Aggiungi piega qui",
   "menu.flipBend": "Gira l’angolo dall’altra parte",
   "menu.removeBend": "Togli questa piega",
@@ -198,6 +197,7 @@ export const it = {
   "menu.editCell": "Modifica cella",
   "menu.columnHeader": "Colonna {n}",
   "menu.insertColumn": "Inserisci colonna a destra",
+  "menu.createLinkedConnector": "Crea connettore collegato",
   "menu.linkToConnector": "Collega a un connettore…",
   "menu.noteRefs": "Riferimenti alle note…",
   "menu.coordinates": "Coordinate esatte…",
@@ -286,7 +286,6 @@ export const it = {
 
   "props.segment.title": "Ramo del fascio",
   "props.field.length": "Lunghezza (es. 12 ft, 30 cm)",
-  "props.field.covering": "Coperture / riferimenti (es. [20, 14])",
   "props.addInline": "Aggiungi etichetta inline",
   "props.split": "Dividi ramo",
 
@@ -368,6 +367,7 @@ export const it = {
 
   /* ---------------- verifica ---------------- */
   "validate.title": "Verifica coerenza",
+  "validate.branchLengthMissing": "Ramo {branch}: lunghezza mancante o non interpretabile.",
   "validate.ok": "✓ Nessun problema: incroci tra tabelle, cavità e riferimenti alle note sono coerenti.",
   "validate.count": "{n} problemi: clic su una voce per andare all'elemento.",
   "validate.countOne": "1 problema: clic sulla voce per andare all'elemento.",
@@ -474,7 +474,7 @@ export const it = {
     "Nodo {name}: verifica il ramo associato all’uscita {outlet} del raccordo {part}.",
   "junctionProtection.nwMismatch":
     "Nodo {name}: il tubo corrugato all’uscita {outlet} del raccordo {part} ha NW {nw}. L’uscita richiede NW {expected}.",
-  "connectorEnd.title": "Protezione delle estremità",
+  "connectorEnd.title": "Terminale…",
   "connectorEnd.duplicateContact": "Per questo contatto sono salvate più configurazioni di protezione.",
   "connectorEnd.checkNode": "La protezione delle estremità in {name} richiede un nodo terminale.",
   "connectorEnd.checkContact":
@@ -516,8 +516,6 @@ export const it = {
   "connectorEnd.selectedWires": "Fili selezionati",
   "connectorEnd.wires": "Fili su questo contatto",
   "connectorEnd.noWires": "Nessun filo su questo contatto.",
-  "connectorEnd.housedTerminal":
-    "È assegnato un alloggiamento. Puoi mantenere o rimuovere il terminale attuale.",
   "connectorEnd.unknown": "Componente sconosciuto {id}",
   "connectorEnd.missingContact": "Contatto non disponibile {id}",
   "connectorEnd.missingWire": "Filo non disponibile {id}",
@@ -668,6 +666,14 @@ export const it = {
   "wire.import.field.fromTermination": "Terminazione iniziale",
   "wire.import.field.toTermination": "Terminazione finale",
   "wire.import.field.key": "Chiave di importazione",
+  "wire.import.field.toPin": "PIN di destinazione",
+  "wire.import.targetTable": "Tabella contatti: {name}",
+  "wire.import.status.contact": "Dati del contatto",
+  "wire.import.reason.table-unavailable": "Tabella contatti non disponibile",
+  "wire.import.reason.ambiguous-row": "Impossibile identificare una sola riga della tabella",
+  "wire.import.reason.invalid-cavity": "Il contatto non è presente nella piedinatura del connettore",
+  "wire.import.reason.ambiguous-column": "Più colonne hanno la stessa intestazione",
+  "wire.import.reason.source-table": "Il contatto iniziale deve appartenere alla tabella selezionata",
   "wire.import.reason.missing-endpoint": "Inserisci entrambi gli estremi",
   "wire.import.reason.unknown-endpoint": "Un estremo non è stato trovato nel disegno",
   "wire.import.reason.ambiguous-endpoint":
@@ -726,8 +732,6 @@ export const it = {
   "dialog.rename.label": "Nome (es. C1, P1, QC1)",
   "dialog.length.title": "Lunghezza del ramo",
   "dialog.length.label": "Lunghezza (es. 12 ft, 30 cm)",
-  "dialog.covering.title": "Coperture / riferimenti",
-  "dialog.covering.label": "Coperture (es. [20, 14])",
   "dialog.text.title": "Testo dell'etichetta",
   "dialog.text.label": "Testo",
   "dialog.tableTitle.title": "Titolo della tabella",
@@ -795,12 +799,8 @@ export const it = {
   "plugins.disabled": "disattivato",
   "plugins.failed": "errore",
   "plugins.builtin": "di serie",
-  "plugins.builtin.metraggi.name": "Metraggi",
-  "plugins.builtin.metraggi.description":
-    "Metraggio dei rami raggruppato per copertura, con verifica dei rami privi di lunghezza.",
   "plugins.builtin.connettoreTondo.name": "Connettore tondo (DIN)",
-  "plugins.builtin.connettoreTondo.description":
-    "Simbolo di connettore circolare per la tabella degli alloggiamenti e sigle colore DIN 47002.",
+  "plugins.builtin.connettoreTondo.description": "Simbolo di connettore circolare e sigle colore DIN 47002.",
   "plugins.author": "di {author}",
   "plugins.contributes": "Aggiunge: {list}",
   "plugins.trustWarning":
@@ -877,6 +877,11 @@ export const it = {
   "menu.zoomToFit": "Adatta vista",
   "menu.deleteConnector": "Elimina connettore",
   "menu.deleteSplice": "Elimina splice",
+  "dialog.deleteConnector.detach": "Rimuovi connettore, conserva fili",
+  "dialog.deleteConnector.deleteAll": "Elimina connettore e fili",
+  "dialog.deleteConnector.choiceBody":
+    "Rimuovi il connettore per conservare i fili e il loro percorso, oppure eliminalo insieme ai fili.",
+  "dialog.deleteConnector.stale": "Il connettore è cambiato. Ripeti l’operazione.",
   "dialog.deleteConnector.title": "Eliminare il connettore {name}?",
   "dialog.deleteSplice.title": "Eliminare lo splice {name}?",
   "dialog.deleteConnector.body": "{name} viene tolto dal foglio, con la sua tabella.",
@@ -1002,6 +1007,8 @@ export const it = {
   "toast.mated": "{a} e {b} accoppiati: le cavità dello stesso numero sono lo stesso punto",
   "toast.mateRefused":
     "Accoppiabili solo due connettori di fine ramo: un nodo attraversato dal cavo non è un capo",
+  "toast.tableLinkUnavailable":
+    "Impossibile collegare la tabella al connettore. Controlla le tabelle collegate e i contatti.",
   "toast.tableLinked": "Tabella collegata a {name}",
   "toast.autoLinked": "Collegato in automatico: {target}",
   "toast.autoLinkUpdated": "Aggiornato anche l'altro capo {target}: {fields}",
@@ -1047,10 +1054,6 @@ export const it = {
   /* ---------------- alloggiamenti e terminali ---------------- */
   "menu.splice": "Splice",
   "menu.connector": "Connettore",
-  "menu.housing": "Alloggiamento…",
-  "menu.housingIs": "Alloggiamento: {name}…",
-  "menu.termination": "Terminale…",
-  "menu.addTerminationColumn": "Aggiungi colonna terminazione",
   "table.title.housings": "Alloggiamenti",
   "table.title.terminations": "Terminali",
   "table.head.termination": "Terminazione",
@@ -1062,23 +1065,21 @@ export const it = {
   "catalog.head.quantity": "Quantità",
   "catalog.head.whereUsed": "Dove si usa",
   "catalog.head.termination": "Tipo di terminale",
-  "catalog.form.none": "Non indicata",
-  "catalog.form.plug": "Spina",
-  "catalog.form.receptacle": "Presa",
-  "catalog.symbol": "Simbolo",
   "catalog.choose": "Scegli",
   "catalog.search": "Cerca…",
   "catalog.none": "Nessuno",
   "catalog.new": "+ Nuovo",
   "catalog.newTable": "+ Nuova tabella cavità",
-  "catalog.new.housing": "Nuovo alloggiamento",
-  "catalog.new.termination": "Nuovo terminale",
   "catalog.empty": "La tabella è ancora vuota. Aggiungi il primo con + Nuovo.",
   "catalog.noMatch": "Nessun risultato.",
+  "catalog.new.housing": "Nuovo alloggiamento",
+  "catalog.new.termination": "Nuovo terminale",
   "catalog.nameRequired": "Serve un nome.",
-  "catalog.nameTaken": "«{name}» è già nella tabella.",
-  "catalog.pick.housing": "Alloggiamento di {name}",
-  "catalog.pick.termination": "Terminale di {name}, cavità {cavity}",
+  "catalog.nameTaken": "Nel catalogo esiste già un componente chiamato «{name}».",
+  "catalog.symbol": "Simbolo",
+  "catalog.form.none": "Non indicata",
+  "catalog.form.plug": "Spina",
+  "catalog.form.receptacle": "Presa",
   "catalog.pick.table": "Tabella cavità del connettore",
   "catalog.cavityCount": "{n} righe",
   "insert.housings": "+ Alloggiamenti",
@@ -1088,27 +1089,9 @@ export const it = {
   "toast.housingsExist": "Il disegno ha già una tabella degli alloggiamenti",
   "toast.terminationsExist": "Il disegno ha già una tabella dei terminali",
   "toast.connectorNameTaken": "Un altro connettore si chiama già {name}",
-  "dialog.deleteEntry.title": "Eliminare {name}?",
-  "dialog.deleteCatalog.title": "Eliminare «{title}»?",
   "dialog.makeSplice.title": "Trasformare {name} in uno splice?",
   "dialog.makeSplice.body":
     "Uno splice non ha tabella cavità. La tabella resta sul foglio come tabella a sé, sempre chiamata {name}, così i fili che vanno a lei continuano ad andarci, e lo splice riceve un nome nuovo.",
-  "dialog.deleteEntry.housing.one":
-    "{name} è l'alloggiamento di {owners}. Verrà tolto prima di essere eliminato.",
-  "dialog.deleteEntry.housing.other":
-    "{name} è l'alloggiamento di {n} connettori: {owners}. Verrà tolto a tutti prima di essere eliminato.",
-  "dialog.deleteEntry.termination.one":
-    "{name} è il terminale di 1 cavità, in {owners}. Verrà tolto prima di essere eliminato.",
-  "dialog.deleteEntry.termination.other":
-    "{name} è il terminale di {n} cavità, in {owners}. Verrà tolto a tutte prima di essere eliminato.",
-  "dialog.deleteCatalog.housings.one":
-    "1 connettore ha un alloggiamento di questa tabella: {owners}. Resterà senza alloggiamento prima che la tabella sia eliminata.",
-  "dialog.deleteCatalog.housings.other":
-    "{n} connettori hanno un alloggiamento di questa tabella: {owners}. Resteranno senza alloggiamento prima che la tabella sia eliminata.",
-  "dialog.deleteCatalog.terminations.one":
-    "1 cavità ha un terminale di questa tabella, in {owners}. Resterà senza terminale prima che la tabella sia eliminata.",
-  "dialog.deleteCatalog.terminations.other":
-    "{n} cavità hanno un terminale di questa tabella, in {owners}. Resteranno senza terminale prima che la tabella sia eliminata.",
   "toast.cavitiesAdded": "Righe di cavità aggiunte per adeguarsi all'alloggiamento: {n}",
   "toast.cavitiesRemoved": "Righe di cavità vuote tolte per adeguarsi all'alloggiamento: {n}",
   "toast.cavitiesOver": "{name} usa {rows} posizioni di contatto. L'alloggiamento ha {n} cavità",

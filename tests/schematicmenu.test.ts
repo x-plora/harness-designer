@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AppContext } from "@/app/context";
+import type { AppContext, ChooseOptions } from "@/app/context";
+import { Store } from "@/core/store";
 import { normalizeDoc } from "@/core/doc";
 import { t } from "@/i18n";
 import { schematicMenuItems } from "@/ui/contextmenu";
@@ -48,7 +49,7 @@ describe("the question before deleting from the schematic", () => {
         ? [{ id: "ta", node: "a", x: 0, y: 0, kind: "table", head: ["Cavity", "To"], rows: [["1", "S1"]] }]
         : [],
     });
-    const app = { t, doc, dialogs: { confirm } } as unknown as AppContext;
+    const app = { t, doc, store: { historyPosition: 0 }, dialogs: { confirm } } as unknown as AppContext;
     const item = schematicMenuItems(app, target)[1];
     // the question is put synchronously: the dialog is called before the first await
     if (item && "run" in item) item.run();
@@ -68,9 +69,21 @@ describe("the question before deleting from the schematic", () => {
     expect(one.body).not.toBe(t("dialog.deleteConnector.bodyWire", { name: "S1" }));
   });
 
-  it("still says a connector goes with its table", () => {
-    const { body } = asked({ kind: "box", name: "A", nodeId: "a", hasTable: true }, false);
-    expect(body).toBe(t("dialog.deleteConnector.body", { name: "A" }));
-    expect(body).not.toBe(t("dialog.deleteConnector.bodyNoTable", { name: "A" }));
+  it("offers removal or detachment for a physical connector", () => {
+    const store = new Store();
+    store.load({ nodes: [{ id: "a", x: 0, y: 0, kind: "connector", name: "A" }] });
+    const choose = vi.fn<(options: ChooseOptions<"detach" | "delete">) => Promise<null>>(() =>
+      Promise.resolve(null),
+    );
+    const app = { t, doc: store.doc, store, dialogs: { choose } } as unknown as AppContext;
+    const item = schematicMenuItems(app, { kind: "box", name: "A", nodeId: "a" })[1];
+    if (item && "run" in item) item.run();
+    expect(choose.mock.calls[0]?.[0].choices.map(({ value }) => value)).toEqual(["detach", "delete"]);
+    expect(store.doc.nodes).toHaveLength(1);
+  });
+
+  it("still says a virtual connector goes with its table", () => {
+    const { body } = asked({ kind: "box", name: "V", hasTable: true }, false);
+    expect(body).toBe(t("dialog.deleteConnector.body", { name: "V" }));
   });
 });

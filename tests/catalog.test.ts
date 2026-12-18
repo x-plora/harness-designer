@@ -14,6 +14,7 @@ import {
   totalUsage,
   usageOf,
 } from "@/core/catalog";
+import { assignCatalogueConnector, connectorCatalogueChoices } from "@/core/connector-types";
 import {
   cavityTables,
   isCavityTable,
@@ -204,13 +205,19 @@ describe("the columns that are worked out", () => {
   it("keeps up through the store: assigning and unassigning updates the table the same edit", () => {
     const store = new Store();
     store.load(drawing());
-    store.edit((doc) => {
-      const c2 = doc.tables.find((tb) => tb.id === "c2");
-      if (c2) c2.housing = "Multi-pin";
-    });
+    const choice = connectorCatalogueChoices(store.doc).find((part) => part.name === "Multi-pin")!;
+    expect(choice).toBeDefined();
+    expect(
+      store.edit((doc) => {
+        expect(assignCatalogueConnector(doc, t, "C2", choice, new Map())).toBe(true);
+      }),
+    ).toBe(true);
     expect(row(catalogOf(store.doc, "housings"), "Multi-pin").slice(7)).toEqual(["2", "C1, C2"]);
+    expect(row(catalogOf(store.doc, "housings"), "DIN")).toEqual([]);
+    expect(connectorCatalogueChoices(store.doc).some((part) => part.name === "DIN")).toBe(true);
     store.undo();
     expect(row(catalogOf(store.doc, "housings"), "Multi-pin").slice(7)).toEqual(["1", "C1"]);
+    expect(row(catalogOf(store.doc, "housings"), "DIN").slice(7)).toEqual(["1", "C2"]);
   });
 });
 

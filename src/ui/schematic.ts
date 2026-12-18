@@ -11,13 +11,13 @@
 import { desktopBridge } from "@/app/desktop";
 import { cloneDoc } from "@/core/doc";
 import { snapTo } from "@/core/geometry";
-import { connectEnds, connectViaSplice, detailsConflict, disconnectWire, moveWireEnd } from "@/core/rewire";
+import { connectEnds, connectViaSplice, detailsConflict, moveWireEnd } from "@/core/rewire";
 import type { DetailsConflict, Prefer, RewireOutcome, WireOp } from "@/core/rewire";
 import type { Store } from "@/core/store";
 import type { Point, Selection } from "@/core/types";
 import { portOffset, targetAt, targetLabel } from "@/core/schematic";
 import type { SchemBox, SchemTarget, SchemWire } from "@/core/schematic";
-import { setWireColor } from "@/core/wirecolor";
+import { updatePhysicalWire } from "@/core/wire-edit";
 import { t } from "@/i18n";
 import type { SchematicRenderer } from "@/render/schematic";
 import { openColorPicker } from "./colorpicker";
@@ -86,6 +86,8 @@ export interface SchematicInteractionOptions {
   onReveal?(selection: Selection): void;
   /** edit the selected physical wire using the shared wire editor */
   onEditWire?(request: WireEditorRequest): void;
+  /** Confirm and remove the selected wires using the shared editor operation. */
+  onDeleteWires?(ids: readonly string[]): Promise<boolean>;
   /** the right-click menu for the background and for a box; a wire's is built here */
   menuFor?(target: SchematicMenuTarget): MenuItem[];
   /** something to tell the person: what was done, or why it could not be */
@@ -453,28 +455,16 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     releaseCapture(ev.pointerId);
   };
 
-  /** Changes the wire colour and its projection in the cavity tables. */
+  /** Change the canonical wire and update its projections, like the wire editor. */
   const setColor = (wire: SchemWire, value: string): void => {
-    let cells = 0;
     store.edit((doc) => {
-      cells = setWireColor(doc, [wire.fromLabel, wire.toLabel], value, wire.id);
+      updatePhysicalWire(doc, wire.id, { color: value });
     }, "wire-color");
-    // the cells are counted whether or not they changed: picking the colour a wire has is not an error
-    if (!cells && value) opts.notify?.(t("toast.wireColorNone"), "error");
   };
 
-  /** Takes the wire out of the tables at both ends; one undo step. */
-  const deleteWire = (wire: SchemWire): void => {
-    let cleared = 0;
-    store.edit((doc) => {
-      cleared = disconnectWire(doc, endsOf(wire), wire.id);
-    }, "delete-wire");
-    focusWire(null);
-    if (!cleared) {
-      opts.notify?.(t("toast.wireDeleteNone"), "error");
-      return;
-    }
-    opts.notify?.(t("toast.wireDeleted", { from: wire.fromLabel, to: wire.toLabel }), "info");
+  const deleteWire = async (wire: SchemWire): Promise<void> => {
+    const deleted = await opts.onDeleteWires?.([wire.id]);
+    if (deleted && schematic.focusedWire === wire.id) focusWire(null);
   };
 
   /** Right click on a box or on the background: what the application offers there. */
@@ -511,13 +501,17 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     // the wire the menu is about stays lit, so it is clear which one it is
     store.select(null);
     focusWire(wire.id);
+    const opened = store.doc;
+    const recolor = (value: string): void => {
+      if (store.doc === opened) setColor(wire, value);
+    };
     openMenu(ev.clientX, ev.clientY, [
       { header: `${wire.fromLabel} → ${wire.toLabel}` },
       {
         label: t("menu.wireColor"),
-        run: () => openColorPicker({ value: wire.color, onPick: (value) => setColor(wire, value) }),
+        run: () => openColorPicker({ value: wire.color, onPick: recolor }),
       },
-      { label: t("menu.wireColorClear"), disabled: wire.color.trim() === "", run: () => setColor(wire, "") },
+      { label: t("menu.wireColorClear"), disabled: wire.color.trim() === "", run: () => recolor("") },
       {
         label: t("menu.wireSection"),
         run: () => opts.onEditWire?.({ wireId: wire.id, mode: "section" }),
@@ -527,7 +521,14 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
         run: () => opts.onEditWire?.({ wireId: wire.id, mode: "connection" }),
       },
       { separator: true },
-      { label: t("menu.wireDelete"), shortcut: "Del", danger: true, run: () => deleteWire(wire) },
+      {
+        label: t("menu.wireDelete"),
+        shortcut: "Del",
+        danger: true,
+        run: () => {
+          if (store.doc === opened) void deleteWire(wire);
+        },
+      },
     ]);
   };
 
@@ -563,7 +564,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     const wire = schematic.model().wires.find((w) => w.id === id);
     if (!wire) return;
     ev.preventDefault();
-    deleteWire(wire);
+    void deleteWire(wire);
   };
 
   const navigation = attachNavigation(svg, {

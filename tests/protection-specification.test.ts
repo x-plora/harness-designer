@@ -195,7 +195,7 @@ describe("protection specification", () => {
         { id: "w2", from: "b1", to: "bare" },
       ],
     });
-    // A subsequently assigned housing makes the standalone terminal inactive.
+    // A subsequently assigned housing preserves the terminal on that contact.
     doc.tables.push({
       id: "housed",
       title: "B",
@@ -209,8 +209,8 @@ describe("protection specification", () => {
     const before = JSON.stringify(doc);
     const rows = buildProtectionSpecification(doc);
     expect(row(rows, "RTI-102M")).toMatchObject({ quantity: 1, unit: "piece", partNumber: "РТИ-102М" });
-    expect(row(rows, "G155")).toMatchObject({ quantity: 1, knownQuantity: 1, statuses: ["staleAssignment"] });
-    expect(row(rows, "G155-insulator")).toMatchObject({ quantity: 1, statuses: ["staleAssignment"] });
+    expect(row(rows, "G155")).toMatchObject({ quantity: 2, knownQuantity: 2, statuses: [] });
+    expect(row(rows, "G155-insulator")).toMatchObject({ quantity: 2, statuses: [] });
     expect(row(rows, "heat-shrink:terminal")).toMatchObject({ quantity: 1, unit: "piece", statuses: [] });
     expect(row(rows, "heat-shrink:wire")).toMatchObject({
       quantity: 3,

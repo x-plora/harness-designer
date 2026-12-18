@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ConnectorProjection, ConnectorTypeDefinition } from "@/core/types";
 import { t } from "@/i18n";
 import { drawConnectorProjections } from "@/render/connector-projections";
+import { builtInConnectorTypes } from "@/core/connector-types";
 
 class ElementStub {
   readonly attributes = new Map<string, string>();
@@ -60,4 +61,64 @@ it("keeps the outline of each custom connector projection inside the common imag
     const outline = view.children.find((child) => child.localName === "polyline")!;
     expect(outline.attributes.get("points")).toBe("11,25 103,25 103,117 11,117");
   }
+});
+
+it("uses the original bundled SVG for an alias only while its preserved geometry matches", () => {
+  vi.stubGlobal("document", {
+    createElementNS: (_namespace: string, tag: string) => new ElementStub(tag),
+    createElement: () => ({ getContext: () => null }),
+  });
+  const parsed: string[] = [];
+  class ArtworkStub extends ElementStub {
+    readonly namespaceURI = "http://www.w3.org/2000/svg";
+    constructor() {
+      super("svg");
+    }
+    removeAttribute(name: string) {
+      this.attributes.delete(name);
+    }
+    querySelectorAll() {
+      return [];
+    }
+    cloneNode() {
+      return new ArtworkStub();
+    }
+  }
+  vi.stubGlobal(
+    "DOMParser",
+    class {
+      parseFromString(source: string) {
+        parsed.push(source);
+        return { documentElement: new ArtworkStub() };
+      }
+    },
+  );
+  const original = builtInConnectorTypes.find(({ id }) => id === "delphi-15300027")!;
+  const alias = { ...structuredClone(original), id: "migrated-alias", name: "Migrated alias" };
+  const options = {
+    components: [{ id: alias.id, type: "connector", properties: { sourceConnectorId: original.id } }],
+  };
+  const root = new ElementStub("svg");
+  const group = drawConnectorProjections(
+    root as unknown as SVGElement,
+    alias,
+    t,
+    options,
+  ) as unknown as ElementStub;
+  expect(parsed).toHaveLength(2);
+  expect(parsed.every((source) => source.includes("<svg"))).toBe(true);
+  const views = group.children.filter((child) => child.attributes.has("data-connector-view"));
+  expect(views.every((view) => view.children.some(({ localName }) => localName === "svg"))).toBe(true);
+  alias.wireSide.contacts[0]!.x += 1;
+  const changed = drawConnectorProjections(
+    root as unknown as SVGElement,
+    alias,
+    t,
+    options,
+  ) as unknown as ElementStub;
+  const fallback = changed.children.filter((child) => child.attributes.has("data-connector-view"));
+  expect(fallback.every((view) => view.children.some(({ localName }) => localName === "polyline"))).toBe(
+    true,
+  );
+  expect(fallback.every((view) => view.children.every(({ localName }) => localName !== "svg"))).toBe(true);
 });

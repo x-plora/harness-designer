@@ -19,12 +19,12 @@ import {
   mateConnectors,
   mateOf,
   mergeNodes,
-  nextName,
   tableColumns,
   removeBend,
   segmentPath,
   unmateConnector,
   nodeForTable,
+  ownerName,
   renameNode,
   segmentEnds,
   splitSegment,
@@ -33,12 +33,14 @@ import {
   isCavityTable,
   spliceNode,
 } from "@/core/doc";
-import { catalogOf, isCatalog, isDerivedColumn, namesATermination } from "@/core/catalog";
-import { hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
-import { connectionCount, deleteConnector } from "@/core/rewire";
+import { isCatalog } from "@/core/catalog";
+import { activeConnectorEndProtection, hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
+import { nextConnectorName } from "@/core/connector-types";
+import { linkCavityTable } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
 import { normalizeFormboardLengths, normalizeSegmentLength, scaleFormboard } from "@/core/formboard-geometry";
-import { projectPolyline, projectT, snapTo } from "@/core/geometry";
+import { GRID, projectPolyline, projectT, snapTo } from "@/core/geometry";
+import { freeSpot } from "@/core/overlap";
 import { hasJunctionFittingMergeConflict } from "@/core/junction-fittings";
 import { setUnconfirmedLength } from "@/core/length";
 import {
@@ -49,15 +51,7 @@ import {
 import type { RouteProtectionSplitChoice } from "@/core/protection";
 import { visibleConnectorSymbols } from "@/render/connectors";
 import { heldClipping, pasteHeldAt } from "./clipboard";
-import {
-  addTerminationColumn,
-  assignHousing,
-  assignTermination,
-  createEntry,
-  deleteCatalogFlow,
-  deleteEntryFlow,
-  pickFreeTable,
-} from "./catalog";
+import { deleteCatalogFlow, pickFreeTable } from "./catalog";
 import { pickFreeColor } from "./colorpicker";
 import { menuContributors, openMenu } from "./menu";
 import type { MenuItem } from "./menu";
@@ -72,7 +66,9 @@ import {
   protectionSnapshot,
 } from "./route-protection";
 import { editOnSheet } from "./sheet-edit";
-import { openConnectorEndProtection } from "./connector-end-protection";
+import { connectorEndTargetForRow, openConnectorEndProtection } from "./connector-end-protection";
+import { deleteConnectorFlow } from "./connector-delete";
+import { openWireImport } from "./wire-import";
 import { assignConnectorFromCatalogue, insertConnectorFromCatalogue } from "./connector-types";
 import type { SchematicMenuTarget } from "./schematic";
 import type { AppContext } from "@/app/context";
@@ -174,48 +170,15 @@ export function schematicMenuItems(app: AppContext, target: SchematicMenuTarget)
       run: () => void deleteConnectorFlow(app, target.name, target.nodeId, splice, target.hasTable === true),
     },
     ...(node?.kind === "connector" && !splice
-      ? [{ label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, node.id) }]
+      ? [
+          { label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, node.id) },
+          {
+            label: t("connectorEnd.title"),
+            run: () => void openConnectorEndProtection(app, node.id, app.doc),
+          },
+        ]
       : []),
   ];
-}
-
-/**
- * Deleting a connector disconnects its wires, deletes its table and takes it
- * off the sheet, so it is asked about first. One undo step brings it all back.
- * A splice has no table, and the question does not say it goes with one.
- */
-async function deleteConnectorFlow(
-  app: AppContext,
-  name: string,
-  nodeId: string | undefined,
-  splice: boolean,
-  hasTable: boolean,
-): Promise<void> {
-  const wires = connectionCount(app.doc, name);
-  const ok = await app.dialogs.confirm({
-    title: app.t(splice ? "dialog.deleteSplice.title" : "dialog.deleteConnector.title", { name }),
-    body: app.t(
-      hasTable
-        ? wires === 0
-          ? "dialog.deleteConnector.body"
-          : wires === 1
-            ? "dialog.deleteConnector.bodyWire"
-            : "dialog.deleteConnector.bodyWires"
-        : wires === 0
-          ? "dialog.deleteConnector.bodyNoTable"
-          : wires === 1
-            ? "dialog.deleteConnector.bodyNoTableWire"
-            : "dialog.deleteConnector.bodyNoTableWires",
-      { name, n: wires },
-    ),
-    confirmLabel: app.t("props.delete"),
-    danger: true,
-  });
-  if (!ok) return;
-  editDoc(app, (doc) => void deleteConnector(doc, name, nodeId), "delete-connector");
-  app.store.select(null);
-  app.schematic.focusedWire = null;
-  app.schematic.requestRedraw();
 }
 
 /* ============================ node ============================ */
@@ -281,16 +244,19 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
     });
     items.push({ separator: true });
 
-    // Where nothing says what the end is made of, how it is drawn is still a
-    // choice to make: a drawing with no housing or termination table (every
-    // file made before them) and a connector whose table names neither.
+    // Assigned components determine the symbol. A free end needs no component,
+    // and a saved user part without a known symbol can still use a generic one.
     const linkedTable = what === "connector" ? tableForNode(app.doc, id) : undefined;
-    const named = !!linkedTable?.housing || (linkedTable ? namesATermination(linkedTable) : false);
-    const catalogs = !!(catalogOf(app.doc, "housings") || catalogOf(app.doc, "terminations"));
-    if (what !== "splice" && (!catalogs || (what === "connector" && !named))) {
+    const assigned = linkedTable?.connectorTypeId || linkedTable?.housing;
+    const terminalAssigned = self?.endProtection?.contacts.some((contact) => contact.terminalId);
+    const terminal =
+      self && activeConnectorEndProtection(app.doc, self).contacts.find((entry) => entry.terminal)?.terminal;
+    const manualStyle = !assigned && terminal && !terminal.kind && !terminal.symbol;
+    const freeEnd = !assigned && !terminalAssigned;
+    if (what !== "splice" && (freeEnd || manualStyle)) {
       items.push({ header: t("menu.drawnAs") });
       for (const symbol of visibleConnectorSymbols()) {
-        if (symbol.id === "splice") continue;
+        if (freeEnd ? symbol.id !== "none" : symbol.id === "none" || symbol.role !== "termination") continue;
         const here = self?.kind === "connector" && self.style === symbol.id;
         items.push({
           label: mark(here) + t(symbol.labelKey),
@@ -318,15 +284,12 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
 
     // only a connector has a cavity table; a splice and a junction take none
     if (what === "connector") {
-      if (self?.name) {
-        items.push({
-          label: t("connectorTypes.assign"),
-          run: () => void assignConnectorFromCatalogue(app, id),
-        });
-      }
+      items.push({
+        label: t("connectorTypes.assign"),
+        run: () => void assignConnectorFromCatalogue(app, id),
+      });
       const linked = tableForNode(app.doc, id);
       if (linked) {
-        items.push({ label: t("menu.housing"), run: () => void assignHousing(app, linked.id) });
         items.push({
           label: t("menu.selectLinkedTable"),
           run: () => app.store.select({ type: "table", id: linked.id }),
@@ -339,7 +302,16 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
   }
 
   items.push({ label: t("menu.coordinates"), run: () => void coordinatesFlow(app, id) });
-  items.push({ label: t("menu.deleteNode"), danger: true, run: () => removeEntity(app, "node", id) });
+  if (connector?.kind === "connector") {
+    const splice = connector.style === "splice";
+    items.push({
+      label: t(splice ? "menu.deleteSplice" : "menu.deleteConnector"),
+      danger: true,
+      run: () => void deleteConnectorFlow(app, connector.name, id, splice, !!tableForNode(app.doc, id)),
+    });
+  } else {
+    items.push({ label: t("menu.deleteNode"), danger: true, run: () => removeEntity(app, "node", id) });
+  }
   return items;
 }
 
@@ -432,9 +404,7 @@ async function coordinatesFlow(app: AppContext, id: string): Promise<void> {
 }
 
 /**
- * Draws an end as one of the symbols, for an end that no housing or termination
- * says anything about. It is auto-named only when it has no name yet: a
- * draughtsman who named the node must not see that name overwritten.
+ * Draws an unassigned end or a user component whose type has no known symbol.
  */
 function setConnectorStyle(app: AppContext, id: string, style: string): void {
   editDoc(
@@ -444,7 +414,6 @@ function setConnectorStyle(app: AppContext, id: string, style: string): void {
       if (!node) return;
       node.kind = "connector";
       node.style = style;
-      if (!node.name && style !== "none") node.name = nextName(doc, "C");
     },
     "connector-style",
   );
@@ -483,68 +452,33 @@ async function makeSplice(app: AppContext, id: string): Promise<void> {
   editDoc(app, (doc) => void spliceNode(doc, id), "splice");
 }
 
-/**
- * A connector is what its cavity table says it is: the table gives it its name
- * and, through the housing and terminations it names, the way it is drawn. So
- * making one means picking the table it is to have, from those that belong to
- * nothing yet, or starting a new one. A new one asks for its housing straight
- * away, because that is the next thing it needs.
- */
+/** Convert an end to a connector using the same component catalogue as assignment. */
 async function makeConnector(app: AppContext, id: string): Promise<void> {
-  const node = findNode(app.doc, id);
+  const opened = app.doc;
+  const node = findNode(opened, id);
   if (!node) return;
-  if (node.kind === "connector" && node.style !== "splice" && tableForNode(app.doc, id)) return;
+  if (node.kind === "connector" && node.style !== "splice" && tableForNode(opened, id)) return;
 
-  const free = app.doc.tables.filter((tb) => isCavityTable(tb) && !nodeForTable(app.doc, tb));
+  const free = opened.tables.filter((table) => isCavityTable(table) && !nodeForTable(opened, table));
+  const nodeState = (): string =>
+    JSON.stringify([findNode(opened, id), tableForNode(opened, id), isTerminalNode(opened, id)]);
+  const originalNode = nodeState();
+  const originalTables = new Map(free.map((table) => [table.id, JSON.stringify(table)]));
   const choice = free.length ? await pickFreeTable(app, free) : ({ type: "new" } as const);
   if (!choice) return;
-
-  if (choice.type === "pick") {
-    const taken = (name: string): boolean => app.doc.nodes.some((n) => n.id !== id && n.name === name);
-    let refused = "";
-    editDoc(
-      app,
-      (doc) => {
-        const target = findNode(doc, id);
-        const table = findTable(doc, choice.key);
-        if (!target || !table) return;
-        target.kind = "connector";
-        if (target.style === "splice" || target.style === "none") target.style = "plug";
-        table.node = target.id;
-        const name = /^([A-Za-z0-9_+-]+)/.exec(table.title ?? "")?.[1] ?? "";
-        if (name && name !== target.name) {
-          if (taken(name)) refused = name;
-          else renameNode(doc, target, name);
-        }
-      },
-      "connector",
-    );
-    if (refused) app.toast.error(app.t("toast.connectorNameTaken", { name: refused }));
+  const selected = choice.type === "pick" ? findTable(opened, choice.key) : undefined;
+  if (
+    app.doc !== opened ||
+    nodeState() !== originalNode ||
+    (choice.type === "pick" &&
+      (!selected ||
+        nodeForTable(opened, selected) ||
+        JSON.stringify(selected) !== originalTables.get(choice.key)))
+  ) {
+    app.toast.error(app.t("connectorTypes.assignmentUnavailable"));
     return;
   }
-
-  let created = "";
-  let far = false;
-  const changed = editDoc(
-    app,
-    (doc) => {
-      const target = findNode(doc, id);
-      if (!target) return;
-      target.kind = "connector";
-      if (target.style === "splice" || target.style === "none") target.style = "plug";
-      if (!target.name) target.name = nextName(doc, "C");
-      const table = cavityTableFor(app.t, target);
-      table.x = snapTo(table.x, app.store.snapEnabled);
-      table.y = snapTo(table.y, app.store.snapEnabled);
-      far = placeTable(app, doc, table);
-      created = table.id;
-    },
-    "connector",
-  );
-  if (!changed || !created) return;
-  app.store.select({ type: "table", id: created });
-  if (far) tellPlacedFar(app, created);
-  await assignHousing(app, created);
+  await assignConnectorFromCatalogue(app, id, selected?.id);
 }
 
 async function renameFlow(app: AppContext, id: string): Promise<void> {
@@ -623,11 +557,11 @@ function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: num
       },
     },
     {
-      label: t("menu.covering"),
+      label: t("menu.noteRefs"),
       run: () =>
         void textFlow(
           app,
-          "dialog.covering",
+          "dialog.refs",
           () => findSegment(app.doc, id)?.refs ?? "",
           (doc, value) => {
             const segment = findSegment(doc, id);
@@ -859,71 +793,37 @@ function inlineItems(app: AppContext, id: string): MenuItem[] {
 
 /* ============================ table ============================ */
 
-/**
- * The housing and termination tables are lists of things, not grids: a row is
- * an entry, added through the form and deleted with a question when anything
- * uses it; there are no columns to add and no connector to tie them to.
- */
-function catalogItems(app: AppContext, id: string, row?: number, col?: number): MenuItem[] {
+/** Component report data is derived; only the title is editable. */
+function catalogItems(app: AppContext, id: string): MenuItem[] {
   const t = app.t;
-  const table = findTable(app.doc, id);
-  if (!table || !isCatalog(table)) return [];
-  const items: MenuItem[] = [];
-  const kind = table.kind;
-
-  if (row !== undefined && col !== undefined) {
-    if (row < 0 || !isDerivedColumn(kind, col)) {
-      items.push({
-        label: t("menu.editCell"),
-        run: () => editOnSheet(app, { selection: { type: "table", id }, row, col }),
-      });
-    }
-    if (row >= 0) {
-      items.push({ header: t("props.table.rowMenu", { n: row + 1 }) });
-      items.push({
-        label: t("props.table.moveUp"),
-        disabled: row === 0,
-        run: () => moveRow(app, id, row, -1),
-      });
-      items.push({
-        label: t("props.table.moveDown"),
-        disabled: row >= table.rows.length - 1,
-        run: () => moveRow(app, id, row, 1),
-      });
-      items.push({
-        label: t("props.table.deleteRow"),
-        danger: true,
-        run: () => void deleteEntryFlow(app, id, row),
-      });
-    }
-    items.push({ separator: true });
-  }
-  items.push({
-    label: t(kind === "housings" ? "catalog.new.housing" : "catalog.new.termination"),
-    run: () => void createEntry(app, kind),
-  });
-  items.push({
-    label: t("menu.renameTitle"),
-    run: () => editOnSheet(app, { selection: { type: "table", id }, row: TITLE_ROW, col: 0 }),
-  });
-  items.push({ separator: true });
-  items.push({ label: t("menu.deleteTable"), danger: true, run: () => void deleteCatalogFlow(app, id) });
-  return items;
+  return [
+    {
+      label: t("menu.renameTitle"),
+      run: () => editOnSheet(app, { selection: { type: "table", id }, row: TITLE_ROW, col: 0 }),
+    },
+    { separator: true },
+    { label: t("menu.deleteTable"), danger: true, run: () => void deleteCatalogFlow(app, id) },
+  ];
 }
 
 function tableItems(app: AppContext, id: string, row?: number, col?: number): MenuItem[] {
   const t = app.t;
   const table = findTable(app.doc, id);
   const items: MenuItem[] = [];
-  if (table && isCatalog(table)) return catalogItems(app, id, row, col);
+  if (table && isCatalog(table)) return catalogItems(app, id);
 
   if (table && table.kind !== "title") {
     // actions on the cell that was hit: these used to live in the side grid
+    const linked = nodeForTable(app.doc, table);
+    const cavity = isCavityTable(table);
+    const termination = cavity && col !== undefined && col === tableColumns(table).termination;
     if (row !== undefined && col !== undefined) {
-      items.push({
-        label: t("menu.editCell"),
-        run: () => editOnSheet(app, { selection: { type: "table", id }, row, col }),
-      });
+      if (!termination) {
+        items.push({
+          label: t("menu.editCell"),
+          run: () => editOnSheet(app, { selection: { type: "table", id }, row, col }),
+        });
+      }
       if (row >= 0) {
         items.push({ header: t("props.table.rowMenu", { n: row + 1 }) });
         items.push({ label: t("props.table.insertAbove"), run: () => insertRow(app, id, row) });
@@ -950,18 +850,21 @@ function tableItems(app: AppContext, id: string, row?: number, col?: number): Me
       items.push({ separator: true });
     }
 
-    // what a connector is made of is picked from the catalogues, not typed
-    if (isCavityTable(table)) {
+    if (cavity && linked?.kind === "connector" && linked.style !== "splice") {
       items.push({
-        label: table.housing ? t("menu.housingIs", { name: table.housing }) : t("menu.housing"),
-        run: () => void assignHousing(app, id),
+        label: t("connectorTypes.assign"),
+        run: () => void assignConnectorFromCatalogue(app, linked.id),
       });
-      const termination = tableColumns(table).termination;
-      if (termination === undefined) {
-        items.push({ label: t("menu.addTerminationColumn"), run: () => addTerminationColumn(app, id) });
-      } else if (row !== undefined && row >= 0 && col === termination) {
-        items.push({ label: t("menu.termination"), run: () => void assignTermination(app, id, row) });
-      }
+      items.push({
+        label: t("connectorEnd.title"),
+        run: () =>
+          void openConnectorEndProtection(
+            app,
+            linked.id,
+            app.doc,
+            row === undefined ? undefined : connectorEndTargetForRow(app.doc, table, row),
+          ),
+      });
       items.push({ separator: true });
     }
 
@@ -970,8 +873,10 @@ function tableItems(app: AppContext, id: string, row?: number, col?: number): Me
       label: t("menu.renameTitle"),
       run: () => editOnSheet(app, { selection: { type: "table", id }, row: TITLE_ROW, col: 0 }),
     });
-    items.push({ label: t("props.table.importCsv"), run: () => void importCsvFlow(app, id) });
-    const linked = nodeForTable(app.doc, table);
+    items.push({
+      label: t("props.table.importCsv"),
+      run: () => (cavity ? openWireImport(app, { tableId: id }) : void importCsvFlow(app, id)),
+    });
     if (linked) {
       items.push({
         label: t("menu.selectLinkedNode"),
@@ -1076,8 +981,11 @@ async function importCsvFlow(app: AppContext, id: string): Promise<void> {
 /** Choosing the connector to tie the cavity table to. */
 function linkTableMenu(app: AppContext, id: string): void {
   const t = app.t;
-  // a splice takes no cavity table
-  const connectors = app.doc.nodes.filter((n) => n.kind === "connector" && n.style !== "splice");
+  const table = findTable(app.doc, id);
+  const cavity = table && isCavityTable(table);
+  // A splice takes no cavity table. The link operation checks conflicting contacts
+  // and existing table assignments before making any change.
+  const connectors = app.doc.nodes.filter((node) => node.kind === "connector" && node.style !== "splice");
   const items: MenuItem[] = [
     { header: t("props.field.linkedNode") },
     {
@@ -1093,16 +1001,80 @@ function linkTableMenu(app: AppContext, id: string): void {
     items.push({
       label: node.name || t("props.linkedNode.unnamed"),
       run: () => {
-        editDoc(app, (doc) => {
-          const table = findTable(doc, id);
-          if (table) table.node = node.id;
-        });
-        app.toast.show(t("toast.tableLinked", { name: node.name || t("props.linkedNode.unnamed") }));
+        let linked = false;
+        editDoc(
+          app,
+          (doc) => {
+            const table = findTable(doc, id);
+            if (!table) return;
+            if (isCavityTable(table)) linked = linkCavityTable(doc, id, node.id);
+            else {
+              table.node = node.id;
+              linked = true;
+            }
+          },
+          "link-table",
+        );
+        if (linked)
+          app.toast.show(t("toast.tableLinked", { name: node.name || t("props.linkedNode.unnamed") }));
+        else app.toast.error(t("toast.tableLinkUnavailable"));
       },
     });
   }
+  if (cavity && !nodeForTable(app.doc, table)) {
+    items.push(
+      { separator: true },
+      {
+        label: t("menu.createLinkedConnector"),
+        run: () => createLinkedConnector(app, id),
+      },
+    );
+  }
   const box = { x: window.innerWidth / 2 - 110, y: window.innerHeight / 3 };
   openMenu(box.x, box.y, items);
+}
+
+/** Give a standalone cavity table a physical end, retaining its owner and contents. */
+function createLinkedConnector(app: AppContext, tableId: string): void {
+  let created: string | undefined;
+  const snap = app.store.snapEnabled;
+  const changed = editDoc(
+    app,
+    (doc) => {
+      const table = findTable(doc, tableId);
+      if (!table || !isCavityTable(table) || nodeForTable(doc, table)) return;
+      const owner = ownerName(doc, table);
+      const node = createJunction(doc, snapTo(table.x - 60, snap), snapTo(table.y + 120, snap));
+      node.kind = "connector";
+      node.style = "none";
+      node.name = owner || nextConnectorName(doc);
+      if (!linkCavityTable(doc, tableId, node.id)) {
+        deleteEntity(doc, "node", node.id);
+        return;
+      }
+      // Keep the table in position and place the new node in the nearest free space.
+      const bounds = app.renderer.entityBBox({ type: "node", id: node.id });
+      if (bounds) {
+        const occupied = [
+          ...doc.nodes
+            .filter((other) => other.id !== node.id)
+            .map((other) => ({ type: "node" as const, id: other.id })),
+          ...doc.segments.map((other) => ({ type: "segment" as const, id: other.id })),
+          ...doc.tables.map((other) => ({ type: "table" as const, id: other.id })),
+        ].flatMap((selection) => app.renderer.entityBBox(selection) ?? []);
+        const at = freeSpot(bounds, occupied, {
+          grid: snap ? GRID : null,
+          anchor: { x: node.x - bounds.x, y: node.y - bounds.y },
+        });
+        node.x += at.x - bounds.x;
+        node.y += at.y - bounds.y;
+      }
+      created = node.id;
+    },
+    "create-linked-connector",
+  );
+  if (changed && created) app.store.select({ type: "node", id: created });
+  else app.toast.error(app.t("toast.tableLinkUnavailable"));
 }
 
 function addRow(app: AppContext, id: string): void {
