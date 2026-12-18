@@ -848,6 +848,8 @@ export const en = {
     "{name} is taken off the sheet, and its {n} wires are disconnected.",
   "menu.wireColor": "Wire colour…",
   "menu.wireColorClear": "Clear colour",
+  "menu.wireSection": "Change cross-section…",
+  "menu.wireEditConnection": "Edit connection…",
   "toast.wireColorNone": "This wire has no Colour column to write to: add one to the cavity table.",
   "cmd.insertTypeColumn": "Add a Wire type column to the cavity tables",
   "insert.typeColumn": "Wire type column in every cavity table",

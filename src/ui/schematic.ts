@@ -1,15 +1,12 @@
 /**
  * Interaction in the schematic view.
  *
- * Far less than the sheet allows, on purpose: the schematic is read, not
- * drawn. What can be done here is look (pan, zoom, pick a connector or a wire
- * to see what it is on the formboard) and move a box, which is the one thing
- * about the schematic that is a decision rather than a consequence.
+ * The schematic is derived from the formboard and the physical wires. This
+ * view supports navigation, box placement and wire edits.
  *
  * Everything picked goes through the ordinary selection, so the sheet lights up
- * without knowing this view exists. A wire is the exception: it is not an
- * element of the document (it is what two cavity tables say between them), so
- * it is held by the schematic renderer and read back by the sheet.
+ * without knowing this view exists. A wire is held by the schematic renderer
+ * and read back by the sheet rather than using the ordinary selection.
  */
 import { cloneDoc } from "@/core/doc";
 import { snapTo } from "@/core/geometry";
@@ -28,6 +25,7 @@ import { isComposingKey, isTypingEvent } from "./focus";
 import { openMenu } from "./menu";
 import { settleSchematicDrop } from "./separate";
 import type { MenuItem } from "./menu";
+import type { WireEditorRequest } from "./wire-editor";
 
 /** Below this the movement was a click, not a drag. */
 const DRAG_THRESHOLD_PX = 3;
@@ -85,6 +83,8 @@ export interface SchematicInteractionOptions {
   onFocusChange(): void;
   /** double click on a box: show the same connector on the sheet */
   onReveal?(selection: Selection): void;
+  /** edit the selected physical wire using the shared wire editor */
+  onEditWire?(request: WireEditorRequest): void;
   /** the right-click menu for the background and for a box; a wire's is built here */
   menuFor?(target: SchematicMenuTarget): MenuItem[];
   /** something to tell the person: what was done, or why it could not be */
@@ -101,7 +101,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   let drag: BoxDrag | null = null;
   let wireDrag: WireDrag | null = null;
   let pan: PanState | null = null;
-  let lastClick = { time: 0, x: 0, y: 0 };
+  let lastClick = { time: 0, x: 0, y: 0, wireId: null as string | null };
 
   const attrOf = (target: EventTarget | null, kind: string): string | null => {
     const el = target instanceof Element ? target.closest(`[data-sch="${kind}"]`) : null;
@@ -289,18 +289,25 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
   const onPointerDown = (ev: PointerEvent): void => {
     if (ev.button !== 0 && ev.button !== 1) return;
-    if (startWireDrag(ev)) return;
+    if (startWireDrag(ev)) {
+      lastClick.time = 0;
+      return;
+    }
     const at = schematic.screenToWorld(ev);
 
+    // The first click redraws the schematic, replacing the wire's SVG element.
+    // Match pointer downs by time, position and physical wire ID.
+    const wireId = ev.button === 0 ? attrOf(ev.target, "wire") : null;
     const now = ev.timeStamp;
     const second =
       ev.button === 0 &&
+      lastClick.time > 0 &&
+      lastClick.wireId === wireId &&
       now - lastClick.time < 400 &&
       Math.abs(ev.clientX - lastClick.x) < 6 &&
       Math.abs(ev.clientY - lastClick.y) < 6;
-    lastClick = { time: now, x: ev.clientX, y: ev.clientY };
+    lastClick = { time: ev.button === 0 ? now : 0, x: ev.clientX, y: ev.clientY, wireId };
 
-    const wireId = ev.button === 0 ? attrOf(ev.target, "wire") : null;
     const boxId = boxIdOf(ev.target);
     const box = boxId ? schematic.model().byName.get(boxId) : null;
 
@@ -327,10 +334,14 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     }
 
     if (wireId) {
-      // a wire is not an element of the document, so nothing else can be
-      // selected while one is in hand: the two picks would light up two
-      // different things on the sheet at once
+      // Only one primary selection or wire can light up the sheet at a time.
       store.select(null);
+      if (second && opts.onEditWire) {
+        lastClick.time = 0;
+        focusWire(wireId);
+        opts.onEditWire({ wireId, mode: "connection" });
+        return;
+      }
       focusWire(schematic.focusedWire === wireId ? null : wireId);
       return;
     }
@@ -397,11 +408,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     releaseCapture(ev.pointerId);
   };
 
-  /**
-   * Right click on a wire: what can be done to it is the colour, which is the
-   * one thing about a wire this view can change. The colour lives in the cavity
-   * table at each end, so that is where it is written.
-   */
+  /** Changes the wire colour and its projection in the cavity tables. */
   const setColor = (wire: SchemWire, value: string): void => {
     let cells = 0;
     store.edit((doc) => {
@@ -466,6 +473,14 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
         run: () => openColorPicker({ value: wire.color, onPick: (value) => setColor(wire, value) }),
       },
       { label: t("menu.wireColorClear"), disabled: wire.color.trim() === "", run: () => setColor(wire, "") },
+      {
+        label: t("menu.wireSection"),
+        run: () => opts.onEditWire?.({ wireId: wire.id, mode: "section" }),
+      },
+      {
+        label: t("menu.wireEditConnection"),
+        run: () => opts.onEditWire?.({ wireId: wire.id, mode: "connection" }),
+      },
       { separator: true },
       { label: t("menu.wireDelete"), shortcut: "Del", danger: true, run: () => deleteWire(wire) },
     ]);

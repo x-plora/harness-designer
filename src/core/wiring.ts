@@ -532,6 +532,7 @@ function knownRows(
   doc: HarnessDoc,
   previous?: HarnessDoc,
   relabelled?: ReadonlySet<string>,
+  protectedAmbiguous?: ReadonlySet<string>,
 ): Map<string, string> {
   const rows = new Map<string, string>();
   const moved = new Map<string, Map<number, number>>();
@@ -540,7 +541,7 @@ function knownRows(
   const oldWires = new Map(previous?.wires?.map((wire) => [wire.id, wire]));
   for (const wire of doc.wires ?? []) {
     const pinChanged = relabelled?.has(wire.from) || relabelled?.has(wire.to);
-    if (wire.ambiguous && !pinChanged) continue;
+    if (wire.ambiguous && !pinChanged && !protectedAmbiguous?.has(wire.id)) continue;
     const old = oldWires.get(wire.id);
     const unchanged = !pinChanged && old && JSON.stringify(old) === JSON.stringify(wire);
     for (const source of wire.sources ?? []) {
@@ -571,11 +572,27 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
       .map(({ id }) => id),
   );
   const { contacts, get } = contactRegistry(doc, relabelled.size ? doc : previous);
-  const drafts = physicalWires(legacyDeclarations(doc, get, knownRows(doc, previous, relabelled)));
   const oldWires = doc.wires ?? previous?.wires ?? [];
   const used = new Set(oldWires.map((wire) => wire.id));
   const currentWires = new Map(oldWires.map((wire) => [wire.id, wire]));
   const previousWires = new Map(previous?.wires?.map((wire) => [wire.id, wire]));
+  // Physical wire edits identify the wire explicitly. Reconciliation must
+  // keep the unresolved legacy declarations separate until the user edits
+  // the table declarations themselves or chooses new endpoints for a wire.
+  const canonicalEdit = oldWires.some((wire) => {
+    const old = previousWires.get(wire.id);
+    return (
+      old &&
+      JSON.stringify({ ...old, sources: undefined, ambiguous: undefined }) !==
+        JSON.stringify({ ...wire, sources: undefined, ambiguous: undefined })
+    );
+  });
+  const protectedAmbiguous = new Set(
+    canonicalEdit ? oldWires.filter(({ ambiguous }) => ambiguous).map(({ id }) => id) : [],
+  );
+  const drafts = physicalWires(
+    legacyDeclarations(doc, get, knownRows(doc, previous, relabelled, protectedAmbiguous)),
+  );
   const canonicalOnly = oldWires.filter((wire) => !wire.sources?.length);
   const referenced = new Set(canonicalOnly.flatMap((wire) => [wire.from, wire.to]));
   const before = new Map<string, LegacyWire>();
@@ -638,9 +655,11 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
       if (current) {
         const previous = previousWires.get(wire.id);
         const pinChanged = relabelled.has(current.from) || relabelled.has(current.to);
-        // A housing assignment changes endpoint labels, including table-derived
-        // labels, while the actual physical wire and its metadata stay put.
-        retainCanonicalFields(wire, current, pinChanged ? undefined : previous, prior);
+        const endpointsChanged = previous && (previous.from !== current.from || previous.to !== current.to);
+        // Housing assignments and explicit moves can change table-derived
+        // labels and other projected values. Keep the physical wire's fields.
+        const preserveFields = pinChanged || endpointsChanged || protectedAmbiguous.has(wire.id);
+        retainCanonicalFields(wire, current, preserveFields ? undefined : previous, prior);
         if (
           (!wire.toDisplay || pinChanged) &&
           wire.from !== current.from &&
@@ -664,7 +683,7 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
         for (const key of ["fromTermination", "toTermination"] as const) {
           const other = key === "fromTermination" ? "toTermination" : "fromTermination";
           if (
-            pinChanged ||
+            preserveFields ||
             !previous ||
             current[key] !== previous[key] ||
             wire[key] === prior?.[priorReversed ? other : key]

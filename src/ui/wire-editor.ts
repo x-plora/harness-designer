@@ -35,11 +35,16 @@ type InputControl = ReturnType<typeof createInput>;
 type SelectControl = ReturnType<typeof createSelect>;
 type ButtonControl = ReturnType<typeof createButton>;
 
-let editor: { app: AppContext; show(): void } | undefined;
+export interface WireEditorRequest {
+  wireId: string;
+  mode: "section" | "connection";
+}
 
-export function openWireEditor(app: AppContext): void {
+let editor: { app: AppContext; show(request?: WireEditorRequest): void } | undefined;
+
+export function openWireEditor(app: AppContext, request?: WireEditorRequest): void {
   if (editor?.app !== app) editor = createEditor(app);
-  editor.show();
+  editor.show(request);
 }
 
 function createEditor(app: AppContext): NonNullable<typeof editor> {
@@ -146,14 +151,14 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     }
   }
 
-  function chooseWire(id: string): void {
+  function chooseWire(id: string, reveal = true): void {
     focused = id;
     for (const [wireId, { row, button: pick }] of rendered) {
       row.classList.toggle("is-active", wireId === id);
       setPressed(pick, wireId);
     }
     updateActions();
-    focusOnSheet(id);
+    if (reveal) focusOnSheet(id);
   }
 
   function setPressed(pick: ButtonControl, id: string): void {
@@ -319,8 +324,24 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     );
   }
 
-  function openSingleForm(trigger: HTMLElement, wire?: PhysicalWire): void {
-    const { form, fields, commit, close } = openForm(wire ? "wire.editor.edit" : "wire.editor.add", trigger);
+  function validatedEnds(from: string, to: string): [WireContact, WireContact] | undefined {
+    const contacts = new Map((app.doc.contacts ?? []).map((contact) => [contact.id, contact]));
+    const fromContact = contacts.get(from);
+    const toContact = contacts.get(to);
+    if (!fromContact || !toContact) {
+      app.toast.error(t("wire.editor.invalid"));
+      return;
+    }
+    if (fromContact.owner === toContact.owner) {
+      app.toast.error(t("toast.rewire.same-connector"));
+      return;
+    }
+    return [fromContact, toContact];
+  }
+
+  function openSingleForm(trigger: HTMLElement, wire?: PhysicalWire, connectionOnly = false): void {
+    const key = connectionOnly ? "menu.wireEditConnection" : wire ? "wire.editor.edit" : "wire.editor.add";
+    const { form, fields, commit, close } = openForm(key, trigger);
     const from = createSelect([], "", { required: true });
     const to = createSelect([], "", { required: true });
     let confirming = false;
@@ -341,7 +362,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     to.addEventListener("change", updateCommit);
     fields.append(field("wire.editor.from", from), field("wire.editor.to", to));
     const inputs = new Map<Property, InputControl>();
-    for (const key of PROPERTIES) {
+    for (const key of connectionOnly ? [] : PROPERTIES) {
       const input = createInput({ value: wire?.[key] ?? "" });
       inputs.set(key, input);
       fields.append(field(`wire.editor.${key}`, input));
@@ -349,37 +370,35 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (commit.disabled) return;
-      const values = {
+      const endpoints = {
         from: getSelectValue(from),
         to: getSelectValue(to),
-        label: textValue(inputs.get("label")!),
-        color: textValue(inputs.get("color")!),
-        section: textValue(inputs.get("section")!),
-        func: textValue(inputs.get("func")!),
-        type: textValue(inputs.get("type")!),
       };
-      void saveSingle(values);
+      const properties = connectionOnly
+        ? undefined
+        : {
+            label: textValue(inputs.get("label")!),
+            color: textValue(inputs.get("color")!),
+            section: textValue(inputs.get("section")!),
+            func: textValue(inputs.get("func")!),
+            type: textValue(inputs.get("type")!),
+          };
+      void saveSingle(endpoints, properties);
     });
 
-    async function saveSingle(values: WireFields): Promise<void> {
-      const contacts = new Map((app.doc.contacts ?? []).map((contact) => [contact.id, contact]));
-      const fromContact = contacts.get(values.from);
-      const toContact = contacts.get(values.to);
-      if (!fromContact || !toContact) {
-        app.toast.error(t("wire.editor.invalid"));
-        return;
-      }
-      if (fromContact.owner === toContact.owner) {
-        app.toast.error(t("toast.rewire.same-connector"));
-        return;
-      }
+    async function saveSingle(
+      endpoints: Pick<WireFields, "from" | "to">,
+      properties: Pick<WireFields, Property> | undefined,
+    ): Promise<void> {
+      const contacts = validatedEnds(endpoints.from, endpoints.to);
+      if (!contacts) return;
       const current = wire ? app.doc.wires?.find(({ id }) => id === wire.id) : undefined;
       if (wire && !current) {
         close();
         return;
       }
       const previous = new Set([current?.from, current?.to]);
-      const shared = [fromContact, toContact].filter(
+      const shared = contacts.filter(
         ({ id }) => !previous.has(id) && app.doc.wires?.some(({ from, to }) => from === id || to === id),
       );
       if (shared.length) {
@@ -395,18 +414,40 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       }
       let id = wire?.id;
       store.edit((doc) => {
-        if (id) updatePhysicalWire(doc, id, values);
-        else id = createPhysicalWire(doc, values)?.id;
+        if (id) updatePhysicalWire(doc, id, { ...endpoints, ...properties });
+        else if (properties) id = createPhysicalWire(doc, { ...endpoints, ...properties })?.id;
       }, "wire-editor");
       if (!id) {
         app.toast.error(t("wire.editor.invalid"));
         return;
       }
       close();
-      chooseWire(id);
+      chooseWire(id, !connectionOnly);
     }
 
     void focusWhenReady(from);
+  }
+
+  function openSectionForm(wire: PhysicalWire): void {
+    const { form, fields, close } = openForm("menu.wireSection", edit);
+    const section = createInput({ value: wire.section });
+    fields.append(field("wire.editor.section", section));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const current = app.doc.wires?.find(({ id }) => id === wire.id);
+      if (!current) {
+        app.toast.error(t("wire.editor.invalid"));
+        return;
+      }
+      if (!validatedEnds(current.from, current.to)) return;
+      let updated = false;
+      const changed = store.edit((doc) => {
+        updated = updatePhysicalWire(doc, wire.id, { section: textValue(section) });
+      }, "wire-editor");
+      if (updated && !changed) return;
+      close();
+    });
+    void focusWhenReady(section);
   }
 
   function openBatchForm(): void {
@@ -564,8 +605,9 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
 
   return {
     app,
-    show: () => {
+    show: (request) => {
       let restoredFocus = false;
+      const wire = request && app.doc.wires?.find(({ id }) => id === request.wireId);
       openPanel({
         id: PANEL,
         title: () => t("wire.editor.title"),
@@ -574,7 +616,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
         render: (host) => {
           host.append(content);
           const prior = focusWithin;
-          const restore = prior?.isConnected && document.activeElement === document.body;
+          const restore = !wire && prior?.isConnected && document.activeElement === document.body;
           const rowFocus = restore && body.contains(prior) ? prior.dataset["wireFocus"] : undefined;
           restoredFocus = refreshPresentation(rowFocus);
           if (restore && !rowFocus && prior.isConnected) {
@@ -591,6 +633,12 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
           editor = undefined;
         },
       });
+      if (wire && request) {
+        chooseWire(wire.id, false);
+        if (request.mode === "section") openSectionForm(wire);
+        else openSingleForm(edit, wire, true);
+        return;
+      }
       if (content.isConnected && !content.contains(document.activeElement) && !restoredFocus)
         void focusWhenReady(search, { preventScroll: true });
     },

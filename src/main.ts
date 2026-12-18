@@ -15,6 +15,7 @@ import { SchematicRenderer } from "./render/schematic";
 import { attachInteraction } from "./ui/interaction";
 import type { Prefer } from "./core/rewire";
 import { attachSchematicInteraction } from "./ui/schematic";
+import { openWireEditor } from "./ui/wire-editor";
 import { initViewMode, onViewModeChange, setViewMode, showsBoard, showsSchematic } from "./ui/viewmode";
 import { closeMenu, closeMenuOnBlur, isNativeMenuOpen, openMenu } from "./ui/menu";
 import { closeColorPicker } from "./ui/colorpicker";
@@ -444,6 +445,7 @@ attachSchematicInteraction({
   schematic,
   svg: schematicSvg,
   onFocusChange: syncHighlight,
+  onEditWire: (request) => openWireEditor(app, request),
   menuFor: (target) => schematicMenuItems(app, target),
   notify: (message, kind) => (kind === "error" ? toast.error(message) : toast.show(message)),
   askDetails: (conflict) =>

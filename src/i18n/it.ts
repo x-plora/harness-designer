@@ -862,6 +862,8 @@ export const it = {
     "{name} viene tolto dal foglio e i suoi {n} fili vengono scollegati.",
   "menu.wireColor": "Colore del filo…",
   "menu.wireColorClear": "Rimuovi colore",
+  "menu.wireSection": "Modifica sezione…",
+  "menu.wireEditConnection": "Modifica collegamento…",
   "toast.wireColorNone":
     "Questo filo non ha una colonna Colore su cui scrivere: aggiungila alla tabella delle cavità.",
   "cmd.insertTypeColumn": "Aggiungi una colonna Tipo filo alle tabelle delle cavità",

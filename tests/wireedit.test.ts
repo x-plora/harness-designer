@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildSchematic } from "@/core/schematic";
 import { Store } from "@/core/store";
 import type { HarnessDoc } from "@/core/types";
 import { createPhysicalWire, removePhysicalWire, updatePhysicalWire } from "@/core/wire-edit";
@@ -79,6 +80,290 @@ const fields = (doc: HarnessDoc): WireFields => ({
 });
 
 describe("physical wire editing", () => {
+  it("edits a legacy schematic wire's section and endpoints without changing its other details", () => {
+    const store = new Store();
+    store.load({
+      wireUnit: "mm2",
+      nodes: ["A", "B", "C"].map((name) => ({ id: name, name, kind: "connector" })),
+      tables: [
+        {
+          id: "pin-A",
+          node: "A",
+          kind: "table",
+          head: ["Cavity", "To", "PIN", "Colour", "Section (mm²)", "Function", "Wire type"],
+          rows: [["W13", "B", "W13", "red", "1.5", "Power", "GXL"]],
+        },
+        {
+          id: "pin-B",
+          node: "B",
+          kind: "table",
+          head: ["Cavity", "To", "PIN", "Colour", "Section", "Function", "Wire type"],
+          rows: [["W13", "A", "W13", "red", "1.5 mm²", "Power", "GXL"]],
+        },
+        {
+          id: "pin-C",
+          node: "C",
+          kind: "table",
+          head: ["Cavity", "To", "PIN", "Colour", "Section", "Function", "Wire type"],
+          rows: [["2", "", "", "", "", "", ""]],
+        },
+      ],
+    });
+    const id = buildSchematic(store.doc).wires[0]!.id;
+    const original = store.snapshot();
+    const before = original.wires!.find((wire) => wire.id === id)!;
+    expect(before.label).toBe("W13");
+    expect(store.edit((doc) => updatePhysicalWire(doc, id, { section: "0,75 mm²" }))).toBe(true);
+    expect(store.doc.wires).toEqual([{ ...before, section: "0.75" }]);
+    expect(rows(store.doc, "pin-A")[0]?.[4]).toBe("0.75");
+    expect(rows(store.doc, "pin-B")[0]?.[4]).toBe("0.75 mm²");
+    const resized = store.snapshot();
+    const to = contact(store.doc, "C", "2");
+    expect(store.edit((doc) => updatePhysicalWire(doc, id, { to }))).toBe(true);
+    expect(store.doc.wires).toHaveLength(1);
+    expect(store.doc.wires![0]).toMatchObject({
+      ...before,
+      section: "0.75",
+      to,
+      sources: [
+        { tableId: "pin-A", row: 0 },
+        { tableId: "pin-C", row: 0 },
+      ],
+    });
+    expect(rows(store.doc, "pin-A")[0]).toEqual(["W13", "C", "2", "red", "0.75", "Power", "GXL"]);
+    expect(rows(store.doc, "pin-B")[0]?.slice(0, 3)).toEqual(["W13", "", ""]);
+    expect(rows(store.doc, "pin-C")[0]).toEqual(["2", "A", "W13", "red", "0.75 mm²", "Power", "GXL"]);
+    const moved = store.snapshot();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(resized);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(original);
+    expect(store.undo()).toBe(false);
+    expect(store.redo()).toBe(true);
+    expect(store.redo()).toBe(true);
+    expect(store.doc).toEqual(moved);
+    const reopened = new Store();
+    reopened.load(JSON.parse(JSON.stringify(moved)));
+    expect(reopened.doc.wires).toEqual(moved.wires);
+    expect(reopened.doc.tables).toEqual(moved.tables);
+  });
+
+  it("resolves an ambiguous legacy declaration when its endpoints are explicitly changed", () => {
+    const store = new Store();
+    store.load({
+      nodes: ["A", "B", "C"].map((name) => ({ id: name, name, kind: "connector" })),
+      tables: [
+        { id: "pin-A", node: "A", kind: "table", head, rows: [["1", "B", "1", "W1", "", "red", "0.5"]] },
+        { id: "pin-B", node: "B", kind: "table", head, rows: [["1", "A", "1", "W2", "", "blue", "0.5"]] },
+        { id: "pin-C", node: "C", kind: "table", head, rows: [["1"]] },
+      ],
+    });
+    const before = store.snapshot();
+    const moving = before.wires!.find(({ label }) => label === "W1")!;
+    const other = before.wires!.find(({ label }) => label === "W2")!;
+    expect(moving.ambiguous).toBe(true);
+    const to = contact(store.doc, "C");
+    expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, { to }))).toBe(true);
+    const wires = store.doc.wires!;
+    expect(wires).toHaveLength(2);
+    expect(wires.find(({ id }) => id === moving.id)).toMatchObject({
+      from: moving.from,
+      to,
+      label: moving.label,
+      color: moving.color,
+      section: moving.section,
+      sources: [
+        { tableId: "pin-A", row: 0 },
+        { tableId: "pin-C", row: 0 },
+      ],
+    });
+    expect(wires.find(({ id }) => id === moving.id)?.ambiguous).toBeUndefined();
+    expect(wires.find(({ id }) => id === other.id)).toMatchObject({
+      from: other.from,
+      to: other.to,
+      label: other.label,
+      color: other.color,
+      section: other.section,
+      sources: other.sources,
+    });
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+  });
+
+  it("keeps distinct physical wires when moving an ambiguous wire to an occupied contact", () => {
+    const store = new Store();
+    store.load({
+      nodes: ["A", "B", "C"].map((name) => ({ id: name, name, kind: "connector" })),
+      tables: [
+        {
+          id: "pin-A",
+          node: "A",
+          kind: "table",
+          head,
+          rows: Array.from({ length: 2 }, () => ["1", "B", "1", "", "", "red", "0.5"]),
+        },
+        {
+          id: "pin-B",
+          node: "B",
+          kind: "table",
+          head,
+          rows: Array.from({ length: 2 }, () => ["1", "A", "1", "", "", "red", "0.5"]),
+        },
+        { id: "pin-C", node: "C", kind: "table", head, rows: [["1", "A", "1", "", "", "red", "0.5"]] },
+      ],
+    });
+    const before = store.snapshot();
+    expect(before.wires).toHaveLength(5);
+    const moving = before.wires!.find(({ sources }) => sources?.[0]?.tableId === "pin-A")!;
+    expect(moving.ambiguous).toBe(true);
+    const to = contact(store.doc, "C");
+    expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, { to }))).toBe(true);
+    const after = store.doc.wires!;
+    expect(after).toHaveLength(5);
+    expect(after.find(({ id }) => id === moving.id)).toMatchObject({
+      from: moving.from,
+      to,
+      color: moving.color,
+      section: moving.section,
+      sources: [
+        { tableId: "pin-A", row: 0 },
+        { tableId: "pin-C", row: 1 },
+      ],
+    });
+    expect(after.find(({ id }) => id === moving.id)?.ambiguous).toBeUndefined();
+    expect(after.filter(({ id }) => id !== moving.id)).toEqual(
+      before.wires!.filter(({ id }) => id !== moving.id),
+    );
+    const reopened = new Store();
+    reopened.load(JSON.parse(JSON.stringify(store.doc)));
+    expect(reopened.doc.wires).toEqual(after);
+  });
+
+  it.each([false, true])(
+    "preserves other ambiguous rows when editing and moving one wire (shared destination: %s)",
+    (shared) => {
+      const store = new Store();
+      store.load({
+        nodes: ["A", "B", "C"].map((name) => ({ id: name, name, kind: "connector" })),
+        tables: [
+          {
+            id: "pin-A",
+            node: "A",
+            kind: "table",
+            head,
+            rows: ["red", "blue"].map((color) => ["1", "B", "1", "", "", color, "0.5"]),
+          },
+          {
+            id: "pin-B",
+            node: "B",
+            kind: "table",
+            head,
+            rows: [
+              ...Array.from({ length: 2 }, () => ["1", "A", "1", "", "", "red", "0.5"]),
+              ...(shared ? ["red", "blue"].map((color) => ["1", "C", "1", "", "", color, "0.5"]) : []),
+            ],
+          },
+          {
+            id: "pin-C",
+            node: "C",
+            kind: "table",
+            head,
+            rows: shared ? Array.from({ length: 2 }, () => ["1", "B", "1", "", "", "red", "0.5"]) : [["1"]],
+          },
+        ],
+      });
+      const count = shared ? 8 : 4;
+      expect(store.doc.wires).toHaveLength(count);
+      expect(store.doc.wires!.every(({ ambiguous }) => ambiguous)).toBe(true);
+      store.edit((doc) => {
+        for (const wire of doc.wires!) {
+          wire.importKey = `source-${wire.id}`;
+          wire.cutSettings = { startMm: 10, endMm: 20, extraMm: 5 };
+        }
+      });
+      const before = store.snapshot();
+      const moving = before.wires!.find(({ sources }) => sources?.[0]?.tableId === "pin-B")!;
+      const otherWires = before.wires!.filter(({ id }) => id !== moving.id);
+      const section = "1.0 mm²";
+      expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, { section }))).toBe(true);
+      expect(store.doc.wires).toHaveLength(count);
+      expect(store.doc.wires!.find(({ id }) => id === moving.id)).toEqual({ ...moving, section });
+      expect(store.doc.wires!.filter(({ id }) => id !== moving.id)).toEqual(otherWires);
+      const resizedLegacy = store.snapshot();
+      const details = {
+        section: "1.5 mm²",
+        label: "W017",
+        color: "yellow",
+        func: "Supply",
+        type: "GXL",
+        fromTermination: "D10",
+        toTermination: "D12",
+        importKey: "updated",
+        sourceRoute: "B → C",
+      };
+      expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, details))).toBe(true);
+      expect(store.doc.wires!.find(({ id }) => id === moving.id)).toEqual({ ...moving, ...details });
+      expect(store.doc.wires!.filter(({ id }) => id !== moving.id)).toEqual(otherWires);
+      expect(store.undo()).toBe(true);
+      expect(store.doc).toEqual(resizedLegacy);
+      expect(store.undo()).toBe(true);
+      expect(store.doc).toEqual(before);
+
+      const to = contact(store.doc, "C");
+      expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, { to }))).toBe(true);
+      expect(store.doc.wires).toHaveLength(count);
+      expect(store.doc.wires!.find(({ id }) => id === moving.id)).toMatchObject({
+        to,
+        importKey: moving.importKey,
+      });
+      expect(store.doc.wires!.filter(({ id }) => id !== moving.id)).toEqual(otherWires);
+      const moved = store.snapshot();
+      expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, { section }))).toBe(true);
+      expect(store.doc.wires!.find(({ id }) => id === moving.id)).toEqual({
+        ...moved.wires!.find(({ id }) => id === moving.id),
+        section,
+      });
+      expect(store.doc.wires!.filter(({ id }) => id !== moving.id)).toEqual(otherWires);
+      const resized = store.snapshot();
+      expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, details))).toBe(true);
+      const edited = store.doc.wires!.find(({ id }) => id === moving.id)!;
+      expect(edited).toEqual({
+        ...resized.wires!.find(({ id }) => id === moving.id),
+        ...details,
+      });
+      expect(edited.sources).toHaveLength(2);
+      for (const { tableId, row } of edited.sources!) {
+        expect(rows(store.doc, tableId)[row]?.slice(3, 9)).toEqual([
+          details.label,
+          details.func,
+          details.color,
+          details.section,
+          details.type,
+          tableId === "pin-B" ? details.fromTermination : details.toTermination,
+        ]);
+      }
+      expect(store.doc.wires!.filter(({ id }) => id !== moving.id)).toEqual(otherWires);
+      expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, details))).toBe(false);
+      const reopened = new Store();
+      reopened.load(JSON.parse(JSON.stringify(store.doc)));
+      expect(reopened.doc.wires).toEqual(store.doc.wires);
+      expect(reopened.doc.tables).toEqual(store.doc.tables);
+      expect(store.undo()).toBe(true);
+      expect(store.doc).toEqual(resized);
+      expect(store.undo()).toBe(true);
+      expect(store.doc).toEqual(moved);
+      expect(store.undo()).toBe(true);
+      expect(store.doc).toEqual(before);
+
+      // A direct table edit still reconciles declarations under the old rules.
+      store.edit((doc) => {
+        rows(doc, "pin-B")[0]![1] = "";
+        rows(doc, "pin-B")[0]![2] = "";
+      });
+      expect(store.doc.wires).toHaveLength(count - 2);
+    },
+  );
+
   it("keeps explicitly imported labels when pin tables only imply a label, and reimports as same", () => {
     const store = new Store();
     store.load({

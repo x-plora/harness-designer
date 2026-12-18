@@ -172,6 +172,9 @@ export function updatePhysicalWire(doc: HarnessDoc, id: string, patch: Partial<W
   const previous = { ...wire };
   applyFields(doc, wire, patch);
   if (wire.to !== previous.to) delete wire.toDisplay;
+  // An explicit choice of endpoints resolves the legacy declaration's identity.
+  // Bind both projections to that wire when reconciling the tables.
+  if (wire.from !== previous.from || wire.to !== previous.to) delete wire.ambiguous;
   if (JSON.stringify(wire) === JSON.stringify(previous)) return false;
   projectEdit(doc, wire, contacts, previous);
   return true;

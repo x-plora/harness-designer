@@ -102,6 +102,8 @@ etichette; trascina il vuoto per la vista, rotella per lo zoom. Gli stessi gesti
 | Aggiungere un'etichetta inline | Tasto destro su un ramo → _Aggiungi etichetta inline qui_         |
 | Compilare un pin-out           | Doppio clic su una cella, `Tab` per la successiva                 |
 | Scegliere il colore di un filo | Doppio clic sulla cella colore: tavolozza IEC 60757 e DIN 47002   |
+| Modificare un collegamento     | Doppio clic sul filo nello schema                                 |
+| Modificare la sezione del filo | Tasto destro sul filo nello schema → _Modifica sezione…_          |
 | Copiare e incollare            | `Ctrl+C`, poi `Ctrl+V` ne mette una uguale dov'è il puntatore     |
 | Sceglierne più di uno          | `Ctrl+clic`, poi tasto destro per ciò che vale su tutto il gruppo |
 | Annullare                      | `Ctrl+Z`, e ogni modifica è un solo passo                         |
