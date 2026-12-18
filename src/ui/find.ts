@@ -15,6 +15,7 @@ import { createButton, createCheckbox, createInput, focusWhenReady, textValue } 
 import { isComposingKey } from "./focus";
 import { icon } from "./icons";
 import { closePanel, isPanelOpen, openPanel } from "./panel";
+import { matchesShortcutKey } from "./shortcut-keys";
 import { setViewMode, showsBoard } from "./viewmode";
 
 const PANEL_ID = "find";
@@ -230,11 +231,11 @@ function renderFind(
   // history instead of showing the replace field.
   const onKeys = (ev: KeyboardEvent): void => {
     const mod = ev.ctrlKey || ev.metaKey;
-    const key = ev.key.toLowerCase();
-    if (mod && (key === "f" || key === "h")) {
-      ev.preventDefault();
-      openFind(app, key === "h" ? "replace" : "find");
-    }
+    if (!mod) return;
+    const replace = matchesShortcutKey("h", ev);
+    if (!replace && !matchesShortcutKey("f", ev)) return;
+    ev.preventDefault();
+    openFind(app, replace ? "replace" : "find");
   };
 
   query.addEventListener("keydown", (ev) => {

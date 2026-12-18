@@ -49,6 +49,7 @@ import { openFind } from "@/ui/find";
 import { openDefaults } from "@/ui/defaults";
 import { openCommandPalette } from "@/ui/palette";
 import { openProtectionSpecification } from "@/ui/protection-specification";
+import { matchesShortcutKey, normalizeKey } from "@/ui/shortcut-keys";
 import { separateOverlaps, widenTables } from "@/ui/separate";
 import { cycleViewMode, setViewMode, showsBoard, showsSchematic } from "@/ui/viewmode";
 import { openWireEditor } from "@/ui/wire-editor";
@@ -63,31 +64,6 @@ interface Combo {
   alt: boolean;
   /** tasto normalizzato in minuscolo, es. "s", "delete", "+" */
   key: string;
-}
-
-/** Alternative names accepted in declarations and produced by keyboards. */
-const KEY_ALIASES: Record<string, string> = {
-  esc: "escape",
-  del: "delete",
-  canc: "delete",
-  ins: "insert",
-  return: "enter",
-  spacebar: "space",
-  plus: "+",
-  add: "+",
-  "=": "+",
-  minus: "-",
-  subtract: "-",
-  up: "arrowup",
-  down: "arrowdown",
-  left: "arrowleft",
-  right: "arrowright",
-};
-
-function normalizeKey(raw: string): string {
-  if (raw === " ") return "space";
-  const key = raw.trim().toLowerCase();
-  return KEY_ALIASES[key] ?? key;
 }
 
 /** Splits "Ctrl+Shift+Z" and copes with the edge case "Ctrl++", the plus key. */
@@ -122,7 +98,7 @@ function parseShortcut(shortcut: string): Combo | null {
  * guard that stops Ctrl+F from triggering the "F" shortcut.
  */
 function comboMatches(combo: Combo, ev: KeyboardEvent): boolean {
-  if (normalizeKey(ev.key) !== combo.key) return false;
+  if (!matchesShortcutKey(combo.key, ev)) return false;
   const ctrlOrMeta = ev.ctrlKey || ev.metaKey;
   if (ctrlOrMeta !== combo.ctrl) return false;
   if (ev.altKey !== combo.alt) return false;
