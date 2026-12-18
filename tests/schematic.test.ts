@@ -171,7 +171,7 @@ describe("boxes", () => {
     const typed = schematic.byName.get("A")!;
     const { w, h } = connectorProjectionsSize(type);
     expect(w).toBeGreaterThan(CONNECTOR_PROJECTIONS_WIDTH);
-    expect(h).toBeGreaterThan(CONNECTOR_PROJECTIONS_HEIGHT);
+    expect(h).toBe(CONNECTOR_PROJECTIONS_HEIGHT);
     expect(typed.w).toBeGreaterThanOrEqual(w);
     expect(typed.h).toBe(plain.h + h);
     expect(typed.pins.map((pin) => pin.cavity)).toEqual(type.pins);

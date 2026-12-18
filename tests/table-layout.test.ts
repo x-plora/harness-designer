@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { connectorTypeChoices, connectorTypeForTable } from "@/core/connector-types";
 import { emptyDoc } from "@/core/doc";
 import { titleBlock } from "@/core/factories";
-import { connectorProjectionsSize } from "@/core/schematic";
+import {
+  CONNECTOR_PROJECTION_GAP,
+  CONNECTOR_PROJECTION_MARGIN,
+  CONNECTOR_PROJECTION_PANEL_HEIGHT,
+  CONNECTOR_PROJECTION_PANEL_WIDTH,
+  CONNECTOR_PROJECTIONS_THREE_WIDTH,
+  connectorProjectionsSize,
+} from "@/core/schematic";
 import type { HNode, Table } from "@/core/types";
 import { t } from "@/i18n";
 import { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH } from "@/render/connector-projections";
@@ -62,7 +69,7 @@ describe("formboard table layout", () => {
     expect(cellRect(table, HEAD_ROW, 0, conflictingType)?.y).toBe(table.y + ROW_H);
   });
 
-  it("reserves all three Aptiv projections above the editable grid", () => {
+  it("reserves all three Aptiv projections on one row above the editable grid", () => {
     const doc = emptyDoc();
     const type = connectorTypeChoices(doc).find(({ id }) => id === "aptiv-33504115-black")!;
     const table: Table = {
@@ -79,13 +86,22 @@ describe("formboard table layout", () => {
     const activeType = connectorTypeForTable(doc, table)!;
     expect(activeType.topSide).toBeDefined();
     const projectionSize = connectorProjectionsSize(activeType);
-    expect(projectionSize).toEqual({ w: 344, h: 660 });
+    expect(CONNECTOR_PROJECTION_PANEL_WIDTH).toBe(180);
+    expect(CONNECTOR_PROJECTION_PANEL_HEIGHT).toBe(140);
+    expect(projectionSize).toEqual({ w: CONNECTOR_PROJECTIONS_THREE_WIDTH, h: CONNECTOR_PROJECTIONS_HEIGHT });
     const size = tableSize(table, doc.meta, t, activeType);
-    expect(size).toEqual({ w: 344, h: projectionSize.h + ROW_H * 26 });
+    expect(size).toEqual({ w: CONNECTOR_PROJECTIONS_THREE_WIDTH, h: projectionSize.h + ROW_H * 26 });
 
     const gridY = table.y + ROW_H + projectionSize.h;
-    for (const y of [table.y + ROW_H, table.y + ROW_H + 242, table.y + ROW_H + 484, gridY - 1]) {
-      expect(cellAt(table, { x: table.x + 172, y }, activeType)).toBeNull();
+    for (let view = 0; view < 3; view++) {
+      const x =
+        table.x +
+        CONNECTOR_PROJECTION_MARGIN +
+        view * (CONNECTOR_PROJECTION_PANEL_WIDTH + CONNECTOR_PROJECTION_GAP) +
+        CONNECTOR_PROJECTION_PANEL_WIDTH / 2;
+      for (const y of [table.y + ROW_H, gridY - 1]) {
+        expect(cellAt(table, { x, y }, activeType)).toBeNull();
+      }
     }
     expect(cellAt(table, { x: table.x + size.w - 8, y: gridY }, activeType)).toEqual({
       row: HEAD_ROW,

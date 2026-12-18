@@ -11,7 +11,12 @@ import type { ConnectorAssignmentWire } from "@/core/connector-types";
 import { findNode, tableForNode } from "@/core/doc";
 import { GRID, snapTo } from "@/core/geometry";
 import { freeSpot } from "@/core/overlap";
-import { buildSchematic, connectorProjectionsSize } from "@/core/schematic";
+import {
+  buildSchematic,
+  CONNECTOR_PROJECTIONS_HEIGHT,
+  CONNECTOR_PROJECTIONS_THREE_WIDTH,
+  connectorProjectionsSize,
+} from "@/core/schematic";
 import type { ConnectorTypeDefinition, DocumentComponent, Point, WireUnit } from "@/core/types";
 import { nearestSize, parseSize, sizeForCell, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { connectorDisplayLabel, drawConnectorProjections } from "@/render/connector-projections";
@@ -26,7 +31,10 @@ import { setViewMode, showsSchematic } from "./viewmode";
 
 function previewSvg(app: AppContext): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("width", "100%");
+  svg.classList.add("connector-type-preview");
+  svg.setAttribute("width", String(CONNECTOR_PROJECTIONS_THREE_WIDTH));
+  svg.setAttribute("height", String(CONNECTOR_PROJECTIONS_HEIGHT));
+  svg.setAttribute("viewBox", `0 0 ${CONNECTOR_PROJECTIONS_THREE_WIDTH} ${CONNECTOR_PROJECTIONS_HEIGHT}`);
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", app.t("connectorTypes.preview"));
   return svg;
@@ -39,9 +47,10 @@ function drawPreview(
   components?: readonly DocumentComponent[],
 ): void {
   const size = connectorProjectionsSize(type);
-  svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
-  svg.setAttribute("height", String(size.h));
-  drawConnectorProjections(svg, type, t, { components });
+  drawConnectorProjections(svg, type, t, {
+    x: (CONNECTOR_PROJECTIONS_THREE_WIDTH - size.w) / 2,
+    components,
+  });
 }
 
 function chooseType(

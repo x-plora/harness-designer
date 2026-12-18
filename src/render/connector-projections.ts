@@ -2,6 +2,11 @@ import { componentById, componentName, componentShortName } from "@/core/compone
 import { builtInConnectorTypes } from "@/core/connector-types";
 import { documentConnectorLabel } from "@/core/document-components";
 import {
+  CONNECTOR_PROJECTION_CAPTION_HEIGHT,
+  CONNECTOR_PROJECTION_GAP,
+  CONNECTOR_PROJECTION_MARGIN,
+  CONNECTOR_PROJECTION_PANEL_HEIGHT,
+  CONNECTOR_PROJECTION_PANEL_WIDTH,
   CONNECTOR_PROJECTIONS_HEIGHT,
   CONNECTOR_PROJECTIONS_WIDTH,
   connectorProjectionsSize,
@@ -14,8 +19,8 @@ import { el, ellipsize, SVGNS, text } from "./svg";
 
 export { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH };
 
-const PANEL_Y = 17;
-const MARGIN = 8;
+const PANEL_Y = CONNECTOR_PROJECTION_CAPTION_HEIGHT;
+const MARGIN = CONNECTOR_PROJECTION_MARGIN;
 
 const bundledTypes = new Map(builtInConnectorTypes.map((type) => [type.id, type]));
 const bundledGeometry = new Map(builtInConnectorTypes.map((type) => [type.id, geometrySignature(type)]));
@@ -112,50 +117,20 @@ export function drawConnectorProjections(
           t("schematic.connector.wireSide"),
           t(type.topSide ? "schematic.connector.matingSide" : "schematic.connector.latchSide"),
         ];
-  const captions = type.topSide
-    ? ([
-        {
-          name: "wire",
-          view: type.wireSide,
-          label: wireLabel,
-          x: MARGIN,
-          y: 0,
-          w: size.w - 2 * MARGIN,
-          h: 225,
-        },
-        {
-          name: "latch",
-          view: type.latchSide,
-          label: latchLabel,
-          x: MARGIN,
-          y: 242,
-          w: size.w - 2 * MARGIN,
-          h: 225,
-        },
-        {
-          name: "top",
-          view: type.topSide,
-          label: t("schematic.connector.topSide"),
-          x: MARGIN,
-          y: 484,
-          w: size.w - 2 * MARGIN,
-          h: 141,
-        },
-      ] as const)
-    : ([
-        { name: "wire", view: type.wireSide, label: wireLabel, x: 8, y: 0, w: 114, h: 108 },
-        { name: "latch", view: type.latchSide, label: latchLabel, x: 134, y: 0, w: 114, h: 108 },
-      ] as const);
-  for (const pane of captions) {
-    const { w: panelW, h: panelH } = pane;
-    const scale = Math.min(panelW - 2 * MARGIN, panelH - 10) / 100;
+  const captions: { name: "wire" | "latch" | "top"; view: ConnectorProjection; label: string }[] = [
+    { name: "wire", view: type.wireSide, label: wireLabel },
+    { name: "latch", view: type.latchSide, label: latchLabel },
+  ];
+  if (type.topSide)
+    captions.push({ name: "top", view: type.topSide, label: t("schematic.connector.topSide") });
+  for (const [index, pane] of captions.entries()) {
+    const panelW = CONNECTOR_PROJECTION_PANEL_WIDTH;
+    const panelH = CONNECTOR_PROJECTION_PANEL_HEIGHT;
+    const panelX = MARGIN + index * (panelW + CONNECTOR_PROJECTION_GAP);
+    const scale = Math.min(panelW - 2 * MARGIN, panelH - 2 * MARGIN) / 100;
     const left = (panelW - 100 * scale) / 2;
     const top = PANEL_Y + (panelH - 100 * scale) / 2;
-    const view = el(
-      "g",
-      { transform: `translate(${pane.x},${pane.y})`, "data-connector-view": pane.name },
-      group,
-    );
+    const view = el("g", { transform: `translate(${panelX},0)`, "data-connector-view": pane.name }, group);
     text(
       panelW / 2,
       13,

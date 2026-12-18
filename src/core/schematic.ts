@@ -34,14 +34,27 @@ export const PIN_H = 18;
 /** Padding under the last row, so the box does not end on the text. */
 export const BOX_PAD = 6;
 /** Footprint shared by the embedded drawing and the catalogue preview. */
-export const CONNECTOR_PROJECTIONS_WIDTH = 256;
-export const CONNECTOR_PROJECTIONS_HEIGHT = 145;
+export const CONNECTOR_PROJECTION_PANEL_WIDTH = 180;
+export const CONNECTOR_PROJECTION_PANEL_HEIGHT = 140;
+export const CONNECTOR_PROJECTION_GAP = 12;
+export const CONNECTOR_PROJECTION_MARGIN = 8;
+export const CONNECTOR_PROJECTION_CAPTION_HEIGHT = 17;
+export const CONNECTOR_PROJECTION_FOOTER_HEIGHT = 20;
+export const CONNECTOR_PROJECTIONS_WIDTH =
+  2 * CONNECTOR_PROJECTION_PANEL_WIDTH + CONNECTOR_PROJECTION_GAP + 2 * CONNECTOR_PROJECTION_MARGIN;
+export const CONNECTOR_PROJECTIONS_THREE_WIDTH =
+  3 * CONNECTOR_PROJECTION_PANEL_WIDTH + 2 * CONNECTOR_PROJECTION_GAP + 2 * CONNECTOR_PROJECTION_MARGIN;
+export const CONNECTOR_PROJECTIONS_HEIGHT =
+  CONNECTOR_PROJECTION_CAPTION_HEIGHT +
+  CONNECTOR_PROJECTION_PANEL_HEIGHT +
+  CONNECTOR_PROJECTION_FOOTER_HEIGHT;
 
-/** A third view needs larger panels for the twenty-four contact labels. */
+/** Every view occupies one equally sized panel in the same horizontal row. */
 export function connectorProjectionsSize(type: ConnectorTypeDefinition): { w: number; h: number } {
-  return type.topSide
-    ? { w: 344, h: 660 }
-    : { w: CONNECTOR_PROJECTIONS_WIDTH, h: CONNECTOR_PROJECTIONS_HEIGHT };
+  return {
+    w: type.topSide ? CONNECTOR_PROJECTIONS_THREE_WIDTH : CONNECTOR_PROJECTIONS_WIDTH,
+    h: CONNECTOR_PROJECTIONS_HEIGHT,
+  };
 }
 
 const MIN_W = 124;
