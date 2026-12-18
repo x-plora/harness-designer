@@ -1,4 +1,5 @@
 import type { AppContext } from "@/app/context";
+import { colorsOf } from "@/core/colors";
 import { routeWires } from "@/core/routing";
 import type { PhysicalWire, WireContact } from "@/core/types";
 import {
@@ -8,6 +9,7 @@ import {
   type WireFields,
 } from "@/core/wire-edit";
 import { contactLabel } from "@/core/wiring";
+import { swatch } from "./colorpicker";
 import {
   createButton,
   createCheckbox,
@@ -234,7 +236,17 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       pick.addEventListener("click", () => chooseWire(wire.id));
       row.classList.toggle("is-active", focused === wire.id);
       row.insertCell().append(pick);
-      for (const value of [from, to, wire.color, wire.section, wire.func, wire.type ?? ""]) {
+      row.insertCell().textContent = from;
+      row.insertCell().textContent = to;
+      const color = row.insertCell();
+      if (colorsOf(wire.color)) {
+        const sample = swatch(wire.color);
+        sample.setAttribute("aria-hidden", "true");
+        color.className = "wire-editor__color";
+        color.append(sample);
+      }
+      color.append(document.createTextNode(wire.color));
+      for (const value of [wire.section, wire.func, wire.type ?? ""]) {
         row.insertCell().textContent = value;
       }
       rendered.set(wire.id, { row, button: pick });
@@ -437,7 +449,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
   const contactFilter = createSelect([], "");
   const sort = select(SORT_FIELDS);
   const filters = document.createElement("div");
-  filters.className = "wire-editor__fields";
+  filters.className = "wire-editor__fields wire-editor__filters";
   filters.append(
     field("wire.editor.search", search),
     field("wire.editor.filter", filter),
@@ -558,6 +570,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
         id: PANEL,
         title: () => t("wire.editor.title"),
         width: 720,
+        resizable: true,
         render: (host) => {
           host.append(content);
           const prior = focusWithin;

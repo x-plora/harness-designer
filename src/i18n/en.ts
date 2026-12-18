@@ -367,7 +367,7 @@ export const en = {
   "wire.editor.sort": "Sort by",
   "wire.editor.from": "From",
   "wire.editor.to": "To",
-  "wire.editor.label": "Wire label",
+  "wire.editor.label": "Label",
   "wire.editor.color": "Colour",
   "wire.editor.section": "Cross-section",
   "wire.editor.func": "Function",
@@ -699,6 +699,7 @@ export const en = {
 
   /* ---------------- floating panels and guide ---------------- */
   "panel.close": "Close the panel",
+  "panel.resize": "Resize panel (arrow keys)",
   "guide.doubleClick":
     "<b>Double-click</b> a cell, a name, a length or a label: you edit it straight on the sheet.",
   "guide.rightClick":

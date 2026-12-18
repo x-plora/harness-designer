@@ -371,7 +371,7 @@ export const it = {
   "wire.editor.sort": "Ordina per",
   "wire.editor.from": "Da",
   "wire.editor.to": "A",
-  "wire.editor.label": "Marcatura del filo",
+  "wire.editor.label": "Marcatura",
   "wire.editor.color": "Colore",
   "wire.editor.section": "Sezione",
   "wire.editor.func": "Funzione",
@@ -713,6 +713,7 @@ export const it = {
 
   /* ---------------- pannelli flottanti e guida ---------------- */
   "panel.close": "Chiudi il pannello",
+  "panel.resize": "Ridimensiona il pannello (tasti freccia)",
   "guide.doubleClick":
     "<b>Doppio clic</b> su una cella, un nome, una lunghezza o un'etichetta: si modifica direttamente sul foglio.",
   "guide.rightClick":

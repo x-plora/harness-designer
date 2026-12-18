@@ -23,6 +23,7 @@ interface OpenPanel {
   title: HTMLElement;
   close: WaButton;
   closeLabel: Text;
+  resize?: HTMLButtonElement;
   titleText: PanelOptions["title"];
   refresh: PanelOptions["refresh"];
   onClose: (() => void) | undefined;
@@ -30,13 +31,15 @@ interface OpenPanel {
 
 const panels = new Map<string, OpenPanel>();
 const positions = new Map<string, { x: number; y: number }>();
+const sizes = new Map<string, { width: number; height: number }>();
+const PANEL_MARGIN = 8;
 let host: HTMLElement | null = null;
 let offsetSeed = 0;
 
 export function initPanels(container: HTMLElement): void {
   host = container;
   window.addEventListener("resize", () => {
-    for (const { root } of panels.values()) keepOnScreen(root);
+    for (const [id, { root }] of panels) keepOnScreen(id, root);
   });
 }
 
@@ -50,6 +53,8 @@ export interface PanelOptions {
   refresh?: (body: HTMLElement) => void;
   /** preferred width in pixels */
   width?: number;
+  /** allow the user to resize this panel for the current session */
+  resizable?: boolean;
   /** called once when the panel is closed, by whatever means */
   onClose?: () => void;
   /**
@@ -88,7 +93,7 @@ export function refreshPanels(): void {
         panel.body.replaceChildren();
         render(panel.body);
       }
-      requestAnimationFrame(() => keepOnScreen(panel.root));
+      requestAnimationFrame(() => keepOnScreen(id, panel.root));
     } catch (err) {
       console.error(`[harness] panel "${id}" threw`, err);
     }
@@ -104,6 +109,11 @@ function refreshPanelLabels(panel: OpenPanel): void {
   const closeLabel = t("panel.close");
   panel.closeLabel.data = closeLabel;
   panel.close.dataset["tip"] = closeLabel;
+  if (panel.resize) {
+    const resizeLabel = t("panel.resize");
+    panel.resize.setAttribute("aria-label", resizeLabel);
+    panel.resize.dataset["tip"] = resizeLabel;
+  }
 }
 
 /** Opens a panel, or brings it to the front and refreshes it if already open. */
@@ -120,7 +130,7 @@ export function openPanel(options: PanelOptions): void {
     existing.body.replaceChildren();
     options.render(existing.body);
     if (host.lastElementChild !== existing.root) host.appendChild(existing.root); // in primo piano
-    requestAnimationFrame(() => keepOnScreen(existing.root));
+    requestAnimationFrame(() => keepOnScreen(options.id, existing.root));
     return;
   }
 
@@ -147,12 +157,28 @@ export function openPanel(options: PanelOptions): void {
 
   const body = document.createElement("div");
   body.className = "panel__body";
+  root.append(header, body);
+  let resize: HTMLButtonElement | undefined;
+  if (options.resizable) {
+    root.classList.add("panel--resizable");
+    const footer = document.createElement("div");
+    footer.className = "panel__resize-bar";
+    resize = document.createElement("button");
+    resize.type = "button";
+    resize.className = "panel__resize";
+    footer.append(resize);
+    root.append(footer);
+    const savedSize = sizes.get(options.id);
+    if (savedSize) applySize(root, savedSize);
+    makeResizable(options.id, root, resize);
+  }
   const panel: OpenPanel = {
     root,
     body,
     title,
     close,
     closeLabel,
+    ...(resize ? { resize } : {}),
     titleText: options.title,
     refresh: options.refresh,
     onClose: options.onClose,
@@ -160,7 +186,6 @@ export function openPanel(options: PanelOptions): void {
   refreshPanelLabels(panel);
   options.render(body);
 
-  root.append(header, body);
   host.appendChild(root);
   panels.set(options.id, panel);
 
@@ -176,7 +201,7 @@ export function openPanel(options: PanelOptions): void {
     saved?.x ?? (corner ? window.innerWidth - box.width - 16 : (window.innerWidth - box.width) / 2 + shift);
   const startY = saved?.y ?? (corner ? barBottom + 12 : (window.innerHeight - box.height) / 2 + shift);
   place(root, startX, startY);
-  requestAnimationFrame(() => keepOnScreen(root));
+  requestAnimationFrame(() => keepOnScreen(options.id, root));
 
   makeDraggable(root, header, (x, y) => positions.set(options.id, { x, y }));
 
@@ -194,17 +219,84 @@ export function openPanel(options: PanelOptions): void {
   });
 }
 
-function keepOnScreen(root: HTMLElement): void {
+function keepOnScreen(id: string, root: HTMLElement): void {
   if (!root.isConnected) return;
+  const saved = sizes.get(id);
+  if (saved && root.classList.contains("panel--resizable")) applySize(root, saved);
   place(root, Number.parseFloat(root.style.left), Number.parseFloat(root.style.top));
 }
 
 function place(root: HTMLElement, x: number, y: number): void {
   const box = root.getBoundingClientRect();
-  const maxX = Math.max(8, window.innerWidth - box.width - 8);
-  const maxY = Math.max(8, window.innerHeight - box.height - 8);
-  root.style.left = `${Math.min(Math.max(8, x), maxX)}px`;
-  root.style.top = `${Math.min(Math.max(8, y), maxY)}px`;
+  const maxX = Math.max(PANEL_MARGIN, window.innerWidth - box.width - PANEL_MARGIN);
+  const maxY = Math.max(PANEL_MARGIN, window.innerHeight - box.height - PANEL_MARGIN);
+  root.style.left = `${Math.min(Math.max(PANEL_MARGIN, x), maxX)}px`;
+  root.style.top = `${Math.min(Math.max(PANEL_MARGIN, y), maxY)}px`;
+}
+
+/** Clamp the displayed size without changing the user's preferred dimensions. */
+function fitSize(value: number, minimum: number, available: number): number {
+  return Math.min(Math.max(value, minimum), Math.max(1, available));
+}
+
+function applySize(root: HTMLElement, size: { width: number; height: number }): void {
+  root.classList.add("panel--resized");
+  root.style.width = `${fitSize(size.width, 320, window.innerWidth - 2 * PANEL_MARGIN)}px`;
+  root.style.height = `${fitSize(size.height, 200, window.innerHeight - 2 * PANEL_MARGIN)}px`;
+}
+
+function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement): void {
+  const resizeTo = (width: number, height: number): void => {
+    const box = root.getBoundingClientRect();
+    const nextWidth =
+      width === box.width ? box.width : fitSize(width, 320, window.innerWidth - box.left - PANEL_MARGIN);
+    const nextHeight =
+      height === box.height ? box.height : fitSize(height, 200, window.innerHeight - box.top - PANEL_MARGIN);
+    const widthChanged = nextWidth !== box.width;
+    const heightChanged = nextHeight !== box.height;
+    if (!widthChanged && !heightChanged) return;
+
+    // Resizing one axis after the viewport shrank preserves the other axis's
+    // preferred size. A later viewport expansion can restore it.
+    const saved = sizes.get(id);
+    const size = {
+      width: widthChanged ? nextWidth : (saved?.width ?? box.width),
+      height: heightChanged ? nextHeight : (saved?.height ?? box.height),
+    };
+    sizes.set(id, size);
+    applySize(root, size);
+    place(root, box.left, box.top);
+  };
+
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    const box = root.getBoundingClientRect();
+    handle.setPointerCapture(event.pointerId);
+    const move = (e: PointerEvent): void => {
+      if (e.pointerId !== event.pointerId) return;
+      resizeTo(box.width + e.clientX - event.clientX, box.height + e.clientY - event.clientY);
+    };
+    const stop = (e: PointerEvent): void => {
+      if (e.pointerId !== event.pointerId) return;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("lostpointercapture", stop);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("lostpointercapture", stop);
+  });
+
+  handle.addEventListener("keydown", (ev) => {
+    if (isComposingKey(ev)) return;
+    const step = 16;
+    const dx = ev.key === "ArrowLeft" ? -step : ev.key === "ArrowRight" ? step : 0;
+    const dy = ev.key === "ArrowUp" ? -step : ev.key === "ArrowDown" ? step : 0;
+    if (!dx && !dy) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const box = root.getBoundingClientRect();
+    resizeTo(box.width + dx, box.height + dy);
+  });
 }
 
 /** Drag by the header: a panel must never cover what is being worked on. */

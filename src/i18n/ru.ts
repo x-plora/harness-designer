@@ -359,7 +359,7 @@ export const ru = {
   "wire.editor.sort": "Сортировка",
   "wire.editor.from": "Откуда",
   "wire.editor.to": "Куда",
-  "wire.editor.label": "Маркировка провода",
+  "wire.editor.label": "Маркировка",
   "wire.editor.color": "Цвет",
   "wire.editor.section": "Сечение",
   "wire.editor.func": "Функция",
@@ -693,6 +693,7 @@ export const ru = {
 
   /* ---------------- floating panels and guide ---------------- */
   "panel.close": "Закрыть панель",
+  "panel.resize": "Изменить размер панели (клавиши со стрелками)",
   "guide.doubleClick":
     "<b>Дважды щёлкните</b> по ячейке, имени, длине или надписи, чтобы отредактировать их на монтажном листе.",
   "guide.rightClick":
