@@ -8,6 +8,7 @@ import type { AppContext, SidebarSection } from "./app/context";
 import { Store } from "./core/store";
 import { normalizeDoc } from "./core/doc";
 import { sampleDoc } from "./core/sample";
+import { validateDoc } from "./core/validate";
 import type { HarnessDoc, Issue, Point, Selection } from "./core/types";
 import { getLocale, locales, onLocaleChange, syncLocaleFromStorage, t } from "./i18n";
 import { Renderer } from "./render/renderer";
@@ -27,7 +28,8 @@ import { renderTopbar } from "./ui/topbar";
 import { installDesktopMenu } from "./ui/desktop-menu";
 import { createDialogs } from "./ui/dialogs";
 import { createToasts } from "./ui/toast";
-import { renderReport } from "./ui/report";
+import { clearReportFocus, renderReport } from "./ui/report";
+import type { ReportFocus } from "./ui/report";
 import { renderPluginsPanel } from "./ui/pluginsPanel";
 import { createPluginHost } from "./plugins/host";
 import { builtinExporters } from "./io/exporters";
@@ -36,7 +38,7 @@ import { announceDocSaved, watchOtherTabs } from "./io/tabs";
 import { readDocFile } from "./io/file";
 import { createFileSession, describeFileError } from "./io/filesession";
 import { createDesktopFilePlatform } from "./io/desktop-files";
-import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanels } from "./ui/panel";
+import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanel, refreshPanels } from "./ui/panel";
 import { closeInlineEditor, initInlineEdit, isInlineEditing } from "./ui/inline-edit";
 import { editOnSheet, editTargetFrom } from "./ui/sheet-edit";
 import { renderGuide } from "./ui/guide";
@@ -101,6 +103,9 @@ initViewMode(views);
 /** Identifiers of the floating panels. */
 const PANEL = { report: "report", plugins: "plugins", guide: "guide", pluginGuide: "plugin-guide" } as const;
 let lastIssues: Issue[] | undefined;
+const reportFocus: ReportFocus = { key: null, row: null, revision: 0 };
+let reportHistory = store.historyPosition;
+let reportDocument = store.doc;
 let desktopMenu: ReturnType<typeof installDesktopMenu> | undefined;
 
 const desktopTabs = desktopBridge?.tabs;
@@ -149,12 +154,18 @@ const app: AppContext = {
     refreshPanels();
   },
   showReport(issues?: Issue[]): void {
-    lastIssues = issues;
+    lastIssues = issues ?? validateDoc(store.doc, t);
+    reportHistory = store.historyPosition;
+    reportDocument = store.doc;
     openPanel({
       id: PANEL.report,
       title: () => t("validate.title"),
-      width: 330,
-      render: (body) => renderReport(app, body, lastIssues),
+      width: 600,
+      dock: "top-right",
+      resizable: true,
+      preserveScroll: true,
+      render: (body) => renderReport(app, body, reportFocus, (lastIssues ??= validateDoc(store.doc, t))),
+      onClose: () => clearReportFocus(app, reportFocus),
     });
   },
   focusWire(id: string | null): void {
@@ -329,8 +340,6 @@ const fitViewsIfNeeded = (): void => {
   }
 };
 
-let wireEndsWarning = store.doc.wireEndsWarning;
-let exemptColors = store.doc.exemptColors?.slice();
 store.on("connectorTypeConflict", ({ kind, name, part, pin }) => {
   if (kind === "housing") toast.error(t("connectorTypes.housingMismatch", { name, part }));
   else toast.error(t("connectorTypes.pinMismatch", { name, part, pin: pin || "?" }));
@@ -346,28 +355,28 @@ store.on("doc", ({ reason }) => {
         schematic.focusedWire = null;
       syncHighlight();
     }
+    if (isPanelOpen(PANEL.report)) {
+      // Row indices describe the checked table, so invalidate the highlight as soon as the drawing changes.
+      clearReportFocus(app, reportFocus);
+      // A live drag changes the document in place but has not committed a new history step.
+      if (reportHistory !== store.historyPosition || reportDocument !== store.doc) {
+        reportHistory = store.historyPosition;
+        reportDocument = store.doc;
+        lastIssues = undefined;
+        refreshPanel(PANEL.report);
+      }
+    }
   }
   drawViews();
-  const nextColors = store.doc.exemptColors;
-  const optionsChanged =
-    wireEndsWarning !== store.doc.wireEndsWarning ||
-    (exemptColors?.length ?? 0) !== (nextColors?.length ?? 0) ||
-    exemptColors?.some((color, i) => color !== nextColors?.[i]);
-  if (optionsChanged) {
-    wireEndsWarning = store.doc.wireEndsWarning;
-    exemptColors = nextColors?.slice();
-  }
-  if (isPanelOpen(PANEL.report)) {
-    // Keep the open settings in sync when history restores different values.
-    lastIssues = undefined;
-    if (optionsChanged && (reason === "undo" || reason === "redo")) app.showReport();
-  }
 });
 store.on("load", ({ reason }) => {
   closeInlineEditor();
   schematic.invalidate();
   schematic.focusedWire = null;
   renderer.highlight = null;
+  clearReportFocus(app, reportFocus);
+  reportHistory = store.historyPosition;
+  reportDocument = store.doc;
   // a reload is the same drawing, a little different: the view stays where it is
   if (reason !== "reload") {
     boardToFit = true;

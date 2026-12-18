@@ -1,6 +1,7 @@
 import { tableColumns } from "@/core/doc";
 import { colorsOf } from "@/core/colors";
 import type { ConnectorTypeDefinition, DocMeta, DocumentComponent, Table } from "@/core/types";
+import type { Rect } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { connectorProjectionsSize } from "@/core/schematic";
 import { drawConnectorProjections } from "./connector-projections";
@@ -119,6 +120,24 @@ export interface FoundMarks {
   current: string | null;
 }
 
+/** Use the same body offset as painting and hit-testing, including both projection headers. */
+export function tableRowsBounds(
+  table: Table,
+  rows: readonly number[],
+  connectorType?: ConnectorTypeDefinition,
+  endProtection?: ConnectorEndProtectionTableLayout,
+): Rect | null {
+  if (
+    table.kind === "title" ||
+    !rows.length ||
+    rows.some((row) => !Number.isInteger(row) || row < 0 || row >= table.rows.length)
+  )
+    return null;
+  const { w, bodyY } = cellLayout(table, connectorType, endProtection);
+  const first = Math.min(...rows);
+  return { x: table.x, y: table.y + bodyY + first * ROW_H, w, h: (Math.max(...rows) - first + 1) * ROW_H };
+}
+
 export function drawTable(
   table: Table,
   meta: DocMeta,
@@ -134,6 +153,7 @@ export function drawTable(
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
   components?: readonly DocumentComponent[],
+  reportRows?: ReadonlySet<number>,
 ): void {
   const g = el(
     "g",
@@ -348,6 +368,23 @@ export function drawTable(
         );
       }
       x += w;
+    }
+    if (reportRows?.has(rowIndex)) {
+      el(
+        "rect",
+        {
+          x: 1,
+          y: y + 1,
+          width: W - 2,
+          height: ROW_H - 2,
+          fill: "none",
+          stroke: palette().selection,
+          "stroke-width": 2,
+          "pointer-events": "none",
+          "data-report-row": rowIndex,
+        },
+        g,
+      );
     }
     el("line", { x1: 0, y1: y, x2: W, y2: y, stroke: palette().tableLine, "stroke-width": 0.7 }, g);
     y += ROW_H;

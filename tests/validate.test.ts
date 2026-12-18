@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeDoc } from "@/core/doc";
 import { notesTable } from "@/core/factories";
 import { sampleDoc } from "@/core/sample";
+import { syncWiringFromTables } from "@/core/wiring";
 import { allRules, registerRule, validateDoc } from "@/core/validate";
 import type { ValidationRule } from "@/core/validate";
 import type { HarnessDoc, Issue } from "@/core/types";
@@ -154,9 +155,26 @@ describe("cross-references between tables", () => {
   });
 
   it("reports a destination that does not exist in the drawing", () => {
-    const doc = docWith(["A"], [{ id: "ta", node: "a", title: "A", rows: [["1", "Z.1", "rosso", "1.5"]] }]);
+    const doc = docWith(
+      ["A"],
+      [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          rows: [
+            ["1", "", "", ""],
+            ["2", "Z.1", "rosso", "1.5"],
+          ],
+        },
+      ],
+    );
     const issues = validateDoc(doc, t);
     expect(messages(errors(issues))).toContain("validate.unknownTarget");
+    expect(issues.find(({ message }) => message === "validate.unknownTarget")).toMatchObject({
+      target: { type: "table", id: "ta" },
+      rows: [1],
+    });
   });
 
   it("accepts a connector present in the drawing but with no table", () => {
@@ -175,7 +193,9 @@ describe("cross-references between tables", () => {
         { id: "tb", node: "b", title: "B", rows: [["1", "A.1", "rosso", "1.5"]] },
       ],
     );
-    expect(messages(errors(validateDoc(doc, t)))).toContain("validate.missingCavity");
+    const issue = validateDoc(doc, t).find(({ message }) => message === "validate.missingCavity");
+    expect(issue?.target).toEqual({ type: "table", id: "tb" });
+    expect(issue?.rows).toBeUndefined();
   });
 
   it("warns when the reference is one-way", () => {
@@ -205,6 +225,64 @@ describe("cross-references between tables", () => {
     // the comparison happens once, from the alphabetically lower end
     expect(colore).toHaveLength(1);
     expect(colore[0]?.target).toEqual({ type: "table", id: "ta" });
+    expect(colore[0]?.rows).toEqual([0]);
+  });
+
+  it("reports the exact nonfirst target row for a missing or mismatched back-reference", () => {
+    const doc = docWith(
+      ["A", "B", "C"],
+      [
+        { id: "ta", node: "a", title: "A", rows: [["1", "B.3", "rosso", "1.5"]] },
+        {
+          id: "tb",
+          node: "b",
+          title: "B",
+          rows: [
+            ["1", "", "", ""],
+            ["3", "", "", ""],
+          ],
+        },
+        { id: "tc", node: "c", title: "C", rows: [["1", "", "", ""]] },
+      ],
+    );
+    expect(validateDoc(doc, t).find(({ message }) => message === "validate.oneWay")).toMatchObject({
+      target: { type: "table", id: "tb" },
+      rows: [1],
+    });
+    doc.tables[1]!.rows[1]![1] = "C.1";
+    expect(validateDoc(doc, t).find(({ message }) => message === "validate.crossMismatch")).toMatchObject({
+      target: { type: "table", id: "tb" },
+      rows: [1],
+    });
+  });
+
+  it("selects just the mismatched source row when one cavity carries separate wires", () => {
+    const doc = docWith(
+      ["A", "B"],
+      [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          rows: [
+            ["1", "B.1", "rosso", "1.5"],
+            ["1", "B.2", "blu", "2.5"],
+          ],
+        },
+        {
+          id: "tb",
+          node: "b",
+          title: "B",
+          rows: [
+            ["2", "A.1", "giallo", "2.5"],
+            ["1", "A.1", "rosso", "1.5"],
+          ],
+        },
+      ],
+    );
+    const issues = validateDoc(doc, t).filter(({ message }) => message === "validate.colorMismatch");
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ target: { type: "table", id: "ta" }, rows: [1] });
   });
 
   it("warns when the two ends declare different sections", () => {
@@ -605,6 +683,44 @@ describe("repeated cavity", () => {
     expect(issues[0]?.severity).toBe("warning");
   });
 
+  it("keeps separate row locations for duplicated W13, W14 and the shared C2 contact", () => {
+    const issues = validateDoc(
+      doc([
+        ["W13", "", ""],
+        ["C2", "C9", "1"],
+        ["W14", "", ""],
+        ["W13", "", ""],
+        ["C2", "C9", "2"],
+        ["W14", "", ""],
+        ["3", "", ""],
+      ]),
+      t,
+    ).filter((issue) => issue.rule === "duplicate-cavities");
+    expect(issues).toEqual([
+      {
+        rule: "duplicate-cavities",
+        severity: "error",
+        message: "validate.duplicateCavity",
+        target: { type: "table", id: "t1" },
+        rows: [0, 3],
+      },
+      {
+        rule: "duplicate-cavities",
+        severity: "error",
+        message: "validate.duplicateCavity",
+        target: { type: "table", id: "t1" },
+        rows: [2, 5],
+      },
+      {
+        rule: "duplicate-cavities",
+        severity: "warning",
+        message: "validate.multiWireCavity",
+        target: { type: "table", id: "t1" },
+        rows: [1, 4],
+      },
+    ]);
+  });
+
   it("a lone cavity reports nothing", () => {
     expect(
       validateDoc(
@@ -687,6 +803,179 @@ describe("joint-cavities", () => {
       ],
     );
     expect(joint(doc)).toHaveLength(0);
+  });
+});
+
+describe("wire and typed connector issue locations", () => {
+  it("groups only the ambiguous declarations in the selected table", () => {
+    const doc = docWith(
+      ["A", "B"],
+      [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          rows: [
+            ["9", "", "", ""],
+            ["1", "B.1", "red", "0.5"],
+            ["8", "", "", ""],
+            ["1", "B.1", "red", "0.5"],
+          ],
+        },
+        {
+          id: "tb",
+          node: "b",
+          title: "B",
+          rows: [
+            ["1", "A.1", "red", "0.5"],
+            ["1", "A.1", "red", "0.5"],
+          ],
+        },
+      ],
+    );
+    syncWiringFromTables(doc);
+    const issues = validateDoc(doc, t).filter(({ rule }) => rule === "wire-migration");
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ target: { type: "table", id: "ta" }, rows: [1, 3] });
+  });
+
+  it("groups the flagged colour rows of the existing wire-ends target table", () => {
+    const doc = docWith(
+      ["A", "B", "C"],
+      [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          rows: [
+            ["1", "", "Black", ""],
+            ["2", "", "Red", ""],
+            ["3", "", "Blue", ""],
+            ["4", "", "Red", ""],
+          ],
+        },
+        { id: "tb", node: "b", title: "B", rows: [["1", "", "Red", ""]] },
+        { id: "tc", node: "c", title: "C", rows: [["1", "", "Red", ""]] },
+      ],
+    );
+    doc.wireEndsWarning = true;
+    const issue = validateDoc(doc, t).find(({ rule }) => rule === "wire-ends");
+    expect(issue).toMatchObject({ target: { type: "table", id: "ta" }, rows: [1, 3] });
+  });
+
+  it("uses the physical wire's own source rows for an invalid manual route", () => {
+    const doc = docWith(
+      ["A", "B"],
+      [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          rows: [
+            ["1", "B.1", "red", "1.5"],
+            ["1", "B.2", "blue", "1.5"],
+          ],
+        },
+        {
+          id: "tb",
+          node: "b",
+          title: "B",
+          rows: [
+            ["1", "A.1", "red", "1.5"],
+            ["2", "A.1", "blue", "1.5"],
+          ],
+        },
+      ],
+    );
+    syncWiringFromTables(doc);
+    doc.wires!.find(({ color }) => color === "blue")!.manualRoute = [
+      { segmentId: "missing", direction: "forward" },
+    ];
+    const issue = validateDoc(doc, t).find(({ rule }) => rule === "wire-routing");
+    expect(issue).toMatchObject({
+      message: "validate.wireManualRoute",
+      target: { type: "table", id: "ta" },
+      rows: [1],
+    });
+  });
+
+  it.each(["nodeId", "owner", "other endpoint"] as const)(
+    "locates a model-only routing failure by %s when there are no source rows",
+    (mode) => {
+      const doc = docWith(
+        ["A", "B"],
+        [
+          { id: "ta", node: "a", title: "A", rows: [["1", "B.1", "red", "1.5"]] },
+          { id: "tb", node: "b", title: "B", rows: [["1", "A.1", "red", "1.5"]] },
+        ],
+      );
+      syncWiringFromTables(doc);
+      const wire = doc.wires![0]!;
+      delete wire.sources;
+      wire.manualRoute = [{ segmentId: "missing", direction: "forward" }];
+      const from = doc.contacts!.find(({ id }) => id === wire.from)!;
+      if (mode !== "nodeId") delete from.nodeId;
+      if (mode === "other endpoint") from.owner = "Missing";
+      const issue = validateDoc(doc, t).find(({ rule }) => rule === "wire-routing");
+      expect(issue).toMatchObject({
+        message: "validate.wireManualRoute",
+        target: { type: "node", id: mode === "other endpoint" ? "b" : "a" },
+      });
+      expect(issue?.rows).toBeUndefined();
+    },
+  );
+
+  it("locates legacy unreachable wires by their own split destination fields", () => {
+    const doc = docWith(
+      ["A", "B", "L", "R"],
+      [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          head: ["Cavity", "Dest", "PIN", "Colour", "Section"],
+          rows: [
+            ["1", "", "", "", ""],
+            ["2", "B", "3", "red", "1.5"],
+          ],
+        },
+        { id: "tb", node: "b", title: "B", rows: [["3", "A.2", "red", "1.5"]] },
+      ],
+    );
+    doc.segments.push(
+      { id: "left", a: "a", b: "l", len: "", refs: "" },
+      { id: "right", a: "b", b: "r", len: "", refs: "" },
+    );
+    const issue = validateDoc(doc, t).find(({ rule }) => rule === "wire-routing");
+    expect(issue).toMatchObject({
+      message: "validate.wireUnreachable",
+      target: { type: "table", id: "ta" },
+      rows: [1],
+    });
+  });
+
+  it("selects invalid pin rows and leaves a missing pin as a whole-table issue", () => {
+    const doc = docWith(
+      ["A"],
+      [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          rows: [
+            ["B", "", "", ""],
+            ["C", "", "", ""],
+            ["C", "", "", ""],
+          ],
+        },
+      ],
+    );
+    doc.tables[0]!.connectorTypeId = "delphi-15300027";
+    const issues = validateDoc(doc, t).filter(({ rule }) => rule === "connector-types");
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toMatchObject({ target: { type: "table", id: "ta" }, rows: [1, 2] });
+    expect(issues[1]?.target).toEqual({ type: "table", id: "ta" });
+    expect(issues[1]?.rows).toBeUndefined();
   });
 });
 

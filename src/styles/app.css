@@ -886,6 +886,15 @@ label.field {
   background: repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4px);
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
+.panel--resize-left .panel__resize-bar {
+  justify-content: flex-start;
+}
+.panel--resize-left .panel__resize {
+  cursor: nesw-resize;
+}
+.panel--resize-left .panel__resize::before {
+  transform: scaleX(-1);
+}
 .panel__resize:hover,
 .panel__resize:focus-visible {
   color: var(--txt);
@@ -1369,12 +1378,24 @@ label.field {
   border: 1px solid var(--danger-bd);
   border-left-width: 3px;
   border-radius: var(--radius);
-  cursor: pointer;
   line-height: 1.45;
   font-size: 12.5px;
 }
-.issue:hover {
+.issue--target {
+  cursor: pointer;
+}
+.issue--target:hover {
   filter: brightness(1.08);
+}
+.issue--selected {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.panel:has(.report) {
+  max-height: min(72vh, calc(100dvh - 120px));
+}
+.panel.panel--resized:has(.report) {
+  max-height: calc(100dvh - 120px);
 }
 .issue--warning {
   background: var(--warn-bg);

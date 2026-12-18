@@ -8,16 +8,17 @@ import {
   isOrphanTable,
   nodeForTable,
   resolveDest,
+  tableColumns,
   titleMatchesName,
   NOT_CONNECTED_RE,
 } from "./doc";
 import type { CavityTable, Destination } from "./doc";
 import { junctionFittingProblems } from "./junction-fittings";
-import { routeWires } from "./routing";
+import { namedNodes, routeWires } from "./routing";
 import { checkWireEnds } from "./wireends";
 import { wireColorKey } from "./colors";
 import { columnUnit, sameSize, sizeForCell, wireUnitOf } from "./wiresize";
-import type { HarnessDoc, Issue } from "./types";
+import type { HarnessDoc, Issue, WireRow } from "./types";
 import type { Translate } from "@/i18n";
 
 export interface ValidationContext {
@@ -40,6 +41,15 @@ export interface ValidationContext {
 export interface ValidationRule {
   id: string;
   run(ctx: ValidationContext): Issue[];
+}
+
+/** Only publish indices that still identify rows of this particular table. */
+function tableIssueRows(doc: HarnessDoc, tableId: string, indices: readonly number[]): Pick<Issue, "rows"> {
+  const table = doc.tables.find(({ id }) => id === tableId);
+  const rows = [
+    ...new Set(indices.filter((index) => Number.isInteger(index) && index >= 0 && !!table?.rows[index])),
+  ].sort((a, b) => a - b);
+  return rows.length ? { rows } : {};
 }
 
 /* ---------------- built-in rules ---------------- */
@@ -118,19 +128,20 @@ const duplicateCavities: ValidationRule = {
   run({ doc, tables, t }) {
     const issues: Issue[] = [];
     for (const { table, cols, owner } of tables) {
-      const byCavity = new Map<string, string[]>();
-      for (const row of table.rows) {
+      const byCavity = new Map<string, { dest: string; index: number }[]>();
+      for (const [index, row] of table.rows.entries()) {
         const cavity = cell(row, cols.cavity);
         if (!cavity) continue;
         const dest = resolveDest(row, cols);
         const key = dest ? `${dest.connector}.${dest.cavity}` : "";
         const list = byCavity.get(cavity) ?? [];
-        list.push(key);
+        list.push({ dest: key, index });
         byCavity.set(cavity, list);
       }
 
-      for (const [cavity, dests] of byCavity) {
-        if (dests.length < 2) continue;
+      for (const [cavity, entries] of byCavity) {
+        if (entries.length < 2) continue;
+        const dests = entries.map(({ dest }) => dest);
         const distinct = new Set(dests.filter(Boolean));
         const sharedContact =
           distinct.size === dests.length || (doc.wires !== undefined && dests.every(Boolean));
@@ -143,6 +154,7 @@ const duplicateCavities: ValidationRule = {
             n: dests.length,
           }),
           target: { type: "table", id: table.id },
+          rows: entries.map(({ index }) => index),
         });
       }
     }
@@ -186,6 +198,7 @@ const crossReferences: ValidationRule = {
               severity: "error",
               message: t("validate.unknownTarget", { from, dest, name: targetName }),
               target: { type: "table", id: table.id },
+              rows: [index],
             });
           }
           continue;
@@ -224,6 +237,7 @@ const crossReferences: ValidationRule = {
           continue;
         }
 
+        const targetIndex = target.table.rows.indexOf(targetRow);
         const back = cell(targetRow, target.cols.dest);
         if (!back) {
           issues.push({
@@ -231,6 +245,7 @@ const crossReferences: ValidationRule = {
             severity: "warning",
             message: t("validate.oneWay", { from, dest }),
             target: { type: "table", id: target.table.id },
+            rows: [targetIndex],
           });
         } else if (bm && (bm.connector !== owner || bm.cavity !== cavity)) {
           issues.push({
@@ -238,6 +253,7 @@ const crossReferences: ValidationRule = {
             severity: "error",
             message: t("validate.crossMismatch", { from, dest, back: `${bm.connector}.${bm.cavity}` }),
             target: { type: "table", id: target.table.id },
+            rows: [targetIndex],
           });
           continue;
         }
@@ -282,6 +298,7 @@ const crossReferences: ValidationRule = {
               severity: "warning",
               message: t("validate.colorMismatch", { from, dest, a: here.color, b: there.color }),
               target: { type: "table", id: table.id },
+              rows: [index],
             });
           }
           if (here.section && there.section && !sameSection(here.section, there.section)) {
@@ -296,6 +313,7 @@ const crossReferences: ValidationRule = {
                 b: sizeForCell(there.section, thereUnit, undefined),
               }),
               target: { type: "table", id: table.id },
+              rows: [index],
             });
           }
           if (hereType && thereType && !same(hereType, thereType)) {
@@ -304,6 +322,7 @@ const crossReferences: ValidationRule = {
               severity: "warning",
               message: t("validate.typeMismatch", { from, dest, a: hereType, b: thereType }),
               target: { type: "table", id: table.id },
+              rows: [index],
             });
           }
         }
@@ -329,11 +348,25 @@ const migrationAmbiguities: ValidationRule = {
       if (reported.has(key)) continue;
       reported.add(key);
       const source = wire.sources?.[0];
+      const related = source
+        ? (doc.wires ?? [])
+            .filter(
+              (candidate) => candidate.ambiguous && [candidate.from, candidate.to].sort().join("|") === key,
+            )
+            .flatMap((candidate) => candidate.sources ?? [])
+            .filter(({ tableId }) => tableId === source.tableId)
+            .map(({ row }) => row)
+        : [];
       issues.push({
         rule: "wire-migration",
         severity: "warning",
         message: t("validate.wireMigrationAmbiguous", { from: label(wire.from), to: label(wire.to) }),
-        ...(source ? { target: { type: "table" as const, id: source.tableId } } : {}),
+        ...(source
+          ? {
+              target: { type: "table" as const, id: source.tableId },
+              ...tableIssueRows(doc, source.tableId, related),
+            }
+          : {}),
       });
     }
     return issues;
@@ -433,10 +466,57 @@ const wireEnds: ValidationRule = {
               list: conflict.owners.join(", "),
             }),
       color: conflict.label,
-      ...(conflict.rows[0] ? { target: { type: "table" as const, id: conflict.rows[0].tableId } } : {}),
+      ...(conflict.rows[0]
+        ? {
+            target: { type: "table" as const, id: conflict.rows[0].tableId },
+            rows: conflict.rows
+              .filter(({ tableId }) => tableId === conflict.rows[0]!.tableId)
+              .map(({ rowIndex }) => rowIndex),
+          }
+        : {}),
     }));
   },
 };
+
+/** The routing model knows the physical wire id in canonical documents. Older
+ * table-only drawings identify their wire by its exact written endpoints. */
+function routingLocation(
+  doc: HarnessDoc,
+  tables: readonly CavityTable[],
+  wire: WireRow,
+): Pick<Issue, "target" | "rows"> {
+  if (wire.id) {
+    const physical = doc.wires?.find(({ id }) => id === wire.id);
+    const sources = physical?.sources ?? [];
+    for (const { tableId } of sources) {
+      const location = tableIssueRows(
+        doc,
+        tableId,
+        sources.filter((source) => source.tableId === tableId).map(({ row }) => row),
+      );
+      if (location.rows) return { target: { type: "table", id: tableId }, ...location };
+    }
+    const nodes = namedNodes(doc);
+    for (const id of [physical?.from, physical?.to]) {
+      const contact = doc.contacts?.find((candidate) => candidate.id === id);
+      if (!contact) continue;
+      const node = contact.nodeId ? findNode(doc, contact.nodeId) : nodes.get(contact.owner);
+      if (node) return { target: { type: "node", id: node.id } };
+    }
+    return {};
+  }
+  for (const { table, owner, cols } of tables) {
+    const rows = table.rows.flatMap((row, index) => {
+      const from = `${owner}.${cell(row, cols.cavity)}`;
+      if (from !== wire.from) return [];
+      const destination = resolveDest(row, cols);
+      const to = destination ? `${destination.connector}.${destination.cavity}` : cell(row, cols.dest);
+      return to === wire.to ? [index] : [];
+    });
+    if (rows.length) return { target: { type: "table", id: table.id }, rows };
+  }
+  return {};
+}
 
 /**
  * A wire the tables describe but the drawing cannot carry: both connectors
@@ -449,7 +529,7 @@ const wireEnds: ValidationRule = {
  */
 const wireRouting: ValidationRule = {
   id: "wire-routing",
-  run({ doc, t }) {
+  run({ doc, t, tables }) {
     const issues: Issue[] = [];
     for (const route of routeWires(doc)) {
       if (!route.routeError && !route.unreachable) continue;
@@ -460,6 +540,7 @@ const wireRouting: ValidationRule = {
           from: route.wire.from,
           to: route.wire.to,
         }),
+        ...routingLocation(doc, tables, route.wire),
       });
     }
     return issues;
@@ -596,6 +677,12 @@ const typedConnectors: ValidationRule = {
       const key = JSON.stringify([tableId, kind, pin]);
       if (seen.has(key)) continue;
       seen.add(key);
+      const table = kind === "pin" && pin ? doc.tables.find(({ id }) => id === tableId) : undefined;
+      const cavity = table ? tableColumns(table).cavity : undefined;
+      const rows =
+        table && cavity !== undefined
+          ? table.rows.flatMap((row, index) => (cell(row, cavity) === pin ? [index] : []))
+          : [];
       issues.push({
         rule: "connector-types",
         severity: "error",
@@ -604,6 +691,7 @@ const typedConnectors: ValidationRule = {
             ? t("connectorTypes.pinMismatch", { name, part, pin: pin || "?" })
             : t("connectorTypes.housingMismatch", { name, part }),
         target: { type: "table", id: tableId },
+        ...(rows.length ? { rows } : {}),
       });
     }
     return issues;

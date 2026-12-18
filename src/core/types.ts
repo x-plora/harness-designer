@@ -363,6 +363,8 @@ export interface Issue {
   message: string;
   /** element to select when the problem is clicked */
   target?: Selection;
+  /** Zero-based row indices in the target table, when the problem identifies specific rows. */
+  rows?: readonly number[];
   /** the wire colour the problem is about, when it is about one */
   color?: string;
 }
