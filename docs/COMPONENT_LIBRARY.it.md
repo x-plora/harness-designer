@@ -18,6 +18,8 @@ La libreria in [`libs/x-components/`](../libs/x-components/) raccoglie le descri
 
 Le guaine corrugate e i nastri per avvolgimento proteggono il percorso del cablaggio. Ogni componente ha un file JSON nella cartella del proprio tipo, insieme alle relative viste SVG.
 
+La libreria contiene due tipi di guaina termorestringente, con e senza adesivo. Seleziona il tipo quando assegni la guaina nella protezione del connettore. Le assegnazioni dei disegni precedenti con tipo non specificato conservano tale valore finché non viene selezionata una guaina specifica.
+
 ## Descrizione del componente
 
 | Campo                    | Contenuto                                                                                                                                           |

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "heat-shrink-adhesive",
+  "type": "heat-shrink",
+  "partNumber": "",
+  "order": 0,
+  "name": {
+    "ru": "Термоусадочная трубка с клеевым слоем",
+    "en": "Adhesive-lined heat-shrink tubing",
+    "it": "Guaina termorestringente con adesivo"
+  },
+  "shortName": {
+    "ru": "ТУ с клеем",
+    "en": "Heat shrink + glue",
+    "it": "Termorestr. adesiva"
+  },
+  "unit": "piece",
+  "properties": {
+    "adhesiveLined": true
+  },
+  "views": {
+    "preview": "Heat_shrink_adhesive_lined_heated.svg"
+  }
+}

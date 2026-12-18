@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="285" height="191" viewBox="14 -46 285 191">
+  <metadata>Partially shrunk, unlined single wall automotive heat shrink tubing. The reduced section, heat waves are schematic.</metadata>
+  <g stroke="#20252a" stroke-linecap="round" stroke-linejoin="round" transform="rotate(-12 52 88)">
+    <g id="outer-tube">
+      <path d="M52 42 H136 Q150 42 160 50 L181 62 Q189 65 201 65 H266 A14 23 0 0 1 266 111 H201 Q189 111 181 114 L160 126 Q150 134 136 134 H52 A27 46 0 0 1 52 42 Z" fill="#dce2e6" stroke-width="2.8"/>
+      <path d="M52 126 H136 Q150 126 159 119 L181 108 Q189 104 201 104 H266 Q274 104 278 97" fill="none" stroke="#a2abb1" stroke-width="1.2"/>
+    </g>
+    <g id="open-end">
+      <ellipse cx="52" cy="88" rx="27" ry="46" fill="#eff2f4" stroke-width="2.8"/>
+
+      <ellipse cx="52" cy="88" rx="23" ry="40" fill="#9eaab2" stroke-width="1.7"/>
+      <path d="M52 48 A23 40 0 0 1 52 128 A19 40 0 0 0 52 48 Z" fill="#c6ced3" stroke="none"/>
+      <ellipse cx="52" cy="88" rx="23" ry="40" fill="none" stroke-width="1.7"/>
+    </g>
+  </g>
+  <g id="heat" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M205 13 C198 7 212 1 205 -5 C198 -11 212 -17 205 -23"/><path d="M226 8 C219 2 233 -4 226 -10 C219 -16 233 -22 226 -28"/><path d="M247 3 C240 -3 254 -9 247 -15 C240 -21 254 -27 247 -33"/></g>
+
+</svg>

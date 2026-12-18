@@ -20,7 +20,7 @@ interface ComponentProperties {
   boot: Record<string, unknown>;
   tape: Record<string, unknown>;
   fuse: Record<string, unknown>;
-  "heat-shrink": Record<string, unknown>;
+  "heat-shrink": { adhesiveLined?: boolean };
 }
 
 export type LibraryComponentType = keyof ComponentProperties;
@@ -91,8 +91,9 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
     case "boot":
     case "tape":
     case "fuse":
-    case "heat-shrink":
       return true;
+    case "heat-shrink":
+      return props.adhesiveLined === undefined || typeof props.adhesiveLined === "boolean";
     default:
       return false;
   }

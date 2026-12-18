@@ -1,4 +1,5 @@
 import type { AppContext } from "@/app/context";
+import { componentName } from "@/core/component-library";
 import { END_INSULATOR_CATALOGUE } from "@/core/connector-end-protection";
 import { buildProtectionSpecification } from "@/core/protection-specification";
 import type { HNode, HarnessDoc } from "@/core/types";
@@ -58,9 +59,21 @@ export function exportProtectionSpecification(app: AppContext): void {
           ? "protectionSpec.kind.heatShrinkTerminal"
           : "protectionSpec.kind.heatShrinkWire";
     }
-    const kind = t(kindKey);
+    let kind = t(kindKey);
+    if (row.heatShrinkProductId) {
+      const name = row.statuses.includes("unknownPart")
+        ? t("protectionSpec.kind.unknown")
+        : componentName(row.heatShrinkProductId);
+      const scope = t(
+        row.productId.endsWith(":terminal") ? "connectorEnd.wholeTerminal" : "connectorEnd.selectedWires",
+      );
+      kind = `${name} · ${scope}`;
+    }
     // Keep references for unknown entries and insulators with no published part number.
-    let reference = !row.partNumber && row.statuses.includes("unknownPart") ? row.productId : "";
+    let reference =
+      !row.partNumber && row.statuses.includes("unknownPart")
+        ? (row.heatShrinkProductId ?? row.productId)
+        : "";
     if (row.kind === "insulator" && !row.partNumber) {
       reference = END_INSULATOR_CATALOGUE.find(({ id }) => id === row.productId)?.terminalId ?? reference;
     }

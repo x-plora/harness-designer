@@ -1081,6 +1081,9 @@ label.field {
   color: var(--txt-dim);
   font-size: 11.5px;
 }
+.connector-end__previews figure:only-child {
+  grid-column: 1 / -1;
+}
 .junction-fitting__previews img,
 .connector-end__previews img {
   display: block;

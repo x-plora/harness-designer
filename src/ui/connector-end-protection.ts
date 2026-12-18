@@ -6,6 +6,7 @@ import {
   connectorEndCanAssignTerminal,
   connectorEndTargets,
   END_BOOT_CATALOGUE,
+  END_HEAT_SHRINK_CATALOGUE,
   END_INSULATOR_CATALOGUE,
   END_TERMINAL_CATALOGUE,
   setConnectorEndProtection,
@@ -44,11 +45,12 @@ function selectPart(
   allowed: readonly Part[],
   value: string | undefined,
   saved: string | undefined,
+  emptyChoice: SelectChoice = { value: "", label: t("catalog.none") },
 ): WaSelect {
   const options = new Set(allowed.map(({ id }) => id));
   if (value) options.add(value);
   if (saved) options.add(saved);
-  const choices: SelectChoice[] = [{ value: "", label: t("catalog.none") }];
+  const choices: SelectChoice[] = [emptyChoice];
   for (const id of options) {
     const part = catalogue.find((item) => item.id === id);
     const name = part ? componentName(id, part.partNumber || id) : t("connectorEnd.unknown", { id });
@@ -60,12 +62,22 @@ function selectPart(
 function drawPreview(
   t: Translate,
   container: HTMLElement,
-  type: "terminal" | "boot" | "insulator",
+  type: "terminal" | "boot" | "insulator" | "heat-shrink",
   id?: string,
 ): void {
   container.replaceChildren();
+  if (type === "heat-shrink" && !END_HEAT_SHRINK_CATALOGUE.some((product) => product.id === id)) return;
   const images = id && componentById(id)?.type === type && connectorEndProtectionPreview(id);
   if (!images) return;
+  if (images.length === 1) {
+    const figure = document.createElement("figure");
+    const image = document.createElement("img");
+    image.src = images[0];
+    image.alt = componentName(id);
+    figure.append(image);
+    container.append(figure);
+    return;
+  }
   const opening = !!componentViewPath(id, "opening");
   for (const [src, key] of [
     [images[0], "connectorEnd.sideView"],
@@ -120,6 +132,9 @@ export async function openConnectorEndProtection(
   const contacts = new Map<string, EndContactProtection>(
     [...saved].map(([contactId, entry]) => [contactId, structuredClone(entry)]),
   );
+  const unspecifiedShrink = new Set(
+    [...saved].filter(([, entry]) => entry.heatShrink && !entry.heatShrink.productId).map(([id]) => id),
+  );
   const historicalWires = new Map<string, string[]>();
   for (const [contactId, entry] of contacts) {
     if (entry.heatShrink?.mode === "wires") historicalWires.set(contactId, [...entry.heatShrink.wireIds]);
@@ -145,6 +160,14 @@ export async function openConnectorEndProtection(
 
   const problem = (): string => {
     if (!stillCurrent()) return t("connectorEnd.stale");
+    if (
+      [...contacts.values()].some(
+        ({ contactId, heatShrink }) =>
+          heatShrink && !heatShrink.productId && !unspecifiedShrink.has(contactId),
+      )
+    ) {
+      return t("connectorEnd.heatShrinkTypeRequired");
+    }
     if (
       [...contacts.values()].some(
         ({ heatShrink }) => heatShrink?.mode === "wires" && !heatShrink.wireIds.length,
@@ -238,7 +261,8 @@ export async function openConnectorEndProtection(
             if (check.checked) selected.add(id);
             else selected.delete(id);
             const wireIds = [...selected];
-            entry.heatShrink = { mode: "wires", wireIds };
+            const productId = entry.heatShrink?.productId;
+            entry.heatShrink = { mode: "wires", wireIds, ...(productId && { productId }) };
             historicalWires.set(entry.contactId, wireIds);
             statusUpdate();
           });
@@ -264,6 +288,7 @@ export async function openConnectorEndProtection(
           const clear = createButton(t("connectorEnd.clearContact"), { disabled: !contacts.has(contactId) });
           clear.addEventListener("click", () => {
             contacts.delete(contactId);
+            unspecifiedShrink.delete(contactId);
             historicalWires.delete(contactId);
             if (duplicate) clearedDuplicates.add(contactId);
             drawContact();
@@ -295,6 +320,7 @@ export async function openConnectorEndProtection(
           ],
           entry.heatShrink?.mode ?? "",
         );
+        const shrinkTypeField = document.createElement("div");
         const list = document.createElement("div");
 
         const drawInsulator = (): void => {
@@ -332,6 +358,36 @@ export async function openConnectorEndProtection(
           if (entry.heatShrink?.mode === "wires") list.append(wireList(target, entry));
         };
 
+        const drawShrinkType = (): void => {
+          shrinkTypeField.replaceChildren();
+          if (!entry.heatShrink) return;
+          const legacy = unspecifiedShrink.has(contactId);
+          const product = selectPart(
+            t,
+            END_HEAT_SHRINK_CATALOGUE,
+            END_HEAT_SHRINK_CATALOGUE,
+            entry.heatShrink.productId,
+            entry.heatShrink.productId,
+            {
+              value: "",
+              label: t(legacy ? "connectorEnd.heatShrinkUnspecified" : "catalog.choose"),
+              disabled: !legacy,
+            },
+          );
+          const preview = document.createElement("div");
+          preview.className = "connector-end__previews";
+          product.addEventListener("change", () => {
+            if (!entry.heatShrink) return;
+            const productId = getSelectValue(product);
+            if (productId) entry.heatShrink.productId = productId;
+            else delete entry.heatShrink.productId;
+            drawPreview(t, preview, "heat-shrink", entry.heatShrink.productId);
+            statusUpdate();
+          });
+          shrinkTypeField.append(selectField(product, t("connectorEnd.heatShrinkType")), preview);
+          drawPreview(t, preview, "heat-shrink", entry.heatShrink.productId);
+        };
+
         terminal.addEventListener("change", () => {
           const value = getSelectValue(terminal);
           if (value) entry.terminalId = value;
@@ -342,10 +398,16 @@ export async function openConnectorEndProtection(
         });
         shrink.addEventListener("change", () => {
           const mode = getSelectValue(shrink);
-          if (mode === "terminal") entry.heatShrink = { mode: "terminal" };
+          const productId = entry.heatShrink?.productId;
+          const product = productId ? { productId } : {};
+          if (mode === "terminal") entry.heatShrink = { mode: "terminal", ...product };
           else if (mode === "wires")
-            entry.heatShrink = { mode: "wires", wireIds: historicalWires.get(contactId) ?? [] };
-          else delete entry.heatShrink;
+            entry.heatShrink = { mode: "wires", wireIds: historicalWires.get(contactId) ?? [], ...product };
+          else {
+            delete entry.heatShrink;
+            unspecifiedShrink.delete(contactId);
+          }
+          drawShrinkType();
           drawWires();
           statusUpdate();
         });
@@ -360,10 +422,12 @@ export async function openConnectorEndProtection(
           terminalPreview,
           insulatorField,
           selectField(shrink, t("connectorEnd.heatShrink")),
+          shrinkTypeField,
           list,
         );
         drawPreview(t, terminalPreview, "terminal", entry.terminalId);
         drawInsulator();
+        drawShrinkType();
         drawWires();
       }
 

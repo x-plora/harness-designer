@@ -28,9 +28,17 @@ export const END_INSULATOR_CATALOGUE: readonly EndInsulatorProduct[] = libraryCo
   .filter((component) => component.type === "insulator")
   .map(({ id, partNumber, properties: { terminalId } }) => ({ id, partNumber, terminalId }));
 
+export const END_HEAT_SHRINK_CATALOGUE: readonly EndProduct[] = libraryComponents
+  .filter(
+    (component) =>
+      component.type === "heat-shrink" && typeof component.properties.adhesiveLined === "boolean",
+  )
+  .map(({ id, partNumber }) => ({ id, partNumber }));
+
 const terminals = new Map(END_TERMINAL_CATALOGUE.map((product) => [product.id, product]));
 const boots = new Map(END_BOOT_CATALOGUE.map((product) => [product.id, product]));
 const insulators = new Map(END_INSULATOR_CATALOGUE.map((product) => [product.id, product]));
+const heatShrinks = new Set(END_HEAT_SHRINK_CATALOGUE.map(({ id }) => id));
 
 export interface ConnectorEndWire {
   id: string;
@@ -133,11 +141,14 @@ export function activeConnectorEndProtection(
       const insulator = item.insulatorId ? insulators.get(item.insulatorId) : undefined;
       if (insulator?.terminalId === terminal.id) contact.insulator = insulator;
     }
-    if (item.heatShrink?.mode === "terminal") contact.heatShrink = { mode: "terminal" };
-    if (item.heatShrink?.mode === "wires") {
-      const live = new Set(target.wires.map(({ id }) => id));
-      const wireIds = [...new Set(item.heatShrink.wireIds.filter((id) => live.has(id)))];
-      if (wireIds.length) contact.heatShrink = { mode: "wires", wireIds };
+    const shrink = item.heatShrink;
+    if (shrink && (!shrink.productId || heatShrinks.has(shrink.productId))) {
+      if (shrink.mode === "terminal") contact.heatShrink = { ...shrink };
+      else {
+        const live = new Set(target.wires.map(({ id }) => id));
+        const wireIds = [...new Set(shrink.wireIds.filter((id) => live.has(id)))];
+        if (wireIds.length) contact.heatShrink = { ...shrink, wireIds };
+      }
     }
     active.push(contact);
   }
@@ -164,10 +175,11 @@ export function normalizeConnectorEndProtection(value: unknown): ConnectorEndPro
       if (isPartId(contact.insulatorId)) entry.insulatorId = contact.insulatorId;
       const shrink = contact.heatShrink;
       if (isRecord(shrink)) {
-        if (shrink.mode === "terminal") entry.heatShrink = { mode: "terminal" };
+        const material = isPartId(shrink.productId) ? { productId: shrink.productId } : {};
+        if (shrink.mode === "terminal") entry.heatShrink = { mode: "terminal", ...material };
         if (shrink.mode === "wires" && Array.isArray(shrink.wireIds)) {
           const wireIds = [...new Set((shrink.wireIds as unknown[]).filter(isPartId))];
-          if (wireIds.length) entry.heatShrink = { mode: "wires", wireIds };
+          if (wireIds.length) entry.heatShrink = { mode: "wires", wireIds, ...material };
         }
       }
       if (entry.terminalId || entry.insulatorId || entry.heatShrink) protection.contacts.push(entry);
@@ -234,6 +246,9 @@ function protectionProblems(
       if (!matching) add("checkPart", { part: insulatorId }, [contactId, "insulator"]);
       else if (terminalId !== matching.terminalId)
         add("checkInsulator", { contact, part: insulatorId }, [contactId, terminalId]);
+    }
+    if (heatShrink?.productId && !heatShrinks.has(heatShrink.productId)) {
+      add("checkPart", { part: heatShrink.productId }, [contactId, "heat-shrink"]);
     }
     if (heatShrink?.mode === "wires") {
       const wireIds = new Set(target.wires.map(({ id }) => id));

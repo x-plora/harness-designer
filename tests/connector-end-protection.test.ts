@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { copySelection, pasteClipping } from "@/core/clipboard";
 import {
+  activeConnectorEndProtection,
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
   connectorEndTargets,
@@ -8,9 +9,11 @@ import {
   setConnectorEndProtection,
 } from "@/core/connector-end-protection";
 import { findNode, findTable, mergeNodes, normalizeDoc } from "@/core/doc";
+import { buildProtectionSpecification } from "@/core/protection-specification";
 import { Store } from "@/core/store";
 import type { ConnectorEndProtection, HarnessDoc } from "@/core/types";
 import { validateDoc } from "@/core/validate";
+import { serializeDoc } from "@/io/file";
 
 function harness() {
   return normalizeDoc({
@@ -58,6 +61,82 @@ const check = (doc: HarnessDoc) =>
   validateDoc(doc, (key) => key).filter(({ rule }) => rule === "connector-end-protection");
 
 describe("connector end protection", () => {
+  it("keeps selected types and scopes through save, distinguishes their quantities and preserves legacy assignments", () => {
+    const doc = harness();
+    const pinned: ConnectorEndProtection = {
+      contacts: [
+        {
+          contactId: "one",
+          heatShrink: { mode: "wires", productId: "heat-shrink-adhesive", wireIds: ["red-out", "blue-in"] },
+        },
+        { contactId: "two", heatShrink: { mode: "terminal", productId: "heat-shrink-unlined" } },
+      ],
+    };
+    expect(setConnectorEndProtection(doc, "pinned", pinned)).toBe(true);
+    expect(setConnectorEndProtection(doc, "bare", bare)).toBe(true);
+    const saved = JSON.parse(serializeDoc(doc)) as HarnessDoc;
+    expect(saved.components?.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(["heat-shrink", "heat-shrink-adhesive", "heat-shrink-unlined"]),
+    );
+    const reopened = normalizeDoc(saved);
+    expect(findNode(reopened, "pinned")?.endProtection).toEqual(pinned);
+    expect(findNode(reopened, "bare")?.endProtection).toEqual(bare);
+    expect(check(reopened)).toEqual([]);
+    const active = activeConnectorEndProtection(reopened, findNode(reopened, "pinned")!);
+    expect(active.contacts.map(({ heatShrink }) => heatShrink)).toEqual(
+      pinned.contacts.map(({ heatShrink }) => heatShrink),
+    );
+    const rows = buildProtectionSpecification(reopened).filter(({ kind }) => kind === "heat-shrink");
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          productId: "heat-shrink-adhesive:wire",
+          heatShrinkProductId: "heat-shrink-adhesive",
+          quantity: 2,
+          unit: "piece",
+          statuses: [],
+        }),
+        expect.objectContaining({
+          productId: "heat-shrink-unlined:terminal",
+          heatShrinkProductId: "heat-shrink-unlined",
+          quantity: 1,
+          unit: "piece",
+          statuses: [],
+        }),
+        expect.objectContaining({
+          productId: "heat-shrink:terminal",
+          quantity: 1,
+          unit: "piece",
+          statuses: [],
+        }),
+      ]),
+    );
+    expect(rows).toHaveLength(3);
+  });
+
+  it("retains an unknown saved heat-shrink type for repair and rejects newly assigned unknown products", () => {
+    const doc = harness();
+    const unknown: ConnectorEndProtection = {
+      contacts: [{ contactId: "one", heatShrink: { mode: "terminal", productId: "unlisted-shrink" } }],
+    };
+    expect(canSetConnectorEndProtection(doc, "pinned", unknown)).toBe(false);
+    findNode(doc, "pinned")!.endProtection = unknown;
+    const reopened = normalizeDoc(JSON.parse(serializeDoc(doc)));
+    expect(findNode(reopened, "pinned")?.endProtection).toEqual(unknown);
+    expect(check(reopened).map(({ message }) => message)).toContain("connectorEnd.checkPart");
+    const row = buildProtectionSpecification(reopened).find(
+      ({ heatShrinkProductId }) => heatShrinkProductId === "unlisted-shrink",
+    );
+    expect(row?.quantity).toBeNull();
+    expect(row?.statuses).toContain("unknownPart");
+    expect(
+      setConnectorEndProtection(reopened, "pinned", {
+        contacts: [{ contactId: "one", heatShrink: { mode: "terminal", productId: "heat-shrink-adhesive" } }],
+      }),
+    ).toBe(true);
+    expect(check(reopened)).toEqual([]);
+  });
+
   it("uses an unchanged bare target when a physical wire is added, and stores selected wires by ID", () => {
     const store = new Store();
     store.load(harness());

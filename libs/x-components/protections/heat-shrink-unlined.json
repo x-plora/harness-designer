@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "heat-shrink-unlined",
+  "type": "heat-shrink",
+  "partNumber": "",
+  "order": 1,
+  "name": {
+    "ru": "Термоусадочная трубка без клеевого слоя",
+    "en": "Heat-shrink tubing without adhesive",
+    "it": "Guaina termorestringente senza adesivo"
+  },
+  "shortName": {
+    "ru": "ТУ без клея",
+    "en": "Heat shrink no glue",
+    "it": "Termorestr. senza adesivo"
+  },
+  "unit": "piece",
+  "properties": {
+    "adhesiveLined": false
+  },
+  "views": {
+    "preview": "Heat_shrink_unlined_heated.svg"
+  }
+}

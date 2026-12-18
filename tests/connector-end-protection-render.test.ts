@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { componentShortName } from "@/core/component-library";
 import {
   END_BOOT_CATALOGUE,
+  END_HEAT_SHRINK_CATALOGUE,
   END_INSULATOR_CATALOGUE,
   END_TERMINAL_CATALOGUE,
 } from "@/core/connector-end-protection";
@@ -39,8 +40,12 @@ const wire = (id: string, from: string, to: string): PhysicalWire => ({
 describe("connector end protection artwork", () => {
   it("embeds the available projections for catalogue product IDs", () => {
     for (const { id, kind } of END_TERMINAL_CATALOGUE) {
-      expect(connectorEndProtectionPreview(id)?.length).toBe(kind === "ferrule" ? undefined : 2);
+      expect(connectorEndProtectionPreview(id)?.length).toBe(kind === "ferrule" ? 1 : 2);
     }
+    for (const { id } of END_HEAT_SHRINK_CATALOGUE) {
+      expect(connectorEndProtectionPreview(id)).toHaveLength(1);
+    }
+    expect(connectorEndProtectionPreview("heat-shrink")).toBeUndefined();
     for (const { id } of [...END_BOOT_CATALOGUE, ...END_INSULATOR_CATALOGUE]) {
       const previews = connectorEndProtectionPreview(id);
       expect(
@@ -105,9 +110,24 @@ describe("connector end protection artwork", () => {
     expect(insulator.contacts).toEqual(terminal.contacts);
     expect(terminal.artwork?.every((source) => source.includes("<svg"))).toBe(true);
     expect(insulator.artwork).not.toEqual(terminal.artwork);
-    expect(layout.items[3]?.artwork).toBeUndefined();
+    expect(layout.items[3]?.artwork).toHaveLength(1);
     expect(layout.items[3]?.contacts).toEqual(["A3"]);
     expect(layout.h).toBeGreaterThan(layout.items.reduce((sum, item) => sum + item.h, 0));
+
+    body.endProtection.contacts[0]!.heatShrink = { mode: "terminal", productId: "heat-shrink-adhesive" };
+    body.endProtection.contacts[1]!.heatShrink = {
+      mode: "wires",
+      productId: "heat-shrink-unlined",
+      wireIds: ["selected"],
+    };
+    const typedLayout = layoutTableEndProtection(doc, table, t)!;
+    for (const id of ["heat-shrink-adhesive", "heat-shrink-unlined"]) {
+      const item = typedLayout.items.find(({ title }) => title.includes(componentShortName(id)));
+      expect(item?.artwork).toHaveLength(1);
+      expect(item?.artwork?.[0]).toContain("<svg");
+    }
+    body.endProtection.contacts[0]!.heatShrink = { mode: "terminal" };
+    body.endProtection.contacts[1]!.heatShrink = { mode: "wires", wireIds: ["selected", "old-wire"] };
 
     // A housing can retain the boot and heat shrink, but terminals/insulators are no longer active.
     table.housing = "Housing";

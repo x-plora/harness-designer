@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "@/app/context";
+import { componentName } from "@/core/component-library";
 import { normalizeDoc } from "@/core/doc";
 import { buildProtectionSpecification } from "@/core/protection-specification";
 import { parseCsv } from "@/core/wirelist";
@@ -133,5 +134,37 @@ describe("protection specification CSV", () => {
     exportProtectionSpecification(app);
     expect(downloadBlob).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(en["protectionSpec.csv.empty"]);
+  });
+
+  it("exports both selected heat-shrink types and their application scope without inventing article numbers", async () => {
+    const { app } = context();
+    vi.mocked(buildProtectionSpecification).mockReturnValue([
+      {
+        kind: "heat-shrink",
+        productId: "heat-shrink-adhesive:terminal",
+        heatShrinkProductId: "heat-shrink-adhesive",
+        unit: "piece",
+        quantity: 1,
+        knownQuantity: 1,
+        statuses: [],
+      },
+      {
+        kind: "heat-shrink",
+        productId: "heat-shrink-unlined:wire",
+        heatShrinkProductId: "heat-shrink-unlined",
+        unit: "piece",
+        quantity: 2,
+        knownQuantity: 2,
+        statuses: [],
+      },
+    ]);
+    exportProtectionSpecification(app);
+    const [blob] = vi.mocked(downloadBlob).mock.calls[0]!;
+    const rows = parseCsv(await blob.text(), ";", true);
+    expect(rows[1]?.[0]).toContain(componentName("heat-shrink-adhesive"));
+    expect(rows[2]?.[0]).toContain(componentName("heat-shrink-unlined"));
+    expect(rows[1]?.[0]).not.toEqual(rows[2]?.[0]);
+    expect(rows[1]?.slice(1, 4)).toEqual(["", "piece", "1"]);
+    expect(rows[2]?.slice(1, 4)).toEqual(["", "piece", "2"]);
   });
 });

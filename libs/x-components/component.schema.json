@@ -75,6 +75,10 @@
       "then": { "properties": { "properties": { "$ref": "#/definitions/fuseProperties" } } }
     },
     {
+      "if": { "properties": { "type": { "const": "heat-shrink" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/heatShrinkProperties" } } }
+    },
+    {
       "if": { "properties": { "type": { "enum": ["conduit", "tape"] } } },
       "then": { "properties": { "unit": { "const": "m" } } },
       "else": { "properties": { "unit": { "const": "piece" } } }
@@ -241,6 +245,12 @@
       "properties": {
         "ratedCurrentA": { "$ref": "#/definitions/positiveNumber" },
         "style": { "$ref": "#/definitions/nonemptyText" }
+      }
+    },
+    "heatShrinkProperties": {
+      "type": "object",
+      "properties": {
+        "adhesiveLined": { "type": "boolean" }
       }
     }
   }

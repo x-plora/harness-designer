@@ -23,7 +23,9 @@ export interface JunctionFittingAssignment {
   outletSegments: JunctionOutletSegments;
 }
 
-export type EndHeatShrink = { mode: "terminal" } | { mode: "wires"; wireIds: string[] };
+// An omitted productId is a legacy assignment whose material type was not specified.
+export type EndHeatShrink =
+  { mode: "terminal"; productId?: string } | { mode: "wires"; wireIds: string[]; productId?: string };
 
 export interface EndContactProtection {
   /** Empty for the physical end of a connector with no numbered contact. */

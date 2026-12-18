@@ -10,24 +10,31 @@ import { artworkUrl, componentArtwork } from "./component-artwork";
 import { palette } from "./palette";
 import { el, SVGNS, text, textWidth } from "./svg";
 
-const previewCache = new Map<string, readonly [string, string]>();
+type ProtectionArtwork = readonly [string] | readonly [string, string];
 
-/** Local front-opening or top projection after the side projection. */
-function protectionArtwork(productId: string): readonly [string, string] | undefined {
+const previewCache = new Map<string, ProtectionArtwork>();
+
+/** Use the paired projections when available, or a single schematic preview. */
+function protectionArtwork(productId: string): ProtectionArtwork | undefined {
   const component = componentById(productId);
-  if (!component || !["terminal", "boot", "insulator"].includes(component.type)) return undefined;
+  if (!component || !["terminal", "boot", "insulator", "heat-shrink"].includes(component.type))
+    return undefined;
   const sideImage = componentArtwork(productId, "side");
   const otherImage = componentArtwork(productId, "opening") ?? componentArtwork(productId, "top");
-  if (!sideImage || !otherImage) return undefined;
-  return [sideImage, otherImage];
+  if (sideImage && otherImage) return [sideImage, otherImage];
+  const preview = componentArtwork(productId, "preview");
+  return preview ? [preview] : undefined;
 }
 
-export function connectorEndProtectionPreview(productId: string): readonly [string, string] | undefined {
+export function connectorEndProtectionPreview(productId: string): ProtectionArtwork | undefined {
   const cached = previewCache.get(productId);
   if (cached) return cached;
   const artwork = protectionArtwork(productId);
   if (!artwork) return undefined;
-  const preview = [artworkUrl(artwork[0]), artworkUrl(artwork[1])] as const;
+  const preview =
+    artwork.length === 1
+      ? ([artworkUrl(artwork[0])] as const)
+      : ([artworkUrl(artwork[0]), artworkUrl(artwork[1])] as const);
   previewCache.set(productId, preview);
   return preview;
 }
@@ -37,15 +44,19 @@ const ROW = 15;
 const CONNECTOR_HALF = 14;
 
 function heatShrinkLabel(heatShrink: ActiveEndContactProtection["heatShrink"], t: Translate): string {
-  if (heatShrink?.mode === "terminal") return t("connectorEndProtection.sheet.heatShrinkTerminal");
-  const count = heatShrink?.mode === "wires" ? heatShrink.wireIds.length : 0;
-  if (!count) return "";
-  return t(
-    count === 1
-      ? "connectorEndProtection.sheet.heatShrinkWire"
-      : "connectorEndProtection.sheet.heatShrinkWires",
-    { count },
-  );
+  if (!heatShrink) return "";
+  const count = heatShrink.mode === "wires" ? heatShrink.wireIds.length : 0;
+  if (heatShrink.mode === "wires" && !count) return "";
+  const scope =
+    heatShrink.mode === "terminal"
+      ? t("connectorEndProtection.sheet.heatShrinkTerminal")
+      : t(
+          count === 1
+            ? "connectorEndProtection.sheet.heatShrinkWire"
+            : "connectorEndProtection.sheet.heatShrinkWires",
+          { count },
+        );
+  return heatShrink.productId ? `${componentShortName(heatShrink.productId)} · ${scope}` : scope;
 }
 
 const PADDING = 8;
@@ -60,7 +71,8 @@ interface ProtectionTableItem {
   title: string;
   contacts: string[];
   productId?: string;
-  artwork?: readonly [string, string];
+  artwork?: ProtectionArtwork;
+  heatShrink?: true;
   h: number;
 }
 
@@ -118,12 +130,18 @@ export function layoutTableEndProtection(
         label,
       );
     const scope = heatShrinkLabel(heatShrink, t);
-    if (scope)
+    if (scope) {
+      const productId = heatShrink?.productId;
+      const artwork = productId ? protectionArtwork(productId) : undefined;
       shrink.push({
         title: [label, scope].filter(Boolean).join(" · "),
         contacts: [],
-        h: ROW + 2 * CARD_PADDING,
+        productId,
+        artwork,
+        heatShrink: true,
+        h: ROW + 2 * CARD_PADDING + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
       });
+    }
   }
 
   const items = Array.from(products, ([productId, { title, contacts }]): ProtectionTableItem => {
@@ -146,7 +164,7 @@ export function layoutTableEndProtection(
         Math.max(
           textWidth(title, FONT, true),
           ...contacts.map((line) => textWidth(line, FONT)),
-          artwork ? 2 * VIEW_WIDTH + VIEW_GAP : 0,
+          artwork ? artwork.length * VIEW_WIDTH + (artwork.length - 1) * VIEW_GAP : 0,
         ),
       ),
     ) +
@@ -210,9 +228,8 @@ export function drawTableEndProtection(
       "g",
       {
         transform: `translate(${PADDING},${top})`,
-        ...(item.productId
-          ? { "data-end-protection-part": item.productId }
-          : { "data-end-protection-heat-shrink": "true" }),
+        ...(item.productId ? { "data-end-protection-part": item.productId } : {}),
+        ...(item.heatShrink ? { "data-end-protection-heat-shrink": "true" } : {}),
       },
       group,
     );
@@ -239,7 +256,7 @@ export function drawTableEndProtection(
     );
     if (item.artwork) {
       const viewY = CARD_PADDING + (1 + item.contacts.length) * ROW + CARD_GAP;
-      const viewX = (w - 2 * VIEW_WIDTH - VIEW_GAP) / 2;
+      const viewX = (w - item.artwork.length * VIEW_WIDTH - (item.artwork.length - 1) * VIEW_GAP) / 2;
       item.artwork.forEach((source, i) =>
         drawProtectionArtwork(card, source, viewX + i * (VIEW_WIDTH + VIEW_GAP), viewY),
       );

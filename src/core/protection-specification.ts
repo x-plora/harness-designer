@@ -1,6 +1,7 @@
 import {
   activeConnectorEndProtection,
   END_BOOT_CATALOGUE,
+  END_HEAT_SHRINK_CATALOGUE,
   END_INSULATOR_CATALOGUE,
   END_TERMINAL_CATALOGUE,
 } from "./connector-end-protection";
@@ -36,6 +37,8 @@ interface Product {
   kind: ProtectionSpecificationKind;
   productId: string;
   partNumber?: string;
+  /** Specific heat-shrink material, distinct from the scope-qualified product key. */
+  heatShrinkProductId?: string;
   unit: "m" | "piece";
 }
 
@@ -69,6 +72,7 @@ const endProducts = {
   terminal: new Map(END_TERMINAL_CATALOGUE.map((product) => [product.id, product])),
   insulator: new Map(END_INSULATOR_CATALOGUE.map((product) => [product.id, product])),
 };
+const heatShrinkProducts = new Map(END_HEAT_SHRINK_CATALOGUE.map((product) => [product.id, product]));
 
 interface LayerRuns {
   id: string;
@@ -238,18 +242,26 @@ function endContributions(doc: HarnessDoc, add: AddContribution): void {
       assignedEndPart("insulator", contact.insulatorId, !!current?.insulator, conflicting, add);
       if (!contact.heatShrink) continue;
 
-      const mode = contact.heatShrink.mode;
+      const { mode, productId: heatShrinkProductId } = contact.heatShrink;
       const selected = mode === "terminal" ? 1 : new Set(contact.heatShrink.wireIds).size;
       const live = current?.heatShrink;
       const amount = live?.mode === "terminal" ? 1 : (live?.wireIds.length ?? 0);
+      const material = heatShrinkProductId ? heatShrinkProducts.get(heatShrinkProductId) : undefined;
+      const unknownPart = !!heatShrinkProductId && !material;
+      const statuses: ProtectionSpecificationStatus[] = [];
+      if (conflicting) statuses.push("conflictingAssignment");
+      if (unknownPart) statuses.push("unknownPart");
+      else if (!conflicting && amount < selected) statuses.push("staleAssignment");
       add(
         {
           kind: "heat-shrink",
-          productId: mode === "terminal" ? "heat-shrink:terminal" : "heat-shrink:wire",
+          productId: `${heatShrinkProductId ?? "heat-shrink"}:${mode === "terminal" ? "terminal" : "wire"}`,
+          ...(heatShrinkProductId ? { heatShrinkProductId } : {}),
+          ...(material?.partNumber ? { partNumber: material.partNumber } : {}),
           unit: "piece",
         },
-        conflicting ? null : amount,
-        conflicting ? ["conflictingAssignment"] : amount < selected ? ["staleAssignment"] : [],
+        conflicting || unknownPart ? null : amount,
+        statuses,
       );
     }
   }
@@ -262,7 +274,7 @@ export function buildProtectionSpecification(
 ): readonly ProtectionSpecificationRow[] {
   const tallies = new Map<string, Tally>();
   const add: AddContribution = (product, amount, statuses = [], missing = []) => {
-    const key = JSON.stringify([product.kind, product.productId, product.unit]);
+    const key = JSON.stringify([product.kind, product.productId, product.unit, product.heatShrinkProductId]);
     let tally = tallies.get(key);
     if (!tally) {
       tally = {

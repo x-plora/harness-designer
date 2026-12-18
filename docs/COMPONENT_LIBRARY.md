@@ -18,6 +18,8 @@ The library in [`libs/x-components/`](../libs/x-components/) holds component des
 
 Conduits and wrapping tapes are both route protection materials. A component belongs in the folder for its type, with one JSON file beside its SVG views.
 
+The library includes two types of heat-shrink tubing, with and without an adhesive lining. Choose the type when assigning heat shrink in connector end protection. Assignments from earlier drawings with an unspecified type retain that value until the user chooses a specific tube.
+
 ## Component description
 
 | Field                    | Contents                                                                                                                      |

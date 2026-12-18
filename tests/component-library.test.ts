@@ -54,6 +54,14 @@ describe("X-Components library", () => {
     expect(componentViewPath("tape", "preview")).toBe("tapes/Automotive_cloth_tape.svg");
     expect(componentViewPath("0600420", "front")).toBe("fuses/UNIVAL_Norma_front.svg");
     expect(componentViewPath("0600460", "side")).toBe("fuses/UNIVAL_Norma_side.svg");
+    expect(componentViewPath("heat-shrink-adhesive", "preview")).toBe(
+      "protections/Heat_shrink_adhesive_lined_heated.svg",
+    );
+    expect(componentViewPath("heat-shrink-unlined", "preview")).toBe(
+      "protections/Heat_shrink_unlined_heated.svg",
+    );
+    expect(componentViewPath("НШВИ 1,0-8", "preview")).toBe("terminals/NSHVI.svg");
+    expect(componentViewPath("НШВИ 2,5-8", "preview")).toBe("terminals/NSHVI.svg");
     expect(componentName("unlisted", "manual")).toBe("manual");
     expect(componentShortName("unlisted")).toBe("unlisted");
   });

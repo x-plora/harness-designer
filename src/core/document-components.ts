@@ -6,6 +6,7 @@ import {
   type LibraryComponentType,
 } from "./component-library";
 import { builtInConnectorTypes, normalizeConnectorTypes } from "./connector-types";
+import { END_HEAT_SHRINK_CATALOGUE } from "./connector-end-protection";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc } from "./types";
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -182,7 +183,13 @@ export function savedDocumentComponents(doc: HarnessDoc): DocumentComponent[] {
     for (const contact of node.endProtection?.contacts ?? []) {
       addKnown(contact.terminalId, "terminal");
       addKnown(contact.insulatorId, "insulator");
-      if (contact.heatShrink) addKnown("heat-shrink", "heat-shrink");
+      if (contact.heatShrink) {
+        const product = contact.heatShrink.productId;
+        if (!product) addKnown("heat-shrink", "heat-shrink");
+        else if (END_HEAT_SHRINK_CATALOGUE.some(({ id }) => id === product)) {
+          addKnown(product, "heat-shrink");
+        }
+      }
     }
   }
 
