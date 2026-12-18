@@ -99,20 +99,21 @@ e verificare l’app macOS occorre un Mac.
 **Seleziona e sposta è sempre attivo.** Clic per selezionare, trascina per spostare nodi, tabelle ed
 etichette; trascina il vuoto per la vista, rotella per lo zoom. Gli stessi gesti valgono con le dita.
 
-| Azione                         | Come                                                                                                                                          |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Disegnare un ramo              | Tasto destro sul vuoto → _Inizia un ramo qui_, oppure `B`                                                                                     |
-| Normalizzare le lunghezze      | Menu contestuale del foglio di montaggio → _Normalizza lunghezze_. Il segmento con la lunghezza fisica indicata più breve determina la scala. |
-| Ridimensionare il foglio       | Menu contestuale del foglio di montaggio → _Ridimensiona il foglio di montaggio…_, poi inserisci un fattore positivo.                         |
-| Modificare qualsiasi cosa      | Doppio clic sul foglio                                                                                                                        |
-| Aggiungere un'etichetta inline | Tasto destro su un ramo → _Aggiungi etichetta inline qui_                                                                                     |
-| Compilare un pin-out           | Doppio clic su una cella, `Tab` per la successiva                                                                                             |
-| Scegliere il colore di un filo | Doppio clic sulla cella colore: tavolozza IEC 60757 e DIN 47002                                                                               |
-| Modificare un collegamento     | Doppio clic sul filo nello schema                                                                                                             |
-| Modificare la sezione del filo | Tasto destro sul filo nello schema → _Modifica sezione…_                                                                                      |
-| Copiare e incollare            | `Ctrl+C`, poi `Ctrl+V` ne mette una uguale dov'è il puntatore                                                                                 |
-| Sceglierne più di uno          | `Ctrl+clic`, poi tasto destro per ciò che vale su tutto il gruppo                                                                             |
-| Annullare                      | `Ctrl+Z`, e ogni modifica è un solo passo                                                                                                     |
+| Azione                         | Come                                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Disegnare un ramo              | Tasto destro sul vuoto → _Inizia un ramo qui_, oppure `B`                                                                                              |
+| Normalizzare le lunghezze      | Menu contestuale del foglio di montaggio → _Normalizza lunghezze_. Il segmento con la lunghezza fisica indicata più breve determina la scala.          |
+| Normalizzare un segmento       | Menu contestuale del segmento → _Normalizza lunghezza_. Si applica la scala salvata mantenendo fissa l’estremità più vicina al clic lungo il percorso. |
+| Ridimensionare il foglio       | Menu contestuale del foglio di montaggio → _Ridimensiona il foglio di montaggio…_, poi inserisci un fattore positivo.                                  |
+| Modificare qualsiasi cosa      | Doppio clic sul foglio                                                                                                                                 |
+| Aggiungere un'etichetta inline | Tasto destro su un ramo → _Aggiungi etichetta inline qui_                                                                                              |
+| Compilare un pin-out           | Doppio clic su una cella, `Tab` per la successiva                                                                                                      |
+| Scegliere il colore di un filo | Doppio clic sulla cella colore: tavolozza IEC 60757 e DIN 47002                                                                                        |
+| Modificare un collegamento     | Doppio clic sul filo nello schema                                                                                                                      |
+| Modificare la sezione del filo | Tasto destro sul filo nello schema → _Modifica sezione…_                                                                                               |
+| Copiare e incollare            | `Ctrl+C`, poi `Ctrl+V` ne mette una uguale dov'è il puntatore                                                                                          |
+| Sceglierne più di uno          | `Ctrl+clic`, poi tasto destro per ciò che vale su tutto il gruppo                                                                                      |
+| Annullare                      | `Ctrl+Z`, e ogni modifica è un solo passo                                                                                                              |
 
 **Non c'è una barra laterale**: le proprietà si modificano dove sono disegnate, il resto sta nel menù del
 tasto destro.

@@ -37,8 +37,8 @@ import { catalogOf, isCatalog, isDerivedColumn, namesATermination } from "@/core
 import { hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
 import { connectionCount, deleteConnector } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
-import { normalizeFormboardLengths, scaleFormboard } from "@/core/formboard-geometry";
-import { projectT, snapTo } from "@/core/geometry";
+import { normalizeFormboardLengths, normalizeSegmentLength, scaleFormboard } from "@/core/formboard-geometry";
+import { projectPolyline, projectT, snapTo } from "@/core/geometry";
 import { hasJunctionFittingMergeConflict } from "@/core/junction-fittings";
 import { setUnconfirmedLength } from "@/core/length";
 import {
@@ -595,6 +595,10 @@ function createCavityTable(app: AppContext, id: string): void {
 function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: number): MenuItem[] {
   const t = app.t;
   const opened = app.doc;
+  const segment = findSegment(opened, id);
+  const path = segment && segmentPath(opened, segment);
+  const anchor = path && projectPolyline(path, world) > 0.5 ? "b" : "a";
+  const scale = opened.normalizationScale;
   return [
     {
       label: t("menu.length"),
@@ -608,6 +612,15 @@ function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: num
             if (segment) setUnconfirmedLength(segment, value.trim());
           },
         ),
+    },
+    {
+      label: t("menu.normalizeSegmentLength"),
+      disabled: scale === undefined || !Number.isFinite(scale) || scale <= 0,
+      run: () => {
+        if (app.doc === opened && findSegment(opened, id) === segment) {
+          void normalizeLengths(app, { id, anchor });
+        }
+      },
     },
     {
       label: t("menu.covering"),
@@ -1142,10 +1155,18 @@ function backgroundItems(app: AppContext, world: Point): MenuItem[] {
   ];
 }
 
-/** Normalize the formboard as one undoable edit and report geometry that could not be changed. */
-async function normalizeLengths(app: AppContext): Promise<void> {
+/** Normalize geometry as one undoable edit and report geometry that could not be changed. */
+async function normalizeLengths(app: AppContext, segment?: { id: string; anchor: "a" | "b" }): Promise<void> {
   let result: ReturnType<typeof normalizeFormboardLengths> | undefined;
-  const changed = editDoc(app, (doc) => (result = normalizeFormboardLengths(doc)), "normalize-lengths");
+  const changed = editDoc(
+    app,
+    (doc) => {
+      result = segment
+        ? normalizeSegmentLength(doc, segment.id, segment.anchor)
+        : normalizeFormboardLengths(doc);
+    },
+    segment ? "normalize-segment-length" : "normalize-lengths",
+  );
   if (!result) return;
 
   const t = app.t;
@@ -1153,10 +1174,18 @@ async function normalizeLengths(app: AppContext): Promise<void> {
     app.toast.error(t("toast.normalizeLengths.invalid"));
     return;
   }
+  if (result.status === "no-scale") {
+    app.toast.show(t("toast.normalizeSegmentLength.noScale"));
+    return;
+  }
   if (result.status === "no-lengths") {
     app.toast.show(t("toast.normalizeLengths.empty"));
   } else if (changed && result.scale !== null) {
-    app.toast.show(t("toast.normalizeLengths.done", { scale: Number(result.scale.toPrecision(8)) }));
+    app.toast.show(
+      segment
+        ? t("toast.normalizeSegmentLength.done")
+        : t("toast.normalizeLengths.done", { scale: Number(result.scale.toPrecision(8)) }),
+    );
   }
 
   const report: string[] = [];
@@ -1173,7 +1202,9 @@ async function normalizeLengths(app: AppContext): Promise<void> {
   if (report.length) {
     await app.dialogs.alert({ title: t("dialog.normalizeLengths.title"), body: report.join("\n\n") });
   } else if (result.status === "ok" && !changed) {
-    app.toast.show(t("toast.normalizeLengths.unchanged"));
+    app.toast.show(
+      t(segment ? "toast.normalizeSegmentLength.unchanged" : "toast.normalizeLengths.unchanged"),
+    );
   }
 }
 

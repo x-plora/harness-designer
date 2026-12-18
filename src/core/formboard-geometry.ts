@@ -4,8 +4,8 @@ import { parseLengthMm } from "./length";
 import type { HarnessDoc, HNode, Point, Segment } from "./types";
 
 export interface NormalizationResult {
-  status: "ok" | "no-lengths" | "invalid-geometry";
-  /** Drawing units per millimetre, taken from the shortest measured branch. */
+  status: "ok" | "no-scale" | "no-lengths" | "invalid-geometry";
+  /** Drawing units per millimetre used for normalization. */
   scale: number | null;
   /** Segment IDs in each incompatible cyclic block of the route graph. */
   incompatibleLoops: string[][];
@@ -255,10 +255,11 @@ function automaticFactor(
   desired: number,
   drawn: number,
   origin: Point = edge.a,
+  anchor: "a" | "b" = "a",
 ): number {
   const ordinary = desired / drawn;
   if (!doc.square || edge.segment.points?.length || Math.abs(ordinary - 1) <= 1e-12) return ordinary;
-  const delta = subtract(edge.b, edge.a);
+  const delta = subtract(edge[anchor === "a" ? "b" : "a"], edge[anchor]);
   const x = Math.abs(delta.x);
   const y = Math.abs(delta.y);
   const short = Math.min(x, y);
@@ -268,8 +269,8 @@ function automaticFactor(
     if (!Number.isFinite(factor) || factor <= 0) return null;
     const target = add(origin, multiply(delta, factor));
     const nodes = [
-      { ...edge.a, ...origin },
-      { ...edge.b, ...target },
+      { ...edge.a, ...(anchor === "a" ? origin : target) },
+      { ...edge.b, ...(anchor === "b" ? origin : target) },
     ];
     const path = segmentPath({ ...doc, nodes }, edge.segment)!;
     const length = polylineLength(path);
@@ -309,6 +310,63 @@ function automaticFactor(
   return best.factor;
 }
 
+function routeEdges(doc: HarnessDoc): RouteEdge[] | null {
+  const nodes = new Map(doc.nodes.map((node) => [node.id, node]));
+  const edges: RouteEdge[] = [];
+  for (const segment of doc.segments) {
+    const a = nodes.get(segment.a);
+    const b = nodes.get(segment.b);
+    if (!a || !b) return null;
+    edges.push({ segment, a, b, factor: 1, displacement: { x: 0, y: 0 } });
+  }
+  return edges;
+}
+
+function normalizationResult(status: NormalizationResult["status"]): NormalizationResult {
+  return { status, scale: null, incompatibleLoops: [], degenerateSegments: [] };
+}
+
+function setFactor(edge: RouteEdge, factor: number): boolean {
+  if (!Number.isFinite(factor) || factor <= 0) return false;
+  // Measuring a transformed polyline can introduce a tiny relative rounding
+  // error. Treat it as already normalized to avoid a spurious undo step.
+  edge.factor = Math.abs(factor - 1) <= 1e-12 ? 1 : factor;
+  edge.displacement =
+    edge.factor === 1 ? { x: 0, y: 0 } : multiply(subtract(edge.b, edge.a), edge.factor - 1);
+  return finitePoint(edge.displacement);
+}
+
+/** Solve and apply the requested length changes, retaining incompatible cycles. */
+function applyRouteNormalization(
+  doc: HarnessDoc,
+  edges: RouteEdge[],
+  graph: Adjacency,
+  roots: string[],
+  result: NormalizationResult,
+  reference: RouteEdge,
+  anchor: "a" | "b",
+): boolean {
+  for (const block of cyclicBlocks(graph)) {
+    const local = adjacency(block);
+    if (solveOffsets(local, local.keys()).compatible) continue;
+    result.incompatibleLoops.push(block.map((edge) => edge.segment.id));
+    for (const edge of block) setFactor(edge, 1);
+  }
+
+  const solution = solveOffsets(graph, roots);
+  if (!solution.compatible) return false;
+  const positions = new Map(doc.nodes.map((node) => [node.id, add(node, solution.offsets.get(node.id)!)]));
+  const byId = new Map(edges.map((edge) => [edge.segment.id, edge]));
+  return applyGeometry(doc, positions, (segment, point) => {
+    const edge = byId.get(segment.id)!;
+    const start = edge[edge === reference ? anchor : "a"];
+    const target = positions.get(start.id)!;
+    return edge.factor === 1
+      ? add(point, subtract(target, start))
+      : add(target, multiply(subtract(point, start), edge.factor));
+  });
+}
+
 /**
  * Normalize branch lengths relative to the branch with the shortest physical
  * length. Its drawing coordinates are the anchor of its connected component.
@@ -316,26 +374,16 @@ function automaticFactor(
  * incompatible cyclic blocks are translated without scaling their geometry.
  */
 export function normalizeFormboardLengths(doc: HarnessDoc): NormalizationResult {
-  const result: NormalizationResult = {
-    status: "no-lengths",
-    scale: null,
-    incompatibleLoops: [],
-    degenerateSegments: [],
-  };
+  const result = normalizationResult("no-lengths");
   const invalid = (): NormalizationResult => ({ ...result, status: "invalid-geometry", scale: null });
-  const nodes = new Map(doc.nodes.map((node) => [node.id, node]));
-  const edges: RouteEdge[] = [];
+  const edges = routeEdges(doc);
+  if (!edges) return invalid();
   const measurements = new Map<RouteEdge, { mm: number; drawn: number }>();
   let reference: { edge: RouteEdge; mm: number; drawn: number } | undefined;
 
-  for (const segment of doc.segments) {
-    const a = nodes.get(segment.a);
-    const b = nodes.get(segment.b);
-    const path = segmentPath(doc, segment);
-    if (!a || !b || !path) return invalid();
-    const edge: RouteEdge = { segment, a, b, factor: 1, displacement: { x: 0, y: 0 } };
-    edges.push(edge);
-
+  for (const edge of edges) {
+    const segment = edge.segment;
+    const path = segmentPath(doc, segment)!;
     const mm = parseLengthMm(segment.len);
     if (mm === null || !Number.isFinite(mm)) continue;
     const drawn = polylineLength(path);
@@ -351,15 +399,6 @@ export function normalizeFormboardLengths(doc: HarnessDoc): NormalizationResult 
 
   const scale = reference.drawn / reference.mm;
   if (!Number.isFinite(scale) || scale <= 0) return invalid();
-  const setFactor = (edge: RouteEdge, factor: number): boolean => {
-    if (!Number.isFinite(factor) || factor <= 0) return false;
-    // Measuring a transformed polyline can introduce a tiny relative rounding
-    // error. Treat it as already normalized to avoid a spurious undo step.
-    edge.factor = Math.abs(factor - 1) <= 1e-12 ? 1 : factor;
-    edge.displacement =
-      edge.factor === 1 ? { x: 0, y: 0 } : multiply(subtract(edge.b, edge.a), edge.factor - 1);
-    return finitePoint(edge.displacement);
-  };
   for (const [edge, { mm, drawn }] of measurements) {
     if (edge === reference.edge) continue;
     const desired = scale * mm;
@@ -368,7 +407,7 @@ export function normalizeFormboardLengths(doc: HarnessDoc): NormalizationResult 
   }
 
   const graph = adjacency(edges);
-  const roots = [reference.edge.a.id, ...nodes.keys()];
+  const roots = [reference.edge.a.id, ...doc.nodes.map(({ id }) => id)];
   if (doc.square) {
     // Re-evaluate the automatic boundary candidates at the moved coordinates.
     // The prospective solution is used only for numerical precision here.
@@ -382,29 +421,40 @@ export function normalizeFormboardLengths(doc: HarnessDoc): NormalizationResult 
         return invalid();
     }
   }
-  for (const block of cyclicBlocks(graph)) {
-    const local = adjacency(block);
-    if (solveOffsets(local, local.keys()).compatible) continue;
-    result.incompatibleLoops.push(block.map((edge) => edge.segment.id));
-    for (const edge of block) {
-      edge.factor = 1;
-      edge.displacement = { x: 0, y: 0 };
-    }
-  }
+  if (!applyRouteNormalization(doc, edges, graph, roots, result, reference.edge, "a")) return invalid();
+  doc.normalizationScale = scale;
+  return { ...result, status: "ok", scale };
+}
 
-  const solution = solveOffsets(graph, roots);
-  if (!solution.compatible) return invalid();
-  const positions = new Map(doc.nodes.map((node) => [node.id, add(node, solution.offsets.get(node.id)!)]));
-  const factors = new Map(edges.map((edge) => [edge.segment.id, edge.factor]));
-  const applied = applyGeometry(doc, positions, (segment, point) => {
-    const start = nodes.get(segment.a)!;
-    const target = positions.get(segment.a)!;
-    const factor = factors.get(segment.id)!;
-    return factor === 1
-      ? add(point, subtract(target, start))
-      : add(target, multiply(subtract(point, start), factor));
-  });
-  if (!applied) return invalid();
+/** Normalize the selected route at the saved scale, holding one endpoint fixed. */
+export function normalizeSegmentLength(
+  doc: HarnessDoc,
+  segmentId: string,
+  anchor: "a" | "b",
+): NormalizationResult {
+  const scale = doc.normalizationScale;
+  if (scale === undefined || !Number.isFinite(scale) || scale <= 0) return normalizationResult("no-scale");
+  const result = normalizationResult("no-lengths");
+  const invalid = (): NormalizationResult => ({ ...result, status: "invalid-geometry" });
+  const edges = routeEdges(doc);
+  const selected = edges?.find((edge) => edge.segment.id === segmentId);
+  if (!edges || !selected) return invalid();
+  const mm = parseLengthMm(selected.segment.len);
+  if (mm === null || !Number.isFinite(mm)) return result;
+  const drawn = polylineLength(segmentPath(doc, selected.segment)!);
+  if (!Number.isFinite(drawn)) return invalid();
+  if (drawn === 0) {
+    result.degenerateSegments.push(segmentId);
+    return result;
+  }
+  const desired = scale * mm;
+  if (!Number.isFinite(desired) || desired <= 0) return invalid();
+  if (!setFactor(selected, automaticFactor(doc, selected, desired, drawn, selected[anchor], anchor)))
+    return invalid();
+
+  const graph = adjacency(edges);
+  const roots = [selected[anchor].id, ...doc.nodes.map(({ id }) => id)];
+  if (!applyRouteNormalization(doc, edges, graph, roots, result, selected, anchor)) return invalid();
   return { ...result, status: "ok", scale };
 }
 
@@ -416,6 +466,10 @@ export function normalizeFormboardLengths(doc: HarnessDoc): NormalizationResult 
 export function scaleFormboard(doc: HarnessDoc, factor: number): boolean {
   if (!Number.isFinite(factor) || factor <= 0) return false;
   if (factor === 1) return true;
+  const scale = doc.normalizationScale === undefined ? undefined : doc.normalizationScale * factor;
+  if (scale !== undefined && (!Number.isFinite(scale) || scale <= 0)) return false;
   const positions = new Map(doc.nodes.map((node) => [node.id, multiply(node, factor)]));
-  return applyGeometry(doc, positions, (_segment, point) => multiply(point, factor));
+  if (!applyGeometry(doc, positions, (_segment, point) => multiply(point, factor))) return false;
+  if (scale !== undefined) doc.normalizationScale = scale;
+  return true;
 }

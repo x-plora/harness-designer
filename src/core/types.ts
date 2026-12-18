@@ -287,6 +287,8 @@ export interface HarnessDoc {
    * rather than being squared off underneath the person who drew it.
    */
   square?: boolean;
+  /** Drawing units per millimetre established by formboard normalization. */
+  normalizationScale?: number;
   /**
    * The unit wire sizes are written in: the Section column is headed with it
    * and holds bare numbers in it. Absent in a drawing that has never been given

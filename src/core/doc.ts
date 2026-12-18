@@ -107,6 +107,13 @@ export function normalizeDoc(input: unknown): HarnessDoc {
   // a file that does not mention it was drawn before this existed, and squaring
   // it off on open would rearrange a drawing nobody asked to rearrange
   doc.square = raw.square === true;
+  if (
+    typeof raw.normalizationScale === "number" &&
+    Number.isFinite(raw.normalizationScale) &&
+    raw.normalizationScale > 0
+  ) {
+    doc.normalizationScale = raw.normalizationScale;
+  }
   if (raw.wireUnit === "mm2" || raw.wireUnit === "awg") doc.wireUnit = raw.wireUnit;
   const defaults = normalizeDefaults(raw.defaults);
   if (defaults) doc.defaults = defaults;

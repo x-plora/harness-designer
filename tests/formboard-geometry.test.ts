@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { findNode, findSegment, findTable, normalizeDoc, segmentPath } from "@/core/doc";
-import { normalizeFormboardLengths, scaleFormboard } from "@/core/formboard-geometry";
+import { emptyDoc, findNode, findSegment, findTable, normalizeDoc, segmentPath } from "@/core/doc";
+import { normalizeFormboardLengths, normalizeSegmentLength, scaleFormboard } from "@/core/formboard-geometry";
 import { polylineLength } from "@/core/geometry";
 import { Store } from "@/core/store";
 import type { HarnessDoc, Point } from "@/core/types";
+import { serializeDoc } from "@/io/file";
 
 const position = (doc: HarnessDoc, id: string): Point => {
   const { x, y } = findNode(doc, id)!;
@@ -201,7 +202,7 @@ describe("formboard length normalization", () => {
     expect(result.status).toBe("ok");
     expect(result.incompatibleLoops).toHaveLength(1);
     expect(new Set(result.incompatibleLoops[0])).toEqual(new Set(["ab", "bc", "ac", "cd", "da"]));
-    expect(doc).toEqual(before);
+    expect(doc).toEqual({ ...before, normalizationScale: 1 });
   });
 
   it("measures square automatic bends but keeps the segment automatic even below the corner threshold", () => {
@@ -318,7 +319,7 @@ describe("formboard length normalization", () => {
     expect(result.status).toBe("ok");
     expect(result.incompatibleLoops).toHaveLength(1);
     expect(new Set(result.incompatibleLoops[0])).toEqual(new Set(["ab", "bc", "ca"]));
-    expect(doc).toEqual(before);
+    expect(doc).toEqual({ ...before, normalizationScale: 1e-10 });
   });
 
   it("rejects a normalized route whose resulting sheet extent overflows", () => {
@@ -619,6 +620,296 @@ describe("formboard scaling", () => {
     expect(store.undo()).toBe(true);
     expect(store.doc).toEqual(before);
     expect(store.canUndo).toBe(false);
+    expect(store.redo()).toBe(true);
+    expect(store.doc).toEqual(after);
+  });
+});
+
+describe("saved formboard normalization scale", () => {
+  it("loads only finite positive numeric coefficients without a legacy default", () => {
+    expect(emptyDoc()).not.toHaveProperty("normalizationScale");
+    expect(normalizeDoc({})).not.toHaveProperty("normalizationScale");
+    for (const value of ["2", null, 0, -1, NaN, Infinity, -Infinity, {}]) {
+      expect(normalizeDoc({ normalizationScale: value })).not.toHaveProperty("normalizationScale");
+    }
+    expect(normalizeDoc({ normalizationScale: 2.5 }).normalizationScale).toBe(2.5);
+  });
+
+  it("saves the scale even when there is no geometry change and supports undo, redo and reopen", () => {
+    const store = new Store();
+    store.load({
+      nodes: [
+        { id: "a", x: 0, y: 0 },
+        { id: "b", x: 30, y: 0 },
+      ],
+      segments: [{ id: "s", a: "a", b: "b", len: "12 mm" }],
+    });
+    const before = structuredClone(store.doc);
+    expect(store.edit((doc) => void normalizeFormboardLengths(doc))).toBe(true);
+    const after = { ...before, normalizationScale: 2.5 };
+    expect(store.doc).toEqual(after);
+    expect(store.edit((doc) => void normalizeFormboardLengths(doc))).toBe(false);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.canUndo).toBe(false);
+    expect(store.redo()).toBe(true);
+    expect(store.doc).toEqual(after);
+    const reopened = new Store();
+    reopened.load(JSON.parse(serializeDoc(store.doc)));
+    expect(reopened.doc).toEqual(after);
+    expect(reopened.canUndo).toBe(false);
+  });
+
+  it("keeps the previous saved coefficient when overall normalization is unsuccessful", () => {
+    const doc = normalizeDoc({ normalizationScale: 2.5 });
+    const before = structuredClone(doc);
+    expect(normalizeFormboardLengths(doc).status).toBe("no-lengths");
+    expect(doc).toEqual(before);
+  });
+
+  it.each([
+    [Number.MAX_VALUE, 2],
+    [Number.MIN_VALUE, 0.25],
+  ])("rejects a scale product outside the representable positive range atomically", (scale, factor) => {
+    const doc = bentHarness();
+    doc.normalizationScale = scale;
+    const before = structuredClone(doc);
+    expect(scaleFormboard(doc, factor)).toBe(false);
+    expect(doc).toEqual(before);
+  });
+
+  it("updates the scale with whole-sheet scaling and restores it together with geometry", () => {
+    const store = wiredStore();
+    expect(store.edit((doc) => void normalizeFormboardLengths(doc))).toBe(true);
+    const before = structuredClone(store.doc);
+    expect(store.edit((doc) => void scaleFormboard(doc, 1.5))).toBe(true);
+    expect(store.doc.normalizationScale).toBe(1.5);
+    expect(store.doc.wires).toEqual(before.wires);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.redo()).toBe(true);
+    expect(store.doc.normalizationScale).toBe(1.5);
+    // Change the physical measurement, then normalize at the new saved scale.
+    store.edit((doc) => {
+      findSegment(doc, "s2")!.len = "40";
+    });
+    expect(store.edit((doc) => void normalizeSegmentLength(doc, "s2", "a"))).toBe(true);
+    expect(polylineLength(path(store.doc, "s2"))).toBe(60);
+    expect(polylineLength(path(store.doc, "s1"))).toBe(15);
+  });
+});
+
+describe("individual segment normalization", () => {
+  it.each(["a", "b"] as const)(
+    "keeps endpoint %s of a bent branch fixed and translates only the moving side",
+    (anchor) => {
+      const doc = bentHarness();
+      doc.normalizationScale = 1;
+      const previous = structuredClone(doc);
+      expect(normalizeSegmentLength(doc, "bent", anchor)).toEqual({
+        status: "ok",
+        scale: 1,
+        incompatibleLoops: [],
+        degenerateSegments: [],
+      });
+      expect(path(doc, "bent")).toEqual(
+        anchor === "a"
+          ? [
+              { x: 60, y: 40 },
+              { x: 60, y: 70 },
+              { x: 120, y: 70 },
+            ]
+          : [
+              { x: 20, y: 20 },
+              { x: 20, y: 50 },
+              { x: 80, y: 50 },
+            ],
+      );
+      expect(position(doc, anchor === "a" ? "b" : "c")).toEqual(
+        position(previous, anchor === "a" ? "b" : "c"),
+      );
+      const movableSide = anchor === "a" ? ["c", "d"] : ["a", "b", "e"];
+      const delta = anchor === "a" ? { x: 40, y: 20 } : { x: -40, y: -20 };
+      const translated = (point: Point, moved: boolean): Point => ({
+        x: point.x + (moved ? delta.x : 0),
+        y: point.y + (moved ? delta.y : 0),
+      });
+      for (const node of previous.nodes) {
+        expect(position(doc, node.id)).toEqual(translated(node, movableSide.includes(node.id)));
+      }
+      for (const edge of previous.segments) {
+        if (edge.id === "bent") continue;
+        expect(path(doc, edge.id)).toEqual(
+          path(previous, edge.id).map((point) => translated(point, movableSide.includes(edge.a))),
+        );
+      }
+      for (const [table, node] of [
+        ["td", "d"],
+        ["te", "e"],
+        ["ta", "a"],
+      ] as const) {
+        expect(tablePosition(doc, table)).toEqual(
+          translated(tablePosition(previous, table), movableSide.includes(node)),
+        );
+      }
+      for (const id of ["free", "title", "catalog"])
+        expect(findTable(doc, id)).toEqual(findTable(previous, id));
+      expect(doc.inlines).toEqual(previous.inlines);
+      expect(doc.schematic).toEqual(previous.schematic);
+      expect(doc.segments.map((segment) => ({ ...segment, points: undefined }))).toEqual(
+        previous.segments.map((segment) => ({ ...segment, points: undefined })),
+      );
+      const after = structuredClone(doc);
+      expect(normalizeSegmentLength(doc, "bent", anchor).status).toBe("ok");
+      expect(doc).toEqual(after);
+    },
+  );
+
+  it.each(["a", "b"] as const)(
+    "uses actual automatic paths and holds endpoint %s when a corner appears",
+    (anchor) => {
+      const doc = normalizeDoc({
+        square: true,
+        normalizationScale: 1,
+        nodes: [
+          { id: "a", x: 0, y: 0 },
+          { id: "b", x: 0.4, y: 0.4 },
+        ],
+        segments: [{ id: "s", a: "a", b: "b", len: "10" }],
+      });
+      const fixed = position(doc, anchor);
+      expect(normalizeSegmentLength(doc, "s", anchor).status).toBe("ok");
+      expect(position(doc, anchor)).toEqual(fixed);
+      expect(polylineLength(path(doc, "s"))).toBeCloseTo(10, 10);
+      expect(path(doc, "s")).toHaveLength(4);
+      expect(findSegment(doc, "s")?.points).toBeUndefined();
+    },
+  );
+
+  it.each(["a", "b"] as const)(
+    "retains automatic mode at the closest achievable length for anchor %s",
+    (anchor) => {
+      const doc = normalizeDoc({
+        square: true,
+        normalizationScale: 1,
+        nodes: [
+          { id: "a", x: 0, y: 0 },
+          { id: "b", x: 4, y: 4 },
+        ],
+        segments: [{ id: "s", a: "a", b: "b", len: "0.9" }],
+      });
+      const fixed = position(doc, anchor);
+      expect(normalizeSegmentLength(doc, "s", anchor).status).toBe("ok");
+      expect(position(doc, anchor)).toEqual(fixed);
+      expect(polylineLength(path(doc, "s"))).toBeCloseTo(1, 10);
+      expect(path(doc, "s")).toHaveLength(4);
+      expect(findSegment(doc, "s")?.points).toBeUndefined();
+      const after = structuredClone(doc);
+      expect(normalizeSegmentLength(doc, "s", anchor).status).toBe("ok");
+      expect(doc).toEqual(after);
+    },
+  );
+
+  it("preserves incompatible cyclic geometry and reports the affected segment IDs without creating history", () => {
+    const store = new Store();
+    store.load({
+      normalizationScale: 1,
+      nodes: [
+        { id: "a", x: 0, y: 0 },
+        { id: "b", x: 3, y: 0 },
+        { id: "c", x: 3, y: 4 },
+      ],
+      segments: [
+        { id: "ab", a: "a", b: "b", len: "6" },
+        { id: "bc", a: "b", b: "c", len: "4" },
+        { id: "ca", a: "c", b: "a", len: "5" },
+      ],
+    });
+    const before = structuredClone(store.doc);
+    expect(
+      store.edit((doc) => {
+        const result = normalizeSegmentLength(doc, "ab", "b");
+        expect(result.status).toBe("ok");
+        expect(result.incompatibleLoops).toHaveLength(1);
+        expect(new Set(result.incompatibleLoops[0])).toEqual(new Set(["ab", "bc", "ca"]));
+      }),
+    ).toBe(false);
+    expect(store.doc).toEqual(before);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("can lengthen a bent segment with coincident ends in a compatible cycle without moving the others", () => {
+    const doc = normalizeDoc({
+      normalizationScale: 1,
+      nodes: [
+        { id: "a", x: 0, y: 0 },
+        { id: "b", x: 0, y: 0 },
+        { id: "c", x: 3, y: 4 },
+      ],
+      segments: [
+        { id: "ab", a: "a", b: "b", len: "4", points: [{ x: 0, y: 1 }] },
+        { id: "bc", a: "b", b: "c", len: "5" },
+        { id: "ca", a: "c", b: "a", len: "5" },
+      ],
+    });
+    const before = structuredClone(doc);
+    expect(normalizeSegmentLength(doc, "ab", "b").incompatibleLoops).toEqual([]);
+    expect(polylineLength(path(doc, "ab"))).toBe(4);
+    expect(doc.nodes).toEqual(before.nodes);
+    expect(doc.segments.slice(1)).toEqual(before.segments.slice(1));
+  });
+
+  it("does not alter geometry when there is no saved scale or the selected length cannot be used", () => {
+    const doc = bentHarness();
+    const original = structuredClone(doc);
+    expect(normalizeSegmentLength(doc, "bent", "a").status).toBe("no-scale");
+    expect(doc).toEqual(original);
+    doc.normalizationScale = 1;
+    const before = structuredClone(doc);
+    expect(normalizeSegmentLength(doc, "unknown", "a").status).toBe("no-lengths");
+    expect(normalizeSegmentLength(doc, "missing", "b").status).toBe("invalid-geometry");
+    expect(doc).toEqual(before);
+    const zero = normalizeDoc({
+      normalizationScale: 1,
+      nodes: [
+        { id: "a", x: 0, y: 0 },
+        { id: "b", x: 0, y: 0 },
+      ],
+      segments: [{ id: "zero", a: "a", b: "b", len: "10" }],
+    });
+    expect(normalizeSegmentLength(zero, "zero", "b")).toEqual({
+      status: "no-lengths",
+      scale: null,
+      incompatibleLoops: [],
+      degenerateSegments: ["zero"],
+    });
+  });
+
+  it("rejects local normalization overflow atomically and leaves the saved scale intact", () => {
+    const doc = bentHarness();
+    doc.normalizationScale = Number.MAX_VALUE;
+    const before = structuredClone(doc);
+    expect(normalizeSegmentLength(doc, "bent", "a").status).toBe("invalid-geometry");
+    expect(doc).toEqual(before);
+  });
+
+  it("preserves canonical wiring and the coefficient through an undoable local normalization", () => {
+    const store = wiredStore();
+    store.edit((doc) => {
+      doc.normalizationScale = 2;
+    });
+    const before = structuredClone(store.doc);
+    expect(store.edit((doc) => void normalizeSegmentLength(doc, "s2", "b"))).toBe(true);
+    const after = structuredClone(store.doc);
+    expect(after.wires).toEqual(before.wires);
+    expect(after.contacts).toEqual(before.contacts);
+    expect(after.normalizationScale).toBe(2);
+    expect(after.segments).toEqual(before.segments);
+    expect(position(after, "b")).toEqual(position(before, "b"));
+    expect(polylineLength(path(after, "s1"))).toBe(polylineLength(path(before, "s1")));
+    expect(store.edit((doc) => void normalizeSegmentLength(doc, "s2", "b"))).toBe(false);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
     expect(store.redo()).toBe(true);
     expect(store.doc).toEqual(after);
   });
