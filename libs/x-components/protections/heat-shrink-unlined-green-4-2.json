@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "heat-shrink-unlined-green-4-2",
+  "type": "heat-shrink",
+  "partNumber": "",
+  "order": 6,
+  "name": {
+    "ru": "Термоусадочная трубка без клеевого слоя 4/2 мм, 2:1, зелёная",
+    "en": "Heat-shrink tubing without adhesive 4/2 mm, 2:1, green",
+    "it": "Guaina termorestringente senza adesivo 4/2 mm, 2:1, verde"
+  },
+  "shortName": {
+    "ru": "ТУТ 4/2 зелёная",
+    "en": "Heat shrink no glue 4/2 green",
+    "it": "Termorestr. senza adesivo 4/2 verde"
+  },
+  "unit": "piece",
+  "properties": {
+    "adhesiveLined": false,
+    "expandedDiameterMm": 4,
+    "recoveredDiameterMm": 2,
+    "shrinkRatio": 2,
+    "color": "green",
+    "orderMultipleM": 1
+  },
+  "views": {
+    "preview": "Heat_shrink_unlined_heated.svg"
+  }
+}

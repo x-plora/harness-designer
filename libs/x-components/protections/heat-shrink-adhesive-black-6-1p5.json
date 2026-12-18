@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "heat-shrink-adhesive-black-6-1p5",
+  "type": "heat-shrink",
+  "partNumber": "",
+  "order": 3,
+  "name": {
+    "ru": "Термоусадочная трубка с клеевым слоем 6/1,5 мм, 4:1, чёрная",
+    "en": "Adhesive-lined heat-shrink tubing 6/1.5 mm, 4:1, black",
+    "it": "Guaina termorestringente con adesivo 6/1,5 mm, 4:1, nera"
+  },
+  "shortName": {
+    "ru": "ТУТсК 6/1,5 чёрная",
+    "en": "Heat shrink + glue 6/1.5 black",
+    "it": "Termorestr. adesiva 6/1,5 nera"
+  },
+  "unit": "piece",
+  "properties": {
+    "adhesiveLined": true,
+    "expandedDiameterMm": 6,
+    "recoveredDiameterMm": 1.5,
+    "shrinkRatio": 4,
+    "color": "black",
+    "orderMultipleM": 1
+  },
+  "views": {
+    "preview": "Heat_shrink_adhesive_lined_heated.svg"
+  }
+}
