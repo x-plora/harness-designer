@@ -4,7 +4,7 @@
 
 This guide is for contributors working on the code. The [README](../README.md) describes the editor's features. This guide explains how the editor is built and why.
 
-The project uses **strict** TypeScript with `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters` and `noImplicitOverride`. The shared editor has **zero runtime JavaScript library dependencies**. The desktop distribution bundles the Electron runtime. Imports starting with `@/` resolve to `src/`, and editor text goes through `t("key")`.
+The project uses **strict** TypeScript with `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters` and `noImplicitOverride`. The shared TypeScript editor uses **Web Awesome Free 3.16 (MIT)** for interface components. Vite bundles the library and its local resources. The desktop distribution bundles the Electron runtime. Imports starting with `@/` resolve to `src/`, and editor text goes through `t("key")`.
 
 ---
 
@@ -78,23 +78,29 @@ The persistent desktop session shares language, theme and built-in plugin prefer
 
 ### `src/ui/` handles the interface
 
-| File              | Contents                                                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `interaction.ts`  | Selection, dragging, panning, zooming and branch drawing on the sheet. **Pointer Events** also support touch and pen input            |
-| `schematic.ts`    | Pointer interaction in the schematic, including box and wire selection, box dragging, panning and zooming                             |
-| `menu.ts`         | Generic popup menu with entries, separators, headings and keyboard navigation                                                         |
-| `contextmenu.ts`  | Chooses which menu entries to show for a right-click target, including plugin entries                                                 |
-| `commands.ts`     | Command registry and built-in commands. Each action is defined here and shared by the toolbar, command palette and keyboard shortcuts |
-| `keyboard.ts`     | Global shortcuts. Matches events against the shortcuts declared by commands                                                           |
-| `palette.ts`      | The `Ctrl+K` command palette, which searches the available commands                                                                   |
-| `topbar.ts`       | Toolbar buttons, _Insert_ and _Export_ menus, language, plugins and undo and redo state                                               |
-| `viewmode.ts`     | Tracks whether the sheet, the schematic or both are shown. The choice is saved, like the theme and language                           |
-| `sheet-edit.ts`   | Opens the editor for an element on the sheet and runs automatic linking when a cavity row changes                                     |
-| `report.ts`       | Consistency report in a floating panel. Each entry takes you to the element it refers to                                              |
-| `catalog.ts`      | Picks a housing or termination from a table, adds one with _+ New_ and asks before deleting one in use                                |
-| `dialogs.ts`      | The application's own confirmations, text prompts and alerts, in place of native `alert`/`confirm`/`prompt` dialogs                   |
-| `toast.ts`        | Temporary messages at the bottom of the screen                                                                                        |
-| `pluginsPanel.ts` | Lists installed plugins and lets users install, activate and remove them                                                              |
+The shared UI uses TypeScript and web components. The document model, Store, SVG rendering, plugin API and native Electron menus retain their existing module boundaries. Searchable lists and editing tables use the editor’s own HTML and SVG. Interface components and icons load from the local build.
+
+| File               | Contents                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `interaction.ts`   | Selection, dragging, panning, zooming and branch drawing on the sheet. **Pointer Events** also support touch and pen input            |
+| `schematic.ts`     | Pointer interaction in the schematic, including box and wire selection, box dragging, panning and zooming                             |
+| `menu.ts`          | Context menu on `wa-popup` with entries, separators, headings and keyboard navigation                                                 |
+| `contextmenu.ts`   | Chooses which menu entries to show for a right-click target, including plugin entries                                                 |
+| `commands.ts`      | Command registry and built-in commands. Each action is defined here and shared by the toolbar, command palette and keyboard shortcuts |
+| `keyboard.ts`      | Global shortcuts. Matches events against the shortcuts declared by commands                                                           |
+| `palette.ts`       | The `Ctrl+K` searchable command list based on native HTML and shared form controls                                                    |
+| `topbar.ts`        | Web Awesome toolbar buttons, menu entry points, language, plugins and undo and redo state                                             |
+| `viewmode.ts`      | Tracks whether the sheet, the schematic or both are shown. The choice is saved, like the theme and language                           |
+| `sheet-edit.ts`    | Opens the editor for an element on the sheet and runs automatic linking when a cavity row changes                                     |
+| `report.ts`        | Consistency report in a floating panel. Each entry takes you to the element it refers to                                              |
+| `catalog.ts`       | Picks a housing or termination from a table, adds one with _+ New_ and asks before deleting one in use                                |
+| `webawesome.ts`    | Registers the used Web Awesome components, styles, translations and offline icons at the browser entry point                          |
+| `form-controls.ts` | Shared factories and value helpers for buttons, inputs, textareas, selects and checkboxes                                             |
+| `focus.ts`         | Keyboard and focus helpers for native HTML elements and shadow DOM                                                                    |
+| `tooltip.ts`       | Shared `wa-tooltip` anchored via `data-tip`, including shadow DOM and the modal top layer                                             |
+| `dialogs.ts`       | Async confirmations, text prompts and alerts using `wa-dialog`, with focus restoration and lifecycle handling                         |
+| `toast.ts`         | Queued Web Awesome notifications in a live region that follows the active modal dialog                                                |
+| `pluginsPanel.ts`  | Lists installed plugins and lets users install, activate and remove them                                                              |
 
 ### `src/io/` handles files and browser services
 
@@ -240,7 +246,7 @@ Each registration function for commands, rules, exporters, symbols, menu entries
 
 ### Web runtime and a relative base
 
-The web distribution ships without runtime libraries. The build's `base: "./"` lets `dist/` work from a subdirectory and lets the single-file build open from disk with a double click. Desktop packages include the pinned Electron runtime and are built locally using `scripts/package-desktop.mjs`.
+The web distribution includes the Web Awesome components and their local resources. Vite includes the bundled dependency licences in `THIRD_PARTY_NOTICES.md` together with notices for the Font Awesome Free system SVG icons (CC BY 4.0). The standalone HTML embeds these notices. The desktop package retains the web notices. The build's `base: "./"` lets `dist/` work from a subdirectory and lets the single-file build open from disk with a double click. Desktop packages include the pinned Electron runtime and are built locally using `scripts/package-desktop.mjs`.
 
 ---
 

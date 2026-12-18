@@ -427,6 +427,7 @@ it("keeps existing dialogs inert while leaving subsequent close confirmations us
     inert = false;
     isConnected = true;
     focus = vi.fn();
+    dialog = { inert: false };
   }
   const host = new Element();
   const previous = new Element();
@@ -434,10 +435,12 @@ it("keeps existing dialogs inert while leaving subsequent close confirmations us
   alreadyInert.inert = true;
   const existing = [previous, alreadyInert];
   vi.stubGlobal("HTMLElement", Element);
-  vi.stubGlobal("document", { activeElement: previous, querySelectorAll: () => existing });
+  const querySelectorAll = vi.fn(() => existing);
+  vi.stubGlobal("document", { activeElement: previous, querySelectorAll });
   try {
     const lock = createDesktopInputLock(host as unknown as HTMLElement);
     lock(true);
+    expect(querySelectorAll).toHaveBeenCalledWith("wa-dialog");
     expect(host.inert).toBe(true);
     expect(previous.inert).toBe(true);
     const confirmation = new Element();

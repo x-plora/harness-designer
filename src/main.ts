@@ -627,9 +627,16 @@ function offerUpdate(registration: ServiceWorkerRegistration): void {
   });
 }
 
-// opened from file:// (the single-file copy) there is nothing to cache, and
-// service workers are not even allowed on that protocol
-if (!isDesktop && "serviceWorker" in navigator && import.meta.env.PROD && location.protocol !== "file:") {
+// The standalone bundle is self-contained, including when served over HTTP.
+declare const __HARNESS_STANDALONE__: boolean;
+const standalone = typeof __HARNESS_STANDALONE__ !== "undefined" && __HARNESS_STANDALONE__;
+if (
+  !standalone &&
+  !isDesktop &&
+  "serviceWorker" in navigator &&
+  import.meta.env.PROD &&
+  location.protocol !== "file:"
+) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register(new URL("sw.js", document.baseURI).href)
@@ -641,6 +648,6 @@ if (!isDesktop && "serviceWorker" in navigator && import.meta.env.PROD && locati
 }
 
 // the web app manifest only makes sense when served from a site
-if (isDesktop || location.protocol === "file:") {
+if (standalone || isDesktop || location.protocol === "file:") {
   document.querySelector('link[rel="manifest"]')?.remove();
 }

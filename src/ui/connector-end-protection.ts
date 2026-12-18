@@ -145,7 +145,6 @@ export async function openConnectorEndProtection(
 
   const result = await openDialog<ConnectorEndProtection | null | undefined>({
     title: t("connectorEnd.title"),
-    scrollBody: true,
     confirmLabel: t("dialog.confirm"),
     cancelLabel: t("dialog.cancel"),
     canConfirm: () => !draftProblem,

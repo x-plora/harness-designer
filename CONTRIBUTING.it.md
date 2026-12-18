@@ -6,7 +6,7 @@ Questa guida spiega come avviare il progetto e quali convenzioni seguire quando 
 
 ## Per iniziare
 
-Serve Node 22.12 o successivo. Tutti gli strumenti qui sotto servono allo sviluppo. L'applicazione funziona senza dipendenze a runtime.
+Serve Node 22.12 o successivo. L’editor usa TypeScript e Web Awesome Free 3.16 (MIT), integrato localmente da Vite. I pacchetti desktop includono anche Electron.
 
 ```bash
 npm install
@@ -26,9 +26,9 @@ npm run build      # verifica dei tipi e sito statico in dist/
 
 **Il ridisegno è completo e differito.** `renderer.requestRedraw()` accorpa più richieste in un unico ridisegno al frame successivo. Ogni modifica a `doc` fa ridisegnare l'intero disegno. Questo semplifica la sincronizzazione con il documento.
 
-**Ogni stringa visibile all'utente passa da `t("chiave")`.** Aggiungi ogni nuova chiave sia a `i18n/it.ts` sia a `i18n/en.ts`. Il test `tests/i18n.test.ts` rileva le chiavi mancanti.
+**Ogni stringa visibile all’utente passa da `t("chiave")`.** Aggiungi ogni nuova chiave a `i18n/it.ts`, `i18n/en.ts` e `i18n/ru.ts`. Il test `tests/i18n.test.ts` rileva le chiavi mancanti.
 
-**Zero dipendenze a runtime.** L'applicazione deve poter essere installata copiando una cartella via FTP e deve funzionare offline.
+**Integra localmente i componenti e le risorse dell’interfaccia.** Includi nella build i componenti di Web Awesome e le icone di sistema, così l’editor funziona offline e la build web si può pubblicare copiando una cartella via FTP. Usa gli strumenti condivisi in `ui/form-controls.ts`, `ui/focus.ts` e `ui/dialogs.ts` per controlli e dialoghi standard. Le liste con ricerca e le tabelle usano HTML e SVG propri dell’editor.
 
 **`normalizeDoc` è il punto di ingresso.** I dati in ingresso, da file aperti, salvataggi automatici o plugin, passano da qui. Gli altri moduli possono quindi dare per scontato che i riferimenti siano validi.
 
@@ -36,7 +36,7 @@ npm run build      # verifica dei tipi e sito statico in dist/
 
 **Il rilevamento dei clic** usa gli attributi `data-ent` (`node|segment|inline|table`) e `data-id` degli elementi SVG. Le celle delle tabelle hanno anche `data-row` e `data-col`.
 
-**Per i suggerimenti usa `data-tip`.** Il tooltip nativo di `title` appare in ritardo, ha uno stile fisso e sui dispositivi touch resta invisibile. Le parentesi finali indicano una scorciatoia da visualizzare come tasti, come in `"Annulla (Ctrl+Z)"`.
+**Per i suggerimenti usa `data-tip`.** Il tooltip condiviso di Web Awesome supporta i controlli negli shadow root e nei dialoghi modali. Le parentesi finali indicano una scorciatoia visualizzata come tasti, come in `"Annulla (Ctrl+Z)"`.
 
 **Le barre di scorrimento sono nascoste**, ma si può comunque scorrere. Se il contenuto rischia di essere tagliato, mandalo a capo.
 

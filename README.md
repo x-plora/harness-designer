@@ -63,8 +63,9 @@ npm run dev        # http://localhost:5173
 | `npm run typecheck`        | `tsc --noEmit`                                  |
 | `npm run lint`             | ESLint                                          |
 
-The web and standalone builds are plain static files with no additional runtime dependencies. The web
-build can be deployed over FTP.
+The TypeScript editor uses Web Awesome Free 3.16 (MIT) for interface components. Vite bundles the
+components and their resources locally, so the web build can be deployed over FTP and the standalone
+HTML file works offline.
 
 ### Desktop application
 

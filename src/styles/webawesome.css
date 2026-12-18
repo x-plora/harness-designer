@@ -65,16 +65,12 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.app-dialog .dialog__title {
-  margin: 0;
-}
 .app-dialog::part(body) {
   min-height: 0;
   padding: var(--spacing);
   overscroll-behavior: contain;
 }
 .app-dialog .dialog__body {
-  margin-bottom: 0;
   min-width: 0;
 }
 .app-dialog .dialog__body > p:first-child {
@@ -506,13 +502,6 @@ wa-select.connector-assignment__pin::part(hint) {
 }
 .app-dialog:has(.palette)::part(body) {
   padding: 0;
-}
-.app-dialog .palette {
-  width: 100%;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
 }
 .app-dialog wa-input.palette__input {
   --wa-font-size-s: 14.5px;

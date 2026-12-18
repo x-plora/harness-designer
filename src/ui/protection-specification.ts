@@ -43,7 +43,6 @@ export async function openProtectionSpecification(app: AppContext): Promise<void
     title: t("protectionSpec.title"),
     confirmLabel: t("protectionSpec.export"),
     cancelLabel: t("dialog.cancel"),
-    scrollBody: true,
     canConfirm: () => {
       const { badAllowance, badTape } = issues();
       return !badAllowance && !badTape;

@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import { fileURLToPath } from "node:url";
 import { cp, readFile, writeFile } from "node:fs/promises";
-import { iconNotices, THIRD_PARTY_NOTICES_FILE, webAwesomeAssets } from "./vite.webawesome";
+import { iconNotices, THIRD_PARTY_NOTICES_FILE, webAwesomeAssets } from "./vite.webawesome.ts";
 
 /**
  * The plugin guide lives in `docs/`, where developers read it on the

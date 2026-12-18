@@ -4,7 +4,7 @@
 
 Guida per chi mette le mani nel codice. Il [README](../README.it.md) racconta cosa fa il programma; qui si spiega **com'è fatto e perché**.
 
-Regole valide ovunque: TypeScript **strict** (con `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`), **nessuna libreria JavaScript a runtime** per l'editor condiviso, alias di importazione `@/…` = `src/…` e testi dell'editor attraverso `t("chiave")`. La distribuzione desktop include il runtime Electron.
+Regole valide ovunque: TypeScript **strict** (con `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`), **Web Awesome Free 3.16 (MIT)** per i componenti dell’interfaccia dell’editor condiviso, integrato da Vite con le sue risorse locali, alias di importazione `@/…` = `src/…` e testi dell'editor attraverso `t("chiave")`. La distribuzione desktop include il runtime Electron.
 
 ---
 
@@ -78,23 +78,29 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 
 ### `src/ui/`: interfaccia
 
-| File              | Contenuto                                                                                                                                          |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `interaction.ts`  | Puntatore sul foglio: selezione, trascinamenti, panoramica, zoom, disegno del ramo. Usa i **Pointer Events**, quindi vale anche per dita e pennino |
-| `schematic.ts`    | Puntatore sullo schema: scelta di riquadri e fili, trascinamento dei riquadri, panoramica e zoom                                                   |
-| `menu.ts`         | Il menù a comparsa generico (voci, separatori, intestazioni) con navigazione da tastiera                                                           |
-| `contextmenu.ts`  | Quali voci mostrare per il bersaglio del clic destro, comprese quelle dei plugin                                                                   |
-| `commands.ts`     | Registro dei comandi e comandi di serie: sono l'unica definizione di ogni azione, e da lì li pescano barra, palette e tastiera                     |
-| `keyboard.ts`     | Scorciatoie globali: confronta l'evento con le scorciatoie dichiarate dai comandi                                                                  |
-| `palette.ts`      | La palette `Ctrl+K`: ricerca fra i comandi disponibili                                                                                             |
-| `topbar.ts`       | Barra superiore: pulsanti, menù _Inserisci_ ed _Esporta_, lingua, plugin, stato annulla/ripristina                                                 |
-| `viewmode.ts`     | Quale vista è a schermo (foglio, schema o entrambe), ricordata come il tema e la lingua                                                            |
-| `sheet-edit.ts`   | Apre l'editor per un elemento sul foglio e aggiorna i collegamenti quando cambia una riga di cavità                                                |
-| `report.ts`       | Rapporto della verifica nel pannello flottante; ogni voce porta al colpevole                                                                       |
-| `catalog.ts`      | Scegliere un alloggiamento o un terminale dalla tabella (con «+ Nuovo»), aggiungerne uno, chiedere prima di eliminarne uno in uso                  |
-| `dialogs.ts`      | Conferme, richieste di testo e avvisi dell'applicazione (mai `alert`/`confirm`/`prompt` nativi)                                                    |
-| `toast.ts`        | Messaggi temporanei in basso                                                                                                                       |
-| `pluginsPanel.ts` | Elenco dei plugin installati con installazione, attivazione e rimozione                                                                            |
+L’interfaccia condivisa usa TypeScript e web component. Il modello del documento, Store, il rendering SVG, l’API dei plugin e i menu nativi di Electron mantengono le rispettive responsabilità. Gli elenchi con ricerca e le tabelle di modifica usano HTML e SVG propri dell’editor. Componenti e icone si caricano dalla build locale.
+
+| File               | Contenuto                                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interaction.ts`   | Puntatore sul foglio: selezione, trascinamenti, panoramica, zoom, disegno del ramo. Usa i **Pointer Events**, quindi vale anche per dita e pennino |
+| `schematic.ts`     | Puntatore sullo schema: scelta di riquadri e fili, trascinamento dei riquadri, panoramica e zoom                                                   |
+| `menu.ts`          | Menu contestuale con `wa-popup`, voci, separatori, intestazioni e navigazione da tastiera                                                          |
+| `contextmenu.ts`   | Quali voci mostrare per il bersaglio del clic destro, comprese quelle dei plugin                                                                   |
+| `commands.ts`      | Registro dei comandi e comandi di serie: sono l'unica definizione di ogni azione, e da lì li pescano barra, palette e tastiera                     |
+| `keyboard.ts`      | Scorciatoie globali: confronta l'evento con le scorciatoie dichiarate dai comandi                                                                  |
+| `palette.ts`       | Elenco ricercabile dei comandi `Ctrl+K`, basato su HTML nativo e controlli condivisi                                                               |
+| `topbar.ts`        | Pulsanti Web Awesome della barra, accessi ai menu, lingua, plugin e stato delle azioni da annullare o ripristinare                                 |
+| `viewmode.ts`      | Quale vista è a schermo (foglio, schema o entrambe), ricordata come il tema e la lingua                                                            |
+| `sheet-edit.ts`    | Apre l'editor per un elemento sul foglio e aggiorna i collegamenti quando cambia una riga di cavità                                                |
+| `report.ts`        | Rapporto della verifica nel pannello flottante; ogni voce porta al colpevole                                                                       |
+| `catalog.ts`       | Scegliere un alloggiamento o un terminale dalla tabella (con «+ Nuovo»), aggiungerne uno, chiedere prima di eliminarne uno in uso                  |
+| `webawesome.ts`    | Registra i componenti di Web Awesome utilizzati, gli stili, le traduzioni e le icone offline all’avvio del browser                                 |
+| `form-controls.ts` | Funzioni comuni per creare e leggere pulsanti, campi, aree di testo, selettori e caselle di controllo                                              |
+| `focus.ts`         | Funzioni per tastiera e focus negli elementi HTML nativi e nello Shadow DOM                                                                        |
+| `tooltip.ts`       | Suggerimenti condivisi con `wa-tooltip` e `data-tip`, anche nello Shadow DOM e nel livello superiore dei modali                                    |
+| `dialogs.ts`       | Conferme, richieste di testo e avvisi asincroni con `wa-dialog`, gestione degli eventi e ripristino del focus                                      |
+| `toast.ts`         | Notifiche di Web Awesome in coda, in una regione accessibile che segue il dialogo modale attivo                                                    |
+| `pluginsPanel.ts`  | Elenco dei plugin installati con installazione, attivazione e rimozione                                                                            |
 
 ### `src/io/`: mondo esterno
 
@@ -242,7 +248,7 @@ Ogni funzione di registrazione (comandi, regole, esportatori, simboli, voci di m
 
 ### Runtime web e base relativa
 
-La distribuzione web contiene file statici senza librerie a runtime. `base: "./"` nella build rende la cartella `dist/` collocabile anche in una sottocartella e permette di aprire la variante a file unico con un doppio clic. I pacchetti desktop includono la versione fissata di Electron e si preparano localmente con `scripts/package-desktop.mjs`.
+La distribuzione web include i componenti di Web Awesome e le loro risorse locali. Vite raccoglie in `THIRD_PARTY_NOTICES.md` le licenze delle dipendenze incluse e le attribuzioni delle icone SVG di sistema di Font Awesome Free (CC BY 4.0). Il file HTML autonomo integra queste informazioni, presenti anche nel pacchetto desktop. `base: "./"` nella build rende la cartella `dist/` collocabile anche in una sottocartella e permette di aprire la variante a file unico con un doppio clic. I pacchetti desktop includono la versione fissata di Electron e si preparano localmente con `scripts/package-desktop.mjs`.
 
 ---
 

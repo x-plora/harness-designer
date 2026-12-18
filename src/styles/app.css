@@ -9,16 +9,16 @@
  * drawing, and what is seen on screen has to match what is printed.
  *
  * Class inventory, the contract with the interface modules:
- *   layout    .shell .topbar .brand .navgroup .navsep .main .canvas .canvas__svg
+ *   layout    .shell .topbar .brand .navgroup .main .canvas .canvas__svg
  *             .canvas__hint .canvas__zoom .overlay .inline-edit
  *   panels    .panels .panel .panel__head .panel__title .panel__close .panel__body
- *   controls  .btn (--primary --danger --ghost --icon --small) .is-active .badge
- *             .field .field__label .row2 .muted .small .chip .stack .switch
- *   menus     .menu .menu__item (--danger) .menu__sep .menu__header
- *   dialogs   .backdrop .dialog .dialog__title .dialog__body .dialog__actions
- *   messages  .toasts .toast (--error)
+ *   controls  .topbar__button .btn (--primary --danger --ghost --icon --small) .badge
+ *             .field .field__label .row2 .muted .small .chip .stack .switch__track
+ *   menus     .menu-popup .menu .menu__item (--danger) .menu__sep .menu__header
+ *   dialogs   .app-dialog .dialog__title .dialog__body .dialog__actions
+ *   messages  .toasts .app-toast .app-tooltip
  *   palette   .palette .palette__input .palette__list .palette__item .palette__hint
- *   colours   .swatch .colorcell .picker .picker__*
+ *   colours   .swatch .colorcell .picker__*
  *   check     .issue (--warning) .ok .exempt .exempt__chip
  *   plugin    .plugin .plugin__head .plugin__name .plugin__meta .plugin__actions
  *   guide     .guide .doc .doc__section .doc__code .doc__copy
@@ -250,13 +250,6 @@ body {
   flex: 1 1 auto;
   min-width: 4px;
 }
-.navsep {
-  width: 1px;
-  align-self: stretch;
-  min-height: 22px;
-  background: var(--border);
-  margin: 0 2px;
-}
 
 .main {
   display: flex;
@@ -401,8 +394,7 @@ body {
 .btn:focus-visible,
 .field input:focus-visible,
 .field select:focus-visible,
-.field textarea:focus-visible,
-.switch:focus-within {
+.field textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -462,14 +454,6 @@ body {
   gap: 4px;
   margin-bottom: 10px;
 }
-.find__arrows .btn {
-  height: 32px;
-  width: 30px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
 .find__options {
   display: flex;
   flex-wrap: wrap;
@@ -488,16 +472,6 @@ body {
   margin-top: 10px;
 }
 /* Reload, while the file on disk has been changed from outside this window */
-.btn.is-stale {
-  background: var(--amber);
-  border-color: var(--amber);
-  /* dark text on the amber, worked out from it so a change of amber carries over */
-  color: color-mix(in srgb, var(--amber) 15%, #000);
-  animation: stale-pulse 1.8s ease-in-out infinite;
-}
-.btn.is-stale:hover {
-  background: color-mix(in srgb, var(--amber) 80%, #fff);
-}
 @keyframes stale-pulse {
   0%,
   100% {
@@ -505,11 +479,6 @@ body {
   }
   50% {
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--amber) 0%, transparent);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .btn.is-stale {
-    animation: none;
   }
 }
 /* name of the file the edits are written to */
@@ -558,23 +527,7 @@ body {
   color: var(--txt-dim);
 }
 
-/* two-state switch, pill styled */
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px 5px 11px;
-  border-radius: 999px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--txt);
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.switch:hover {
-  background: var(--surface-3);
-}
+/* two-state toolbar track, inside its Web Awesome button */
 .switch__track {
   width: 30px;
   height: 17px;
@@ -597,12 +550,10 @@ body {
     transform 0.15s ease,
     background 0.15s ease;
 }
-.switch.is-on .switch__track,
 .topbar__switch.is-on .switch__track {
   background: var(--accent-soft);
   border-color: var(--accent);
 }
-.switch.is-on .switch__track::after,
 .topbar__switch.is-on .switch__track::after {
   transform: translateX(13px);
   background: var(--accent);
@@ -710,47 +661,6 @@ label.field {
   color: var(--red);
   background: var(--danger-bg);
   border-color: transparent;
-}
-
-/* ---------------- tooltips ---------------- */
-
-.tooltip {
-  position: fixed;
-  z-index: 90;
-  display: none;
-  align-items: center;
-  gap: 7px;
-  max-width: 280px;
-  padding: 7px 11px;
-  background: var(--surface-3);
-  color: var(--txt);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  box-shadow: var(--shadow);
-  font-size: 12.5px;
-  line-height: 1.35;
-  pointer-events: none;
-  animation: tip-in 0.12s ease-out;
-}
-.tooltip.is-visible {
-  display: flex;
-}
-.tooltip kbd {
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--txt-dim);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 1px 6px;
-  white-space: nowrap;
-}
-@keyframes tip-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
 }
 
 /* the defaults panel: what a colour is, written next to the button that changes it */
@@ -1010,42 +920,14 @@ label.field {
 
 /* ---------------- dialogs ---------------- */
 
-/* The padding shrinks with the viewport: on a phone 20px on each side is room
-   a dialog cannot spare, and every box inside is sized against this. */
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  background: #05050899;
-  backdrop-filter: blur(3px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(8px, 3vw, 24px);
-}
-.backdrop--soft {
-  background: #05050866;
-}
-
-/* Fluid between a comfortable minimum and a readable maximum: a line of prose
-   past ~60 characters is harder to scan, so the ceiling stays deliberate. */
-.dialog {
-  width: min(560px, 100%);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-lg);
-  padding: 18px;
-}
 .dialog__title {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 15px;
   font-weight: 600;
 }
 .dialog__body {
   color: var(--txt);
   line-height: 1.6;
-  margin-bottom: 16px;
   /* a message may be several lines, e.g. the list of sizes a conversion changes */
   white-space: pre-line;
 }
@@ -1054,20 +936,6 @@ label.field {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-}
-.dialog--scroll-body {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - clamp(16px, 6vw, 48px));
-}
-.dialog--scroll-body .dialog__title,
-.dialog--scroll-body .dialog__actions {
-  flex: none;
-}
-.dialog--scroll-body .dialog__body {
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
 }
 /* two things set side by side to be compared */
 .dialog__compare {
@@ -1175,9 +1043,6 @@ label.field {
   padding: 4px 0;
   overflow-wrap: anywhere;
 }
-.connector-end__wire input {
-  flex: none;
-}
 
 /* ---------------- picking from a catalogue ---------------- */
 
@@ -1270,54 +1135,12 @@ label.field {
   background: transparent;
   pointer-events: none;
 }
-.toast {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 9px 18px;
-  box-shadow: var(--shadow);
-  animation: toast-in 0.18s ease-out;
-  max-width: 80vw;
-  font-size: 12.5px;
-}
-.toast__action {
-  margin-left: 10px;
-  padding: 3px 12px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.toast__action:hover {
-  background: var(--accent-strong);
-}
-.toast--error {
-  background: var(--danger-bg);
-  border-color: var(--danger-bd);
-  color: var(--red);
-  font-weight: 500;
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
 
 /* ---------------- command palette ---------------- */
 
 .palette {
-  width: min(680px, 100%);
-  align-self: flex-start;
-  /* lower down on a phone, where the top of the screen is under the thumb */
-  margin-top: clamp(8vh, 12vh, 15vh);
+  width: 100%;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 .palette__input {
@@ -1405,21 +1228,6 @@ label.field {
   text-overflow: ellipsis;
 }
 
-/* A fixed 296px overflowed the backdrop below a 336px viewport, and with the
-   scrollbars hidden the clipped part was simply unreachable. Fluid width with a
-   ceiling: wider screens get more columns instead of more empty margin. */
-.picker {
-  z-index: 75;
-  width: min(420px, 100%);
-  max-height: calc(100vh - 2 * clamp(8px, 3vw, 24px));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-lg);
-}
 .picker__preview {
   display: flex;
   align-items: center;
@@ -1468,22 +1276,6 @@ label.field {
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.3px;
-}
-.picker__free input {
-  width: 100%;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--txt);
-  border-radius: 8px;
-  padding: 6px 8px;
-  font: inherit;
-  font-size: 12px;
-  margin-top: 4px;
-}
-.picker__done {
-  margin-top: 12px;
-  width: 100%;
-  justify-content: center;
 }
 
 /* ---------------- check report ---------------- */
@@ -1740,52 +1532,14 @@ label.field {
     text-transform: uppercase;
   }
 
-  /* the close button is part of the header, not of the list: it keeps its own
-     size, or it would stretch across the row and squeeze the title out */
-  .topbar__nav .btn:not(.navhead__close),
-  .topbar__nav .switch {
-    justify-content: flex-start;
-    width: 100%;
-    /* a finger is not a pointer: 44px is the smallest target that is reliably hit */
-    min-height: 44px;
-    padding: 6px 10px;
-    border-radius: 10px;
-    font-size: 13.5px;
-  }
-  .navhead__close {
-    flex: none;
-    /* the button's own padding is wider than the space left for a 16px glyph,
-       which pushed the cross off centre: the grid centres it on both axes */
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-  }
   /* in a column the label is what tells the buttons apart */
   .topbar__nav .btn__label--optional {
     display: inline;
-  }
-  /*
-   * Icon-only buttons carry their meaning in the tooltip, which never appears
-   * on touch. In the drawer there is width to spare, so the same text is drawn
-   * as a plain label and the button stops being a guess.
-   */
-  .topbar__nav .btn--icon:not(.navhead__close)::after {
-    content: attr(data-label);
-    font-size: 13.5px;
-    font-weight: 500;
-    text-align: left;
-  }
-  /* the dropdown chevron belongs at the far end of the row, not next to the text */
-  .topbar__nav .btn[aria-haspopup] > .icon:last-child {
-    margin-left: auto;
   }
   /* the check badge likewise: it is a state, and states sit on the right */
   .topbar__nav .badge {
     margin-left: auto;
   }
-  .topbar__nav .navsep,
   .topbar__nav .navspacer {
     display: none;
   }
@@ -1819,11 +1573,6 @@ label.field {
     margin: 3px 8px;
     background: var(--border);
   }
-  /* the chevron turns to point at what it opened */
-  .topbar__nav .btn[aria-expanded="true"] > .icon:last-child {
-    transform: rotate(180deg);
-  }
-
   /* outside the drawer the optional labels still give way to the icons */
   .topbar > .btn__label--optional,
   .brand__sub {
@@ -1843,20 +1592,8 @@ label.field {
  * a target reached with a thumb, not with a pointer.
  */
 @media (max-width: 480px) {
-  .dialog,
-  .picker,
-  .palette {
-    width: 100%;
-  }
-  .dialog {
-    padding: 15px;
-  }
   .dialog__actions {
     gap: 6px;
-  }
-  .dialog__actions .btn {
-    flex: 1 1 0;
-    justify-content: center;
   }
   .panel {
     width: calc(100vw - 12px);
@@ -1921,27 +1658,9 @@ label.field {
 :root[data-desktop="true"] .topbar__nav .navgroup:last-child {
   border-right: 0;
 }
-:root[data-desktop="true"] .topbar__nav .navgroup::before,
-:root[data-desktop="true"] .topbar__nav .btn--icon:not(.navhead__close)::after {
+:root[data-desktop="true"] .topbar__nav .navgroup::before {
   content: none;
 }
-:root[data-desktop="true"] .topbar__nav .btn:not(.navhead__close),
-:root[data-desktop="true"] .topbar__nav .switch {
-  justify-content: center;
-  width: auto;
-  min-height: 28px;
-  padding: 4px 7px;
-  gap: 5px;
-  border-radius: 5px;
-  font-size: 12px;
-}
-:root[data-desktop="true"] .topbar__nav .btn--icon:not(.navhead__close) {
-  padding: 4px 5px;
-}
-:root[data-desktop="true"] .topbar__nav .btn--primary {
-  box-shadow: none;
-}
-:root[data-desktop="true"] .topbar__nav .btn[aria-haspopup] > .icon:last-child,
 :root[data-desktop="true"] .topbar__nav .badge {
   margin-left: 0;
 }
@@ -1958,9 +1677,6 @@ label.field {
   box-shadow: none;
 }
 @media (max-width: 860px) {
-  :root[data-desktop="true"] .topbar__nav .btn .btn__label--optional {
-    display: none;
-  }
   :root[data-desktop="true"] .topbar__nav .filetag {
     max-width: 110px;
   }

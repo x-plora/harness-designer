@@ -170,7 +170,7 @@ Use TypeScript, Web Awesome Free (`@awesome.me/webawesome`), Vite and Electron. 
 - [x] **P1.6.4. Panels and feedback.** Update `panel.ts`, `report.ts`, `defaults.ts`, `find.ts`, `pluginsPanel.ts`, `guide.ts`, `toast.ts`, `tooltip.ts` and associated controls. Preserve movable panels, plugin content, report navigation and live language and theme changes. Adapt the specialized wire colour picker while preserving ordered two-colour wires.
 - [x] **P1.6.5. Tables and import.** Modernize the forms and controls in `wire-editor.ts`, `wire-import.ts`, `wire-routing.ts` and `protection-specification.ts`. Retain the existing HTML data tables and the SVG tables on the drawing. Verify editing, sorting where available, import preview, units, validation, undo/redo and CSV export.
 - [x] **P1.6.6. Navigation and commands.** Migrate the shared toolbar, web menus and command palette (`topbar.ts`, `menu.ts`, `palette.ts`, `keyboard.ts`) to free components where appropriate. Reuse the command registry and retain the desktop system menus, context menus and tab session behaviour through the existing Electron bridge.
-- [ ] **P1.6.7. Cleanup and acceptance.** After the migrated workflows pass, remove obsolete UI styles and duplicated handlers. Check the bundle size, editor responsiveness, focus handling and the existing print and export paths. Update the three language versions of the architecture documentation.
+- [x] **P1.6.7. Cleanup and acceptance.** After the migrated workflows pass, remove obsolete UI styles and duplicated handlers. Check the bundle size, editor responsiveness, focus handling and the existing print and export paths. Update the three language versions of the architecture documentation.
 
 ### Acceptance for each step
 
@@ -178,6 +178,13 @@ Use TypeScript, Web Awesome Free (`@awesome.me/webawesome`), Vite and Electron. 
 - Use a copy of the reference harness from `C:\GIT\bt-wire-harness`. Verify document contents, connector and wire links, undo/redo, opening, saving and reopening drawings. Preserve print and export output.
 - Build the web, standalone, Windows x64 and macOS arm64 targets. Specifically verify local assets, component registration and styles in the single HTML file under `file://`, the web build under a subpath and the packaged `harness://app/` editor without external requests or a weaker content security policy. Record actual native launch coverage and any platform checks still pending.
 - Complete a separate local Git commit after each step's implementation and verification.
+
+### P1.6 acceptance results (2026-12-18)
+
+- 981 editor tests and 37 Electron tests passed, together with TypeScript, ESLint and formatting checks for the changed files. The repository-wide formatter still reports four pre-existing files with formatting issues.
+- Verified the three languages, both themes, narrow windows and keyboard focus across the migration. Used copies of the reference harness (37 nodes, 36 segments, 61 tables and 30 wires) for editing, undo/redo, save/reopen and legacy document migration. The original drawing was preserved.
+- Chrome verified the web build under a subpath and the standalone HTML offline under `file://`. Serving the standalone HTML over HTTP produced one local request and no service worker registration. The actual Windows x64 package was launched and exercised independently. SVG, PNG and CSV downloads, print document generation, and Electron save, PDF generation and reopening after restart passed. Print invocation and native file selection were intercepted in isolated test runs. Physical printing and a native macOS launch remain unverified. The macOS arm64 ZIP passed archive verification.
+- Final web bundles are 1,046,851 bytes of JavaScript and 85,350 bytes of CSS. The single HTML file is 1,164,236 bytes, up from 755,682 bytes before the migration (+54.1%). Local assets and licence notices are included. Vite retains its 700 kB chunk-size warning. Reference drawing loading in the Windows test took approximately 287 ms in a single observed run.
 
 ## Production documentation
 

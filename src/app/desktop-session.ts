@@ -93,12 +93,10 @@ export function createDesktopInputLock(host: HTMLElement): (blocked: boolean, re
         previousFocus = deepActiveElement();
         host.inert = true;
       }
-      for (const modal of document.querySelectorAll<HTMLElement>(".backdrop, wa-dialog")) {
-        lock(modal);
-        if (modal.localName !== "wa-dialog") continue;
+      for (const dialog of document.querySelectorAll<WaDialog>("wa-dialog")) {
+        lock(dialog);
         // A modal opened with showModal() escapes the inert flag on ancestors
         // (including the web component host). Lock the native dialog itself.
-        const dialog = modal as WaDialog;
         if (dialog.dialog) {
           lock(dialog.dialog);
         } else {
@@ -112,7 +110,7 @@ export function createDesktopInputLock(host: HTMLElement): (blocked: boolean, re
       }
     } else {
       host.inert = false;
-      for (const [backdrop, inert] of dialogs) backdrop.inert = inert;
+      for (const [dialog, inert] of dialogs) dialog.inert = inert;
       dialogs.clear();
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
       previousFocus = null;

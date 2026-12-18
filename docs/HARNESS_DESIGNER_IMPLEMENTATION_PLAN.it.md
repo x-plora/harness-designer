@@ -170,7 +170,7 @@ Usare TypeScript, Web Awesome Free (`@awesome.me/webawesome`), Vite ed Electron.
 - [x] **P1.6.4. Pannelli e notifiche.** Aggiornare `panel.ts`, `report.ts`, `defaults.ts`, `find.ts`, `pluginsPanel.ts`, `guide.ts`, `toast.ts`, `tooltip.ts` e i relativi controlli. Conservare i pannelli mobili, i contenuti dei plugin, la navigazione dal rapporto e il cambio immediato di lingua e tema. Adattare il selettore dei colori dei fili mantenendo l'ordine dei due colori.
 - [x] **P1.6.5. Tabelle e importazione.** Aggiornare i moduli e i controlli in `wire-editor.ts`, `wire-import.ts`, `wire-routing.ts` e `protection-specification.ts`. Conservare le tabelle HTML dei dati e quelle SVG sul disegno. Verificare modifica, ordinamento dove disponibile, anteprima di importazione, unità, controlli, annullamento/ripristino ed esportazione CSV.
 - [x] **P1.6.6. Navigazione e comandi.** Migrare la barra degli strumenti comune, i menu web e la tavolozza dei comandi (`topbar.ts`, `menu.ts`, `palette.ts`, `keyboard.ts`) ai componenti gratuiti dove opportuno. Riutilizzare il registro dei comandi e conservare i menu di sistema desktop, quelli contestuali e le sessioni delle schede tramite il bridge Electron esistente.
-- [ ] **P1.6.7. Pulizia e collaudo.** Dopo la verifica dei flussi migrati, rimuovere gli stili obsoleti e i gestori duplicati. Controllare dimensione dei bundle, reattività dell'editor, gestione del focus e percorsi di stampa ed esportazione esistenti. Aggiornare le tre versioni linguistiche della documentazione architetturale.
+- [x] **P1.6.7. Pulizia e collaudo.** Dopo la verifica dei flussi migrati, rimuovere gli stili obsoleti e i gestori duplicati. Controllare dimensione dei bundle, reattività dell'editor, gestione del focus e percorsi di stampa ed esportazione esistenti. Aggiornare le tre versioni linguistiche della documentazione architetturale.
 
 ### Collaudo di ogni fase
 
@@ -178,6 +178,13 @@ Usare TypeScript, Web Awesome Free (`@awesome.me/webawesome`), Vite ed Electron.
 - Usare una copia del cablaggio di riferimento da `C:\GIT\bt-wire-harness`. Verificare i dati dei documenti, i collegamenti di connettori e fili, annullamento/ripristino, apertura, salvataggio e riapertura. Conservare i risultati di stampa ed esportazione.
 - Compilare i target web, standalone, Windows x64 e macOS arm64. Verificare in particolare risorse locali, registrazione e stili dei componenti nel singolo HTML sotto `file://`, la build web in una sottocartella e l'editor impacchettato `harness://app/` senza richieste esterne o indebolimento della Content Security Policy. Registrare le prove di avvio nativo effettivamente svolte e quelle ancora da eseguire.
 - Creare un commit Git locale separato dopo l'implementazione e la verifica di ogni fase.
+
+### Risultati del collaudo P1.6 (2026-12-18)
+
+- Superati 981 test dell'editor e 37 test di Electron, oltre alle verifiche TypeScript, ESLint e della formattazione dei file modificati. La verifica di formattazione dell'intero repository segnala ancora quattro file con problemi preesistenti.
+- Verificate le tre lingue, entrambi i temi, le finestre ridotte e la gestione del focus durante la migrazione. Utilizzate copie del cablaggio di riferimento (37 nodi, 36 segmenti, 61 tabelle e 30 fili) per modifiche, annullamento/ripristino, salvataggio/riapertura e migrazione di un documento precedente. Il disegno originale è stato preservato.
+- Chrome ha verificato la build web in una sottocartella e l'HTML standalone offline sotto `file://`. Servendo l'HTML standalone via HTTP è stata effettuata una sola richiesta locale, senza registrazione di un service worker. È stato avviato e provato separatamente il pacchetto Windows x64 effettivo. Superate le verifiche di download SVG, PNG e CSV, generazione del documento di stampa, salvataggio, generazione PDF e riapertura di Electron dopo il riavvio. La chiamata di stampa e la selezione nativa dei file sono state intercettate in prove isolate. Restano da verificare la stampa fisica e l'avvio nativo su macOS. Lo ZIP macOS arm64 ha superato la verifica dell'archivio.
+- I bundle web finali occupano 1.046.851 byte di JavaScript e 85.350 byte di CSS. Il singolo HTML occupa 1.164.236 byte, rispetto ai 755.682 byte precedenti alla migrazione (+54,1%). Risorse locali e informazioni sulle licenze sono incluse. Vite mantiene l'avviso sulle dimensioni dei chunk oltre 700 kB. Il caricamento del disegno di riferimento nella prova Windows ha richiesto circa 287 ms in una singola esecuzione osservata.
 
 ## Documentazione di produzione
 

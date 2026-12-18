@@ -62,8 +62,9 @@ npm run dev        # http://localhost:5173
 | `npm run typecheck`        | `tsc --noEmit`                               |
 | `npm run lint`             | ESLint                                       |
 
-Le build web e a file unico producono file statici senza dipendenze di esecuzione aggiuntive. La build
-web si può pubblicare via FTP.
+L’editor TypeScript usa Web Awesome Free 3.16 (MIT) per i componenti dell’interfaccia. Vite integra
+i componenti e le loro risorse localmente, così la build web si può pubblicare via FTP e il file
+HTML autonomo funziona offline.
 
 ### Applicazione desktop
 

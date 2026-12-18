@@ -7,8 +7,8 @@ handful of conventions that keep it coherent.
 
 ## Getting started
 
-Node 22.12 or newer. There are no runtime dependencies: everything below is
-development tooling.
+Use Node 22.12 or newer. The editor uses TypeScript and Web Awesome Free 3.16 (MIT), bundled
+locally by Vite. Desktop packages also include Electron.
 
 ```bash
 npm install
@@ -38,12 +38,13 @@ never takes an empty step.
 draws onto one frame. There is no diffing: any change to `doc` ends in a full
 redraw. It is cheaper than keeping a partial update correct.
 
-**No user-facing string outside i18n.** Use `t("key")`. A key added to
-`i18n/it.ts` has to be added to `i18n/en.ts` as well, or `tests/i18n.test.ts`
-fails.
+**User-facing strings use i18n.** Use `t("key")`. Add new keys to `i18n/it.ts`,
+`i18n/en.ts` and `i18n/ru.ts`. The test `tests/i18n.test.ts` reports missing keys.
 
-**No runtime dependencies.** The application has to stay installable by copying
-a folder over FTP, and has to work offline.
+**Bundle interface components and resources locally.** Keep Web Awesome components and system icons
+in the build so the editor works offline and the web build remains deployable by copying a folder over FTP.
+Use the shared helpers in `ui/form-controls.ts`, `ui/focus.ts` and `ui/dialogs.ts` for standard controls
+and dialogs. Searchable lists and tables use the editor’s own HTML and SVG.
 
 **`normalizeDoc` is the barrier.** Everything entering the application (opened
 file, autosave, plugins) passes through it, so no other module has to defend
@@ -56,9 +57,8 @@ obvious from the lines below it.
 **Hit-testing** goes through `data-ent` (`node|segment|inline|table`) and
 `data-id` on the SVG elements; table cells also carry `data-row` / `data-col`.
 
-**Tooltips use `data-tip`, never `title`.** The native tooltip is slow, cannot
-be styled and never appears on touch. Text in trailing brackets is rendered as a
-key cap: `"Undo (Ctrl+Z)"`.
+**Tooltips use `data-tip`.** The shared Web Awesome tooltip supports controls in shadow roots and
+inside modal dialogs. Text in trailing brackets is rendered as a key cap, as in `"Undo (Ctrl+Z)"`.
 
 **Scrollbars are hidden everywhere** while scrolling still works. If content can
 be clipped, wrap it rather than relying on a bar nobody can see.

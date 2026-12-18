@@ -27,7 +27,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
-/** Counter for the ids used by aria-labelledby and aria-describedby. */
+/** Unique body ids also seed the ids of controls and descriptions inside dialogs. */
 let idSeed = 0;
 
 export interface DialogConfig<T> {
@@ -35,8 +35,6 @@ export interface DialogConfig<T> {
   confirmLabel: string;
   /** Optional form validity, reevaluated on input and change. */
   canConfirm?(): boolean;
-  /** Retained for callers with long bodies. The WA dialog always scrolls its body as needed. */
-  scrollBody?: boolean;
   /** For bodies that provide their own actions and keep the title as an accessible label. */
   bodyOnly?: boolean;
   /** absent means a notice-only window, with the confirm button on its own */

@@ -97,7 +97,6 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
 
   const result = await openDialog<JunctionFittingAssignment | null | undefined>({
     title: t("junctionFitting.title"),
-    scrollBody: true,
     confirmLabel: t("dialog.confirm"),
     cancelLabel: t("dialog.cancel"),
     canConfirm: () => !productId || (canAssign && products.has(productId) && !assignmentError()),

@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
 import { fileURLToPath } from "node:url";
-import { iconNotices, THIRD_PARTY_NOTICES_FILE } from "./vite.webawesome";
+import { iconNotices, THIRD_PARTY_NOTICES_FILE } from "./vite.webawesome.ts";
 
 /**
  * Standalone build: a single `dist-standalone/index.html` with CSS and JS
@@ -80,11 +80,12 @@ export default defineConfig({
     target: "es2022",
     outDir: "dist-standalone",
     cssCodeSplit: false,
+    copyPublicDir: false,
     sourcemap: false,
     assetsInlineLimit: 100_000_000,
     license: { fileName: THIRD_PARTY_NOTICES_FILE },
-    rollupOptions: {
-      output: { format: "iife", inlineDynamicImports: true, entryFileNames: "app.js" },
+    rolldownOptions: {
+      output: { format: "iife", codeSplitting: false, entryFileNames: "app.js" },
     },
   },
 });

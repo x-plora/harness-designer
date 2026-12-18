@@ -197,7 +197,6 @@ function chooseProtectionLayers(
 
   return openDialog<string[] | null>({
     title: options.title,
-    scrollBody: true,
     confirmLabel: options.confirmLabel,
     cancelLabel: options.cancelLabel,
     canConfirm: () => draft !== undefined && draft.every((id) => materials.has(id)),
