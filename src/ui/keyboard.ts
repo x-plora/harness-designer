@@ -5,11 +5,11 @@
  * combination from the browser when the modifiers do not match.
  */
 import type { AppContext } from "@/app/context";
-import { closeMenu, isMenuOpen } from "@/ui/menu";
+import { closeMenu, isMenuOpen, isNativeMenuOpen } from "@/ui/menu";
 import { isDialogOpen } from "@/ui/dialogs";
 
 /** While typing in a field the keyboard belongs to the field, not the sheet. */
-function isTypingTarget(target: EventTarget | null): boolean {
+export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "OPTION") return true;
@@ -21,6 +21,13 @@ export function attachKeyboard(app: AppContext, inputBlocked: () => boolean = ()
     if (inputBlocked()) {
       // Other window key handlers (for example the branch tool) must not act either.
       // Dialogs outside the editor receive the event at their own target first.
+      ev.stopImmediatePropagation();
+      return;
+    }
+    if (isNativeMenuOpen()) {
+      // The OS owns the open menu; do not run a second action in the drawing.
+      if (ev.key === "Escape") closeMenu();
+      ev.preventDefault();
       ev.stopImmediatePropagation();
       return;
     }

@@ -33,7 +33,14 @@ import { validateDoc } from "@/core/validate";
 import { wireRowsWithLength } from "@/core/routing";
 import { wireListRows } from "@/core/wirelist";
 import { getLocale, locales, setLocale } from "@/i18n";
-import { exportCutList, exportPngFile, exportSvgFile, exportWireCsv, printDrawing } from "@/io/exporters";
+import {
+  exportCutList,
+  exportPdfFile,
+  exportPngFile,
+  exportSvgFile,
+  exportWireCsv,
+  printDrawing,
+} from "@/io/exporters";
 import { deleteCatalogFlow, insertCatalog, startingCatalogs } from "@/ui/catalog";
 import { insertConnectorFromCatalogue } from "@/ui/connector-types";
 import { insertTable, viewCenter } from "@/ui/insert";
@@ -705,6 +712,7 @@ export function registerBuiltinCommands(app: AppContext): void {
     { id: "export.png", titleKey: "cmd.exportPng", run: (a) => exportPngFile(a) },
     { id: "export.csv", titleKey: "cmd.exportCsv", run: (a) => exportWireCsv(a) },
     { id: "export.cutList", titleKey: "export.cutList", run: (a) => exportCutList(a) },
+    ...(desktopBridge?.print ? [{ id: "export.pdf", titleKey: "cmd.exportPdf", run: exportPdfFile }] : []),
     {
       id: "export.protectionSpecification",
       titleKey: "protectionSpec.title",

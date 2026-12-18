@@ -219,6 +219,18 @@ export const it = {
   "export.png": "Esporta PNG",
   "export.csv": "Distinta fili CSV",
   "export.print": "Stampa",
+  "export.pdf": "PDF…",
+  "cmd.exportPdf": "Esporta PDF",
+  "toast.printFailed": "Impossibile stampare il disegno.",
+  "toast.pdfFailed": "Impossibile esportare il disegno in PDF.",
+  "desktop.menu.edit": "Modifica",
+  "desktop.menu.tools": "Strumenti",
+  "desktop.menu.help": "Aiuto",
+  "desktop.menu.settings": "Impostazioni",
+  "desktop.menu.theme": "Tema",
+  "desktop.menu.language": "Lingua",
+  "desktop.menu.unit": "Unità",
+  "desktop.menu.viewModes": "Modalità di visualizzazione",
   "export.json": "Salva JSON",
 
   /* ---------------- pannello proprietà ---------------- */

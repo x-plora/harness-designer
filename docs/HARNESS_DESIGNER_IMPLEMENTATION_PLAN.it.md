@@ -140,7 +140,7 @@ Ordine di implementazione di P1.5:
 - [x] Shell Electron, avvio dell’editor condiviso e profilo dedicato.
 - [x] Operazioni sui file di sistema, salvataggio automatico e protezione dei documenti migrati.
 - [x] Schede, passaggio al file aperto e ripristino della sessione.
-- [ ] Menu di sistema e barra degli strumenti fissa.
+- [x] Menu di sistema e barra degli strumenti fissa.
 - [ ] Build Windows x64 e macOS arm64, verifiche offline e di compatibilità dei file.
 
 Il modulo dei file scrive in un file temporaneo e verifica la revisione del contenuto prima di sostituire atomicamente una destinazione esistente. Un processo esterno può modificare il file nel breve intervallo tra l'ultimo controllo e la sostituzione del sistema operativo. Un disegno migrato viene salvato con un nome univoco e un controllo esclusivo dell'esistenza del file.

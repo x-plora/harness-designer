@@ -81,12 +81,54 @@ export interface DesktopTabsBridge {
   closeResult(result: { requestId: string; ready: boolean }): Promise<void>;
 }
 
+export type DesktopMenuEntry =
+  | { type: "separator" }
+  | { type: "header"; label: string }
+  | { type: "action"; id: string; label: string; enabled: boolean; shortcut?: string; checked?: boolean };
+
+export interface DesktopMenuGroup {
+  label: string;
+  items: DesktopMenuEntry[];
+}
+
+export interface DesktopMenuSnapshot {
+  epoch: string;
+  groups: DesktopMenuGroup[];
+}
+
+export interface DesktopMenusBridge {
+  popup(request: {
+    requestId: string;
+    x: number;
+    y: number;
+    items: DesktopMenuEntry[];
+  }): Promise<string | null>;
+  dismiss(requestId: string): Promise<void>;
+  setApplicationMenu(snapshot: DesktopMenuSnapshot): Promise<void>;
+  onAction(fn: (action: { epoch: string; id: string; accelerator: boolean }) => void): () => void;
+}
+
+export interface DesktopPrintRequest {
+  mode: "print" | "pdf";
+  svg: string;
+  title: string;
+  locale: string;
+  landscape: boolean;
+  filename: string;
+}
+
+export interface DesktopPrintBridge {
+  run(request: DesktopPrintRequest): Promise<"done" | "cancelled">;
+}
+
 export interface DesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
   readonly tabId: string;
   readonly files?: DesktopFileBridge;
   readonly tabs?: DesktopTabsBridge;
+  readonly menus?: DesktopMenusBridge;
+  readonly print?: DesktopPrintBridge;
 }
 
 declare global {

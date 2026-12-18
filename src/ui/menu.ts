@@ -7,10 +7,20 @@
  */
 import { t } from "@/i18n";
 import type { AppContext } from "@/app/context";
+import { desktopBridge } from "@/app/desktop";
+import type { DesktopMenuEntry, DesktopMenusBridge } from "@/app/desktop";
 import type { Point, Selection } from "@/core/types";
+import { isDialogOpen } from "./dialogs";
 
 export type MenuItem =
-  | { label: string; run: () => void; danger?: boolean; disabled?: boolean; shortcut?: string }
+  | {
+      label: string;
+      run: () => void;
+      danger?: boolean;
+      disabled?: boolean;
+      shortcut?: string;
+      checked?: boolean;
+    }
   | { separator: true }
   | { header: string };
 
@@ -57,14 +67,36 @@ let activeIndex = -1;
 /** The element that held focus before opening, to hand it back on close. */
 let opener: HTMLElement | null = null;
 
+/** Native menu actions stay in this renderer; Main only gets a list of IDs and labels. */
+let nativeRequest: { bridge: DesktopMenusBridge; id: string } | null = null;
+
 const isSeparator = (item: MenuItem): item is { separator: true } => "separator" in item;
 const isHeader = (item: MenuItem): item is { header: string } => "header" in item;
 
 export function isMenuOpen(): boolean {
-  return host !== null;
+  return host !== null || nativeRequest !== null;
+}
+
+export function isNativeMenuOpen(): boolean {
+  return nativeRequest !== null;
+}
+
+function dismissNativeMenu(): void {
+  const request = nativeRequest;
+  if (!request) return;
+  nativeRequest = null;
+  void request.bridge.dismiss(request.id).catch((err: unknown) => {
+    console.error("[harness] failed to dismiss the native menu", err);
+  });
 }
 
 export function closeMenu(): void {
+  dismissNativeMenu();
+  destroy(true);
+}
+
+/** A native popup may take focus itself, so a blur must only close the HTML menu. */
+export function closeMenuOnBlur(): void {
   destroy(true);
 }
 
@@ -84,14 +116,19 @@ function destroy(restoreFocus: boolean): void {
 }
 
 /**
- * Opens the menu at the given screen coordinates. The list is cleaned of
+ * Opens the menu at the given client coordinates. The list is cleaned of
  * redundant separators, so whoever assembles the menu, plugins included, can
  * add them without worrying about duplicates or a trailing one.
  */
 export function openMenu(x: number, y: number, items: MenuItem[]): void {
+  dismissNativeMenu();
   destroy(false);
   const list = tidy(items);
   if (!list.length) return;
+  if (desktopBridge?.menus) {
+    openNativeMenu(desktopBridge.menus, x, y, list);
+    return;
+  }
 
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
@@ -157,6 +194,44 @@ export function openMenu(x: number, y: number, items: MenuItem[]): void {
   menu.focus({ preventScroll: true });
 }
 
+function nativeInputBlocked(): boolean {
+  return document.getElementById("app")?.inert === true || isDialogOpen();
+}
+
+function openNativeMenu(bridge: DesktopMenusBridge, x: number, y: number, list: MenuItem[]): void {
+  if (nativeInputBlocked()) return;
+  const request = { bridge, id: crypto.randomUUID() };
+  const actions = new Map<string, () => void>();
+  const items = list.map((item, index): DesktopMenuEntry => {
+    if (isSeparator(item)) return { type: "separator" };
+    if (isHeader(item)) return { type: "header", label: item.header };
+    const id = String(index);
+    if (!item.disabled) actions.set(id, item.run);
+    return {
+      type: "action",
+      id,
+      label: item.label,
+      enabled: !item.disabled,
+      ...(item.shortcut && { shortcut: item.shortcut }),
+      ...(item.checked !== undefined && { checked: item.checked }),
+    };
+  });
+  nativeRequest = request;
+  void bridge
+    .popup({ requestId: request.id, x, y, items })
+    .then((chosen) => {
+      if (nativeRequest !== request) return;
+      nativeRequest = null;
+      if (chosen === null || nativeInputBlocked()) return;
+      const action = actions.get(chosen);
+      if (action) invokeAction(action);
+    })
+    .catch((err: unknown) => {
+      if (nativeRequest === request) nativeRequest = null;
+      console.error("[harness] failed to open the native menu", err);
+    });
+}
+
 /** Toglie separatori iniziali, finali e ripetuti. */
 function tidy(items: MenuItem[]): MenuItem[] {
   const out: MenuItem[] = [];
@@ -217,8 +292,12 @@ function move(delta: number): void {
  */
 function activate(entry: Entry): void {
   closeMenu();
+  invokeAction(entry.run);
+}
+
+function invokeAction(run: () => void): void {
   try {
-    entry.run();
+    run();
   } catch (err) {
     console.error("[harness] a menu action failed", err);
   }

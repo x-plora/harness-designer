@@ -89,6 +89,7 @@ export default tseslint.config(
         clearTimeout: "readonly",
         setInterval: "readonly",
         clearInterval: "readonly",
+        setImmediate: "readonly",
         structuredClone: "readonly",
         TextEncoder: "readonly",
         TextDecoder: "readonly",
@@ -104,6 +105,12 @@ export default tseslint.config(
     // The local tab strip runs in the isolated shell renderer.
     files: ["electron/tabs.mjs"],
     languageOptions: { globals: { window: "readonly", document: "readonly" } },
+  },
+  {
+    // The print template is shared by the bundled editor and Electron.
+    files: ["shared/**/*.mjs"],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: { parserOptions: { projectService: false, project: false } },
   },
   prettier,
 );

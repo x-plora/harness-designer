@@ -23,13 +23,14 @@ import { attachInteraction } from "./ui/interaction";
 import type { Prefer } from "./core/rewire";
 import { attachSchematicInteraction } from "./ui/schematic";
 import { initViewMode, onViewModeChange, setViewMode, showsBoard, showsSchematic } from "./ui/viewmode";
-import { closeMenu, openMenu } from "./ui/menu";
+import { closeMenu, closeMenuOnBlur, isNativeMenuOpen, openMenu } from "./ui/menu";
 import { closeColorPicker } from "./ui/colorpicker";
 import { closeCommandPalette } from "./ui/palette";
 import { contextMenuItems, schematicMenuItems } from "./ui/contextmenu";
 import { createCommandRegistry, registerBuiltinCommands } from "./ui/commands";
 import { attachKeyboard } from "./ui/keyboard";
 import { renderTopbar } from "./ui/topbar";
+import { installDesktopMenu } from "./ui/desktop-menu";
 import { createDialogs } from "./ui/dialogs";
 import { createToasts } from "./ui/toast";
 import { renderReport } from "./ui/report";
@@ -51,6 +52,8 @@ import { initTooltips } from "./ui/tooltip";
 import { setDrawingTheme } from "./render/palette";
 
 /* ---------------- document elements ---------------- */
+
+if (isDesktop) document.documentElement.dataset["desktop"] = "true";
 
 const need = <T extends Element>(selector: string): T => {
   const node = document.querySelector<T>(selector);
@@ -104,6 +107,7 @@ initViewMode(views);
 /** Identifiers of the floating panels. */
 const PANEL = { report: "report", plugins: "plugins", guide: "guide", pluginGuide: "plugin-guide" } as const;
 let lastIssues: Issue[] | undefined;
+let desktopMenu: ReturnType<typeof installDesktopMenu> | undefined;
 
 const desktopTabs = desktopBridge?.tabs;
 const file = createFileSession({
@@ -143,6 +147,7 @@ const app: AppContext = {
     schematicTag.textContent = t("schematic.title");
     renderTopbar(app, topbarHost);
     refreshPanels();
+    desktopMenu?.refresh();
   },
   refreshProps(): void {
     // There is no properties panel any more: edits happen on the sheet. What
@@ -293,11 +298,24 @@ const drawViews = (): void => {
   if (showsSchematic()) schematic.requestRedraw();
 };
 
+const invalidateNativePopup = (): void => {
+  if (isNativeMenuOpen()) closeMenu();
+};
+if (desktopBridge?.menus) {
+  for (const event of ["doc", "load", "selection", "tool", "settings", "connectorTypeConflict"] as const) {
+    store.on(event, invalidateNativePopup);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") invalidateNativePopup();
+  });
+}
+
 /**
  * The sheet answering the schematic: the branches a wire picked over there
  * runs through, and the connectors at its two ends.
  */
 const syncHighlight = (): void => {
+  invalidateNativePopup();
   const lit = schematic.boardHighlight();
   renderer.highlight = lit.nodes.size || lit.segments.size ? lit : null;
   renderer.requestRedraw();
@@ -488,7 +506,7 @@ window.addEventListener("resize", () => {
   drawViews();
   if (isDesktop) requestAnimationFrame(fitViewsIfNeeded);
 });
-window.addEventListener("blur", () => closeMenu());
+window.addEventListener("blur", closeMenuOnBlur);
 // an edit in progress must not stay hanging over a sheet that is changing
 window.addEventListener("wheel", () => closeInlineEditor(), { passive: true });
 
@@ -514,6 +532,17 @@ function initialDoc(): unknown {
 }
 
 function finishStartup(): void {
+  if (desktopBridge?.menus) {
+    desktopMenu = installDesktopMenu(app, () => appHost.inert);
+    window.addEventListener(
+      "pagehide",
+      () => {
+        closeMenu();
+        desktopMenu?.dispose();
+      },
+      { once: true },
+    );
+  }
   app.refreshUi();
   requestAnimationFrame(fitViewsIfNeeded);
   void app.plugins.loadAll().then(() => app.refreshUi());
@@ -540,6 +569,7 @@ if (desktopBridge?.files && desktopBridge.tabs) {
       closeMenu();
       syncLocaleFromStorage();
       if (syncThemeFromStorage()) app.refreshUi();
+      desktopMenu?.refresh();
       requestAnimationFrame(() => {
         drawViews();
         fitViewsIfNeeded();

@@ -15,9 +15,16 @@ import { T_MAX, T_MIN, alongPolyline, clamp, projectPolyline } from "@/core/geom
 import type { HarnessDoc, Point, Selection } from "@/core/types";
 
 let held: Clipping | null = null;
+const listeners = new Set<() => void>();
 
 export function hold(clip: Clipping): void {
   held = clip;
+  for (const listener of listeners) listener();
+}
+
+export function onClipboardChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 export function heldClipping(): Clipping | null {

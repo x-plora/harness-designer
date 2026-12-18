@@ -6,11 +6,14 @@
  * pan or selection.
  */
 import type { AppContext, Exporter } from "@/app/context";
+import { desktopBridge } from "@/app/desktop";
+import type { DesktopPrintRequest } from "@/app/desktop";
 import { wireListHeadings } from "@/core/factories";
 import { routeWires, wireRowsWithLength } from "@/core/routing";
 import { getWireCuts } from "@/core/wire-cut";
 import { csvRows, wireListCsv } from "@/core/wirelist";
 import { documentFileName, downloadBlob } from "@/io/file";
+import { printDocument } from "../../shared/print-document.mjs";
 
 /** The PNG comes out at twice the drawing size, so it stays readable zoomed in. */
 const PNG_SCALE = 2;
@@ -183,11 +186,12 @@ export function exportCutList(app: AppContext): void {
  * there. If the iframe cannot be used it falls back to printing the page,
  * fitting the view first so the drawing does not come out cropped.
  */
-export function printDrawing(app: AppContext): void {
+export function printDrawing(app: AppContext): void | Promise<void> {
+  if (desktopBridge) return desktopPrint(app, "print");
   const svg = app.renderer.renderToString();
   const box = app.renderer.contentBBox();
   const title = app.doc.meta.title.trim() || app.t("app.name");
-  const page = printDocument(svg, escapeHtml(title), app.locale, box.w > box.h);
+  const page = printDocument(svg, title, app.locale, box.w > box.h);
 
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
@@ -242,13 +246,28 @@ function printCurrentView(app: AppContext): void {
   window.print();
 }
 
-function printDocument(svg: string, title: string, locale: string, landscape: boolean): string {
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><title>${title}</title>
-<style>
-@page { size: A4 ${landscape ? "landscape" : "portrait"}; margin: 12mm; }
-html, body { margin: 0; padding: 0; background: #fff; }
-svg { display: block; width: 100%; height: auto; max-width: 100%; }
-</style></head><body>${svg}</body></html>`;
+async function desktopPrint(app: AppContext, mode: DesktopPrintRequest["mode"]): Promise<void> {
+  try {
+    const bridge = desktopBridge?.print;
+    if (!bridge) throw new Error("Desktop print bridge unavailable");
+    const svg = app.renderer.renderToString();
+    const box = app.renderer.contentBBox();
+    const result = await bridge.run({
+      mode,
+      svg,
+      title: app.doc.meta.title.trim() || app.t("app.name"),
+      locale: app.locale,
+      landscape: box.w > box.h,
+      filename: documentFileName(app.doc, "pdf"),
+    });
+    if (mode === "pdf" && result === "done") app.toast.show(app.t("toast.exported"));
+  } catch {
+    app.toast.error(app.t(mode === "pdf" ? "toast.pdfFailed" : "toast.printFailed"));
+  }
+}
+
+export function exportPdfFile(app: AppContext): Promise<void> {
+  return desktopPrint(app, "pdf");
 }
 
 /* ---------------- list for the menu ---------------- */
@@ -259,6 +278,7 @@ export function builtinExporters(): Exporter[] {
     { id: "export.png", labelKey: "export.png", run: (app) => exportPngFile(app) },
     { id: "export.csv", labelKey: "export.csv", run: (app) => exportWireCsv(app) },
     { id: "export.cutList", labelKey: "export.cutList", run: (app) => exportCutList(app) },
+    ...(desktopBridge?.print ? [{ id: "export.pdf", labelKey: "export.pdf", run: exportPdfFile }] : []),
     { id: "export.print", labelKey: "export.print", run: (app) => printDrawing(app) },
   ];
 }
@@ -268,8 +288,4 @@ export function builtinExporters(): Exporter[] {
 /** States the encoding: without the prolog some viewers read the SVG as Latin-1. */
 function withXmlProlog(svg: string): string {
   return svg.startsWith("<?xml") ? svg : `<?xml version="1.0" encoding="UTF-8"?>\n${svg}`;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

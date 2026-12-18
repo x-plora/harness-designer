@@ -13,16 +13,15 @@
  * varying state (undo, grid, number of problems) updates in place.
  */
 import type { AppContext } from "@/app/context";
+import { desktopBridge, isDesktop } from "@/app/desktop";
 import { validateDoc } from "@/core/validate";
 import { WIRE_UNITS, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { getLocale, localeName, locales, setLocale } from "@/i18n";
-import type { Locale } from "@/i18n";
 import { closeMenu, openMenu } from "@/ui/menu";
 import type { MenuItem } from "@/ui/menu";
 import { icon } from "@/ui/icons";
 import { THEMES, getTheme, setTheme } from "@/ui/theme";
-import type { Theme } from "@/ui/theme";
-import { VIEW_MODES, getViewMode, setViewMode } from "@/ui/viewmode";
+import { VIEW_MODES, getViewMode } from "@/ui/viewmode";
 import type { ViewMode } from "@/ui/viewmode";
 import { labelWithoutShortcut, setTip } from "@/ui/tooltip";
 
@@ -120,7 +119,7 @@ function brand(name: string, tagline: string): HTMLElement {
 }
 
 /** True while the bar is a drawer rather than a row. */
-const inDrawer = (): boolean => window.innerWidth <= 860;
+const inDrawer = (): boolean => !isDesktop && window.innerWidth <= 860;
 
 /**
  * Expands the entries in place, under the button that asked for them.
@@ -189,6 +188,125 @@ function dropdown(anchor: HTMLElement, items: MenuItem[]): void {
 
 const run = (app: AppContext, id: string) => (): void => app.commands.run(id);
 
+type MenuAction = Extract<MenuItem, { label: string }>;
+export type CheckedMenuAction = MenuAction & { checked: boolean };
+
+/** Use the same command, availability and shortcut in both kinds of menu. */
+export function commandMenuItem(
+  app: AppContext,
+  id: string,
+  label?: string,
+  includeShortcut = true,
+): MenuAction {
+  const command = app.commands.get(id);
+  return {
+    label: label ?? app.t(command?.titleKey ?? id),
+    disabled: !command || command.enabled?.(app) === false,
+    ...(includeShortcut && command?.shortcut ? { shortcut: command.shortcut } : {}),
+    run: run(app, id),
+  };
+}
+
+export function fileMenuItems(app: AppContext, native = false): MenuItem[] {
+  const { t } = app;
+  const item = (id: string, key: string, shortcut = native): MenuAction =>
+    commandMenuItem(app, id, t(key), shortcut);
+  const items: MenuItem[] = [item("doc.new", "topbar.new"), item("doc.open", "topbar.open", true)];
+  if (native) items.push(item("doc.save", "topbar.save"));
+  items.push(item("doc.saveAs", "topbar.saveAs", true));
+  if (native) items.push(item("doc.reload", "topbar.reload"));
+  items.push(
+    item("doc.sample", "topbar.sample"),
+    { separator: true },
+    { header: t("topbar.export") },
+    item("export.svg", "export.svg"),
+    item("export.png", "export.png"),
+    item("export.csv", "export.csv"),
+    item("export.protectionSpecification", "protectionSpec.title"),
+  );
+  if (native && app.commands.get("export.pdf")) items.push(item("export.pdf", "export.pdf"));
+  items.push(item("export.print", "export.print"));
+
+  // The explicitly listed exports must not appear a second time in the plugin list.
+  const represented = new Set([
+    "export.svg",
+    "export.png",
+    "export.csv",
+    "export.print",
+    "export.json",
+    "export.protectionSpecification",
+  ]);
+  if (native && app.commands.get("export.pdf")) represented.add("export.pdf");
+  for (const exporter of app.exporters) {
+    if (represented.has(exporter.id)) continue;
+    represented.add(exporter.id);
+    if (native && exporter.id === "export.cutList") items.push(item(exporter.id, exporter.labelKey));
+    else {
+      items.push({
+        label: t(exporter.labelKey),
+        run: () => void app.exporters.find(({ id }) => id === exporter.id)?.run(app),
+      });
+    }
+  }
+  return items;
+}
+
+export function insertMenuItems(app: AppContext): MenuItem[] {
+  const item = (id: string, key: string): MenuAction => commandMenuItem(app, id, app.t(key));
+  return [
+    item("insert.connectorType", "connectorTypes.insert"),
+    item("insert.cavity", "insert.cavity"),
+    item("insert.housings", "insert.housings"),
+    item("insert.terminations", "insert.terminations"),
+    item("insert.typeColumn", "insert.typeColumn"),
+    item("insert.notes", "insert.notes"),
+    item("insert.revisions", "insert.revisions"),
+    item("insert.wirelist", "insert.wirelist"),
+    { separator: true },
+    item("insert.titleblock", "insert.titleblock"),
+  ];
+}
+
+export function unitMenuItems(app: AppContext): CheckedMenuAction[] {
+  return WIRE_UNITS.map((unit) => ({
+    ...commandMenuItem(app, unit === "awg" ? "doc.unitAwg" : "doc.unitMm2", unitLabel(unit)),
+    checked: wireUnitOf(app.store.doc) === unit,
+  }));
+}
+
+export function viewMenuItems(app: AppContext): CheckedMenuAction[] {
+  return VIEW_MODES.map((mode) => ({
+    ...commandMenuItem(app, `view.${mode}`, app.t(`view.mode.${mode}`)),
+    checked: getViewMode() === mode,
+  }));
+}
+
+export function themeMenuItems(app: AppContext): CheckedMenuAction[] {
+  return THEMES.map((value) => ({
+    label: app.t(`theme.${value}`),
+    checked: getTheme() === value,
+    run: () => {
+      setTheme(value);
+      app.refreshUi();
+    },
+  }));
+}
+
+export function languageMenuItems(app: AppContext): CheckedMenuAction[] {
+  return locales().map((value) => ({
+    label: localeName(value),
+    checked: getLocale() === value,
+    run: () => {
+      setLocale(value);
+      app.refreshUi();
+    },
+  }));
+}
+
+function markedChoices(items: CheckedMenuAction[]): MenuItem[] {
+  return items.map((item) => ({ ...item, label: (item.checked ? "● " : "○ ") + item.label }));
+}
+
 /**
  * Below the breakpoint the controls move into a drawer instead of being crammed
  * into one row. The markup is the same in both cases: only the container
@@ -205,7 +323,7 @@ function createDrawer(t: AppContext["t"]): {
   nav.id = "topbar-nav";
   // inert only matters while the drawer exists as a drawer; on a wide screen the
   // media query never turns it into one and the attribute is cleared at startup
-  if (window.innerWidth <= 860) nav.setAttribute("inert", "");
+  if (inDrawer()) nav.setAttribute("inert", "");
 
   // Header of the drawer, shown only when it is one. A panel that covers the
   // screen has to say what it is and offer a way out that is not a guess.
@@ -274,7 +392,7 @@ function createDrawer(t: AppContext["t"]): {
   // back on a wide screen the drawer has no meaning: it must not stay latched,
   // and its controls have to be reachable again as an ordinary row
   const onResize = (): void => {
-    if (window.innerWidth > 860) {
+    if (!inDrawer()) {
       nav.classList.remove("is-open");
       backdrop.hidden = true;
       burger.setAttribute("aria-expanded", "false");
@@ -311,7 +429,8 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
 
   const drawer = createDrawer(t);
   disposers.push(drawer.dispose);
-  host.append(brand(t("app.name"), t("app.tagline")), drawer.burger, drawer.nav, drawer.backdrop);
+  if (!isDesktop) host.append(brand(t("app.name"), t("app.tagline")));
+  host.append(drawer.burger, drawer.nav, drawer.backdrop);
 
   // every control goes into the drawer container: on a wide screen it is simply
   // the row of the bar, on a narrow one it slides in from the side
@@ -324,27 +443,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
 
   /* ---------------- document ---------------- */
 
-  const fileMenu = (ev: MouseEvent): void => {
-    const items: MenuItem[] = [
-      { label: t("topbar.new"), run: run(app, "doc.new") },
-      { label: t("topbar.open"), shortcut: "Ctrl+O", run: run(app, "doc.open") },
-      { label: t("topbar.saveAs"), shortcut: "Ctrl+Shift+S", run: run(app, "doc.saveAs") },
-      { label: t("topbar.sample"), run: run(app, "doc.sample") },
-      { separator: true },
-      { header: t("topbar.export") },
-      { label: t("export.svg"), run: run(app, "export.svg") },
-      { label: t("export.png"), run: run(app, "export.png") },
-      { label: t("export.csv"), run: run(app, "export.csv") },
-      { label: t("protectionSpec.title"), run: run(app, "export.protectionSpecification") },
-      { label: t("export.print"), run: run(app, "export.print") },
-    ];
-    // exporters added by plugins
-    for (const exporter of app.exporters) {
-      if (/^export\.(svg|png|csv|print|json)$/.test(exporter.id)) continue;
-      items.push({ label: t(exporter.labelKey), run: () => void exporter.run(app) });
-    }
-    dropdown(ev.currentTarget as HTMLElement, items);
-  };
+  const fileMenu = (ev: MouseEvent): void => dropdown(ev.currentTarget as HTMLElement, fileMenuItems(app));
 
   // lit while the file on disk has been changed by something other than this window
   const reload = button({
@@ -361,14 +460,18 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
   nav.append(
     group(
       t("topbar.section.document"),
-      button({
-        label: t("topbar.file"),
-        iconName: "file",
-        tip: t("topbar.file.tip"),
-        onClick: fileMenu,
-        menu: true,
-        collapsible: true,
-      }),
+      ...(desktopBridge?.menus
+        ? []
+        : [
+            button({
+              label: t("topbar.file"),
+              iconName: "file",
+              tip: t("topbar.file.tip"),
+              onClick: fileMenu,
+              menu: true,
+              collapsible: true,
+            }),
+          ]),
       button({
         label: t("topbar.save"),
         iconName: "save",
@@ -385,18 +488,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
   /* ---------------- inserting and drawing ---------------- */
 
   const insertMenu = (ev: MouseEvent): void =>
-    dropdown(ev.currentTarget as HTMLElement, [
-      { label: t("connectorTypes.insert"), run: run(app, "insert.connectorType") },
-      { label: t("insert.cavity"), run: run(app, "insert.cavity") },
-      { label: t("insert.housings"), run: run(app, "insert.housings") },
-      { label: t("insert.terminations"), run: run(app, "insert.terminations") },
-      { label: t("insert.typeColumn"), run: run(app, "insert.typeColumn") },
-      { label: t("insert.notes"), run: run(app, "insert.notes") },
-      { label: t("insert.revisions"), run: run(app, "insert.revisions") },
-      { label: t("insert.wirelist"), run: run(app, "insert.wirelist") },
-      { separator: true },
-      { label: t("insert.titleblock"), run: run(app, "insert.titleblock") },
-    ]);
+    dropdown(ev.currentTarget as HTMLElement, insertMenuItems(app));
 
   /**
    * The unit wire sizes are written in. It sits with the drawing tools because
@@ -404,13 +496,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
    * the other one converts every size in the drawing.
    */
   const unitMenu = (ev: MouseEvent): void =>
-    dropdown(
-      ev.currentTarget as HTMLElement,
-      WIRE_UNITS.map((unit) => ({
-        label: (wireUnitOf(store.doc) === unit ? "● " : "○ ") + unitLabel(unit),
-        run: run(app, unit === "awg" ? "doc.unitAwg" : "doc.unitMm2"),
-      })),
-    );
+    dropdown(ev.currentTarget as HTMLElement, markedChoices(unitMenuItems(app)));
   const unitButton = button({
     label: unitLabel(wireUnitOf(store.doc)),
     iconName: "wire",
@@ -430,14 +516,18 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
   nav.append(
     group(
       t("topbar.section.draw"),
-      button({
-        label: t("topbar.insert"),
-        iconName: "plus",
-        tip: t("topbar.insert.tip"),
-        onClick: insertMenu,
-        menu: true,
-        collapsible: true,
-      }),
+      ...(desktopBridge?.menus
+        ? []
+        : [
+            button({
+              label: t("topbar.insert"),
+              iconName: "plus",
+              tip: t("topbar.insert.tip"),
+              onClick: insertMenu,
+              menu: true,
+              collapsible: true,
+            }),
+          ]),
       button({
         label: t("topbar.branch"),
         iconName: "branch",
@@ -513,13 +603,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
    * shows none of them makes you press it to find out.
    */
   const viewMenu = (ev: MouseEvent): void =>
-    dropdown(
-      ev.currentTarget as HTMLElement,
-      VIEW_MODES.map((mode) => ({
-        label: (getViewMode() === mode ? "● " : "○ ") + t(`view.mode.${mode}`),
-        run: () => setViewMode(mode),
-      })),
-    );
+    dropdown(ev.currentTarget as HTMLElement, markedChoices(viewMenuItems(app)));
   const modeIcon: Record<ViewMode, string> = { board: "wire", schematic: "schematic", split: "split" };
 
   nav.append(
@@ -545,35 +629,11 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
 
   /* ---------------- ambiente ---------------- */
 
-  const themeMenu = (ev: MouseEvent): void => {
-    const labels: Record<Theme, string> = {
-      auto: t("theme.auto"),
-      light: t("theme.light"),
-      dark: t("theme.dark"),
-    };
-    dropdown(
-      ev.currentTarget as HTMLElement,
-      THEMES.map((value) => ({
-        label: (getTheme() === value ? "● " : "○ ") + labels[value],
-        run: () => {
-          setTheme(value);
-          app.refreshUi();
-        },
-      })),
-    );
-  };
+  const themeMenu = (ev: MouseEvent): void =>
+    dropdown(ev.currentTarget as HTMLElement, markedChoices(themeMenuItems(app)));
 
   const languageMenu = (ev: MouseEvent): void =>
-    dropdown(
-      ev.currentTarget as HTMLElement,
-      locales().map((value: Locale) => ({
-        label: (getLocale() === value ? "● " : "○ ") + localeName(value),
-        run: () => {
-          setLocale(value);
-          app.refreshUi();
-        },
-      })),
-    );
+    dropdown(ev.currentTarget as HTMLElement, markedChoices(languageMenuItems(app)));
 
   const themeIcon = getTheme() === "light" ? "sun" : getTheme() === "dark" ? "moon" : "auto";
 

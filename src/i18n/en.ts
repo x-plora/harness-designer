@@ -216,6 +216,18 @@ export const en = {
   "export.png": "Export PNG",
   "export.csv": "Wire list CSV",
   "export.print": "Print",
+  "export.pdf": "PDF…",
+  "cmd.exportPdf": "Export PDF",
+  "toast.printFailed": "Could not print the drawing.",
+  "toast.pdfFailed": "Could not export the drawing as a PDF.",
+  "desktop.menu.edit": "Edit",
+  "desktop.menu.tools": "Tools",
+  "desktop.menu.help": "Help",
+  "desktop.menu.settings": "Settings",
+  "desktop.menu.theme": "Theme",
+  "desktop.menu.language": "Language",
+  "desktop.menu.unit": "Units",
+  "desktop.menu.viewModes": "View modes",
   "export.json": "Save JSON",
 
   /* ---------------- properties panel ---------------- */

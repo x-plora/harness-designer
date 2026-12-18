@@ -11,7 +11,7 @@ import type { HarnessDoc } from "@/core/types";
 /** Characters forbidden in Windows file names; Unix systems forbid fewer. */
 const FORBIDDEN = '\\/:*?"<>|';
 /** Names reserved by MS-DOS: a file called this cannot be created on Windows. */
-const RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const RESERVED_NAMES = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 /** Fallback name. It is a file name, not interface text, so it skips i18n. */
 const FALLBACK_NAME = "harness";
 const MAX_BASE_LENGTH = 80;

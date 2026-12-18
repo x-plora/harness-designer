@@ -1,8 +1,10 @@
-import { app, BaseWindow, dialog, ipcMain, protocol, session, WebContentsView } from "electron";
+import { app, BaseWindow, dialog, ipcMain, Menu, protocol, session, WebContentsView } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createFileService, FILE_CHANNEL_PREFIX, FILE_OPERATIONS, sameFileSource } from "./files.mjs";
+import { createMenuService } from "./menus.mjs";
+import { createPrintService } from "./print.mjs";
 import { APP_SCHEME, APP_URL, serveBundle } from "./protocol.mjs";
 import { createTabsManifestStore, validTabId } from "./tabs-state.mjs";
 
@@ -25,8 +27,26 @@ const labels = {
 let desktop;
 let editorSession;
 let manifestStore;
+let printService;
 let selectionQueue = Promise.resolve();
 const fileOwners = new Map();
+
+function isActiveTab(tab) {
+  return (
+    !!tab &&
+    tab.context === desktop &&
+    tab.context.activeId === tab.id &&
+    !tab.context.closing &&
+    !tab.crashed &&
+    !tab.view.webContents.isDestroyed() &&
+    !tab.context.window.isDestroyed()
+  );
+}
+
+const menuService = createMenuService(Menu, isActiveTab, process.platform, (tab) => {
+  const context = tab?.context ?? desktop;
+  if (context && !context.window.isDestroyed()) resize(context);
+});
 
 function select(job) {
   const task = selectionQueue.then(job);
@@ -202,6 +222,7 @@ function resize(context) {
 function activate(context, id, focusEditor = false) {
   const selected = context.tabs.get(id);
   if (!selected) return;
+  if (context.activeId !== id) menuService.cancel();
   context.activeId = id;
   for (const tab of context.tabs.values()) tab.view.setVisible(tab === selected);
   const contents = selected.view.webContents;
@@ -209,6 +230,8 @@ function activate(context, id, focusEditor = false) {
     contents.send("harness:tabs:activate");
     if (focusEditor) contents.focus();
   }
+  menuService.install(selected);
+  resize(context);
   pushState(context);
 }
 
@@ -297,6 +320,7 @@ async function addTab(context, descriptor, prepared, restoring = false) {
     view.setVisible(false);
     protectContents(contents, true);
     contents.once("destroyed", () => {
+      menuService.cancel(tab);
       tab.unavailableSource = sourceOf(tab);
       if (context.tabs.has(id)) tab.crashed = true;
       fileOwners.delete(owner);
@@ -307,11 +331,16 @@ async function addTab(context, descriptor, prepared, restoring = false) {
     });
     contents.on("render-process-gone", () => {
       tab.crashed = true;
+      menuService.cancel(tab);
+      if (context.activeId === id) menuService.install(undefined);
       tab.resolveReady(false);
       answerClose(tab, false);
     });
     contents.on("did-start-navigation", (event) => {
       if (!event.isMainFrame || event.isSameDocument) return;
+      menuService.cancel(tab);
+      tab.menuSnapshot = undefined;
+      if (context.activeId === id) menuService.install(tab);
       if (tab.closeRequest) {
         tab.closeRequest.interrupted = true;
         answerClose(tab, false);
@@ -414,6 +443,7 @@ async function prepareClose(tab, reason) {
 }
 
 function destroyTab(context, tab) {
+  menuService.cancel(tab);
   tab.closeRequest = undefined;
   context.tabs.delete(tab.id);
   if (!context.window.isDestroyed()) context.window.contentView.removeChildView(tab.view);
@@ -436,6 +466,8 @@ async function closeTab(context, id) {
   const tab = context.tabs.get(id);
   if (!tab) return;
   context.closing = true;
+  menuService.cancel();
+  menuService.install(undefined);
   let replacement;
   let committed = false;
   try {
@@ -461,6 +493,7 @@ async function closeTab(context, id) {
     if (!committed) abortClose(tab);
     if (replacement && context.tabs.has(replacement.id)) destroyTab(context, replacement);
     context.closing = false;
+    menuService.install(context.tabs.get(context.activeId));
     persistLater(context);
   }
 }
@@ -468,6 +501,8 @@ async function closeTab(context, id) {
 async function closeWindow(context) {
   if (context.closing || context.allowClose) return;
   context.closing = true;
+  menuService.cancel();
+  menuService.install(undefined);
   try {
     const ready = await Promise.all([...context.tabs.values()].map((tab) => prepareClose(tab, "window")));
     if (ready.some((answer) => !answer)) {
@@ -485,6 +520,7 @@ async function closeWindow(context) {
     if (!context.allowClose) {
       for (const tab of context.tabs.values()) abortClose(tab);
       context.quitRequested = false;
+      menuService.install(context.tabs.get(context.activeId));
       persistLater(context);
     }
   }
@@ -578,6 +614,34 @@ ipcMain.handle("harness:tabs:close-result", (event, result) => {
   answerClose(tab, result.ready);
 });
 
+ipcMain.handle("harness:menus:popup", (event, request) => {
+  const tab = trustedTab(event);
+  return tab ? menuService.popup(tab, request) : null;
+});
+
+ipcMain.handle("harness:menus:dismiss", (event, requestId) => {
+  const tab = trustedTab(event);
+  if (tab) menuService.dismiss(tab, requestId);
+});
+
+ipcMain.handle("harness:menus:set-application-menu", (event, snapshot) => {
+  const tab = trustedTab(event);
+  if (tab) menuService.setSnapshot(tab, snapshot);
+});
+
+ipcMain.handle("harness:print:run", async (event, request) => {
+  const tab = trustedTab(event);
+  if (!isActiveTab(tab) || !printService) return "cancelled";
+  menuService.cancel(tab);
+  try {
+    return await select(() =>
+      isActiveTab(tab) ? printService.run(tab.context.window, request) : "cancelled",
+    );
+  } catch {
+    throw new Error("The print operation failed.");
+  }
+});
+
 ipcMain.handle("harness:tabs-shell:get-state", (event) => {
   const context = trustedShell(event);
   if (!context) throw new Error("Invalid tab shell");
@@ -635,6 +699,8 @@ async function createMainWindow() {
     scheduleWindowClose(context);
   });
   win.on("closed", () => {
+    menuService.cancel();
+    menuService.install(undefined);
     for (const tab of context.tabs.values()) destroyTab(context, tab);
     if (!shell.webContents.isDestroyed()) shell.webContents.close({ waitForBeforeUnload: false });
     if (desktop === context) desktop = undefined;
@@ -702,6 +768,12 @@ if (!app.requestSingleInstanceLock()) {
       editorSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
       editorSession.setDevicePermissionHandler(() => false);
       editorSession.protocol.handle(APP_SCHEME, (request) => serveBundle(root, request));
+      printService = createPrintService({
+        printSession: session.fromPartition("harness-print", { cache: false }),
+        createView: (webPreferences) => new WebContentsView({ webPreferences }),
+        showSaveDialog: (...args) => dialog.showSaveDialog(...args),
+      });
+      menuService.install(undefined);
       manifestStore = createTabsManifestStore(path.join(app.getPath("userData"), "desktop-tabs.json"));
       await createMainWindow();
       app.on("activate", () => {

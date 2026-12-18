@@ -38,8 +38,17 @@ if (process.isMainFrame) {
     onCloseAborted: (callback) => subscribe("harness:tabs:close-aborted", callback),
     closeResult: (result) => ipcRenderer.invoke("harness:tabs:close-result", result),
   });
+  const menus = Object.freeze({
+    popup: (request) => ipcRenderer.invoke("harness:menus:popup", request),
+    dismiss: (requestId) => ipcRenderer.invoke("harness:menus:dismiss", requestId),
+    setApplicationMenu: (snapshot) => ipcRenderer.invoke("harness:menus:set-application-menu", snapshot),
+    onAction: (callback) => subscribe("harness:menus:action", callback),
+  });
+  const print = Object.freeze({
+    run: (request) => ipcRenderer.invoke("harness:print:run", request),
+  });
   contextBridge.exposeInMainWorld(
     "harnessDesktop",
-    Object.freeze({ isDesktop: true, platform: process.platform, tabId, files, tabs }),
+    Object.freeze({ isDesktop: true, platform: process.platform, tabId, files, tabs, menus, print }),
   );
 }
