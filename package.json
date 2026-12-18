@@ -12,6 +12,8 @@
     "build": "tsc --noEmit && vite build",
     "build:standalone": "vite build --config vite.standalone.config.ts",
     "desktop": "npm run build && electron .",
+    "package:win": "npm run build && node scripts/package-desktop.mjs win32 x64",
+    "package:mac": "npm run build && node scripts/package-desktop.mjs darwin arm64",
     "preview": "vite preview",
     "test": "vitest run",
     "test:desktop": "node --test \"electron/**/*.test.mjs\"",
@@ -22,6 +24,8 @@
     "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "@electron/get": "5.1.1",
+    "@electron/packager": "20.3.1",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
     "electron": "45.8.1",

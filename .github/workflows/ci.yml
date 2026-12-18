@@ -25,6 +25,7 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
+      - run: npm run test:desktop
 
       # both distributions are built: the single-file one uses a different config
       - run: npm run build

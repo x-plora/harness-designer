@@ -4,7 +4,7 @@
 
 Guida per chi mette le mani nel codice. Il [README](../README.it.md) racconta cosa fa il programma; qui si spiega **com'è fatto e perché**.
 
-Regole valide ovunque: TypeScript **strict** (con `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`), **zero dipendenze** a runtime, alias di importazione `@/…` = `src/…`, ogni testo mostrato all'utente passa da `t("chiave")`.
+Regole valide ovunque: TypeScript **strict** (con `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`), **nessuna libreria JavaScript a runtime** per l'editor condiviso, alias di importazione `@/…` = `src/…` e testi dell'editor attraverso `t("chiave")`. La distribuzione desktop include il runtime Electron.
 
 ---
 
@@ -32,6 +32,17 @@ Cinque livelli, con le dipendenze sempre rivolte verso il basso:
 - **`ui/`** raccoglie gli eventi dell'utente e li traduce in chiamate allo `Store`.
 - **`io/`** parla con il mondo esterno: `localStorage`, file, appunti del sistema, stampa.
 - **`app/context.ts`** definisce le **interfacce** dei servizi (dialoghi, messaggi, comandi, plugin, disegno) senza implementarne nessuno: è il punto in cui i moduli si incontrano senza importarsi a vicenda.
+
+### Applicazione desktop
+
+Il processo principale di Electron (`electron/main.mjs`) gestisce la finestra, le schede, le finestre di sistema per i file e i menu. In ogni scheda gira un'istanza dell'editor Vite condiviso in un `WebContentsView` isolato. Il protocollo locale `harness://app/` serve i file di `dist/` inclusi nel pacchetto. Il preload espone l'interfaccia limitata `DesktopBridge` in `src/app/desktop.ts`, usata dall'editor in ambiente desktop.
+
+- `electron/files.mjs` assegna token per file e cartelle alla vista richiedente. I percorsi effettivi e i controlli delle revisioni restano nel processo principale. `src/io/desktop-files.ts` collega queste operazioni ai moduli condivisi `DiskFile` e `FileSession`.
+- `electron/tabs-state.mjs` salva l'ordine delle schede, quella attiva e le revisioni dei file collegati in `desktop-tabs.json` nel profilo dell'applicazione. `src/app/desktop-session.ts` conserva il documento di recupero e lo stato del file per ogni scheda nella chiave `harness.doc.desktop.ID`. Una modifica esterna al file sospende il salvataggio automatico di un documento recuperato con modifiche locali.
+- `electron/menus.mjs` riceve le descrizioni delle voci dei menu e restituisce gli identificatori delle azioni selezionate. Il `CommandRegistry` condiviso e i gestori dell'editor eseguono le azioni. La barra desktop riutilizza i controlli dell'editor con stili limitati a `data-desktop`.
+- `electron/print.mjs` stampa lo SVG inline in una sessione isolata e salva il PDF nel percorso scelto nella finestra di sistema. La stampa web usa lo stesso modello `shared/print-document.mjs`.
+
+La sessione desktop persistente condivide fra le schede le impostazioni di lingua, tema e plugin integrati. Il desktop attiva solo i plugin integrati attendibili perché il codice del plugin gira nel contesto dell'editor che possiede il bridge. La distribuzione web supporta i plugin di terze parti.
 
 ---
 
@@ -228,9 +239,9 @@ Nessuna stringa rivolta all'utente compare nel codice: c'è sempre una chiave. I
 
 Ogni funzione di registrazione (comandi, regole, esportatori, simboli, voci di menù, sezioni del pannello plugin) restituisce la funzione che **disfa** la registrazione. L'host le raccoglie e, quando un plugin viene disattivato, le chiama tutte: l'estensione sparisce senza ricaricare la pagina. I plugin girano nello stesso contesto della pagina (è una scelta esplicita, dichiarata all'utente), perciò l'host isola gli **errori** (`try/catch` attorno a caricamento, attivazione e a ogni chiamata di contributo) ma non i permessi.
 
-### Zero dipendenze, base relativa
+### Runtime web e base relativa
 
-Nessuna libreria a runtime significa nessun aggiornamento di sicurezza da inseguire, nessuna dimensione che cresce da sola e un programma che nel 2035 si aprirà ancora. `base: "./"` nella build rende la cartella `dist/` collocabile ovunque, anche in una sottocartella, ed è ciò che permette anche la variante a file unico apribile con un doppio clic.
+La distribuzione web contiene file statici senza librerie a runtime. `base: "./"` nella build rende la cartella `dist/` collocabile anche in una sottocartella e permette di aprire la variante a file unico con un doppio clic. I pacchetti desktop includono la versione fissata di Electron e si preparano localmente con `scripts/package-desktop.mjs`.
 
 ---
 

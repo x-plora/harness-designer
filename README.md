@@ -8,8 +8,8 @@ consistency checks and wire lists.
 
 **[Live demo](https://0xdevdav.github.io/harness-designer/)** · [Italiano](README.it.md) · [Русский](README.ru.md)
 
-A static site: no backend, no account, no sign-up, nothing leaving the browser. Your drawing lives on your
-own computer and is archived as a `.json` file you own.
+A static web app and a local desktop app. Both work without a backend, account or sign-up. Your drawing
+lives on your own computer and is archived as a `.json` file you own.
 
 ![The sheet and the schematic side by side, showing a four-cylinder engine harness](docs/images/overview.png)
 
@@ -45,7 +45,7 @@ every branch it runs through lit along the harness._
 
 ## Quick start
 
-Node 22.12 or newer, and only to build: what comes out is static.
+Use Node 22.12 or newer to develop and build the application.
 
 ```bash
 git clone https://github.com/0xDevDav/harness-designer.git
@@ -63,7 +63,30 @@ npm run dev        # http://localhost:5173
 | `npm run typecheck`        | `tsc --noEmit`                                  |
 | `npm run lint`             | ESLint                                          |
 
-There are no runtime dependencies: the program ships as plain files and installs over FTP.
+The web and standalone builds are plain static files with no additional runtime dependencies. The web
+build can be deployed over FTP.
+
+### Desktop application
+
+After `npm install`, run `npm run desktop` to open the local Electron app. Each document has its own tab.
+The app restores tabs and their recovery data, uses native file dialogs and autosaves to the linked file.
+If the file changes on disk, the tab flags the change for review. When saving a migrated document, use
+**Save as…** to select a folder and create a copy under an unused name. Autosave then follows the copy.
+The desktop app has native menus, printing and PDF export. On macOS, launch it from the application icon
+or Dock after installation.
+
+| Command                | Target or purpose                       |
+| ---------------------- | --------------------------------------- |
+| `npm run package:win`  | Windows 10/11 x64                       |
+| `npm run package:mac`  | macOS on Apple Silicon (arm64)          |
+| `npm run test:desktop` | Main process, IPC, file and print tests |
+
+Packages are written to `dist-desktop/`. On Windows, launch
+`dist-desktop/Harness Designer-win32-x64/Harness Designer.exe`. The native macOS build creates
+`dist-desktop/Harness Designer-darwin-arm64/Harness Designer.app`. Prefer packaging macOS on a Mac.
+When building the macOS package on Windows without symlink privileges, the fallback uses Python 3 and
+the stock runner to create `dist-desktop/Harness Designer-darwin-arm64.zip`. These local builds are
+unsigned. Opening and testing the macOS app requires an actual Mac.
 
 ## How it works
 
@@ -97,6 +120,9 @@ Fill one end in and the other fills itself. If the target cavity already points 
 conflict is reported and nothing is overwritten: silently losing a link is worse than not creating one.
 
 ## Plugins
+
+The desktop app currently supports bundled plugins only. External plugin support is available in the
+web and standalone builds.
 
 A plugin is an ES module exporting an object with `activate(api)`. No build step: write it, install it, it
 runs.

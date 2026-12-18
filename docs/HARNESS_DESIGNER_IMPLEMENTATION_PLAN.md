@@ -141,9 +141,13 @@ P1.5 implementation order:
 - [x] Native file operations, autosave and protection of migrated documents.
 - [x] Tabs, switching to an open file and session restoration.
 - [x] Native menus and docked toolbar.
-- [ ] Windows x64 and macOS arm64 builds, offline and file compatibility checks.
+- [x] Windows x64 and macOS arm64 builds, offline and file compatibility checks.
 
 The file layer writes to a temporary file and checks the content revision before atomically replacing an existing destination. An external process can change the file during the short interval between the final check and the operating system replacement. A migrated drawing is saved under a unique name with an exclusive existence check.
+
+The `npm run package:win` and `npm run package:mac` commands create local packages in `dist-desktop/`. The packaged app launched on Windows 10 Pro 22H2 x64. An isolated package copy with network access blocked was used to verify two linked drawings, external changes, migration, restoration of four tabs and opening the saved JSON in the web and standalone builds. Automated tests selected system dialog paths and context menu items through test adapters. Electron generated a vector A4 PDF, and SVG and CSV exports were checked.
+
+The macOS arm64 archive was built on Windows with Electron's Unix permissions and symbolic links preserved. Launching on macOS 27 and Windows 11, manual native dialog selection and physical printer output still require checks in the corresponding environments.
 
 ## Production documentation
 

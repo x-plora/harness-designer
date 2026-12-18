@@ -141,9 +141,13 @@ Ordine di implementazione di P1.5:
 - [x] Operazioni sui file di sistema, salvataggio automatico e protezione dei documenti migrati.
 - [x] Schede, passaggio al file aperto e ripristino della sessione.
 - [x] Menu di sistema e barra degli strumenti fissa.
-- [ ] Build Windows x64 e macOS arm64, verifiche offline e di compatibilità dei file.
+- [x] Build Windows x64 e macOS arm64, verifiche offline e di compatibilità dei file.
 
 Il modulo dei file scrive in un file temporaneo e verifica la revisione del contenuto prima di sostituire atomicamente una destinazione esistente. Un processo esterno può modificare il file nel breve intervallo tra l'ultimo controllo e la sostituzione del sistema operativo. Un disegno migrato viene salvato con un nome univoco e un controllo esclusivo dell'esistenza del file.
+
+I comandi `npm run package:win` e `npm run package:mac` creano i pacchetti locali in `dist-desktop/`. L'applicazione è stata avviata su Windows 10 Pro 22H2 x64. Una copia isolata del pacchetto con accesso alla rete bloccato ha permesso di verificare due disegni collegati, modifiche esterne, migrazione, ripristino di quattro schede e riapertura del JSON salvato nelle build web e autonoma. I test automatizzati hanno selezionato i percorsi nelle finestre di sistema e le voci del menu contestuale tramite adattatori di test. Electron ha generato un PDF vettoriale A4 e sono state verificate le esportazioni SVG e CSV.
+
+L'archivio macOS arm64 è stato creato su Windows conservando i permessi Unix e i collegamenti simbolici di Electron. L'avvio su macOS 27 e Windows 11, la selezione manuale nelle finestre di sistema e la stampa su una stampante fisica richiedono ancora verifiche negli ambienti corrispondenti.
 
 ## Documentazione di produzione
 

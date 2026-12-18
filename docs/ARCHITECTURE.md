@@ -4,7 +4,7 @@
 
 This guide is for contributors working on the code. The [README](../README.md) describes the editor's features. This guide explains how the editor is built and why.
 
-The project uses **strict** TypeScript with `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters` and `noImplicitOverride`. It has **zero runtime dependencies**. Imports starting with `@/` resolve to `src/`, and all user-facing text goes through `t("key")`.
+The project uses **strict** TypeScript with `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters` and `noImplicitOverride`. The shared editor has **zero runtime JavaScript library dependencies**. The desktop distribution bundles the Electron runtime. Imports starting with `@/` resolve to `src/`, and editor text goes through `t("key")`.
 
 ---
 
@@ -32,6 +32,17 @@ Dependencies between layers point downwards.
 - **`ui/`** handles user events and translates them into calls to `Store`.
 - **`io/`** handles `localStorage`, files, the system clipboard and printing.
 - **`app/context.ts`** defines the **interfaces** for services such as dialogs, messages, commands, plugins and drawing. The interfaces let modules work together without importing each other.
+
+### Desktop host
+
+The Electron main process (`electron/main.mjs`) owns the native window, tab views, file dialogs and menus. Each drawing uses its own instance of the same Vite editor in a sandboxed `WebContentsView`. The local `harness://app/` protocol serves the packaged `dist/` files. The preload exposes the narrow `DesktopBridge` contract in `src/app/desktop.ts`; the shared editor uses it only in the desktop environment.
+
+- `electron/files.mjs` grants file and folder tokens to the requesting view. Actual paths and revision checks stay in the main process. `src/io/desktop-files.ts` adapts these capabilities to the same `DiskFile` and `FileSession` that the web editor uses.
+- `electron/tabs-state.mjs` stores the tab order, selection and bound file revisions in `desktop-tabs.json` under the application's profile. `src/app/desktop-session.ts` maintains a recovery snapshot and file checkpoint under each tab's `harness.doc.desktop.ID` key. A dirty recovery with an external file change pauses autosave.
+- `electron/menus.mjs` receives menu descriptors and returns selected action IDs. The shared `CommandRegistry` and renderer callbacks execute those actions. The desktop toolbar uses the same controls with styles scoped to `data-desktop`.
+- `electron/print.mjs` prints inline SVG in an isolated session and sends PDF bytes to a destination chosen in a system dialog. The web print path shares `shared/print-document.mjs`.
+
+The persistent desktop session shares language, theme and built-in plugin preferences between editors. The desktop host activates only trusted bundled plugins because plugin code runs in the editor context that holds the bridge. The web distribution supports third-party plugins.
 
 ---
 
@@ -226,9 +237,9 @@ Each user-facing string has a translation key. The language can change at runtim
 
 Each registration function for commands, rules, exporters, symbols, menu entries and plugin panel sections returns a function that **undoes** the registration. The host collects these functions and calls them all when a plugin is deactivated, removing the extension without reloading. Plugins run in the page's context and share its permissions, as the application tells the user. The host isolates **errors** by wrapping loading, activation and each contribution call in `try/catch`.
 
-### Zero runtime dependencies and a relative base
+### Web runtime and a relative base
 
-Shipping without runtime libraries avoids their security updates and keeps the distribution small and usable over time. The build's `base: "./"` lets `dist/` work from a subdirectory and lets the single-file build open from disk with a double click.
+The web distribution ships without runtime libraries. The build's `base: "./"` lets `dist/` work from a subdirectory and lets the single-file build open from disk with a double click. Desktop packages include the pinned Electron runtime and are built locally using `scripts/package-desktop.mjs`.
 
 ---
 

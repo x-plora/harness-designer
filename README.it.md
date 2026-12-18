@@ -8,8 +8,8 @@ verifica di coerenza e distinta fili.
 
 **[Demo dal vivo](https://0xdevdav.github.io/harness-designer/)** · [English](README.md) · [Русский](README.ru.md)
 
-È un sito statico: nessun backend, nessun account, nessuna registrazione, nessun dato che esce dal browser.
-Il disegno vive nel tuo computer e si archivia in un file `.json` che resta tuo.
+L’editor è disponibile come sito statico e applicazione desktop locale. Entrambi funzionano senza backend
+o registrazione. Il disegno vive nel tuo computer e si archivia in un file `.json` che resta tuo.
 
 ![Il foglio e lo schema affiancati, con un cablaggio motore a quattro cilindri](docs/images/overview.png)
 
@@ -44,7 +44,7 @@ dalla scatola fusibili al passaparete, con tutti i rami che percorre accesi lung
 
 ## Avvio rapido
 
-Serve Node 22.12 o superiore, e solo per compilare: quello che esce è statico.
+Serve Node 22.12 o superiore per sviluppare e compilare l’applicazione.
 
 ```bash
 git clone https://github.com/0xDevDav/harness-designer.git
@@ -62,7 +62,32 @@ npm run dev        # http://localhost:5173
 | `npm run typecheck`        | `tsc --noEmit`                               |
 | `npm run lint`             | ESLint                                       |
 
-Non ci sono dipendenze a runtime: il programma esce come file semplici e si installa via FTP.
+Le build web e a file unico producono file statici senza dipendenze di esecuzione aggiuntive. La build
+web si può pubblicare via FTP.
+
+### Applicazione desktop
+
+Dopo `npm install`, esegui `npm run desktop` per aprire l’app Electron locale. Ogni documento ha una
+propria scheda. L’app ripristina le schede e i dati di recupero, usa i dialoghi di sistema per i file
+e salva automaticamente nel file collegato. Se il file cambia su disco, la scheda segnala la modifica
+da verificare. Per salvare un documento migrato, usa **Salva con nome…** e scegli una cartella per
+creare una copia con un nome libero. Da quel momento il salvataggio automatico scrive nella copia.
+L’app offre menu nativi, stampa ed esportazione in PDF. Su macOS, dopo l’installazione, puoi avviarla
+dall’icona dell’applicazione o dal Dock.
+
+| Comando                | Sistema di destinazione o funzione               |
+| ---------------------- | ------------------------------------------------ |
+| `npm run package:win`  | Windows 10/11 x64                                |
+| `npm run package:mac`  | macOS su Apple Silicon (arm64)                   |
+| `npm run test:desktop` | Test del processo principale, IPC, file e stampa |
+
+I pacchetti vengono salvati in `dist-desktop/`. Su Windows, avvia
+`dist-desktop/Harness Designer-win32-x64/Harness Designer.exe`. La build nativa per macOS crea
+`dist-desktop/Harness Designer-darwin-arm64/Harness Designer.app`. È preferibile preparare il pacchetto
+macOS su un Mac. Compilandolo da Windows senza i permessi per creare collegamenti simbolici, la
+procedura alternativa usa Python 3 e il runner standard per creare
+`dist-desktop/Harness Designer-darwin-arm64.zip`. Queste build locali sono prive di firma. Per aprire
+e verificare l’app macOS occorre un Mac.
 
 ## Come si usa
 
@@ -96,6 +121,9 @@ Compili un capo e l'altro si compila da sé. Se la cavità di arrivo punta già 
 segnalato e non si sovrascrive nulla: perdere un collegamento in silenzio è peggio che non crearlo.
 
 ## Plugin
+
+Per ora l’app desktop supporta solo i plugin inclusi. I plugin esterni sono disponibili nelle build
+web e a file unico.
 
 Un plugin è un modulo ES che esporta un oggetto con `activate(api)`. Niente da compilare: lo scrivi, lo
 installi, funziona.
