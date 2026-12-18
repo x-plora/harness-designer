@@ -8,6 +8,8 @@ Per i punti 2 e 3, mantenere la modalità automatica delle pieghe, anche se un a
 
 Durante la normalizzazione, se la soglia della piega automatica rende irraggiungibile la lunghezza esatta, scegliere la lunghezza raggiungibile più vicina mantenendo la modalità automatica.
 
+Per il punto 4, conservare l'indicazione relativa alla ricostruzione nei metadati dell'SVG originale e nel README. Omettere l'avvertenza dall'interfaccia.
+
 ## Ordine di implementazione
 
 1. [x] **Modifica dei fili nello schema elettrico.** Aggiungere al menu contestuale del filo i comandi per modificare la sezione e il collegamento. Il doppio clic apre i campi di origine e destinazione. Riutilizzare l'editor dei fili, la verifica dei contatti e l'aggiornamento delle tabelle tramite `updatePhysicalWire` (`src/ui/schematic.ts`, `src/ui/wire-editor.ts`, `src/core/wire-edit.ts`). Conservare marcatura, colore e altre caratteristiche del filo quando si riassegnano i contatti.

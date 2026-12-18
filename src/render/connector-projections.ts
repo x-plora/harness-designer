@@ -229,11 +229,10 @@ export function drawConnectorProjections(
       );
     }
   }
-  const reconstructed = type.id === APTIV_BLACK && !!type.topSide;
   if (type.partNumber) {
     text(
       size.w / 2,
-      size.h - (reconstructed ? 42 : 6),
+      size.h - 6,
       ellipsize(type.partNumber, 10, size.w - 2 * MARGIN),
       {
         "font-size": 10,
@@ -243,26 +242,6 @@ export function drawConnectorProjections(
       },
       group,
     );
-  }
-  if (reconstructed) {
-    const keys = [
-      "schematic.connector.reconstructedWarning1",
-      "schematic.connector.reconstructedWarning2",
-      "schematic.connector.reconstructedWarning3",
-    ];
-    for (const [index, key] of keys.entries()) {
-      text(
-        size.w / 2,
-        size.h - 30 + index * 12,
-        t(key),
-        {
-          "font-size": 10.5,
-          "text-anchor": "middle",
-          fill: theme.text,
-        },
-        group,
-      );
-    }
   }
   return group;
 }

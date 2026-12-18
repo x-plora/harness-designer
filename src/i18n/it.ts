@@ -437,9 +437,6 @@ export const it = {
   "schematic.connector.socketSide": "Prese",
   "schematic.connector.matingSide": "Lato di accoppiamento",
   "schematic.connector.topSide": "Vista dall’alto",
-  "schematic.connector.reconstructedWarning1": "Profilo chiave BLACK ricostruito.",
-  "schematic.connector.reconstructedWarning2": "Geometria approssimativa. Verificare",
-  "schematic.connector.reconstructedWarning3": "forma e orientamento pin sul corpo reale.",
   "routeProtection.title": "Proteggi il percorso",
   "routeProtection.body": "Gli strati sono disposti dall’interno verso l’esterno.",
   "routeProtection.mixed":

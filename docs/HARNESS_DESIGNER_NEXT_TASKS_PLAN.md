@@ -8,6 +8,8 @@ For steps 2 and 3, keep automatic bends in automatic mode, even if an automatic 
 
 During normalization, if the automatic bend threshold makes the exact target length unattainable, choose the closest attainable length while retaining automatic mode.
 
+For step 4, retain the reconstruction qualification in the source SVG metadata and README. Omit the warning from the interface.
+
 ## Implementation order
 
 1. [x] **Edit wires in the electrical schematic.** Add Change wire section and Edit connection to a wire's context menu. Double-clicking a wire opens the From and To connection fields. Reuse the wire editor, contact validation and table updates through `updatePhysicalWire` (`src/ui/schematic.ts`, `src/ui/wire-editor.ts`, `src/core/wire-edit.ts`). Preserve the wire label, colour and other characteristics when reassigning contacts.

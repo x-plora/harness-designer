@@ -422,9 +422,6 @@ export const ru = {
   "schematic.connector.socketSide": "Гнёзда",
   "schematic.connector.matingSide": "Со стороны сопряжения",
   "schematic.connector.topSide": "Вид сверху",
-  "schematic.connector.reconstructedWarning1": "Ключ BLACK реконструирован.",
-  "schematic.connector.reconstructedWarning2": "Геометрия приблизительная. Сверьте",
-  "schematic.connector.reconstructedWarning3": "форму и ориентацию контактов с корпусом.",
   "routeProtection.title": "Защита трассы",
   "routeProtection.body": "Слои расположены от внутреннего к наружному.",
   "routeProtection.mixed":

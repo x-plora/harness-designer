@@ -429,9 +429,6 @@ export const en = {
   "schematic.connector.socketSide": "Sockets",
   "schematic.connector.matingSide": "Mating face",
   "schematic.connector.topSide": "Top view",
-  "schematic.connector.reconstructedWarning1": "BLACK key pattern reconstructed.",
-  "schematic.connector.reconstructedWarning2": "Approximate geometry. Check shape",
-  "schematic.connector.reconstructedWarning3": "and pin orientation on actual housing.",
   "routeProtection.title": "Protect route",
   "routeProtection.body": "Layers are ordered from the inside out.",
   "routeProtection.mixed":

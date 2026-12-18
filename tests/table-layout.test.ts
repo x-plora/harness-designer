@@ -61,7 +61,7 @@ describe("formboard table layout", () => {
     expect(cellRect(table, HEAD_ROW, 0, conflictingType)?.y).toBe(table.y + ROW_H);
   });
 
-  it("reserves all three Aptiv projections and their note above the editable grid", () => {
+  it("reserves all three Aptiv projections above the editable grid", () => {
     const doc = emptyDoc();
     const type = connectorTypeChoices(doc).find(({ id }) => id === "aptiv-33504115-black")!;
     const table: Table = {
@@ -78,7 +78,7 @@ describe("formboard table layout", () => {
     const activeType = connectorTypeForTable(doc, table)!;
     expect(activeType.topSide).toBeDefined();
     const projectionSize = connectorProjectionsSize(activeType);
-    expect(projectionSize).toEqual({ w: 344, h: 696 });
+    expect(projectionSize).toEqual({ w: 344, h: 660 });
     const size = tableSize(table, doc.meta, t, activeType);
     expect(size).toEqual({ w: 344, h: projectionSize.h + ROW_H * 26 });
 

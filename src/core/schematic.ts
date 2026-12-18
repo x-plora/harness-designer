@@ -40,7 +40,7 @@ export const CONNECTOR_PROJECTIONS_HEIGHT = 145;
 /** A third view needs larger panels for the twenty-four contact labels. */
 export function connectorProjectionsSize(type: ConnectorTypeDefinition): { w: number; h: number } {
   return type.topSide
-    ? { w: 344, h: 696 }
+    ? { w: 344, h: 660 }
     : { w: CONNECTOR_PROJECTIONS_WIDTH, h: CONNECTOR_PROJECTIONS_HEIGHT };
 }
 
