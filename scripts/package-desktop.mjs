@@ -256,12 +256,6 @@ async function renameWithRetry(from, to, { renamePath, pause, hostPlatform }) {
   }
 }
 
-class LockedPreviousArtifactError extends Error {
-  constructor(destination, cause) {
-    super(`Previous desktop package is locked (${cause.code}): ${destination}`, { cause });
-  }
-}
-
 /** Leave any previous verified artifact in place until the new package is ready. */
 async function publishAt(artifact, work, destination, directory, io) {
   const backup = path.join(work, "previous-artifact");
@@ -277,10 +271,14 @@ async function publishAt(artifact, work, destination, directory, io) {
     try {
       await renameWithRetry(destination, backup, io);
     } catch (error) {
-      // Only a lock preventing the old package from being moved can justify
-      // publishing the new package elsewhere.
       if (previous.isDirectory() && isRenameLock(error, io.hostPlatform)) {
-        throw new LockedPreviousArtifactError(destination, error);
+        const guidance =
+          io.hostPlatform === "win32"
+            ? "Windows could not rename this directory. Close Harness Designer and any File Explorer windows or terminals opened in the package directory, then retry."
+            : "The operating system could not rename this directory. Close the running app and any file managers or terminals opened in the package directory, then retry.";
+        throw new Error(`Previous desktop package is locked (${error.code}): ${destination}. ${guidance}`, {
+          cause: error,
+        });
       }
       throw error;
     }
@@ -324,27 +322,10 @@ export async function publishDesktopArtifact({
   if (!directory && !(platform === "darwin" && info.isFile() && path.extname(artifact) === ".zip")) {
     throw new Error(`Unexpected packaging artifact type: ${artifact}`);
   }
-  const primary = path.join(output, path.basename(artifact));
+  const destination = path.join(output, path.basename(artifact));
   const io = { renamePath, pause, hostPlatform };
-  try {
-    await publishAt(artifact, work, primary, directory, io);
-    return { destination: primary, fallback: false };
-  } catch (error) {
-    if (platform !== "win32" || !(error instanceof LockedPreviousArtifactError)) throw error;
-    const updated = path.join(output, "updated");
-    await mkdir(updated, { recursive: true });
-    await checkedDirectory(updated, output);
-    const destination = path.join(updated, path.basename(artifact));
-    try {
-      await publishAt(artifact, work, destination, directory, io);
-    } catch (updatedError) {
-      if (updatedError instanceof LockedPreviousArtifactError) {
-        throw new Error(`${error.message}; ${updatedError.message}`, { cause: updatedError });
-      }
-      throw updatedError;
-    }
-    return { destination, fallback: true };
-  }
+  await publishAt(artifact, work, destination, directory, io);
+  return { destination };
 }
 
 async function packageDesktop(args) {
@@ -424,11 +405,6 @@ async function packageDesktop(args) {
     if (published || !(await exists(path.join(work, "previous-artifact")))) {
       await rm(work, { recursive: true, force: true });
     }
-  }
-  if (published.fallback) {
-    console.warn(
-      `Previous desktop package is locked: ${path.join(output, basename)}; the new package is in the updated directory.`,
-    );
   }
   process.stdout.write(`Verified desktop package: ${published.destination}\n`);
   if (platform === "win32") {

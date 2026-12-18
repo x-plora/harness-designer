@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -50,7 +50,7 @@ async function fixture(t, { previous = true, updated = false } = {}) {
 
 test("publishes to the primary path, retaining the old artifact until cleanup", async (t) => {
   const f = await fixture(t, { updated: true });
-  assert.deepEqual(await f.publish(), { destination: f.primary, fallback: false });
+  assert.deepEqual(await f.publish(), { destination: f.primary });
   assert.equal(await contents(f.primary), "new-package");
   assert.equal(await contents(f.backup), "previous-primary");
   assert.equal(await contents(f.fallback), "previous-updated");
@@ -59,7 +59,7 @@ test("publishes to the primary path, retaining the old artifact until cleanup", 
 
 test("publishes to a missing primary path without a backup", async (t) => {
   const f = await fixture(t, { previous: false });
-  assert.deepEqual(await f.publish(), { destination: f.primary, fallback: false });
+  assert.deepEqual(await f.publish(), { destination: f.primary });
   assert.equal(await contents(f.primary), "new-package");
   await assert.rejects(contents(f.backup), { code: "ENOENT" });
 });
@@ -70,36 +70,44 @@ test("retries a transient lock and keeps the normal destination", async (t) => {
   const result = await f.publish((from) => {
     if (from === f.primary && ++attempts < 3) throw lock();
   });
-  assert.deepEqual(result, { destination: f.primary, fallback: false });
+  assert.deepEqual(result, { destination: f.primary });
   assert.deepEqual(f.waits, [100, 250]);
   assert.equal(await contents(f.primary), "new-package");
   await assert.rejects(contents(f.fallback), { code: "ENOENT" });
 });
 
 for (const code of ["EBUSY", "EPERM"]) {
-  test(`publishes the new Windows package under updated after exhausting ${code} retries`, async (t) => {
-    const f = await fixture(t, { updated: true });
-    const result = await f.publish((from) => {
-      if (from === f.primary) throw lock(code);
-    });
-    assert.deepEqual(result, { destination: f.fallback, fallback: true });
-    assert.equal(f.calls.filter(([from]) => from === f.primary).length, 4);
+  test(`rejects publication after exhausting ${code} retries without creating updated`, async (t) => {
+    const f = await fixture(t);
+    await assert.rejects(
+      f.publish((from) => {
+        if (from === f.primary) throw lock(code);
+      }),
+      (error) =>
+        error.message.includes(code) &&
+        error.message.includes(f.primary) &&
+        error.message.includes("Windows could not rename this directory.") &&
+        error.message.includes("Close Harness Designer and any File Explorer windows or terminals"),
+    );
+    assert.equal(f.calls.length, 4);
     assert.deepEqual(f.waits, [100, 250, 500]);
     assert.equal(await contents(f.primary), "previous-primary");
-    assert.equal(await contents(f.fallback), "new-package");
-    assert.equal(await contents(f.backup), "previous-updated");
+    assert.equal(await contents(f.artifact), "new-package");
+    await assert.rejects(lstat(path.dirname(f.fallback)), { code: "ENOENT" });
+    await assert.rejects(contents(f.backup), { code: "ENOENT" });
   });
 }
 
-test("reports both locked destinations without changing either previous package", async (t) => {
+test("reports the locked primary without touching an existing updated package", async (t) => {
   const f = await fixture(t, { updated: true });
   await assert.rejects(
     f.publish((from) => {
       if (from === f.primary || from === f.fallback) throw lock();
     }),
-    (error) => error.message.includes(f.primary) && error.message.includes(f.fallback),
+    (error) => error.message.includes(f.primary) && !error.message.includes(f.fallback),
   );
-  assert.deepEqual(f.waits, [100, 250, 500, 100, 250, 500]);
+  assert.deepEqual(f.waits, [100, 250, 500]);
+  assert.equal(f.calls.length, 4);
   assert.equal(await contents(f.primary), "previous-primary");
   assert.equal(await contents(f.fallback), "previous-updated");
   assert.equal(await contents(f.artifact), "new-package");
@@ -166,7 +174,7 @@ test("preserves a file occupying the updated package path when primary is locked
     f.publish((from) => {
       if (from === f.primary) throw lock();
     }),
-    /Refusing to replace an unexpected artifact type/,
+    /Previous desktop package is locked/,
   );
   assert.equal(await readFile(f.fallback, "utf8"), "unrelated file");
   assert.equal(await contents(f.primary), "previous-primary");
@@ -182,7 +190,6 @@ test("replaces a macOS ZIP file with another ZIP and preserves the old bytes unt
   await writeFile(destination, "previous archive");
   assert.deepEqual(await f.publish(undefined, { artifact, platform: "darwin" }), {
     destination,
-    fallback: false,
   });
   assert.equal(await readFile(destination, "utf8"), "new archive");
   assert.equal(await readFile(f.backup, "utf8"), "previous archive");
@@ -210,9 +217,12 @@ test("does not use the Windows updated destination for a macOS package", async (
       () => {
         throw lock();
       },
-      { platform: "darwin" },
+      { platform: "darwin", hostPlatform: "darwin" },
     ),
-    /Previous desktop package is locked/,
+    (error) =>
+      error.message.includes(f.primary) &&
+      error.message.includes("The operating system could not rename this directory.") &&
+      error.message.includes("Close the running app and any file managers or terminals"),
   );
   assert.equal(await contents(f.primary), "previous-primary");
   await assert.rejects(contents(f.fallback), { code: "ENOENT" });
@@ -225,7 +235,7 @@ test("rejects an artifact outside the checked packaging directory", async (t) =>
   assert.deepEqual(f.calls, []);
 });
 
-test("rejects redirects at the updated destination without touching their targets", async (t) => {
+test("does not follow a preexisting updated directory redirect when primary is locked", async (t) => {
   const f = await fixture(t);
   const outside = path.join(f.root, "outside");
   await mkdir(outside);
@@ -234,7 +244,7 @@ test("rejects redirects at the updated destination without touching their target
     f.publish((from) => {
       if (from === f.primary) throw lock();
     }),
-    /Expected an ordinary packaging directory/,
+    /Previous desktop package is locked/,
   );
   assert.equal(await contents(f.primary), "previous-primary");
   assert.equal(await contents(f.artifact), "new-package");
