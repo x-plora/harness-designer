@@ -102,6 +102,13 @@ The shared UI uses TypeScript and web components. The document model, Store, SVG
 | `toast.ts`         | Queued Web Awesome notifications in a live region that follows the active modal dialog                                                |
 | `pluginsPanel.ts`  | Lists installed plugins and lets users install, activate and remove them                                                              |
 
+`src/ui/navigation.ts` normalizes wheel deltas and explicit pinch gestures, automatically classifies input
+sequences and routes them to the independent sheet and schematic cameras. In the web, standalone and Electron
+builds, the classifier uses DOM event data and heuristics. For ambiguous input, vertical scrolling selects zoom
+and horizontal scrolling selects pan. Electron 45.8.1 provides no reliable physical device identifier or extended
+wheel metadata through its incoming event callbacks. High-resolution mice (including Magic Mouse) and trackpads
+can generate indistinguishable events, so overlapping sequences of that kind cannot be classified separately.
+
 ### `src/io/` handles files and browser services
 
 | File           | Contents                                                                                     |

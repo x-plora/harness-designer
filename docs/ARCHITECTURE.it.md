@@ -102,6 +102,14 @@ L’interfaccia condivisa usa TypeScript e web component. Il modello del documen
 | `toast.ts`         | Notifiche di Web Awesome in coda, in una regione accessibile che segue il dialogo modale attivo                                                    |
 | `pluginsPanel.ts`  | Elenco dei plugin installati con installazione, attivazione e rimozione                                                                            |
 
+`src/ui/navigation.ts` normalizza gli incrementi della rotella e i gesti espliciti di zoom a due dita,
+classifica automaticamente le sequenze di input e le indirizza alle viste indipendenti del foglio e dello schema.
+Nelle versioni web, autonoma ed Electron, il classificatore usa i dati degli eventi DOM e criteri euristici. In
+caso di input ambiguo, lo scorrimento verticale attiva lo zoom e quello orizzontale sposta la vista. Electron
+45.8.1 non fornisce identificatori affidabili del dispositivo fisico o metadati estesi della rotella tramite le
+callback degli eventi in ingresso. Mouse ad alta precisione (tra cui Magic Mouse) e trackpad possono generare
+eventi indistinguibili, per cui due sequenze sovrapposte di questo tipo non si possono classificare separatamente.
+
 ### `src/io/`: mondo esterno
 
 | File           | Contenuto                                                                                          |

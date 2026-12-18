@@ -347,7 +347,7 @@ body {
 }
 
 .inline-edit {
-  position: fixed;
+  position: absolute;
   z-index: 40;
   pointer-events: auto;
   margin: 0;

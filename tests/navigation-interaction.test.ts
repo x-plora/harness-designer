@@ -1,0 +1,242 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeDoc } from "@/core/doc";
+import { Store } from "@/core/store";
+import type { Point } from "@/core/types";
+import { t } from "@/i18n";
+import { Renderer } from "@/render/renderer";
+import { SchematicRenderer } from "@/render/schematic";
+import { attachInteraction } from "@/ui/interaction";
+import { attachSchematicInteraction } from "@/ui/schematic";
+import { pointerAt } from "@/ui/pointer";
+import { setViewMode } from "@/ui/viewmode";
+
+/** Minimal SVG hit targets and pointer capture; the actual handlers and cameras run unchanged. */
+class ElementStub extends EventTarget {
+  private readonly captures = new Set<number>();
+  readonly classList = { toggle: vi.fn() };
+  readonly clientWidth = 640;
+  readonly clientHeight = 480;
+  textContent = "";
+
+  constructor(
+    private readonly attrs: Record<string, string> = {},
+    private readonly parent: ElementStub | null = null,
+  ) {
+    super();
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attrs[name] ?? null;
+  }
+
+  closest(selector: string): ElementStub | null {
+    const match = selector.match(/^\[([\w-]+)(?:="([^"]+)")?\]$/);
+    if (match?.[1] && this.getAttribute(match[1]) !== null) {
+      if (match[2] === undefined || this.getAttribute(match[1]) === match[2]) return this;
+    }
+    return this.parent?.closest(selector) ?? null;
+  }
+
+  contains(element: ElementStub | null): boolean {
+    return !!element && (element === this || this.contains(element.parent));
+  }
+
+  getBoundingClientRect() {
+    return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight };
+  }
+
+  setPointerCapture(id: number): void {
+    this.captures.add(id);
+  }
+
+  hasPointerCapture(id: number): boolean {
+    return this.captures.has(id);
+  }
+
+  releasePointerCapture(id: number): void {
+    this.captures.delete(id);
+  }
+}
+
+function pointer(svg: ElementStub, type: string, position: Point, target = svg, button = 0): void {
+  const event = Object.assign(new Event(type, { cancelable: true }), {
+    clientX: position.x,
+    clientY: position.y,
+    pointerId: 1,
+    button,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+  });
+  Object.defineProperty(event, "target", { value: target });
+  svg.dispatchEvent(event);
+}
+
+function wheel(svg: ElementStub, position: Point, dx: number, dy: number, ctrlKey = false): Event {
+  const event = Object.assign(new Event("wheel", { cancelable: true }), {
+    clientX: position.x,
+    clientY: position.y,
+    deltaMode: 0,
+    deltaX: dx,
+    deltaY: dy,
+    ctrlKey,
+  });
+  svg.dispatchEvent(event);
+  return event;
+}
+
+describe("navigation while interacting with the drawing", () => {
+  const cleanups: (() => void)[] = [];
+  let boardSvg: ElementStub;
+  let schematicSvg: ElementStub;
+  let hit: ElementStub;
+  let store: Store;
+  let board: Renderer;
+  let schematic: SchematicRenderer;
+  const svg = (element: ElementStub) => element as unknown as SVGSVGElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("Element", ElementStub);
+    vi.stubGlobal("HTMLElement", ElementStub);
+    vi.stubGlobal("window", new EventTarget());
+    const body = new ElementStub();
+    vi.stubGlobal(
+      "document",
+      Object.assign(new EventTarget(), { body, activeElement: body, elementFromPoint: () => hit }),
+    );
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn(() => 1),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    setViewMode("board");
+    boardSvg = new ElementStub();
+    schematicSvg = new ElementStub();
+    hit = boardSvg;
+    store = new Store();
+    store.load(normalizeDoc({ nodes: [{ id: "a", kind: "connector", name: "A", x: 100, y: 120 }] }));
+    store.snapEnabled = false;
+    board = new Renderer({ store, t, svg: svg(boardSvg), world: {} as SVGGElement });
+    schematic = new SchematicRenderer({ store, t, svg: svg(schematicSvg), world: {} as SVGGElement });
+    cleanups.push(
+      attachInteraction({
+        store,
+        renderer: board,
+        svg: svg(boardSvg),
+        hint: new ElementStub() as unknown as HTMLElement,
+        t,
+        onContextMenu: vi.fn(),
+      }),
+      attachSchematicInteraction({ store, schematic, svg: svg(schematicSvg), onFocusChange: vi.fn() }),
+    );
+  });
+
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps panning additive when mouse drag and two-axis wheel events alternate", () => {
+    store.select({ type: "node", id: "a" });
+    pointer(boardSvg, "pointerdown", { x: 50, y: 60 }, boardSvg, 1);
+    pointer(boardSvg, "pointermove", { x: 55, y: 70 });
+    expect(store.view).toEqual({ x: 5, y: 10, k: 1 });
+    expect(wheel(boardSvg, { x: 55, y: 70 }, 10.25, 4.5).defaultPrevented).toBe(true);
+    expect(store.view).toEqual({ x: -5.25, y: 5.5, k: 1 });
+    pointer(boardSvg, "pointermove", { x: 60, y: 75 });
+    pointer(boardSvg, "pointerup", { x: 60, y: 75 }, boardSvg, 1);
+    expect(store.view).toEqual({ x: -0.25, y: 10.5, k: 1 });
+    expect(store.selection).toEqual({ type: "node", id: "a" });
+    expect(store.historyPosition).toBe(0);
+    expect(schematic.pan()).toEqual({ x: 0, y: 0 });
+  });
+
+  it("does not move the held node during a camera change or on the next stationary pointer event", () => {
+    const node = new ElementStub({ "data-ent": "node", "data-id": "a" }, boardSvg);
+    pointer(boardSvg, "pointerdown", { x: 100, y: 120 }, node);
+    pointer(boardSvg, "pointermove", { x: 120, y: 130 });
+    expect(store.doc.nodes[0]).toMatchObject({ x: 120, y: 130 });
+    const snapshot = structuredClone(store.doc);
+    wheel(boardSvg, { x: 120, y: 130 }, 30, 20);
+    pointer(boardSvg, "pointermove", { x: 120, y: 130 });
+    expect(store.doc).toEqual(snapshot);
+    pointer(boardSvg, "pointermove", { x: 125, y: 134 });
+    expect(store.doc.nodes[0]).toMatchObject({ x: 125, y: 134 });
+    pointer(boardSvg, "pointerup", { x: 125, y: 134 });
+    expect(store.historyPosition).toBe(1);
+    store.undo();
+    expect(store.doc.nodes[0]).toMatchObject({ x: 100, y: 120 });
+  });
+
+  it("updates a branch preview and the pointer's document coordinates without an edit", () => {
+    store.select({ type: "node", id: "a" });
+    store.setTool("branch");
+    pointer(boardSvg, "pointermove", { x: 160, y: 160 });
+    expect(board.branchPreviewTo).toEqual({ x: 160, y: 160 });
+    const snapshot = structuredClone(store.doc);
+    wheel(boardSvg, { x: 160, y: 160 }, 12.5, 6.25);
+    expect(board.branchPreviewTo).toEqual({ x: 172.5, y: 166.25 });
+    expect(pointerAt()).toEqual(board.branchPreviewTo);
+    expect(store.doc).toEqual(snapshot);
+    expect(store.tool).toBe("branch");
+    expect(store.historyPosition).toBe(0);
+  });
+
+  it("keeps the schematic box drag independent of simultaneous wheel panning", () => {
+    hit = schematicSvg;
+    setViewMode("split");
+    const box = schematic.model().byName.get("A")!;
+    const target = new ElementStub({ "data-sch": "box", "data-id": box.id }, schematicSvg);
+    pointer(schematicSvg, "pointerdown", { x: box.x + 10, y: box.y + 10 }, target);
+    const moved = { x: box.x + 30, y: box.y + 20 };
+    pointer(schematicSvg, "pointermove", moved);
+    const snapshot = structuredClone(store.doc);
+    wheel(schematicSvg, moved, 20, 10);
+    pointer(schematicSvg, "pointermove", moved);
+    expect(store.doc).toEqual(snapshot);
+    pointer(schematicSvg, "pointermove", { x: moved.x + 6, y: moved.y + 8 });
+    expect(store.doc.schematic?.[box.id]).toEqual({ x: box.x + 26, y: box.y + 18 });
+    pointer(schematicSvg, "pointerup", { x: moved.x + 6, y: moved.y + 8 });
+    expect(store.historyPosition).toBe(1);
+    expect(store.view).toEqual({ x: 0, y: 0, k: 1 });
+    expect(schematic.pan()).toEqual({ x: -20, y: -10 });
+  });
+
+  it("keeps the live schematic wire preview under its pointer after navigation", () => {
+    hit = schematicSvg;
+    setViewMode("schematic");
+    const box = schematic.model().byName.get("A")!;
+    const port = new ElementStub(
+      { "data-sch": "port", "data-id": box.id, "data-pin": "-1", "data-x": "0" },
+      schematicSvg,
+    );
+    const start = { x: box.x, y: box.y + 10 };
+    const moved = { x: start.x + 100, y: start.y + 60 };
+    const snapshot = structuredClone(store.doc);
+    pointer(schematicSvg, "pointerdown", start, port);
+    wheel(schematicSvg, start, 10, 4);
+    expect(schematic.ghost).toBeNull();
+    pointer(schematicSvg, "pointermove", moved);
+    const from = schematic.ghost?.from;
+    expect(from).toBeDefined();
+    wheel(schematicSvg, moved, 6, 3);
+    expect(schematic.ghost).toMatchObject({
+      from,
+      to: schematic.screenToWorld({ clientX: moved.x, clientY: moved.y }),
+    });
+    expect(store.doc).toEqual(snapshot);
+    expect(store.historyPosition).toBe(0);
+    pointer(schematicSvg, "pointercancel", moved);
+    expect(schematic.ghost).toBeNull();
+  });
+
+  it("discards a pending ambiguous wheel operation when the view changes", () => {
+    wheel(boardSvg, { x: 150, y: 150 }, 0, 0.25);
+    setViewMode("schematic");
+    vi.advanceTimersByTime(200);
+    expect(store.view).toEqual({ x: 0, y: 0, k: 1 });
+    expect(store.historyPosition).toBe(0);
+  });
+});

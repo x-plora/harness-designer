@@ -1,13 +1,13 @@
 /**
  * Interaction on the drawing sheet.
  *
- * Everything goes through Pointer Events, so mouse, finger and pen follow the
- * same code path, and a two-finger pinch can be handled without a second set of
- * touch handlers. Drags use the store's beginLive/live/endLive so the whole
- * movement counts as one undo step, and redrawing is always deferred by the
- * renderer: never a synchronous draw per event.
+ * Pointer Events handle picking, drags and direct touchscreen gestures. Wheel
+ * and trackpad gestures use the shared navigation router. Drags use the store's
+ * beginLive/live/endLive so the whole movement counts as one undo step, and
+ * redrawing is always deferred by the renderer.
  */
 import type { RendererApi } from "@/app/context";
+import { desktopBridge } from "@/app/desktop";
 import {
   connectNodes,
   createJunction,
@@ -21,7 +21,7 @@ import {
   nodeDegree,
   segmentPath,
 } from "@/core/doc";
-import { clamp, projectPolyline, snapTo } from "@/core/geometry";
+import { projectPolyline, snapTo } from "@/core/geometry";
 import type { Store } from "@/core/store";
 import type { Facing } from "@/core/doc";
 import type { EntityType, Point, Selection } from "@/core/types";
@@ -31,6 +31,8 @@ import { notePointer } from "./pointer";
 import { settleSheetDrop } from "./separate";
 import { isDialogOpen } from "./dialogs";
 import { deepActiveElement, isComposingKey, isTypingEvent } from "./focus";
+import { attachNavigation } from "./navigation";
+import { onViewModeChange } from "./viewmode";
 
 /** Node snap radius, in screen pixels, converted through the zoom. */
 const SNAP_RADIUS_PX = 14;
@@ -38,10 +40,6 @@ const SNAP_RADIUS_PX = 14;
 const DRAG_THRESHOLD_PX = 3;
 /** How far a node has to be dragged before its corners take the direction from it. */
 const TURN_AFTER = 12;
-/** Wheel lines and pages converted to pixels, for an even zoom step. */
-const WHEEL_LINE_PX = 16;
-const WHEEL_PAGE_PX = 400;
-
 const ENTITY_TYPES: readonly string[] = ["node", "segment", "inline", "table"];
 
 type DragKind = "node" | "table" | "inline" | "bend";
@@ -67,10 +65,8 @@ interface DragState {
 
 interface PanState {
   pointerId: number;
-  sx: number;
-  sy: number;
-  vx: number;
-  vy: number;
+  x: number;
+  y: number;
 }
 
 interface PinchState {
@@ -99,6 +95,9 @@ export function attachInteraction(opts: {
   let drag: DragState | null = null;
   let pan: PanState | null = null;
   let pinch: PinchState | null = null;
+  let pointerScreen: Point | null = null;
+  let hoverScreen: Point | null = null;
+  let hoverFrame: number | null = null;
 
   /** Node the branch being drawn carries on from. */
   let branchPrev: string | null = null;
@@ -143,6 +142,81 @@ export function attachInteraction(opts: {
     if (renderer.hoverNodeId === id) return;
     renderer.hoverNodeId = id;
     renderer.requestRedraw();
+  };
+
+  const worldAt = (screen: Point): Point => renderer.screenToWorld({ clientX: screen.x, clientY: screen.y });
+
+  const clearPointer = (): void => {
+    pointerScreen = null;
+    hoverScreen = null;
+    notePointer(null);
+    setHover(null);
+    if (renderer.branchPreviewTo) {
+      renderer.branchPreviewTo = null;
+      renderer.requestRedraw();
+    }
+  };
+
+  const updateBranchPreview = (world: Point): void => {
+    setHover(renderer.nodeNear(world, snapRadius()));
+    if (branchPrev) {
+      renderer.branchPreviewTo = world;
+      renderer.requestRedraw();
+    }
+  };
+
+  /**
+   * Keep held elements stationary in document coordinates while the camera
+   * moves. The next pointer move then continues the same drag from there.
+   */
+  const navigate = (anchor: Point, changeView: () => void): void => {
+    const held = drag ? pointers.get(drag.pointerId) : undefined;
+    const before = held && worldAt(held);
+    const view = store.view;
+    changeView();
+    if (store.view === view) return;
+    if (drag && held && before) {
+      const after = worldAt(held);
+      drag.ox += after.x - before.x;
+      drag.oy += after.y - before.y;
+    }
+    lastClick.time = 0;
+    const screen = pointerScreen ?? anchor;
+    if (
+      !pointerScreen &&
+      !drag &&
+      !pinch &&
+      !pan &&
+      !svg.contains(document.elementFromPoint(screen.x, screen.y))
+    ) {
+      clearPointer();
+      return;
+    }
+    const world = worldAt(screen);
+    notePointer(world);
+    if (store.tool === "branch") updateBranchPreview(world);
+    else if (!drag && !pinch) {
+      hoverScreen = screen;
+      if (hoverFrame !== null) return;
+      // The SVG hit targets are replaced during the deferred redraw. Read
+      // them afterwards, using the latest pointer position in this frame.
+      hoverFrame = requestAnimationFrame(() => {
+        hoverFrame = null;
+        const at = pointerScreen ?? hoverScreen;
+        if (!at || drag || pinch || store.tool === "branch") return;
+        const hit = document.elementFromPoint(at.x, at.y);
+        const node = svg.contains(hit) ? hit?.closest('[data-ent="node"]') : null;
+        setHover(node?.getAttribute("data-id") ?? null);
+      });
+    }
+  };
+
+  const panBy = (dx: number, dy: number, anchor: Point): void => {
+    if (!dx && !dy) return;
+    navigate(anchor, () => {
+      const view = store.view;
+      store.setView({ x: view.x + dx, y: view.y + dy, k: view.k });
+    });
   };
 
   const releaseCapture = (pointerId: number): void => {
@@ -211,16 +285,21 @@ export function attachInteraction(opts: {
 
   const cancelGestures = (): void => {
     if (drag) {
-      if (drag.live) store.cancelLive();
-      releaseCapture(drag.pointerId);
+      const held = drag;
       drag = null;
+      if (held.live) store.cancelLive();
+      releaseCapture(held.pointerId);
     }
     if (pan) {
-      releaseCapture(pan.pointerId);
+      const held = pan;
       pan = null;
+      releaseCapture(held.pointerId);
     }
     pinch = null;
     pointers.clear();
+    if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
+    hoverFrame = null;
+    clearPointer();
   };
 
   const pinchGeometry = (): PinchState | null => {
@@ -235,13 +314,15 @@ export function attachInteraction(opts: {
   /** A second finger cancels the gesture in progress and switches to zoom plus pan. */
   const beginPinch = (): void => {
     if (drag) {
-      if (drag.live) store.endLive("move");
-      releaseCapture(drag.pointerId);
+      const held = drag;
       drag = null;
+      if (held.live) store.endLive("move");
+      releaseCapture(held.pointerId);
     }
     if (pan) {
-      releaseCapture(pan.pointerId);
+      const held = pan;
       pan = null;
+      releaseCapture(held.pointerId);
     }
     pinch = pinchGeometry();
   };
@@ -266,11 +347,22 @@ export function attachInteraction(opts: {
   const onPointerDown = (ev: PointerEvent): void => {
     if (ev.button === 2) return; // il tasto destro è servito dall'evento contextmenu
 
+    pointerScreen = { x: ev.clientX, y: ev.clientY };
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (pointers.size >= 2) {
       beginPinch();
       return;
     }
+
+    const middleOrAlt = ev.button === 1 || (ev.button === 0 && ev.altKey);
+    if (middleOrAlt) {
+      ev.preventDefault(); // suppress autoscroll and preserve any active text editor
+      lastClick.time = 0;
+      pan = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      svg.setPointerCapture(ev.pointerId);
+      return;
+    }
+    if (ev.button !== 0) return;
 
     // an edit in progress is closed before acting on the sheet
     const active = deepActiveElement();
@@ -283,6 +375,7 @@ export function attachInteraction(opts: {
     const now = ev.timeStamp;
     const isSecondClick =
       ev.button === 0 &&
+      lastClick.time > 0 &&
       now - lastClick.time < 400 &&
       Math.abs(ev.clientX - lastClick.x) < 6 &&
       Math.abs(ev.clientY - lastClick.y) < 6;
@@ -294,14 +387,6 @@ export function attachInteraction(opts: {
     }
 
     const world = renderer.screenToWorld(ev);
-    const middleOrAlt = ev.button === 1 || (ev.button === 0 && ev.altKey);
-    if (middleOrAlt) {
-      ev.preventDefault(); // sopprime lo scorrimento automatico del tasto centrale
-      pan = { pointerId: ev.pointerId, sx: ev.clientX, sy: ev.clientY, vx: store.view.x, vy: store.view.y };
-      svg.setPointerCapture(ev.pointerId);
-      return;
-    }
-    if (ev.button !== 0) return;
 
     if (store.tool === "branch") {
       branchStep(world);
@@ -350,7 +435,7 @@ export function attachInteraction(opts: {
     const target = selectionFromTarget(ev.target);
     if (!target) {
       store.select(null);
-      pan = { pointerId: ev.pointerId, sx: ev.clientX, sy: ev.clientY, vx: store.view.x, vy: store.view.y };
+      pan = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
       svg.setPointerCapture(ev.pointerId);
       return;
     }
@@ -404,8 +489,8 @@ export function attachInteraction(opts: {
       } else if (state.kind === "bend") {
         const bend = findSegment(doc, state.id)?.points?.[state.bend ?? -1];
         if (!bend) return;
-        bend.x = snap(world.x);
-        bend.y = snap(world.y);
+        bend.x = snap(world.x - state.ox);
+        bend.y = snap(world.y - state.oy);
       } else if (state.kind === "table") {
         const tb = findTable(doc, state.id);
         if (!tb) return;
@@ -416,18 +501,14 @@ export function attachInteraction(opts: {
         const seg = inline ? findSegment(doc, inline.seg) : undefined;
         const path = seg ? segmentPath(doc, seg) : null;
         if (!inline || !path) return;
-        inline.t = projectPolyline(path, world);
+        inline.t = projectPolyline(path, { x: world.x - state.ox, y: world.y - state.oy });
       }
     }, "move");
   };
 
   const updateHover = (ev: PointerEvent, world: Point): void => {
     if (store.tool === "branch") {
-      setHover(renderer.nodeNear(world, snapRadius()));
-      if (branchPrev) {
-        renderer.branchPreviewTo = world;
-        renderer.requestRedraw();
-      }
+      updateBranchPreview(world);
       return;
     }
     const el = ev.target instanceof Element ? ev.target.closest('[data-ent="node"]') : null;
@@ -435,6 +516,7 @@ export function attachInteraction(opts: {
   };
 
   const onPointerMove = (ev: PointerEvent): void => {
+    pointerScreen = { x: ev.clientX, y: ev.clientY };
     const tracked = pointers.get(ev.pointerId);
     if (tracked) {
       tracked.x = ev.clientX;
@@ -446,11 +528,11 @@ export function attachInteraction(opts: {
     }
     if (pan) {
       if (ev.pointerId !== pan.pointerId) return;
-      store.setView({
-        x: pan.vx + (ev.clientX - pan.sx),
-        y: pan.vy + (ev.clientY - pan.sy),
-        k: store.view.k,
-      });
+      const dx = ev.clientX - pan.x;
+      const dy = ev.clientY - pan.y;
+      pan.x = ev.clientX;
+      pan.y = ev.clientY;
+      panBy(dx, dy, pointerScreen);
       return;
     }
     const world = renderer.screenToWorld(ev);
@@ -487,22 +569,13 @@ export function attachInteraction(opts: {
 
   const onPointerUp = (ev: PointerEvent): void => endPointer(ev, false);
   const onPointerCancel = (ev: PointerEvent): void => endPointer(ev, true);
+  const onLostCapture = (ev: PointerEvent): void => {
+    if (drag?.pointerId === ev.pointerId || pan?.pointerId === ev.pointerId) endPointer(ev, true);
+  };
 
   const onPointerLeave = (): void => {
     if (drag || pan || pinch) return;
-    notePointer(null);
-    setHover(null);
-    if (renderer.branchPreviewTo) {
-      renderer.branchPreviewTo = null; // niente anteprima appesa fuori dal foglio
-      renderer.requestRedraw();
-    }
-  };
-
-  const onWheel = (ev: WheelEvent): void => {
-    ev.preventDefault();
-    const unit = ev.deltaMode === 1 ? WHEEL_LINE_PX : ev.deltaMode === 2 ? WHEEL_PAGE_PX : 1;
-    const factor = clamp(Math.pow(1.0015, -ev.deltaY * unit), 0.2, 5);
-    renderer.zoomBy(factor, { x: ev.clientX, y: ev.clientY });
+    clearPointer();
   };
 
   const onDoubleClick = (ev: MouseEvent): void => {
@@ -559,6 +632,7 @@ export function attachInteraction(opts: {
   });
 
   const offLoad = store.on("load", () => {
+    navigation.reset();
     branchPrev = null;
     branchNew = null;
     renderer.branchPreviewTo = null;
@@ -570,12 +644,24 @@ export function attachInteraction(opts: {
 
   /* ---------------- collegamento ---------------- */
 
+  const navigation = attachNavigation(svg, {
+    panBy,
+    zoomBy: (factor, anchor) => navigate(anchor, () => renderer.zoomBy(factor, anchor)),
+    enabled: () => !isDialogOpen() && !svg.closest("[inert]") && svg.clientWidth > 0 && svg.clientHeight > 0,
+  });
+  const resetNavigation = (): void => {
+    navigation.reset();
+    lastClick.time = 0;
+    clearPointer();
+  };
+  const offViewMode = onViewModeChange(resetNavigation);
+  const offActivate = desktopBridge?.tabs?.onActivate(resetNavigation);
   svg.addEventListener("pointerdown", onPointerDown);
   svg.addEventListener("pointermove", onPointerMove);
   svg.addEventListener("pointerup", onPointerUp);
   svg.addEventListener("pointercancel", onPointerCancel);
+  svg.addEventListener("lostpointercapture", onLostCapture);
   svg.addEventListener("pointerleave", onPointerLeave);
-  svg.addEventListener("wheel", onWheel, { passive: false });
   svg.addEventListener("dblclick", onDoubleClick);
   svg.addEventListener("contextmenu", onContextMenu);
   window.addEventListener("keydown", onKeyDown);
@@ -593,8 +679,9 @@ export function attachInteraction(opts: {
     svg.removeEventListener("pointermove", onPointerMove);
     svg.removeEventListener("pointerup", onPointerUp);
     svg.removeEventListener("pointercancel", onPointerCancel);
+    svg.removeEventListener("lostpointercapture", onLostCapture);
     svg.removeEventListener("pointerleave", onPointerLeave);
-    svg.removeEventListener("wheel", onWheel);
+    navigation.dispose();
     svg.removeEventListener("dblclick", onDoubleClick);
     svg.removeEventListener("contextmenu", onContextMenu);
     window.removeEventListener("keydown", onKeyDown);
@@ -604,6 +691,8 @@ export function attachInteraction(opts: {
     offTool();
     offLoad();
     offLocale();
+    offViewMode();
+    offActivate?.();
     cancelGestures();
   };
 }

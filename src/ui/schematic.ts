@@ -8,6 +8,7 @@
  * without knowing this view exists. A wire is held by the schematic renderer
  * and read back by the sheet rather than using the ordinary selection.
  */
+import { desktopBridge } from "@/app/desktop";
 import { cloneDoc } from "@/core/doc";
 import { snapTo } from "@/core/geometry";
 import { connectEnds, connectViaSplice, detailsConflict, disconnectWire, moveWireEnd } from "@/core/rewire";
@@ -23,14 +24,14 @@ import { openColorPicker } from "./colorpicker";
 import { isDialogOpen } from "./dialogs";
 import { isComposingKey, isTypingEvent } from "./focus";
 import { openMenu } from "./menu";
+import { attachNavigation } from "./navigation";
 import { settleSchematicDrop } from "./separate";
 import type { MenuItem } from "./menu";
 import type { WireEditorRequest } from "./wire-editor";
+import { onViewModeChange } from "./viewmode";
 
 /** Below this the movement was a click, not a drag. */
 const DRAG_THRESHOLD_PX = 3;
-const WHEEL_LINE_PX = 16;
-const WHEEL_PAGE_PX = 400;
 
 interface BoxDrag {
   pointerId: number;
@@ -40,6 +41,7 @@ interface BoxDrag {
   oy: number;
   sx: number;
   sy: number;
+  pointer: Point;
   live: boolean;
 }
 
@@ -54,6 +56,7 @@ interface WireDrag {
   fixed: Point;
   sx: number;
   sy: number;
+  pointer: Point;
   live: boolean;
   /** the cavity last asked about and the answer, so the drawing is only asked when the pointer changes cavity */
   asked?: { key: string; ok: boolean };
@@ -63,10 +66,8 @@ interface WireDrag {
 
 interface PanState {
   pointerId: number;
-  sx: number;
-  sy: number;
-  vx: number;
-  vy: number;
+  x: number;
+  y: number;
 }
 
 /** What a right click landed on, other than a wire. */
@@ -165,6 +166,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
         fixed,
         sx: ev.clientX,
         sy: ev.clientY,
+        pointer: { x: ev.clientX, y: ev.clientY },
         live: false,
         op: { kind: "move", wire, moving },
       };
@@ -185,6 +187,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
         fixed: { x: right ? box.x + box.w : box.x, y: box.y + portOffset(box, pin) },
         sx: ev.clientX,
         sy: ev.clientY,
+        pointer: { x: ev.clientX, y: ev.clientY },
         live: false,
         op: { kind: "new", from: cavity ? `${box.id}.${cavity.cavity}` : box.id },
       };
@@ -196,6 +199,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
   /** Follows the wire in hand: the line, and whether the cavity under it would take it. */
   const moveWireDrag = (ev: PointerEvent, d: WireDrag): void => {
+    d.pointer = { x: ev.clientX, y: ev.clientY };
     if (!d.live) {
       if (
         Math.abs(ev.clientX - d.sx) < DRAG_THRESHOLD_PX &&
@@ -206,7 +210,13 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       d.live = true;
       focusWire(d.op.kind === "move" ? d.op.wire.id : null);
     }
-    const at = schematic.screenToWorld(ev);
+    updateWirePreview(d);
+  };
+
+  const worldAt = (screen: Point): Point => schematic.screenToWorld({ clientX: screen.x, clientY: screen.y });
+
+  const updateWirePreview = (d: WireDrag): void => {
+    const at = worldAt(d.pointer);
     const target: SchemTarget | null = targetAt(schematic.model(), at);
     let hot: { box: string; pin: number; ok: boolean } | null = null;
     if (target) {
@@ -218,6 +228,28 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     }
     schematic.ghost = { from: d.fixed, to: at, hot };
     schematic.requestRedraw();
+  };
+
+  const navigate = (changeView: () => void): void => {
+    const before = drag && worldAt(drag.pointer);
+    changeView();
+    if (drag && before) {
+      const after = worldAt(drag.pointer);
+      drag.ox += after.x - before.x;
+      drag.oy += after.y - before.y;
+    }
+    lastClick.time = 0;
+    // Keep an already held wire under the pointer without starting a drag
+    // when the person has only pressed its endpoint.
+    if (wireDrag?.live) updateWirePreview(wireDrag);
+  };
+
+  const panBy = (dx: number, dy: number): void => {
+    if (!dx && !dy) return;
+    navigate(() => {
+      const view = schematic.pan();
+      schematic.setPan(view.x + dx, view.y + dy);
+    });
   };
 
   /** Drops the wire: on a cavity it is written into the tables, anywhere else it is let go. */
@@ -289,6 +321,13 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
   const onPointerDown = (ev: PointerEvent): void => {
     if (ev.button !== 0 && ev.button !== 1) return;
+    if (ev.button === 1) {
+      ev.preventDefault();
+      lastClick.time = 0;
+      pan = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      svg.setPointerCapture(ev.pointerId);
+      return;
+    }
     if (startWireDrag(ev)) {
       lastClick.time = 0;
       return;
@@ -327,6 +366,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
         oy: at.y - box.y,
         sx: ev.clientX,
         sy: ev.clientY,
+        pointer: { x: ev.clientX, y: ev.clientY },
         live: false,
       };
       svg.setPointerCapture(ev.pointerId);
@@ -350,7 +390,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       store.select(null);
       focusWire(null);
     }
-    pan = { pointerId: ev.pointerId, sx: ev.clientX, sy: ev.clientY, ...startPan(schematic) };
+    pan = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
     svg.setPointerCapture(ev.pointerId);
   };
 
@@ -360,10 +400,15 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       return;
     }
     if (pan && pan.pointerId === ev.pointerId) {
-      schematic.setPan(pan.vx + (ev.clientX - pan.sx), pan.vy + (ev.clientY - pan.sy));
+      const dx = ev.clientX - pan.x;
+      const dy = ev.clientY - pan.y;
+      pan.x = ev.clientX;
+      pan.y = ev.clientY;
+      panBy(dx, dy);
       return;
     }
     if (!drag || drag.pointerId !== ev.pointerId) return;
+    drag.pointer = { x: ev.clientX, y: ev.clientY };
 
     if (!drag.live) {
       if (
@@ -488,20 +533,18 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
   const onPointerUp = (ev: PointerEvent): void => endPointer(ev, false);
   const onPointerCancel = (ev: PointerEvent): void => endPointer(ev, true);
-
-  const onWheel = (ev: WheelEvent): void => {
-    ev.preventDefault();
-    const unit = ev.deltaMode === 1 ? WHEEL_LINE_PX : ev.deltaMode === 2 ? WHEEL_PAGE_PX : 1;
-    const factor = Math.min(5, Math.max(0.2, Math.pow(1.0015, -ev.deltaY * unit)));
-    schematic.zoomBy(factor, { x: ev.clientX, y: ev.clientY });
+  const onLostCapture = (ev: PointerEvent): void => {
+    if ([drag?.pointerId, wireDrag?.pointerId, pan?.pointerId].includes(ev.pointerId)) endPointer(ev, true);
   };
 
   const cancelGestures = (): void => {
+    const captures = [drag?.pointerId, wireDrag?.pointerId, pan?.pointerId];
     if (drag?.live) store.cancelLive();
     drag = null;
     pan = null;
     if (wireDrag) clearGhost();
     wireDrag = null;
+    for (const id of captures) if (id !== undefined) releaseCapture(id);
   };
   // Escape puts a wire in hand back where it was
   // Delete takes out the wire in hand. A wire is not a selection, so the
@@ -523,15 +566,28 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     deleteWire(wire);
   };
 
+  const navigation = attachNavigation(svg, {
+    panBy,
+    zoomBy: (factor, anchor) => navigate(() => schematic.zoomBy(factor, anchor)),
+    enabled: () => !isDialogOpen() && !svg.closest("[inert]") && svg.clientWidth > 0 && svg.clientHeight > 0,
+  });
+  const resetNavigation = (): void => {
+    navigation.reset();
+    lastClick.time = 0;
+  };
+  const offLoad = store.on("load", resetNavigation);
+  const offViewMode = onViewModeChange(resetNavigation);
+  const offActivate = desktopBridge?.tabs?.onActivate(resetNavigation);
   svg.addEventListener("pointerdown", onPointerDown);
   svg.addEventListener("pointermove", onPointerMove);
   svg.addEventListener("pointerup", onPointerUp);
   svg.addEventListener("pointercancel", onPointerCancel);
+  svg.addEventListener("lostpointercapture", onLostCapture);
   svg.addEventListener("contextmenu", onContextMenu);
-  svg.addEventListener("wheel", onWheel, { passive: false });
   window.addEventListener("blur", cancelGestures);
   window.addEventListener("keydown", onKeyDown);
   document.addEventListener("pointerup", onPointerUp);
+  document.addEventListener("pointercancel", onPointerCancel);
 
   return () => {
     window.removeEventListener("keydown", onKeyDown);
@@ -539,15 +595,15 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     svg.removeEventListener("pointermove", onPointerMove);
     svg.removeEventListener("pointerup", onPointerUp);
     svg.removeEventListener("pointercancel", onPointerCancel);
+    svg.removeEventListener("lostpointercapture", onLostCapture);
     svg.removeEventListener("contextmenu", onContextMenu);
-    svg.removeEventListener("wheel", onWheel);
+    navigation.dispose();
     window.removeEventListener("blur", cancelGestures);
     document.removeEventListener("pointerup", onPointerUp);
+    document.removeEventListener("pointercancel", onPointerCancel);
+    offLoad();
+    offViewMode();
+    offActivate?.();
     cancelGestures();
   };
 }
-
-const startPan = (schematic: SchematicRenderer): { vx: number; vy: number } => {
-  const at = schematic.pan();
-  return { vx: at.x, vy: at.y };
-};

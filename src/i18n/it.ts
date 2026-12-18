@@ -133,7 +133,7 @@ export const it = {
 
   /* ---------------- canvas hints ---------------- */
   "hint.select":
-    "Tasto destro per il menù azioni, trascina gli elementi per spostarli, Ctrl+clic per sceglierne più di uno, trascina il vuoto per la vista, rotella per lo zoom",
+    "Tasto destro per il menù azioni. Trascina gli elementi per spostarli. Ctrl+clic per selezionarne più di uno. Sposta la vista trascinando con il tasto centrale, trascinando il vuoto o scorrendo con due dita. Usa la rotella o il gesto di zoom a due dita.",
   "hint.branch":
     "Disegno ramo: clic per aggiungere punti, clic su un nodo per collegarti; Esc, doppio clic o tasto destro per terminare",
 
@@ -265,7 +265,7 @@ export const it = {
   "props.guide.branch":
     "<b>Disegno ramo</b> (tasto <b>B</b>): clic in sequenza per i punti; il nodo evidenziato in azzurro è quello a cui ti aggancerai.",
   "props.guide.drag":
-    "Trascina gli elementi per spostarli; trascina il vuoto per la vista, rotella per lo zoom.",
+    "Trascina gli elementi per spostarli. Sposta la vista trascinando con il tasto centrale, trascinando il vuoto o scorrendo con due dita sul trackpad. Usa la rotella del mouse o il gesto di zoom a due dita.",
   "props.guide.keys":
     "<b>Canc</b> elimina la selezione, <b>Ctrl+Z</b> annulla, <b>Ctrl+K</b> cerca un comando.",
 
@@ -750,7 +750,8 @@ export const it = {
   "guide.branch": "<b>B</b> o tasto destro sul vuoto per disegnare un ramo; Esc per terminare.",
   "guide.rewire":
     "<b>Nello schema</b>, trascina l'estremità di un filo su un'altra cavità o su un altro connettore per spostarlo lì, oppure trascina da una cavità libera (il punto compare passandoci sopra con il puntatore) su un'altra per fare un filo nuovo. Il contorno rosso indica che la cavità ha già un filo. Seleziona un filo e premi <b>Canc</b>, o fai clic destro, per eliminarlo. Se le due cavità descrivono il filo in modo diverso ti viene chiesto quali dati prende, o se unirle con un nuovo splice.",
-  "guide.drag": "Trascina gli elementi per spostarli; trascina il vuoto per la vista, rotella per lo zoom.",
+  "guide.drag":
+    "Trascina gli elementi per spostarli. Sposta la vista trascinando con il tasto centrale, trascinando il vuoto o scorrendo con due dita sul trackpad. Usa la rotella del mouse o il gesto di zoom a due dita.",
   "guide.copy": "<b>Ctrl+C</b> copia la selezione, <b>Ctrl+V</b> ne rimette una uguale dov'è il puntatore.",
   "guide.keys": "<b>Canc</b> elimina la selezione, <b>Ctrl+Z</b> annulla, <b>Ctrl+K</b> cerca un comando.",
   "guide.views":

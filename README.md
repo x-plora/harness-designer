@@ -98,8 +98,11 @@ unsigned. Opening and testing the macOS app requires an actual Mac.
 
 ## How it works
 
-**Select and move is always on.** Click to select, drag to move nodes, tables and labels; drag empty space
-to pan, wheel to zoom. The same gestures work with fingers.
+**Select and move is always on.** Click to select and drag to move nodes, tables and labels. On the sheet and
+schematic, pan by dragging with the middle mouse button, dragging empty space or scrolling with two fingers on a
+trackpad in any direction. Use the mouse wheel or a trackpad pinch to zoom at the pointer. The editor recognizes
+gestures automatically. Some high-resolution mice and trackpads send indistinguishable scroll events. Panels and
+other interface controls scroll normally. Touchscreen gestures also work.
 
 | Action                    | How                                                                                                                                                |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |

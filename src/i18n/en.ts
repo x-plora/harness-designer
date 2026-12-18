@@ -130,7 +130,7 @@ export const en = {
 
   /* ---------------- canvas hints ---------------- */
   "hint.select":
-    "Right-click for the action menu, drag elements to move them, Ctrl+click to pick more than one, drag empty space to pan, wheel to zoom",
+    "Right-click for the action menu. Drag elements to move them. Ctrl+click to select multiple elements. Pan with a middle-button drag, by dragging empty space or with a two-finger scroll. Zoom with the wheel or pinch.",
   "hint.branch":
     "Drawing a branch: click to add points, click a node to connect; Esc, double click or right-click to finish",
 
@@ -259,7 +259,8 @@ export const en = {
   "props.guide.rightClick": "<b>Right-click</b> anywhere: menu with every available action.",
   "props.guide.branch":
     "<b>Draw a branch</b> (key <b>B</b>): click to place points; the node highlighted in blue is the one you will snap to.",
-  "props.guide.drag": "Drag elements to move them; drag empty space to pan, wheel to zoom.",
+  "props.guide.drag":
+    "Drag elements to move them. Pan with a middle-button drag, by dragging empty space or with a two-finger scroll on the trackpad. Zoom with the mouse wheel or a pinch gesture.",
   "props.guide.keys":
     "<b>Del</b> removes the selection, <b>Ctrl+Z</b> undoes, <b>Ctrl+K</b> searches commands.",
 
@@ -732,7 +733,8 @@ export const en = {
   "guide.tab":
     "While editing a cell: <b>Tab</b> moves to the next one, <b>Enter</b> goes down, <b>Esc</b> cancels.",
   "guide.branch": "<b>B</b> or right-click on empty space to draw a branch; Esc to finish.",
-  "guide.drag": "Drag elements to move them; drag empty space to pan, wheel to zoom.",
+  "guide.drag":
+    "Drag elements to move them. Pan with a middle-button drag, by dragging empty space or with a two-finger scroll on the trackpad. Zoom with the mouse wheel or a pinch gesture.",
   "guide.copy":
     "<b>Ctrl+C</b> copies the selection, <b>Ctrl+V</b> puts an identical one where the pointer is.",
   "guide.keys": "<b>Del</b> removes the selection, <b>Ctrl+Z</b> undoes, <b>Ctrl+K</b> searches commands.",

@@ -99,8 +99,12 @@ e verificare l’app macOS occorre un Mac.
 
 ## Come si usa
 
-**Seleziona e sposta è sempre attivo.** Clic per selezionare, trascina per spostare nodi, tabelle ed
-etichette; trascina il vuoto per la vista, rotella per lo zoom. Gli stessi gesti valgono con le dita.
+**Seleziona e sposta è sempre attivo.** Fai clic per selezionare e trascina per spostare nodi, tabelle ed
+etichette. Sul foglio e sullo schema, sposta la vista trascinando con il tasto centrale del mouse, trascinando
+uno spazio vuoto o scorrendo con due dita sul trackpad in qualsiasi direzione. Usa la rotella del mouse o il
+gesto di zoom a due dita sul trackpad per ingrandire o ridurre la vista intorno al puntatore. L’editor riconosce
+i gesti automaticamente. Alcuni mouse ad alta precisione e trackpad generano eventi di scorrimento identici.
+I pannelli e gli altri controlli dell’interfaccia scorrono normalmente. Funzionano anche i gesti sul touchscreen.
 
 | Azione                         | Come                                                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |

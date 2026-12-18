@@ -85,13 +85,16 @@ export function openInlineEditor(options: InlineEditOptions): void {
     rect: options.rect,
     fontSize: options.fontSize ?? 11,
     reposition: () => {
-      if (!renderer) return;
+      if (!renderer || !host) return;
       const view = store?.view ?? { x: 0, y: 0, k: 1 };
       const topLeft = renderer.worldToScreen({ x: editor.rect.x, y: editor.rect.y });
+      const overlay = host.getBoundingClientRect();
       const width = Math.max(MIN_WIDTH, editor.rect.w * view.k);
       const height = Math.max(MIN_FONT + 8, editor.rect.h * view.k);
-      input.style.left = `${topLeft.x}px`;
-      input.style.top = `${topLeft.y}px`;
+      // The overlay shares the canvas's clipping region. Moving the sheet must
+      // move the active input with it without overlapping neighboring controls.
+      input.style.left = `${topLeft.x - overlay.left}px`;
+      input.style.top = `${topLeft.y - overlay.top}px`;
       input.style.width = `${width}px`;
       input.style.height = `${height}px`;
       input.style.fontSize = `${Math.max(MIN_FONT, editor.fontSize * view.k)}px`;

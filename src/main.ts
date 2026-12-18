@@ -13,6 +13,7 @@ import { getLocale, locales, onLocaleChange, syncLocaleFromStorage, t } from "./
 import { Renderer } from "./render/renderer";
 import { SchematicRenderer } from "./render/schematic";
 import { attachInteraction } from "./ui/interaction";
+import { setNavigationDebug } from "./ui/navigation";
 import type { Prefer } from "./core/rewire";
 import { attachSchematicInteraction } from "./ui/schematic";
 import { openWireEditor } from "./ui/wire-editor";
@@ -503,8 +504,6 @@ window.addEventListener("resize", () => {
   if (isDesktop) requestAnimationFrame(fitViewsIfNeeded);
 });
 window.addEventListener("blur", closeMenuOnBlur);
-// an edit in progress must not stay hanging over a sheet that is changing
-window.addEventListener("wheel", () => closeInlineEditor(), { passive: true });
 
 /* ---------------- multiple tabs ---------------- */
 
@@ -546,7 +545,7 @@ function finishStartup(): void {
 
   // handy for console diagnostics and for in-browser integration tests
   Object.defineProperty(window, "harness", {
-    value: { app, store, renderer, t, locales, isInlineEditing },
+    value: { app, store, renderer, t, locales, isInlineEditing, setNavigationDebug },
     writable: false,
   });
 }
