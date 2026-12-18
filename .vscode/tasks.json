@@ -14,7 +14,7 @@
       "label": "Проверить библиотеку компонентов",
       "type": "shell",
       "command": "npm",
-      "args": ["run", "library:verify", "--", "${input:librarySource}"],
+      "args": ["run", "library:verify"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": []
     },
@@ -50,12 +50,6 @@
     }
   ],
   "inputs": [
-    {
-      "id": "librarySource",
-      "type": "promptString",
-      "description": "Путь к архиву или каталогу исходников библиотеки",
-      "default": "dist-library/x-components.hdlib"
-    },
     {
       "id": "libraryArchive",
       "type": "promptString",
