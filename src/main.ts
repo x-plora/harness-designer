@@ -83,6 +83,9 @@ setDrawingTheme(resolvedTheme());
 initTooltips();
 
 const store = new Store();
+const updateHint = (): void => {
+  hint.textContent = t(store.tool === "branch" ? "hint.branch" : "hint.select");
+};
 const renderer = new Renderer({ store, t, svg, world, zoomLabel });
 const schematic = new SchematicRenderer({
   store,
@@ -135,7 +138,7 @@ const app: AppContext = {
   refreshUi(): void {
     document.documentElement.lang = getLocale();
     app.locale = getLocale();
-    hint.textContent = store.tool === "branch" ? t("hint.branch") : t("hint.select");
+    updateHint();
     // each view says which one it is, in the same place and the same shape:
     // side by side they are two halves of one interface, not two programs
     boardTag.textContent = t("board.title");
@@ -402,9 +405,25 @@ onViewModeChange(() => {
     fitViewsIfNeeded();
   });
 });
-store.on("tool", ({ tool }) => {
-  hint.textContent = tool === "branch" ? t("hint.branch") : t("hint.select");
+const showHint = (): void => {
+  updateHint();
+  hint.hidden = false;
+};
+const hideHint = (): void => {
+  hint.hidden = true;
+};
+hint.addEventListener("wa-hide", (event) => {
+  // Keep the toast in the DOM so switching tools can show it again.
+  event.preventDefault();
+  hideHint();
 });
+for (const drawing of [svg, schematicSvg]) {
+  drawing.addEventListener("pointerdown", hideHint, { capture: true });
+  drawing.addEventListener("wheel", hideHint, { capture: true, passive: true });
+  drawing.addEventListener("gesturestart", hideHint, { passive: true });
+}
+store.on("tool", showHint);
+showHint();
 
 onLocaleChange(() => {
   lastIssues = undefined;
@@ -426,7 +445,6 @@ attachInteraction({
   store,
   renderer,
   svg,
-  hint,
   t,
   notify: (message: string) => toast.show(message),
   onContextMenu: (target: Selection | null, world_: Point, ev: MouseEvent, bendIndex?: number) => {

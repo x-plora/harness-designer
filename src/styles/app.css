@@ -316,7 +316,6 @@ body {
   cursor: inherit;
 }
 
-.canvas__hint,
 .canvas__zoom {
   position: absolute;
   bottom: 12px;
@@ -330,9 +329,17 @@ body {
   backdrop-filter: blur(6px);
 }
 .canvas__hint {
+  position: absolute;
+  bottom: 12px;
   left: 12px;
   pointer-events: none;
   max-width: calc(100% - 140px);
+}
+.canvas__hint::part(close-button) {
+  pointer-events: auto;
+}
+.canvas__hint[hidden] {
+  display: none;
 }
 .canvas__zoom {
   right: 12px;

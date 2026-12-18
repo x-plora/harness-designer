@@ -124,7 +124,6 @@ describe("navigation while interacting with the drawing", () => {
         store,
         renderer: board,
         svg: svg(boardSvg),
-        hint: new ElementStub() as unknown as HTMLElement,
         t,
         onContextMenu: vi.fn(),
       }),

@@ -25,7 +25,6 @@ import { projectPolyline, snapTo } from "@/core/geometry";
 import type { Store } from "@/core/store";
 import type { Facing } from "@/core/doc";
 import type { EntityType, Point, Selection } from "@/core/types";
-import { onLocaleChange } from "@/i18n";
 import type { Translate } from "@/i18n";
 import { notePointer } from "./pointer";
 import { settleSheetDrop } from "./separate";
@@ -78,7 +77,6 @@ export function attachInteraction(opts: {
   store: Store;
   renderer: RendererApi;
   svg: SVGSVGElement;
-  hint: HTMLElement;
   t: Translate;
   onContextMenu: (target: Selection | null, world: Point, ev: MouseEvent, bendIndex?: number) => void;
   /** double click on the sheet: opens in-place editing for the element hit */
@@ -86,7 +84,7 @@ export function attachInteraction(opts: {
   /** a short message for the person: a drop that could not be nudged clear */
   notify?: (message: string) => void;
 }): () => void {
-  const { store, renderer, svg, hint, t } = opts;
+  const { store, renderer, svg, t } = opts;
 
   /** Active pointers in screen coordinates, used to recognize a pinch. */
   const pointers = new Map<number, Point>();
@@ -616,12 +614,11 @@ export function attachInteraction(opts: {
     if (store.tool === "branch") store.setTool("select");
   };
 
-  /* ---------------- strumento e suggerimento ---------------- */
+  /* ---------------- strumento ---------------- */
 
   const syncTool = (): void => {
     const branching = store.tool === "branch";
     svg.classList.toggle("is-drawing", branching);
-    hint.textContent = t(branching ? "hint.branch" : "hint.select");
   };
 
   const offTool = store.on("tool", ({ tool }) => {
@@ -639,8 +636,6 @@ export function attachInteraction(opts: {
     setHover(null);
     cancelGestures();
   });
-
-  const offLocale = onLocaleChange(syncTool);
 
   /* ---------------- collegamento ---------------- */
 
@@ -690,7 +685,6 @@ export function attachInteraction(opts: {
     document.removeEventListener("pointercancel", onPointerCancel);
     offTool();
     offLoad();
-    offLocale();
     offViewMode();
     offActivate?.();
     cancelGestures();
