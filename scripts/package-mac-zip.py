@@ -148,18 +148,29 @@ def verify_links(source, result, bundle):
                 break
 
 
-def package(archive_path, stage, output, product_name):
+def package(archive_path, stage, output, product_name, icon):
     # Keep the runtime's executable, helper names and Info.plist intact. Only
     # rename the outer app directory, leaving all relative framework links valid.
     bundle = product_name + ".app"
     prefix = bundle + "/Contents/Resources/app/"
     default_app = ORIGINAL_BUNDLE + "/Contents/Resources/default_app.asar"
+    icon_data = icon.read_bytes()
     with zipfile.ZipFile(archive_path) as source:
+        app_info = plistlib.loads(source.read(ORIGINAL_BUNDLE + "/Contents/Info.plist"))
+        icon_member = ORIGINAL_BUNDLE + "/Contents/Resources/" + app_info["CFBundleIconFile"]
+        source.getinfo(icon_member)
         with zipfile.ZipFile(output, "x", allowZip64=True) as destination:
             for info in source.infolist():
                 if info.filename == default_app:
                     continue
-                stream_copy(source, destination, info, renamed_path(info.filename, bundle))
+                target_name = renamed_path(info.filename, bundle)
+                if info.filename == icon_member:
+                    target = copy.copy(info)
+                    target.filename = target_name
+                    target.orig_filename = target_name
+                    destination.writestr(target, icon_data)
+                else:
+                    stream_copy(source, destination, info, target_name)
             add_payload(destination, stage, prefix)
 
         with zipfile.ZipFile(output) as result:
@@ -168,18 +179,19 @@ def package(archive_path, stage, output, product_name):
             damaged = result.testzip()
             if damaged:
                 raise RuntimeError(f"Invalid archived file: {damaged}")
-            # Every original runtime member keeps its content and Unix mode.
+            # Only the application icon changes content; runtime Unix modes stay intact.
             for original in source.infolist():
                 if original.filename == default_app:
                     continue
                 packed = result.getinfo(renamed_path(original.filename, bundle))
-                if (
-                    packed.CRC != original.CRC
-                    or packed.file_size != original.file_size
-                    or packed.external_attr != original.external_attr
-                    or packed.create_system != original.create_system
+                if packed.external_attr != original.external_attr or packed.create_system != original.create_system:
+                    raise RuntimeError(f"Modified Electron runtime metadata: {original.filename}")
+                if original.filename != icon_member and (
+                    packed.CRC != original.CRC or packed.file_size != original.file_size
                 ):
                     raise RuntimeError(f"Modified Electron runtime member: {original.filename}")
+            if result.read(renamed_path(icon_member, bundle)) != icon_data:
+                raise RuntimeError("The archived application icon does not match the supplied icon")
             verify_links(source, result, bundle)
             verify_executables(result, bundle)
             verify_payload(result, stage, prefix)
@@ -187,6 +199,9 @@ def package(archive_path, stage, output, product_name):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
-        raise SystemExit("Usage: package-mac-zip.py runtime.zip stage output.zip product-name")
-    package(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4])
+    if len(sys.argv) != 6:
+        raise SystemExit("Usage: package-mac-zip.py runtime.zip stage output.zip product-name icon.icns")
+    package(
+        pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]),
+        sys.argv[4], pathlib.Path(sys.argv[5]),
+    )

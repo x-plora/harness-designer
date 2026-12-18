@@ -40,6 +40,13 @@ if (!name || name === "." || name === ".." || /[\\/]/.test(name)) {
 const basename = `${name}-${platform}-${arch}`;
 const zipName = `electron-v${electronVersion}-${platform}-${arch}.zip`;
 const output = path.join(project, "dist-desktop");
+const icon = path.join(
+  project,
+  "icon",
+  platform === "win32" ? "HarnessDesigner.ico" : "macOS/HarnessDesigner.icns",
+);
+const iconInfo = await stat(icon);
+if (!iconInfo.isFile() || !iconInfo.size) throw new Error(`Missing desktop icon: ${icon}`);
 
 function assertWithin(parent, target) {
   const relative = path.relative(parent, target);
@@ -247,7 +254,7 @@ function run(command, args) {
 async function packageMacZip(stage, archive, work) {
   const artifact = path.join(work, `${basename}.zip`);
   const script = path.join(project, "scripts", "package-mac-zip.py");
-  const args = [script, archive, stage, artifact, name];
+  const args = [script, archive, stage, artifact, name, icon];
   try {
     await run("python", args);
   } catch (err) {
@@ -298,6 +305,7 @@ try {
     electronVersion,
     appVersion: pkg.version,
     name,
+    icon,
     asar: false,
     prune: false,
   });
