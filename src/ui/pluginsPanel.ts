@@ -8,7 +8,6 @@
  */
 import type { AppContext, PluginRecord } from "@/app/context";
 import { isDesktop } from "@/app/desktop";
-import { pluginDisplayMetadata } from "@/plugins/host";
 import { createButton } from "./form-controls";
 
 interface PluginPanelState {
@@ -98,7 +97,7 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
   async function remove(record: PluginRecord): Promise<void> {
     const ok = await app.dialogs.confirm({
       title: t("plugins.remove"),
-      body: t("plugins.remove.body", { name: pluginDisplayMetadata(record, t).name }),
+      body: t("plugins.remove.body", { name: record.name }),
       confirmLabel: t("plugins.remove"),
       danger: true,
     });
@@ -143,7 +142,7 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
 
   function card(record: PluginRecord): HTMLElement {
     const box = make("div", "plugin");
-    const { name, description } = pluginDisplayMetadata(record, t);
+    const { name, description } = record;
 
     const head = make("div", "plugin__head");
     head.append(make("span", "plugin__name", name), statusChip(record));

@@ -8,7 +8,7 @@ Harness Designer runs locally in Electron without a backend, account, database o
 
 ## Plugin permissions
 
-The application loads only trusted bundled plugins. Plugin code runs in the editor's renderer context, where it has access to the drawing, local storage and the constrained desktop bridge exposed by preload. The plugin host catches errors during plugin execution.
+The application ships without plugins and loading external plugins is disabled. The extension API remains in the source code. When the plugin host loads trusted code, it runs in the editor's renderer context with access to the drawing, local storage and the constrained desktop bridge exposed by preload. The host catches errors during plugin execution.
 
 The Electron renderer runs in a sandbox. The main process controls file access through tokens granted to individual views.
 

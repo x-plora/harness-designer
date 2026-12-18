@@ -3,7 +3,7 @@
  *
  * It is arranged by **task**, not as a list: the document and what gets
  * inserted on the left, actions on the drawing and the view in the middle, the
- * environment tools on the right (search, plugins, guide, appearance,
+ * environment tools on the right (search, guide, appearance,
  * language). Rarely used entries live in dropdowns; the constant ones stay one
  * click away.
  *
@@ -707,7 +707,6 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
         tip: `${t("topbar.commands")} (Ctrl+K)`,
         onClick: run(app, "app.palette"),
       }),
-      button({ iconName: "plugin", tip: t("topbar.plugins.tip"), onClick: run(app, "app.plugins") }),
       button({ iconName: "help", tip: `${t("cmd.guide")} (F1)`, onClick: run(app, "app.guide") }),
       button({ iconName: themeIcon, tip: t("theme.tip"), onClick: themeMenu, menu: true }),
       button({ iconName: "language", tip: t("topbar.language.tip"), onClick: languageMenu, menu: true }),

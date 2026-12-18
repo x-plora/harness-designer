@@ -36,7 +36,6 @@ dalla scatola fusibili al passaparete, con tutti i rami che percorre accesi lung
 | **Regola dei due capi**       | L’avviso facoltativo sui colori è disattivato per impostazione predefinita. Si attiva nel pannello Verifica. Fili dello stesso colore possono appartenere a circuiti indipendenti.           |
 | **Distinta fili**             | Generata dalle tabelle, coppie speculari deduplicate, metraggi sommati, esportabile in CSV                                                                                                   |
 | **Lingue**                    | Inglese, italiano e russo; segue la lingua preferita del sistema fino alla scelta manuale, che viene salvata. La lingua di riserva è l’inglese.                                              |
-| **Plugin**                    | Estensioni incluse per comandi, regole di verifica, esportazioni, simboli connettore e nomi colore                                                                                           |
 | **Palette dei comandi**       | `Ctrl+K` per ogni azione con la sua scorciatoia                                                                                                                                              |
 | **Chiaro e scuro**            | Il foglio resta chiaro in entrambi, perché è quello che si stampa                                                                                                                            |
 
@@ -136,35 +135,11 @@ Verso = "C3"  +  PIN = "3"    divisa in due
 Compili un capo e l'altro si compila da sé. Se la cavità di arrivo punta già altrove il conflitto viene
 segnalato e non si sovrascrive nulla: perdere un collegamento in silenzio è peggio che non crearlo.
 
-## Plugin
+## API dei plugin
 
-Per ora l’app supporta solo i plugin inclusi.
+L’applicazione è distribuita senza plugin e non consente il caricamento di plugin esterni. Il simbolo del connettore circolare DIN è integrato nel renderer. I disegni esistenti con lo stile `round` usano il simbolo integrato e la tavolozza standard riconosce le sigle colore DIN 47002.
 
-Un plugin è un modulo ES che esporta un oggetto con `activate(api)`.
-
-```js
-export default {
-  id: "acme.esempio",
-  name: "Esempio",
-  version: "1.0.0",
-  activate(api) {
-    api.i18n.add("it", { "plugin.acme.esempio.ciao": "Saluta" });
-    api.commands.register({
-      id: "acme.esempio.ciao",
-      titleKey: "plugin.acme.esempio.ciao",
-      run: () => api.ui.toast("Ciao!"),
-    });
-  },
-};
-```
-
-L’esempio incluso in `public/plugins/` aggiunge il simbolo di un connettore tondo e le sigle colore DIN 47002.
-
-> I plugin operano con i permessi del renderer. Vedi [SECURITY.it.md](SECURITY.it.md).
-
-API completa: **[docs/PLUGINS.it.md](docs/PLUGINS.it.md)**
-
-Plugin della comunità e un modello da cui partire: **[harness-designer-plugins](https://github.com/0xDevDav/harness-designer-plugins)**
+L’API di estensione rimane nel codice sorgente. Vedi il [riferimento PluginAPI](docs/PLUGINS.it.md).
 
 ## Pacchetti
 
@@ -183,7 +158,6 @@ harness-designer/
 │   ├── io/               # archiviazione, file, esportazioni
 │   ├── plugins/          # API pubblica e host
 │   └── i18n/             # dizionari
-├── public/plugins/       # plugin di esempio, caricati a runtime
 ├── tests/                # Vitest sul core
 └── docs/                 # architettura, pubblicazione, API dei plugin
 ```

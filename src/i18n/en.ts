@@ -30,8 +30,6 @@ export const en = {
   "topbar.square.tip":
     "Branches run only horizontally or vertically: the corner forms itself and follows the node you move",
   "topbar.snap.tip": "Snap elements to the grid",
-  "topbar.plugins": "Plugins",
-  "topbar.plugins.tip": "Manage installed extensions",
   "topbar.language.tip": "Interface language",
   "topbar.commands": "Commands",
   "topbar.commands.tip": "Search for a command (Ctrl+K)",
@@ -199,6 +197,7 @@ export const en = {
 
   /* ---------------- termination styles ---------------- */
   "style.plug": "Multi-pin",
+  "style.round": "Round connector (DIN)",
   "style.ring": "Ring terminal",
   "style.faston": "Faston",
   "style.pin": "Pin / terminal",
@@ -782,8 +781,6 @@ export const en = {
   "plugins.disabled": "disabled",
   "plugins.failed": "failed",
   "plugins.builtin": "built-in",
-  "plugins.builtin.connettoreTondo.name": "Round connector (DIN)",
-  "plugins.builtin.connettoreTondo.description": "Round connector symbol and DIN 47002 colour codes.",
   "plugins.author": "by {author}",
   "plugins.contributes": "Adds: {list}",
   "plugins.trustWarning":
@@ -1021,7 +1018,6 @@ export const en = {
   "cmd.insertWirelist": "Insert wire list",
   "cmd.insertTitleBlock": "Insert title block",
   "cmd.autoLinkAll": "Realign links between tables",
-  "cmd.plugins": "Manage plugins",
   "cmd.language": "Change language",
   "cmd.palette": "Search for a command",
 

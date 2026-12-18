@@ -1,6 +1,6 @@
 /**
- * Wire colours. Names are recognized in Italian, English and Russian, and plugins can
- * add more (for instance DIN 47002 codes: SW, RT, GE…).
+ * Wire colours. Names in Italian, English and Russian and standard colour codes
+ * are recognized. Plugins can register extra colour names.
  */
 const BASE_COLORS: Record<string, string> = {
   rosso: "#c62828",

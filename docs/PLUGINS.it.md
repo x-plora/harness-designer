@@ -8,6 +8,8 @@
 
 # Italiano
 
+L’applicazione desktop è distribuita senza plugin e il caricamento di plugin esterni è disabilitato. Questo documento descrive l’API di estensione mantenuta nel codice sorgente.
+
 ## Cos'è un plugin
 
 Un plugin è un **modulo ES** (un file `.js`) che l'applicazione carica con un `import()` dinamico e che
@@ -18,12 +20,6 @@ traduzioni.
 Un plugin **non** è compilato insieme all'applicazione: è JavaScript puro, servito così com'è. Non può
 usare gli alias `@/...`, non può importare i moduli interni e non ha bisogno di alcun passo di build.
 Tutto ciò che gli serve arriva dall'oggetto `api` passato ad `activate`.
-
-Un esempio pronto si trova in `public/plugins/`.
-
-| file                                 | id                 | cosa aggiunge                                            |
-| ------------------------------------ | ------------------ | -------------------------------------------------------- |
-| `public/plugins/connettore-tondo.js` | `connettore-tondo` | simbolo di connettore circolare + sigle colore DIN 47002 |
 
 ## L'oggetto da esportare
 
@@ -209,9 +205,7 @@ hai cambiato il documento senza passare da `store` (cosa che comunque non dovres
 - **Niente `alert`/`confirm`/`prompt` nativi**: usa `api.ui.confirm` e `api.ui.prompt`.
 - **Nessuna dipendenza esterna**: l'applicazione deve restare utilizzabile offline.
 
-## Gestione dei plugin inclusi
-
-Dal pannello **Plugin** si possono attivare e disattivare i plugin inclusi. Per ora l’app desktop carica solo quelli integrati nella build. L’API e il modello descrivono lo sviluppo dei plugin.
+## Host delle estensioni
 
 Le preferenze dei plugin e i dati di `api.storage` rimangono nel profilo locale dell'applicazione, separati dai file dei disegni.
 
@@ -252,21 +246,8 @@ export default {
 
 Il comando compare subito nella palette (`Ctrl+K`) con il titolo tradotto.
 
-## L’esempio incluso
+## Simboli dei connettori e colori
 
-### `public/plugins/connettore-tondo.js`
+Il renderer definisce il simbolo `round` per i corpi dei connettori circolari. L'identificativo rimane in `node.style` nei disegni JSON esistenti e la visualizzazione è indipendente dalle preferenze precedenti del plugin. La tavolozza standard riconosce le sigle DIN 47002 come `ge/sw`.
 
-Questo esempio registra un simbolo di connettore e i nomi dei colori.
-
-- `api.symbols.registerConnector` aggiunge lo stile `round`. Il gruppo SVG ricevuto da `draw(g)` è già
-  ruotato in modo che il filo entri **da destra**, con l'origine sul nodo: il simbolo si sviluppa quindi
-  verso le _x_ negative. `tip` dichiara la distanza dall'origine alla punta e serve all'applicazione per
-  collocare l'etichetta del nodo senza sovrapposizioni.
-- L'id dello stile (`"round"`) finisce dentro `node.style` e quindi nel file `.json`: se il plugin non è
-  installato, quel connettore viene disegnato con lo stile di ripiego, ma il dato non va perso.
-- `role: "housing"` classifica il simbolo come simbolo di alloggiamento. È disponibile quando si crea un alloggiamento personalizzato o si seleziona un simbolo per un alloggiamento personalizzato salvato che ne è privo. Il ruolo `"termination"` aggiunge il simbolo al modulo dei terminali personalizzati. Le righe delle tabelle sono calcolate in base alle assegnazioni dei componenti.
-- `api.colors.registerName` registra le sigle DIN 47002 (`sw` nero, `rt` rosso, `ge` giallo, `gn` verde,
-  `bl` blu, `br` marrone, `ws` bianco, `gr` grigio) con le stesse tinte dei nomi italiani, così una cella
-  scritta `ge/sw` produce lo stesso campione a due bande di `giallo/nero`.
-
----
+Per lo sviluppo di estensioni, `api.symbols.registerConnector` accetta una funzione di disegno `draw(g)`. Il gruppo SVG è ruotato affinché il filo entri da destra e l'origine si trovi sul nodo. Il simbolo si sviluppa verso le _x_ negative e `tip` dichiara la distanza dall'origine alla punta per il posizionamento dell'etichetta. I ruoli `housing` e `termination` classificano i simboli per i moduli dei componenti. `api.colors.registerName` registra nomi colore aggiuntivi.

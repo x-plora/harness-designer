@@ -1,5 +1,7 @@
 [Italiano](PLUGINS.it.md) · [Русский](PLUGINS.ru.md)
 
+The current desktop application ships without plugins and loading external plugins is disabled. This document describes the extension API retained in the source code.
+
 ## What a plugin is
 
 A plugin is an **ES module** (a `.js` file) that the application loads through a dynamic `import()` and
@@ -9,12 +11,6 @@ exporters, connector symbols, colour names, sidebar sections and translations.
 A plugin is **not** compiled with the application: it is plain JavaScript, served as-is. It cannot use the
 `@/...` aliases, cannot import internal modules and needs no build step. Everything it needs comes from the
 `api` object passed to `activate`.
-
-A ready-made example lives in `public/plugins/`.
-
-| file                                 | id                 | what it adds                                    |
-| ------------------------------------ | ------------------ | ----------------------------------------------- |
-| `public/plugins/connettore-tondo.js` | `connettore-tondo` | round connector symbol + DIN 47002 colour codes |
 
 ## The object to export
 
@@ -197,9 +193,7 @@ not be doing anyway).
 - **No native `alert`/`confirm`/`prompt`**: use `api.ui.confirm` and `api.ui.prompt`.
 - **No external dependencies**: the application must stay usable offline.
 
-## Managing bundled plugins
-
-The **Plugins** panel lets you enable and disable bundled plugins. The desktop app currently loads only the plugins included in its build. The following API and template describe plugin development.
+## Extension host
 
 Plugin preferences and `api.storage` data remain in the local application profile. They are stored separately from drawing files.
 
@@ -240,19 +234,8 @@ export default {
 
 The command shows up straight away in the palette (`Ctrl+K`) with its translated title.
 
-## Bundled example
+## Connector symbols and colours
 
-### `public/plugins/connettore-tondo.js`
+The built-in renderer defines the `round` housing symbol. Its identifier remains in `node.style` in existing JSON drawings, and it renders independently of previous plugin preferences. The standard colour palette recognizes DIN 47002 codes such as `ge/sw`.
 
-This example registers a connector symbol and colour names.
-
-- `api.symbols.registerConnector` adds the `round` style. The SVG group handed to `draw(g)` is already
-  rotated so that the wire comes in **from the right**, with the origin on the node: the symbol therefore
-  grows towards negative _x_. `tip` declares the origin-to-tip distance and lets the application place the
-  node label without overlaps.
-- The style id (`"round"`) is stored in `node.style` and hence in the `.json` file: without the plugin
-  installed that connector falls back to a default symbol, but the data is not lost.
-- `role: "housing"` classifies the symbol as a housing symbol. It is available when creating a custom housing or selecting a symbol for a saved custom housing without one. The `"termination"` role adds a symbol to the custom terminal form. Report rows are calculated from component assignments.
-- `api.colors.registerName` registers the DIN 47002 codes (`sw` black, `rt` red, `ge` yellow, `gn` green,
-  `bl` blue, `br` brown, `ws` white, `gr` grey) with the same tints as the built-in names, so a cell reading
-  `ge/sw` yields the same two-band swatch as `yellow/black`.
+For extension development, `api.symbols.registerConnector` accepts a drawing function `draw(g)`. The SVG group is rotated so that the wire enters from the right and its origin lies on the node. The symbol extends towards negative _x_, and `tip` declares the origin-to-tip distance for label placement. The `housing` and `termination` roles classify symbols for component forms. `api.colors.registerName` registers additional colour names.

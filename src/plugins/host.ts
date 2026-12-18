@@ -17,7 +17,6 @@ import type { AppContext, Exporter, PluginHostApi, PluginRecord, PluginSource } 
 import { registerColorName } from "@/core/colors";
 import { registerRule } from "@/core/validate";
 import { addMessages, registerLocale } from "@/i18n";
-import type { Translate } from "@/i18n";
 import { safeGet, safeRemove, safeSet } from "@/io/storage";
 import { registerConnectorSymbol } from "@/render/connectors";
 // the menu registry is single and lives in ui/menu; this module only registers
@@ -102,7 +101,7 @@ function readStored(): StoredPlugin[] {
     const out: StoredPlugin[] = [];
     for (const item of parsed) {
       const entry = readStoredEntry(item);
-      if (entry && !isRemovedBundledReport(entry)) out.push(entry);
+      if (entry && !isRemovedBundledPlugin(entry)) out.push(entry);
     }
     return out;
   } catch {
@@ -110,15 +109,19 @@ function readStored(): StoredPlugin[] {
   }
 }
 
-/** Older versions documented installing the retired built-in report by relative URL. */
-function isRemovedBundledReport(entry: StoredPlugin): boolean {
-  if (entry.id !== "metraggi" || entry.source.kind !== "url" || typeof document === "undefined") {
+/** Older versions allowed installing bundled plugins by relative URL. */
+function isRemovedBundledPlugin(entry: StoredPlugin): boolean {
+  if (
+    (entry.id !== "metraggi" && entry.id !== "connettore-tondo") ||
+    entry.source.kind !== "url" ||
+    typeof document === "undefined"
+  ) {
     return false;
   }
   try {
     return (
       new URL(entry.source.value, document.baseURI).href ===
-      new URL("./plugins/metraggi.js", document.baseURI).href
+      new URL(`./plugins/${entry.id}.js`, document.baseURI).href
     );
   } catch {
     return false;
@@ -210,23 +213,6 @@ function isPlugin(value: unknown): value is HarnessPlugin {
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
-}
-
-/** Localized metadata for the shipped plugin, also before activation. */
-export function pluginDisplayMetadata(
-  record: PluginRecord,
-  t: Translate,
-): Pick<PluginRecord, "name" | "description"> {
-  if (record.source.kind === "builtin" && record.source.value.split("/").pop() === "connettore-tondo.js") {
-    return {
-      name: t("plugins.builtin.connettoreTondo.name"),
-      description: t("plugins.builtin.connettoreTondo.description"),
-    };
-  }
-  return {
-    name: record.name,
-    ...(record.description !== undefined ? { description: record.description } : {}),
-  };
 }
 
 /* ---------------- host ---------------- */
@@ -568,7 +554,7 @@ export function createPluginHost(opts: {
     entry.record.error = message;
     app()?.toast.error(
       translate("toast.pluginFailed", {
-        name: pluginDisplayMetadata(entry.record, translate).name,
+        name: entry.record.name,
         error: message,
       }),
     );
@@ -777,9 +763,7 @@ export function createPluginHost(opts: {
     entries.set(entry.record.id, entry);
     await activate(entry);
     if (entry.record.status === "enabled") {
-      app()?.toast.show(
-        translate("toast.pluginLoaded", { name: pluginDisplayMetadata(entry.record, translate).name }),
-      );
+      app()?.toast.show(translate("toast.pluginLoaded", { name: entry.record.name }));
     }
     persist();
     refreshUi();

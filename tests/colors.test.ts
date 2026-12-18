@@ -135,7 +135,14 @@ describe("registerColorName", () => {
 
   it("recognizes the standard codes without registering them", () => {
     // IEC 60757 and DIN 47002 are part of the domain: "WS/GE" is white/yellow
+    expect(colorOf("SW")).toBe("#111111");
+    expect(colorOf("RT")).toBe("#c62828");
+    expect(colorOf("GE")).toBe("#e6c700");
+    expect(colorOf("GN")).toBe("#2e9e3f");
+    expect(colorOf("BL")).toBe("#1d4fd7");
+    expect(colorOf("BR")).toBe("#7a4b22");
     expect(colorOf("ws")).toBe("#ffffff");
+    expect(colorOf("GR")).toBe("#9e9e9e");
     expect(colorOf("BK")).toBe("#111111");
     expect(colorsOf("WS/GE")).toEqual(["#ffffff", "#e6c700"]);
     expect(colorsOf("ws/ge")).toEqual(colorsOf("bianco/giallo"));

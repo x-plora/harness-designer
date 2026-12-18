@@ -100,6 +100,14 @@ describe("desktop application menu", () => {
     expect(findAction(menu, "cmd.square").checked).toBe(true);
   });
 
+  it("omits the plugin management entry from the command registry and native Tools menu", () => {
+    const { app } = fixture();
+    expect(app.commands.get("app.plugins")).toBeUndefined();
+    const tools = buildDesktopMenu(app).groups.find(({ label }) => label === "desktop.menu.tools")!;
+    expect(tools.items.some((item) => item.type === "action" && item.label === "cmd.plugins")).toBe(false);
+    expect(tools.items.some((item) => item.type === "action" && item.label === "cmd.palette")).toBe(true);
+  });
+
   it("rejects stale, blocked and typing accelerator actions; refreshes only changed descriptors", async () => {
     const { app, store } = fixture();
     const save = vi.fn();

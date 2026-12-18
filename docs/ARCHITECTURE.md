@@ -42,7 +42,7 @@ The Electron main process (`electron/main.mjs`) owns the native window, tab view
 - `electron/menus.mjs` receives menu descriptors and returns selected action IDs. The shared `CommandRegistry` and renderer callbacks execute those actions. The desktop toolbar uses the same controls with styles scoped to `data-desktop`.
 - `electron/print.mjs` prints inline SVG in an isolated session and sends PDF bytes to a destination chosen in a system dialog. The print template is shared in `shared/print-document.mjs`.
 
-The persistent desktop session shares language, theme and built-in plugin preferences between editors. The desktop host activates only trusted bundled plugins because plugin code runs in the editor context that holds the bridge.
+The persistent desktop session shares language and theme settings between editors. The application ships without plugins and loading external plugins is disabled. The host and PluginAPI remain in the codebase.
 
 ---
 
@@ -74,7 +74,7 @@ The persistent desktop session shares language, theme and built-in plugin prefer
 | File            | Contents                                                                                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `svg.ts`        | Helpers for creating elements in the SVG namespace and for drawing, measuring and truncating text                                                           |
-| `connectors.ts` | Registry of termination symbols (`plug`, `ring`, `faston`, `pin`, `splice`, `none`), extensible by plugins                                                  |
+| `connectors.ts` | Registry of termination symbols (`plug`, `round`, `ring`, `faston`, `pin`, `splice`, `none`), extensible by plugins                                         |
 | `tables.ts`     | Renders tables and the title block, calculating column widths                                                                                               |
 | `boot.ts`       | The junction boot symbol                                                                                                                                    |
 | `renderer.ts`   | Renders `#world`, updates the viewport and wire preview during navigation, manages bounding boxes, finds nearby nodes and produces SVG for export and print |
@@ -93,7 +93,7 @@ The shared UI uses TypeScript and web components. The document model, Store, SVG
 | `commands.ts`         | Command registry and built-in commands. Each action is defined here and shared by the toolbar, command palette and keyboard shortcuts |
 | `keyboard.ts`         | Global shortcuts. Matches events against the shortcuts declared by commands                                                           |
 | `palette.ts`          | The `Ctrl+K` searchable command list based on native HTML and shared form controls                                                    |
-| `topbar.ts`           | Web Awesome toolbar buttons, menu entry points, language, plugins and undo and redo state                                             |
+| `topbar.ts`           | Web Awesome toolbar buttons, menu entry points, language and undo and redo state                                                      |
 | `viewmode.ts`         | Tracks whether the sheet, the schematic or both are shown. The choice is saved, like the theme and language                           |
 | `sheet-edit.ts`       | Opens the editor for an element on the sheet and runs automatic linking when a cavity row changes                                     |
 | `report.ts`           | Consistency report in a floating panel. Each entry takes you to the element it refers to                                              |
@@ -107,7 +107,7 @@ The shared UI uses TypeScript and web components. The document model, Store, SVG
 | `tooltip.ts`          | Shared `wa-tooltip` anchored via `data-tip`, including shadow DOM and the modal top layer                                             |
 | `dialogs.ts`          | Async confirmations, text prompts and alerts using `wa-dialog`, with focus restoration and lifecycle handling                         |
 | `toast.ts`            | Queued Web Awesome notifications in a live region that follows the active modal dialog                                                |
-| `pluginsPanel.ts`     | Lists bundled plugins and lets users enable or disable them                                                                           |
+| `pluginsPanel.ts`     | Retained plugin management panel, currently inaccessible from the application interface                                               |
 
 `src/ui/navigation.ts` normalizes wheel deltas and explicit pinch gestures, automatically classifies input
 sequences and routes them to the independent sheet and schematic cameras. In Electron, the classifier uses DOM event data and heuristics. For ambiguous input, vertical scrolling selects zoom
@@ -144,12 +144,11 @@ can generate indistinguishable events, so overlapping sequences of that kind can
 
 | File                 | Contents                                                                                                                                                                          |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`        | Startup. Creates the store, renderer and services, assembles `AppContext`, connects events and loads the document and plugins                                                     |
+| `src/main.ts`        | Startup. Creates the store, renderer and services, assembles `AppContext`, connects events and loads the document                                                                 |
 | `src/app/context.ts` | Service interfaces. **Read this first** before adding a feature                                                                                                                   |
 | `src/app/version.ts` | Application version                                                                                                                                                               |
 | `src/styles/app.css` | The single stylesheet. Its header lists the classes that UI modules rely on                                                                                                       |
 | `index.html`         | DOM structure with `#topbar`, `#svg` containing `#world`, `#overlay` for in-place editing, `#panels`, `#hint`, `#zoomLabel`, `#toasts` and two hidden `input[type=file]` elements |
-| `public/`            | Files copied as-is into the build, including the bundled plugins                                                                                                                  |
 
 ---
 
@@ -255,7 +254,7 @@ Each user-facing string has a translation key. The language can change at runtim
 
 ### Revocable plugin contributions
 
-Each registration function for commands, rules, exporters, symbols, menu entries and plugin panel sections returns a function that **undoes** the registration. The host collects these functions and calls them all when a plugin is deactivated, removing the extension without reloading. Plugins run in the page's context and share its permissions, as the application tells the user. The host isolates **errors** by wrapping loading, activation and each contribution call in `try/catch`.
+Each registration function for commands, rules, exporters, symbols, menu entries and plugin panel sections returns a function that **undoes** the registration. The host collects these functions and calls them all when a plugin is deactivated, removing the extension without reloading. Plugin code runs in the renderer context and shares its permissions. The host isolates **errors** by wrapping loading, activation and each contribution call in `try/catch`.
 
 ### Renderer build and desktop packaging
 

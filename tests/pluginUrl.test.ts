@@ -5,13 +5,13 @@ const PAGE = "https://example.com/harness/";
 
 describe("checkModuleUrl", () => {
   it("accepts a path relative to the page", () => {
-    const out = checkModuleUrl("plugins/connettore-tondo.js", PAGE);
-    expect(out).toEqual({ ok: true, href: "https://example.com/harness/plugins/connettore-tondo.js" });
+    const out = checkModuleUrl("plugins/example.js", PAGE);
+    expect(out).toEqual({ ok: true, href: "https://example.com/harness/plugins/example.js" });
   });
 
   it("resolves the bundled plugin through the desktop app protocol", () => {
-    const out = checkModuleUrl("plugins/connettore-tondo.js", "harness://app/");
-    expect(out).toEqual({ ok: true, href: "harness://app/plugins/connettore-tondo.js" });
+    const out = checkModuleUrl("plugins/example.js", "harness://app/");
+    expect(out).toEqual({ ok: true, href: "harness://app/plugins/example.js" });
   });
 
   it("accepts an external https address", () => {

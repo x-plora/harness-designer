@@ -73,6 +73,47 @@ registerConnectorSymbol({
 });
 
 registerConnectorSymbol({
+  id: "round",
+  labelKey: "style.round",
+  role: "housing",
+  tip: 38,
+  draw(g) {
+    const centerX = -24;
+    const radius = 14;
+    // Wire leading into the knurled outer collar.
+    el("line", { x1: centerX + radius - 2, y1: 0, x2: 2, y2: 0, stroke: "#8f9aa8", "stroke-width": 4 }, g);
+    el(
+      "circle",
+      { cx: centerX, cy: 0, r: radius, fill: "#c9d2dc", stroke: "#5b6773", "stroke-width": 1.3 },
+      g,
+    );
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      el(
+        "line",
+        {
+          x1: centerX + Math.cos(a) * (radius - 2.6),
+          y1: Math.sin(a) * (radius - 2.6),
+          x2: centerX + Math.cos(a) * radius,
+          y2: Math.sin(a) * radius,
+          stroke: "#5b6773",
+          "stroke-width": 0.8,
+        },
+        g,
+      );
+    }
+    // Inner insulator, orientation key and five contacts.
+    el("circle", { cx: centerX, cy: 0, r: 9.5, fill: "#eef2f6", stroke: "#5b6773", "stroke-width": 1 }, g);
+    el("rect", { x: centerX - 1.6, y: -9.5, width: 3.2, height: 3.4, fill: "#5b6773" }, g);
+    el("circle", { cx: centerX, cy: 0, r: 1.9, fill: "#5b6773" }, g);
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i / 4) * Math.PI * 2;
+      el("circle", { cx: centerX + Math.cos(a) * 5.6, cy: Math.sin(a) * 5.6, r: 1.9, fill: "#5b6773" }, g);
+    }
+  },
+});
+
+registerConnectorSymbol({
   id: "ring",
   labelKey: "style.ring",
   role: "termination",

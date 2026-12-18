@@ -79,7 +79,6 @@ export function buildDesktopMenu(app: AppContext): ApplicationMenu {
         item("wire.editor"),
         item("wire.import"),
         separator,
-        item("app.plugins"),
         item("app.palette"),
       ],
     },

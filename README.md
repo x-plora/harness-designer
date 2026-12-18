@@ -36,7 +36,6 @@ every branch it runs through lit along the harness._
 | **Two-ends rule**           | The optional colour-convention warning is off by default. Turn it on in the Check panel. Wires that share a colour can belong to independent circuits.                     |
 | **Wire list**               | Generated from the tables, mirrored pairs collapsed, cut lengths summed, exportable as CSV                                                                                 |
 | **Languages**               | English, Italian and Russian; follows the preferred system language until you choose a language manually. The choice is saved. English is the fallback.                    |
-| **Plugins**                 | Bundled extensions for commands, validation rules, exporters, connector symbols and colour names                                                                           |
 | **Command palette**         | `Ctrl+K` for every action and its shortcut                                                                                                                                 |
 | **Light and dark**          | The sheet stays light in both, because that is what gets printed                                                                                                           |
 
@@ -133,35 +132,11 @@ To = "C3"  +  PIN = "3"    split across two
 Fill one end in and the other fills itself. If the target cavity already points somewhere else the
 conflict is reported and nothing is overwritten: silently losing a link is worse than not creating one.
 
-## Plugins
+## Plugin API
 
-The application currently supports bundled plugins only.
+No plugins are included in the application, and loading external plugins is unavailable. The round DIN connector symbol is built into the renderer. Existing drawings with the `round` style use the built-in symbol, and the standard palette recognizes DIN 47002 colour codes.
 
-A plugin is an ES module exporting an object with `activate(api)`.
-
-```js
-export default {
-  id: "acme.example",
-  name: "Example",
-  version: "1.0.0",
-  activate(api) {
-    api.i18n.add("en", { "plugin.acme.example.hello": "Say hello" });
-    api.commands.register({
-      id: "acme.example.hello",
-      titleKey: "plugin.acme.example.hello",
-      run: () => api.ui.toast("Hello!"),
-    });
-  },
-};
-```
-
-The bundled example in `public/plugins/` adds a round connector symbol and DIN 47002 colour codes.
-
-> Plugins run with the renderer’s permissions. See [SECURITY.md](SECURITY.md).
-
-Full API: **[docs/PLUGINS.md](docs/PLUGINS.md)**
-
-Community plugins, and a template to start from: **[harness-designer-plugins](https://github.com/0xDevDav/harness-designer-plugins)**
+The extension API remains in the source code. See [PluginAPI reference](docs/PLUGINS.md).
 
 ## Packaging
 
@@ -180,7 +155,6 @@ harness-designer/
 │   ├── io/               # storage, files, exporters
 │   ├── plugins/          # public API and host
 │   └── i18n/             # dictionaries
-├── public/plugins/       # example plugins, loaded at runtime
 ├── tests/                # Vitest over the core
 └── docs/                 # architecture, deploy, plugin API
 ```

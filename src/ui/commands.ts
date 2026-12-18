@@ -706,11 +706,6 @@ export function registerBuiltinCommands(app: AppContext): void {
 
     /* ---- applicazione ---- */
     {
-      id: "app.plugins",
-      titleKey: "cmd.plugins",
-      run: (a) => a.showPlugins(),
-    },
-    {
       id: "app.language",
       titleKey: "cmd.language",
       // changing the locale rebuilds the interface through onLocaleChange

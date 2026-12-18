@@ -1,12 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppContext, PluginRecord, PluginSource } from "@/app/context";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppContext, PluginSource } from "@/app/context";
 import { setLocale, t } from "@/i18n";
 import { PLUGINS_KEY } from "@/plugins/api";
-import { createPluginHost, pluginDisplayMetadata } from "@/plugins/host";
+import { createPluginHost } from "@/plugins/host";
 import { connectorSymbol } from "@/render/connectors";
 
-const round: PluginSource = { kind: "builtin", value: "./plugins/connettore-tondo.js" };
+const localized: PluginSource = { kind: "builtin", value: "./localized.mjs" };
 const storage = new Map<string, string>();
+let pluginRoot: string;
 
 function fixture(failRegistration = false) {
   const toast = { show: vi.fn(), error: vi.fn() };
@@ -28,11 +33,33 @@ function fixture(failRegistration = false) {
 }
 
 describe("built-in plugin localization", () => {
+  beforeAll(async () => {
+    pluginRoot = await mkdtemp(join(tmpdir(), "harness-localized-plugin-"));
+    await writeFile(
+      join(pluginRoot, "localized.mjs"),
+      `export default {
+        id: "localized", name: "Localized fixture", description: "Fixture description",
+        activate(api) {
+          api.i18n.add("en", { "plugin.localized.style": "Example symbol" });
+          api.i18n.add("it", { "plugin.localized.style": "Simbolo di esempio" });
+          api.i18n.add("ru", { "plugin.localized.style": "Пример обозначения" });
+          api.symbols.registerConnector({
+            id: "localized.symbol", labelKey: "plugin.localized.style", tip: 10, draw() {}
+          });
+        }
+      };`,
+    );
+  });
+
+  afterAll(async () => {
+    if (pluginRoot) await rm(pluginRoot, { recursive: true, force: true });
+  });
+
   beforeEach(() => {
     storage.clear();
-    // Load the shipped ES module through the same URL resolution as the renderer.
+    // Load the test plugin through the same URL resolution as the renderer.
     vi.stubGlobal("document", {
-      baseURI: new URL("../public/", import.meta.url).href,
+      baseURI: pathToFileURL(join(pluginRoot, "index.html")).href,
       documentElement: { lang: "" },
     });
     vi.stubGlobal("localStorage", {
@@ -47,105 +74,124 @@ describe("built-in plugin localization", () => {
     vi.unstubAllGlobals();
   });
 
-  it("loads Russian messages and the connector symbol from the shipped plugin module", async () => {
+  it("loads plugin translations and revokes its connector symbol on disable", async () => {
     const { app } = fixture();
-    const host = createPluginHost({ getApp: () => app, builtins: [round], allowExternal: false });
+    const host = createPluginHost({ getApp: () => app, builtins: [localized], allowExternal: false });
     await host.loadAll();
     expect(host.list().map(({ status }) => status)).toEqual(["enabled"]);
-    expect(connectorSymbol("round")).toBeDefined();
+    const symbol = connectorSymbol("localized.symbol")!;
+    expect(symbol).toBeDefined();
+    setLocale("en");
+    expect(t(symbol.labelKey)).toBe("Example symbol");
+    setLocale("it");
+    expect(t(symbol.labelKey)).toBe("Simbolo di esempio");
     setLocale("ru");
-    expect(t("plugin.connettore-tondo.style")).toBe("Круглый разъём (DIN)");
-    expect(host.list().map((record) => pluginDisplayMetadata(record, t).name)).toEqual([
-      "Круглый разъём (DIN)",
-    ]);
-    await host.setEnabled("connettore-tondo", false);
-    expect(connectorSymbol("round")).toBeUndefined();
+    expect(t(symbol.labelKey)).toBe("Пример обозначения");
+    expect(host.list()[0]?.name).toBe("Localized fixture");
+    await host.setEnabled("localized", false);
+    expect(connectorSymbol("localized.symbol")).toBeUndefined();
   });
 
-  it("localizes disabled records without activating them and preserves external metadata", async () => {
+  it("preserves saved metadata for a disabled plugin without activating it", async () => {
     const { app } = fixture();
     storage.set(
       PLUGINS_KEY,
       JSON.stringify([
         {
-          id: "connettore-tondo",
-          name: "Connettore tondo (DIN)",
-          description: "Old bilingual metadata",
-          source: round,
+          id: "localized",
+          name: "Saved fixture name",
+          description: "Saved fixture description",
+          source: localized,
           enabled: false,
         },
       ]),
     );
-    const host = createPluginHost({ getApp: () => app, builtins: [round], allowExternal: false });
+    const host = createPluginHost({ getApp: () => app, builtins: [localized], allowExternal: false });
     await host.loadAll();
     expect(host.list().map(({ status }) => status)).toEqual(["disabled"]);
-    const disabled = host.list()[0]!;
+    const metadata = { name: "Saved fixture name", description: "Saved fixture description" };
     setLocale("en");
-    expect(pluginDisplayMetadata(disabled, t).name).toBe("Round connector (DIN)");
+    expect(host.list()[0]).toMatchObject(metadata);
     setLocale("ru");
-    expect(pluginDisplayMetadata(disabled, t).name).toBe("Круглый разъём (DIN)");
-    expect(pluginDisplayMetadata(disabled, t).description).toBe(
-      "Обозначение круглого разъёма и коды цветов DIN 47002.",
-    );
-
-    const external: PluginRecord = {
-      ...disabled,
-      source: { kind: "url", value: "https://example.test/plugins/connettore-tondo.js" },
-    };
-    expect(pluginDisplayMetadata(external, t)).toEqual({
-      name: "Connettore tondo (DIN)",
-      description: "Old bilingual metadata",
-    });
+    expect(host.list()[0]).toMatchObject(metadata);
+    expect(connectorSymbol("localized.symbol")).toBeUndefined();
   });
 
   it.each([true, false])(
-    "ignores retired plugin settings while preserving the round plugin setting (web: %s)",
+    "ignores retired bundled plugins while respecting the external plugin policy (allowExternal: %s)",
     async (allowExternal) => {
       const { app, toast } = fixture();
       vi.stubGlobal("document", { baseURI: "https://example.test/harness/", documentElement: { lang: "" } });
-      const retired = {
+      const report = {
         id: "metraggi",
         name: "Metraggi",
         enabled: true,
       };
-      const external = {
-        id: "external",
-        name: "External",
+      const round = {
+        id: "connettore-tondo",
+        name: "Connettore tondo (DIN)",
+        enabled: true,
+      };
+      // A third-party module with a similar URL remains external.
+      const otherReport = {
+        ...report,
+        name: "External report",
         source: { kind: "url", value: "https://other.example/plugins/metraggi.js" },
         enabled: false,
       };
-      storage.set(
-        PLUGINS_KEY,
-        JSON.stringify([
-          { ...retired, source: { kind: "builtin", value: "./plugins/metraggi.js" } },
-          { ...retired, source: { kind: "url", value: "plugins/metraggi.js" } },
-          { id: "connettore-tondo", name: "Connettore tondo (DIN)", source: round, enabled: false },
-          external,
-        ]),
-      );
-      const host = createPluginHost({ getApp: () => app, builtins: [round], allowExternal });
-      await host.loadAll();
-      expect(host.list().map(({ id, status }) => ({ id, status }))).toEqual([
-        { id: "connettore-tondo", status: "disabled" },
-        ...(allowExternal ? [{ id: "external", status: "disabled" }] : []),
+      const otherRound = {
+        ...round,
+        name: "External connector",
+        source: { kind: "url", value: "https://other.example/plugins/connettore-tondo.js" },
+        enabled: false,
+      };
+      const retiredRoundSource = { kind: "builtin" as const, value: "./plugins/connettore-tondo.js" };
+      const saved = JSON.stringify([
+        { ...report, source: { kind: "builtin", value: "./plugins/metraggi.js" } },
+        { ...report, source: { kind: "url", value: "plugins/metraggi.js" } },
+        { ...round, source: retiredRoundSource },
+        { ...round, source: { kind: "url", value: "plugins/connettore-tondo.js" } },
+        otherReport,
+        otherRound,
       ]);
+      const preferenceKey = `${PLUGINS_KEY}.builtin.${encodeURIComponent(retiredRoundSource.value)}`;
+      const preference = JSON.stringify({ ...round, source: retiredRoundSource });
+      storage.set(PLUGINS_KEY, saved);
+      storage.set(preferenceKey, preference);
+      const host = createPluginHost({ getApp: () => app, builtins: [], allowExternal });
+      await host.loadAll();
+      expect(host.list().map(({ name, status }) => ({ name, status }))).toEqual(
+        allowExternal
+          ? [
+              { name: "External report", status: "disabled" },
+              { name: "External connector", status: "disabled" },
+            ]
+          : [],
+      );
       expect(toast.error).not.toHaveBeenCalled();
-      expect(connectorSymbol("round")).toBeUndefined();
+      expect(storage.get(preferenceKey)).toBe(preference);
+      if (!allowExternal) {
+        await expect(host.install(retiredRoundSource)).rejects.toThrow(t("plugins.desktopBuiltinsOnly"));
+        await host.setEnabled(round.id, false);
+        expect(host.list()).toEqual([]);
+        expect(storage.get(PLUGINS_KEY)).toBe(saved);
+        expect(storage.get(preferenceKey)).toBe(preference);
+      }
     },
   );
 
-  it("uses the localized built-in name in host success and failure messages", async () => {
+  it("uses declared plugin metadata in host success and failure messages", async () => {
     setLocale("ru");
     const success = fixture();
-    const host = createPluginHost({ getApp: () => success.app, builtins: [round] });
-    await host.install(round);
-    expect(success.toast.show).toHaveBeenCalledWith(expect.stringContaining("Круглый разъём (DIN)"));
-    await host.setEnabled("connettore-tondo", false);
+    const host = createPluginHost({ getApp: () => success.app, builtins: [localized] });
+    await host.install(localized);
+    expect(success.toast.show).toHaveBeenCalledWith(expect.stringContaining("Localized fixture"));
+    await host.setEnabled("localized", false);
 
     const failure = fixture(true);
-    const failingHost = createPluginHost({ getApp: () => failure.app, builtins: [round] });
-    expect((await failingHost.install(round)).status).toBe("failed");
-    expect(failure.toast.error).toHaveBeenCalledWith(expect.stringContaining("Круглый разъём (DIN)"));
-    expect(connectorSymbol("round")).toBeUndefined();
+    const failingHost = createPluginHost({ getApp: () => failure.app, builtins: [localized] });
+    expect((await failingHost.install(localized)).status).toBe("failed");
+    expect(failure.toast.error).toHaveBeenCalledWith(expect.stringContaining("Localized fixture"));
+    expect(connectorSymbol("localized.symbol")).toBeUndefined();
   });
 });

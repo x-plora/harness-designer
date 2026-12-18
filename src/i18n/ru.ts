@@ -27,8 +27,6 @@ export const ru = {
   "topbar.square.tip":
     "Ветви проходят только по горизонтали или вертикали: угол формируется автоматически и следует за перемещаемым узлом",
   "topbar.snap.tip": "Привязать элементы к сетке",
-  "topbar.plugins": "Плагины",
-  "topbar.plugins.tip": "Управление установленными расширениями",
   "topbar.language.tip": "Язык интерфейса",
   "topbar.commands": "Команды",
   "topbar.commands.tip": "Поиск команды (Ctrl+K)",
@@ -196,6 +194,7 @@ export const ru = {
 
   /* ---------------- termination styles ---------------- */
   "style.plug": "Многоконтактный",
+  "style.round": "Круглый разъём (DIN)",
   "style.ring": "Кольцевая клемма",
   "style.faston": "Faston",
   "style.pin": "Штырь / клемма",
@@ -777,8 +776,6 @@ export const ru = {
   "plugins.disabled": "отключён",
   "plugins.failed": "сбой",
   "plugins.builtin": "встроенный",
-  "plugins.builtin.connettoreTondo.name": "Круглый разъём (DIN)",
-  "plugins.builtin.connettoreTondo.description": "Обозначение круглого разъёма и коды цветов DIN 47002.",
   "plugins.author": "Автор: {author}",
   "plugins.contributes": "Добавляет: {list}",
   "plugins.trustWarning":
@@ -1020,7 +1017,6 @@ export const ru = {
   "cmd.insertWirelist": "Вставить список проводов",
   "cmd.insertTitleBlock": "Вставить основную надпись",
   "cmd.autoLinkAll": "Обновить связи между таблицами",
-  "cmd.plugins": "Управление плагинами",
   "cmd.language": "Изменить язык",
   "cmd.palette": "Поиск команды",
 

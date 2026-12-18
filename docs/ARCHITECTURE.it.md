@@ -42,7 +42,7 @@ Il processo principale di Electron (`electron/main.mjs`) gestisce la finestra, l
 - `electron/menus.mjs` riceve le descrizioni delle voci dei menu e restituisce gli identificatori delle azioni selezionate. Il `CommandRegistry` condiviso e i gestori dell'editor eseguono le azioni. La barra desktop riutilizza i controlli dell'editor con stili limitati a `data-desktop`.
 - `electron/print.mjs` stampa lo SVG inline in una sessione isolata e salva il PDF nel percorso scelto nella finestra di sistema. Il modello di stampa condiviso è in `shared/print-document.mjs`.
 
-La sessione desktop persistente condivide fra le schede le impostazioni di lingua, tema e plugin integrati. Il desktop attiva solo i plugin integrati attendibili perché il codice del plugin gira nel contesto dell'editor che possiede il bridge.
+La sessione desktop persistente condivide fra le schede le impostazioni di lingua e tema. L’applicazione è distribuita senza plugin e il caricamento di plugin esterni è disabilitato. L’host e PluginAPI rimangono nel codice sorgente.
 
 ---
 
@@ -74,7 +74,7 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 | File            | Contenuto                                                                                                                                                              |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `svg.ts`        | Aiutanti minimi: creazione di elementi nel namespace SVG, testo, misura e troncamento delle stringhe                                                                   |
-| `connectors.ts` | Registro dei simboli di terminale (`plug`, `ring`, `faston`, `pin`, `splice`, `none`), aperto ai plugin                                                                |
+| `connectors.ts` | Registro dei simboli di terminale (`plug`, `round`, `ring`, `faston`, `pin`, `splice`, `none`), aperto ai plugin                                                       |
 | `tables.ts`     | Disegno delle tabelle e del cartiglio, con il calcolo delle larghezze di colonna                                                                                       |
 | `boot.ts`       | Il simbolo della giunzione (il «boot» del fascio)                                                                                                                      |
 | `renderer.ts`   | Disegna `#world`, aggiorna la vista e l'anteprima dei fili durante la navigazione, gestisce i riquadri, cerca il nodo vicino e produce l'SVG per esportazione e stampa |
@@ -93,7 +93,7 @@ L’interfaccia condivisa usa TypeScript e web component. Il modello del documen
 | `commands.ts`         | Registro dei comandi e comandi di serie: sono l'unica definizione di ogni azione, e da lì li pescano barra, palette e tastiera                     |
 | `keyboard.ts`         | Scorciatoie globali: confronta l'evento con le scorciatoie dichiarate dai comandi                                                                  |
 | `palette.ts`          | Elenco ricercabile dei comandi `Ctrl+K`, basato su HTML nativo e controlli condivisi                                                               |
-| `topbar.ts`           | Pulsanti Web Awesome della barra, accessi ai menu, lingua, plugin e stato delle azioni da annullare o ripristinare                                 |
+| `topbar.ts`           | Pulsanti Web Awesome della barra, accessi ai menu, lingua e stato delle azioni da annullare o ripristinare                                         |
 | `viewmode.ts`         | Quale vista è a schermo (foglio, schema o entrambe), ricordata come il tema e la lingua                                                            |
 | `sheet-edit.ts`       | Apre l'editor per un elemento sul foglio e aggiorna i collegamenti quando cambia una riga di cavità                                                |
 | `report.ts`           | Rapporto della verifica nel pannello flottante; ogni voce porta al colpevole                                                                       |
@@ -107,7 +107,7 @@ L’interfaccia condivisa usa TypeScript e web component. Il modello del documen
 | `tooltip.ts`          | Suggerimenti condivisi con `wa-tooltip` e `data-tip`, anche nello Shadow DOM e nel livello superiore dei modali                                    |
 | `dialogs.ts`          | Conferme, richieste di testo e avvisi asincroni con `wa-dialog`, gestione degli eventi e ripristino del focus                                      |
 | `toast.ts`            | Notifiche di Web Awesome in coda, in una regione accessibile che segue il dialogo modale attivo                                                    |
-| `pluginsPanel.ts`     | Elenco dei plugin inclusi con attivazione e disattivazione                                                                                         |
+| `pluginsPanel.ts`     | Pannello di gestione dei plugin, attualmente inaccessibile dall’interfaccia                                                                        |
 
 `src/ui/navigation.ts` normalizza gli incrementi della rotella e i gesti espliciti di zoom a due dita,
 classifica automaticamente le sequenze di input e le indirizza alle viste indipendenti del foglio e dello schema.
@@ -146,12 +146,11 @@ eventi indistinguibili, per cui due sequenze sovrapposte di questo tipo non si p
 
 | File                 | Contenuto                                                                                                                                                            |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`        | Avvio: costruisce store, renderer e servizi, li assembla nell'`AppContext`, collega gli eventi e carica documento e plugin                                           |
+| `src/main.ts`        | Avvio: costruisce store, renderer e servizi, li assembla nell'`AppContext`, collega gli eventi e carica il documento                                                 |
 | `src/app/context.ts` | Le interfacce dei servizi. **Da leggere per primo** prima di aggiungere una funzionalità                                                                             |
 | `src/app/version.ts` | La versione dell'applicazione                                                                                                                                        |
 | `src/styles/app.css` | Unico foglio di stile; nella sua intestazione c'è l'inventario delle classi, che vale come contratto per i moduli dell'interfaccia                                   |
 | `index.html`         | Lo scheletro del DOM: `#topbar`, `#svg` con `#world`, `#overlay` (editor sul posto), `#panels`, `#hint`, `#zoomLabel`, `#toasts` e i due `input[type=file]` nascosti |
-| `public/`            | File copiati tali e quali nella build: plugin distribuiti con l'app                                                                                                  |
 
 ---
 
@@ -259,7 +258,7 @@ Nessuna stringa rivolta all'utente compare nel codice: c'è sempre una chiave. I
 
 ### Contributi dei plugin revocabili
 
-Ogni funzione di registrazione (comandi, regole, esportatori, simboli, voci di menù, sezioni del pannello plugin) restituisce la funzione che **disfa** la registrazione. L'host le raccoglie e, quando un plugin viene disattivato, le chiama tutte: l'estensione sparisce senza ricaricare la pagina. I plugin girano nello stesso contesto della pagina (è una scelta esplicita, dichiarata all'utente), perciò l'host isola gli **errori** (`try/catch` attorno a caricamento, attivazione e a ogni chiamata di contributo) ma non i permessi.
+Ogni funzione di registrazione (comandi, regole, esportatori, simboli, voci di menù, sezioni del pannello plugin) restituisce la funzione che **disfa** la registrazione. L'host le raccoglie e, quando un plugin viene disattivato, le chiama tutte: l'estensione sparisce senza ricaricare la pagina. Il codice del plugin gira nel contesto del renderer e ne condivide i permessi. L'host intercetta gli **errori** (`try/catch` attorno a caricamento, attivazione e a ogni chiamata di contributo).
 
 ### Build del renderer e pacchetti desktop
 

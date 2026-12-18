@@ -8,7 +8,7 @@ Harness Designer funziona localmente in Electron senza backend, account, databas
 
 ## Permessi dei plugin
 
-L'applicazione carica solo i plugin inclusi e attendibili. Il codice dei plugin viene eseguito nel contesto del renderer dell'editor, con accesso al disegno, alla memoria locale e all'interfaccia desktop limitata esposta dal preload. L'host intercetta gli errori durante l'esecuzione.
+L'applicazione è distribuita senza plugin e il caricamento di plugin esterni è disabilitato. L'API di estensione rimane nel codice sorgente. Quando l'host carica codice attendibile, questo viene eseguito nel contesto del renderer dell'editor, con accesso al disegno, alla memoria locale e all'interfaccia desktop limitata esposta dal preload. L'host intercetta gli errori durante l'esecuzione.
 
 Il renderer Electron opera in una sandbox. Il processo principale controlla l'accesso ai file tramite token assegnati alle singole viste.
 

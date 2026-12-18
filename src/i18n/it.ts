@@ -31,8 +31,6 @@ export const it = {
   "topbar.square.tip":
     "Rami solo orizzontali o verticali: l’angolo si forma da sé e segue il nodo che sposti",
   "topbar.snap.tip": "Aggancia gli elementi alla griglia",
-  "topbar.plugins": "Plugin",
-  "topbar.plugins.tip": "Gestisci le estensioni installate",
   "topbar.language.tip": "Lingua dell'interfaccia",
   "topbar.commands": "Comandi",
   "topbar.commands.tip": "Cerca un comando (Ctrl+K)",
@@ -203,6 +201,7 @@ export const it = {
 
   /* ---------------- stili terminale ---------------- */
   "style.plug": "Multipolare",
+  "style.round": "Connettore tondo (DIN)",
   "style.ring": "Occhiello (ring)",
   "style.faston": "Faston",
   "style.pin": "Pin / terminale",
@@ -794,8 +793,6 @@ export const it = {
   "plugins.disabled": "disattivato",
   "plugins.failed": "errore",
   "plugins.builtin": "di serie",
-  "plugins.builtin.connettoreTondo.name": "Connettore tondo (DIN)",
-  "plugins.builtin.connettoreTondo.description": "Simbolo di connettore circolare e sigle colore DIN 47002.",
   "plugins.author": "di {author}",
   "plugins.contributes": "Aggiunge: {list}",
   "plugins.trustWarning":
@@ -1040,7 +1037,6 @@ export const it = {
   "cmd.insertWirelist": "Inserisci distinta fili",
   "cmd.insertTitleBlock": "Inserisci cartiglio",
   "cmd.autoLinkAll": "Riallinea i collegamenti fra le tabelle",
-  "cmd.plugins": "Gestisci i plugin",
   "cmd.language": "Cambia lingua",
   "cmd.palette": "Cerca un comando",
 

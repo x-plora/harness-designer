@@ -249,7 +249,7 @@ const app: AppContext = {
 app.plugins = createPluginHost({
   getApp: () => app,
   allowExternal: !isDesktop,
-  builtins: [{ kind: "builtin", value: new URL("./plugins/connettore-tondo.js", document.baseURI).href }],
+  builtins: [],
 });
 
 /* ---------------- autosave ---------------- */
