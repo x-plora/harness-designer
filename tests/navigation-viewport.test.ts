@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Store } from "@/core/store";
+import { componentShortName } from "@/core/component-library";
 import { normalizeDoc } from "@/core/doc";
 import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
 import * as routing from "@/core/routing";
 import { palette, setDrawingTheme } from "@/render/palette";
+import { textWidth } from "@/render/svg";
 import { drawWirePreview, WirePreview } from "@/render/wires";
 import { t } from "@/i18n";
 import type { Point } from "@/core/types";
@@ -579,6 +581,75 @@ describe("retaining the drawn SVG during navigation", () => {
     expect(newBoardWorld.children.at(-1)?.children).toHaveLength(0);
     expect(newSchematicWorld.children.at(-1)?.children).toHaveLength(0);
   });
+
+  it.each(["left", "right"])(
+    "keeps the node name in the export without end-protection callouts when facing %s",
+    (facing) => {
+      store.load(
+        normalizeDoc({
+          nodes: [
+            {
+              id: "terminal",
+              x: 0,
+              y: 0,
+              kind: "connector",
+              name: "E35",
+              refs: "[2]",
+              style: "ring",
+              facing,
+            },
+          ],
+        }),
+      );
+      flushFrame();
+      const initialBounds = board.contentBBox();
+      store.edit((doc) => {
+        doc.nodes[0]!.endProtection = {
+          contacts: [{ contactId: "", terminalId: "4573738526", heatShrink: { mode: "terminal" } }],
+        };
+      });
+      flushFrame();
+      expect(board.contentBBox()).toEqual(initialBounds);
+      expect(boardWorld.innerHTML).toContain(">E35 [2]</text>");
+      expect(boardWorld.innerHTML).not.toContain('data-end-protection="terminal"');
+      const expectNameInViewBox = (drawing: string) => {
+        const [, x, y] = /<text x="([^"]+)" y="([^"]+)"[^>]*>E35 \[2\]<\/text>/.exec(drawing)!;
+        const [, dx, dy] = /<g transform="translate\(([^,]+),([^)]+)\)">/.exec(drawing)!;
+        const [, w, h] = /viewBox="0 0 (\d+) (\d+)"/.exec(drawing)!;
+        const width = textWidth("E35 [2]", 12.5, true);
+        const centerX = Number(x) + Number(dx);
+        const baselineY = Number(y) + Number(dy);
+        expect(centerX - width / 2).toBeGreaterThanOrEqual(0);
+        expect(centerX + width / 2).toBeLessThanOrEqual(Number(w));
+        expect(baselineY - 12.5).toBeGreaterThanOrEqual(0);
+        expect(baselineY + 4).toBeLessThanOrEqual(Number(h));
+      };
+      const exported = board.renderToString();
+      expectNameInViewBox(exported);
+      expect(exported).not.toContain(componentShortName("4573738526"));
+      expect(exported).not.toContain(t("connectorEndProtection.sheet.heatShrinkTerminal"));
+      expect(exported).not.toContain('data-end-protection="terminal"');
+      store.select({ type: "node", id: "terminal" });
+      flushFrame();
+      expect(board.contentBBox()).toEqual(initialBounds);
+      expectNameInViewBox(board.renderToString());
+      store.select(null);
+
+      store.edit((doc) => {
+        doc.nodes[0]!.endProtection!.bootId = "RTI-102M";
+      });
+      flushFrame();
+      const withBoot = board.contentBBox();
+      // The outline fits inside the existing connector body and name bounds.
+      expect(withBoot).toEqual(initialBounds);
+      for (const drawing of [boardWorld.innerHTML, board.renderToString()]) {
+        expect(drawing).toContain(">E35 [2]</text>");
+        const bootGroup = /<g data-end-protection="terminal"[^>]*>(.*?)<\/g>/.exec(drawing)?.[1];
+        expect(bootGroup).toMatch(/^<rect .*data-end-protection-boot="RTI-102M".*><\/rect>$/);
+        expect(drawing).not.toContain(componentShortName("RTI-102M"));
+      }
+    },
+  );
 
   it("flushes a pending overlay for the working drawing without including it in the export", () => {
     store.select({ type: "node", id: "a" });

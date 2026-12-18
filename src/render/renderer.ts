@@ -18,17 +18,16 @@ import {
   segmentsOf,
   tableForNode,
 } from "@/core/doc";
-import { alongPolyline, clamp, dist, inflate, readableAngle } from "@/core/geometry";
+import { alongPolyline, clamp, dist, readableAngle } from "@/core/geometry";
 import type { Store } from "@/core/store";
 import type { HarnessDoc, HNode, Inline, Point, Rect, Segment, Selection, Viewport } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { drawJunctionBoot } from "./boot";
 import {
-  drawConnectorEndProtection,
-  layoutConnectorEndProtection,
+  drawConnectorEndBoot,
+  layoutConnectorEndBoot,
   layoutTableEndProtection,
 } from "./connector-end-protection";
-import type { ConnectorEndAnchor } from "./connector-end-protection";
 import { connectorSymbol } from "./connectors";
 import { drawJunctionFitting, layoutJunctionFittings } from "./junction-fittings";
 import { drawRouteProtectionLabels, routeProtectionLabels } from "./route-protection";
@@ -58,6 +57,7 @@ const JOINT_ARROW = 7;
 const JOINT_GAP = 4;
 /** How far above its connector the name of a mated one sits. */
 const LABEL_LIFT = 20;
+const CONNECTOR_LABEL_FONT = 12.5;
 /** The buttons that point a connector: how far past its nose, and how big. */
 const FACE_PICK_OUT = 26;
 const FACE_PICK_R = 11;
@@ -309,15 +309,7 @@ export class Renderer implements RendererApi {
       doc,
       protectionLabels.map(({ bounds }) => bounds),
     );
-    const endProtection = this.connectorEndAnnotations(
-      doc,
-      [
-        ...protectionLabels.map(({ bounds }) => bounds),
-        ...Array.from(fittings.values(), ({ bounds }) => bounds),
-      ],
-      conflictingTableIds,
-    );
-    for (const annotation of endProtection) drawConnectorEndProtection(annotation, gEndProtection);
+    for (const boot of this.connectorEndBoots(doc)) drawConnectorEndBoot(boot, gEndProtection);
     for (const node of doc.nodes) {
       const fitting = fittings.get(node.id);
       if (fitting) drawJunctionFitting(fitting, gBoot);
@@ -771,14 +763,14 @@ export class Renderer implements RendererApi {
     // a line drawn through them.
     const tip = symbol?.tip ?? 40;
     const busy = mateOf(doc, node.id) || this.store.isSelected({ type: "node", id: node.id });
-    const at = connectorNameAt(node, angle, tip, textWidth(label, 12.5, true), !!busy);
+    const at = connectorNameAt(node, angle, tip, textWidth(label, CONNECTOR_LABEL_FONT, true), !!busy);
 
     text(
       at.x,
       at.y + 4,
       label,
       {
-        "font-size": 12.5,
+        "font-size": CONNECTOR_LABEL_FONT,
         "font-weight": 600,
         fill: palette().text,
         "text-anchor": "middle",
@@ -790,54 +782,18 @@ export class Renderer implements RendererApi {
     );
   }
 
-  private connectorEndAnnotations(
-    doc: HarnessDoc,
-    reserved: readonly Rect[],
-    conflictingTableIds: ReadonlySet<string>,
-  ) {
-    if (!doc.nodes.some((node) => node.kind === "connector" && node.endProtection)) return [];
-    const anchors: ConnectorEndAnchor[] = [];
+  private connectorEndBoots(doc: HarnessDoc) {
+    const boots = [];
     for (const node of doc.nodes) {
-      if (node.kind !== "connector") continue;
-      const angle = this.attachAngle(doc, node);
-      const tip = connectorSymbol(node.style)?.tip ?? 40;
-      const name = [node.name, node.refs].filter(Boolean).join(" ");
-      const width = textWidth(name, 12.5, true);
-      // Reserve either name position so selection changes don't move the annotation.
-      const nameBounds = name
-        ? [false, true].map((busy) => {
-            const at = connectorNameAt(node, angle, tip, width, busy);
-            return { x: at.x - width / 2, y: at.y - 8, w: width, h: 16 };
-          })
-        : [];
-      anchors.push({ node, angle, tip, nameBounds });
+      if (node.kind !== "connector" || !node.endProtection?.bootId) continue;
+      const boot = layoutConnectorEndBoot(doc, {
+        node,
+        angle: this.attachAngle(doc, node),
+        tip: connectorSymbol(node.style)?.tip ?? 40,
+      });
+      if (boot) boots.push(boot);
     }
-
-    const occupied = [...reserved];
-    for (const table of doc.tables) {
-      const { w, h } = tableSize(
-        table,
-        doc.meta,
-        this.t,
-        connectorTypeForTable(doc, table, conflictingTableIds),
-        layoutTableEndProtection(doc, table, this.t),
-      );
-      occupied.push({ x: table.x, y: table.y, w, h });
-    }
-    for (const seg of doc.segments) {
-      const path = segmentPath(doc, seg) ?? [];
-      for (let i = 1; i < path.length; i++) {
-        const a = path[i - 1]!;
-        const b = path[i]!;
-        occupied.push(
-          inflate(
-            { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) },
-            9,
-          ),
-        );
-      }
-    }
-    return layoutConnectorEndProtection(doc, this.t, anchors, occupied);
+    return boots;
   }
 
   /* ---------------- labels on the branch ---------------- */
@@ -1128,7 +1084,32 @@ export class Renderer implements RendererApi {
       y2 = Math.max(y2, y);
     };
 
-    for (const node of doc.nodes) add(node.x, node.y);
+    for (const node of doc.nodes) {
+      add(node.x, node.y);
+      if (node.kind !== "connector") continue;
+      const angle = this.attachAngle(doc, node);
+      const tip = connectorSymbol(node.style)?.tip ?? 40;
+      // Account for the rotated symbol, including the wire-side end of its body.
+      if (node.style !== "none") {
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const cx = node.x - (cos * tip) / 2;
+        const cy = node.y - (sin * tip) / 2;
+        const w = Math.abs(cos) * (tip + 12) + Math.abs(sin) * 28;
+        const h = Math.abs(sin) * (tip + 12) + Math.abs(cos) * 28;
+        add(cx - w / 2, cy - h / 2);
+        add(cx + w / 2, cy + h / 2);
+      }
+      const name = [node.name, node.refs].filter(Boolean).join(" ");
+      if (!name) continue;
+      const width = textWidth(name, CONNECTOR_LABEL_FONT, true);
+      // Keep fit and export stable whether the name is beside or above the symbol.
+      for (const busy of [false, true]) {
+        const at = connectorNameAt(node, angle, tip, width, busy);
+        add(at.x - width / 2, at.y - 8);
+        add(at.x + width / 2, at.y + 8);
+      }
+    }
     // a branch can bend well outside the box its two ends make
     for (const seg of doc.segments) for (const p of seg.points ?? []) add(p.x, p.y);
     const protectionLabels = routeProtectionLabels(doc, this.t);
@@ -1149,14 +1130,7 @@ export class Renderer implements RendererApi {
       add(bounds.x + bounds.w, bounds.y + bounds.h);
     }
     const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
-    for (const { bounds } of this.connectorEndAnnotations(
-      doc,
-      [
-        ...protectionLabels.map(({ bounds }) => bounds),
-        ...Array.from(fittings.values(), ({ bounds }) => bounds),
-      ],
-      conflictingTableIds,
-    )) {
+    for (const { bounds } of this.connectorEndBoots(doc)) {
       add(bounds.x, bounds.y);
       add(bounds.x + bounds.w, bounds.y + bounds.h);
     }

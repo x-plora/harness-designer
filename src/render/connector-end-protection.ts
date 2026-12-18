@@ -1,9 +1,7 @@
 import { componentById, componentShortName } from "@/core/component-library";
 import { activeConnectorEndProtection } from "@/core/connector-end-protection";
 import { isCavityTable, nodeForTable } from "@/core/doc";
-import { clamp, inflate, rectUnion } from "@/core/geometry";
-import { freeSpot, overlaps } from "@/core/overlap";
-import type { HarnessDoc, HNode, Point, Rect, Table } from "@/core/types";
+import type { HarnessDoc, HNode, Rect, Table } from "@/core/types";
 import type { ActiveEndContactProtection } from "@/core/connector-end-protection";
 import type { Translate } from "@/i18n";
 import { artworkUrl, componentArtwork } from "./component-artwork";
@@ -41,7 +39,6 @@ export function connectorEndProtectionPreview(productId: string): ProtectionArtw
 
 const FONT = 11;
 const ROW = 15;
-const CONNECTOR_HALF = 14;
 
 function heatShrinkLabel(heatShrink: ActiveEndContactProtection["heatShrink"], t: Translate): string {
   if (!heatShrink) return "";
@@ -270,124 +267,66 @@ export interface ConnectorEndAnchor {
   node: HNode;
   angle: number;
   tip: number;
-  nameBounds: readonly Rect[];
 }
 
-interface EndAnnotation {
+interface ConnectorEndBoot {
   anchor: ConnectorEndAnchor;
-  boot: boolean;
-  rows: string[];
-  box: Rect;
-  leader: { from: Point; to: Point };
+  bootId: string;
+  rect: Rect;
   bounds: Rect;
 }
 
-function bodyBounds({ node, angle, tip }: ConnectorEndAnchor): Rect {
-  const width = tip + 12;
-  const axis = { x: Math.cos(angle), y: Math.sin(angle) };
-  const center = { x: node.x - (axis.x * tip) / 2, y: node.y - (axis.y * tip) / 2 };
-  const w = Math.abs(axis.x) * width + Math.abs(axis.y) * CONNECTOR_HALF * 2;
-  const h = Math.abs(axis.y) * width + Math.abs(axis.x) * CONNECTOR_HALF * 2;
-  return { x: center.x - w / 2, y: center.y - h / 2, w, h };
-}
+const BOOT_HALF_HEIGHT = 13;
+const BOOT_RADIUS = 5;
+const BOOT_STROKE = 1.2;
 
-export function layoutConnectorEndProtection(
+/** The dashed boot outline is the only end-protection artwork next to the symbol. */
+export function layoutConnectorEndBoot(
   doc: HarnessDoc,
-  t: Translate,
-  anchors: readonly ConnectorEndAnchor[],
-  reserved: readonly Rect[],
-): EndAnnotation[] {
-  const annotations: EndAnnotation[] = [];
-  const occupied = [...reserved, ...anchors.flatMap((anchor) => [bodyBounds(anchor), ...anchor.nameBounds])];
-  for (const anchor of anchors) {
-    const { node, angle } = anchor;
-    if (!node.endProtection) continue;
+  anchor: ConnectorEndAnchor,
+): ConnectorEndBoot | undefined {
+  const { node, angle, tip } = anchor;
+  if (!node.endProtection?.bootId) return undefined;
+  const { boot } = activeConnectorEndProtection(doc, node);
+  if (!boot) return undefined;
 
-    const { boot, contacts } = activeConnectorEndProtection(doc, node);
-    const rows: string[] = [];
-    if (boot) rows.push(componentShortName(boot.id, boot.partNumber));
-    for (const { label, terminal, insulator, heatShrink } of contacts) {
-      const parts: string[] = [];
-      if (terminal) parts.push(componentShortName(terminal.id, terminal.name ?? terminal.partNumber));
-      if (insulator)
-        parts.push(componentShortName(insulator.id, insulator.partNumber || insulator.terminalId));
-      const scope = heatShrinkLabel(heatShrink, t);
-      if (scope) parts.push(scope);
-      if (parts.length) rows.push([label, ...parts].filter(Boolean).join(" · "));
-    }
-    if (!rows.length) continue;
-
-    const body = bodyBounds(anchor);
-    const center = { x: body.x + body.w / 2, y: body.y + body.h / 2 };
-    const normal = { x: -Math.sin(angle), y: Math.cos(angle) };
-    const side = normal.y < 0 ? -1 : 1;
-    const w = Math.max(...rows.map((row) => textWidth(row, FONT)));
-    const h = rows.length * ROW;
-    const distance = CONNECTOR_HALF + 10 + (Math.abs(normal.x) * w + Math.abs(normal.y) * h) / 2;
-    const preferred = {
-      x: center.x + normal.x * side * distance - w / 2,
-      y: center.y + normal.y * side * distance - h / 2,
-      w,
-      h,
-    };
-    const vicinity = inflate(preferred, Math.max(50, h / 2));
-    const nearby = occupied.filter((rect) => overlaps(rect, vicinity));
-    const box = { ...preferred, ...freeSpot(preferred, nearby, { gap: 5 }) };
-    const to = { x: clamp(center.x, box.x, box.x + box.w), y: clamp(center.y, box.y, box.y + box.h) };
-    const dx = to.x - center.x;
-    const dy = to.y - center.y;
-    const ratio = Math.min(body.w / 2 / Math.abs(dx), body.h / 2 / Math.abs(dy));
-    const from = { x: center.x + dx * ratio, y: center.y + dy * ratio };
-    annotations.push({ anchor, boot: !!boot, rows, box, leader: { from, to }, bounds: rectUnion(body, box) });
-    occupied.push(box);
-  }
-  return annotations;
+  const rect: Rect = { x: -tip - 5, y: -BOOT_HALF_HEIGHT, w: tip + 10, h: BOOT_HALF_HEIGHT * 2 };
+  // The rounded rectangle is the inner rectangle expanded by its corner radius.
+  // Rotate the inner rectangle, then add the radius and stroke for the outer bounds.
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const centerX = node.x + cos * (rect.x + rect.w / 2);
+  const centerY = node.y + sin * (rect.x + rect.w / 2);
+  const innerW = rect.w - BOOT_RADIUS * 2;
+  const innerH = rect.h - BOOT_RADIUS * 2;
+  const w = Math.abs(cos) * innerW + Math.abs(sin) * innerH + BOOT_RADIUS * 2 + BOOT_STROKE;
+  const h = Math.abs(sin) * innerW + Math.abs(cos) * innerH + BOOT_RADIUS * 2 + BOOT_STROKE;
+  const bounds = { x: centerX - w / 2, y: centerY - h / 2, w, h };
+  return { anchor, bootId: boot.id, rect, bounds };
 }
 
-export function drawConnectorEndProtection(annotation: EndAnnotation, parent: SVGGElement): void {
+export function drawConnectorEndBoot(boot: ConnectorEndBoot, parent: SVGGElement): void {
   const {
-    anchor: { node, angle, tip },
-    boot,
-    rows,
-    box,
-    leader,
-  } = annotation;
+    anchor: { node, angle },
+    bootId,
+    rect,
+  } = boot;
   const group = el("g", { "data-end-protection": node.id, "pointer-events": "none" }, parent);
-  const theme = palette();
-  if (boot) {
-    // Indicative outline around the existing symbol, without covering its pins or wire.
-    el(
-      "rect",
-      {
-        x: -tip - 5,
-        y: -CONNECTOR_HALF + 1,
-        width: tip + 10,
-        height: (CONNECTOR_HALF - 1) * 2,
-        rx: 5,
-        transform: `translate(${node.x},${node.y}) rotate(${(angle * 180) / Math.PI})`,
-        fill: "none",
-        stroke: theme.textDim,
-        "stroke-width": 1.2,
-        "stroke-dasharray": "3 2",
-        "data-end-protection-boot": node.endProtection?.bootId ?? "",
-      },
-      group,
-    );
-  }
-
   el(
-    "line",
+    "rect",
     {
-      x1: leader.from.x,
-      y1: leader.from.y,
-      x2: leader.to.x,
-      y2: leader.to.y,
-      stroke: theme.textDim,
-      "stroke-width": 1,
+      x: rect.x,
+      y: rect.y,
+      width: rect.w,
+      height: rect.h,
+      rx: BOOT_RADIUS,
+      transform: `translate(${node.x},${node.y}) rotate(${(angle * 180) / Math.PI})`,
+      fill: "none",
+      stroke: palette().textDim,
+      "stroke-width": BOOT_STROKE,
+      "stroke-dasharray": "3 2",
+      "data-end-protection-boot": bootId,
     },
     group,
-  );
-  rows.forEach((row, i) =>
-    text(box.x, box.y + i * ROW + FONT + 1, row, { "font-size": FONT, fill: theme.text }, group),
   );
 }
