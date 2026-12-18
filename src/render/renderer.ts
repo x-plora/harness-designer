@@ -95,8 +95,9 @@ export interface RendererOptions {
  * Drawing engine. Content changes rebuild `#world` from the document. Moving
  * the camera keeps the existing drawing and refreshes only the visible strands.
  *
- * Requests made in the same frame are coalesced, with a content redraw taking
- * priority over a camera update.
+ * Hover, cross-view highlights and the branch preview redraw only the overlay
+ * layer. Requests made in the same frame are coalesced, with a content redraw
+ * taking priority over camera and overlay updates.
  */
 export class Renderer implements RendererApi {
   hoverNodeId: string | null = null;
@@ -113,7 +114,10 @@ export class Renderer implements RendererApi {
 
   private frame: number | null = null;
   private needsRedraw = true;
+  private needsViewUpdate = false;
+  private needsOverlayRedraw = false;
   private wirePreview: WirePreview | null = null;
+  private overlay: SVGGElement | null = null;
   /** Grid box during export; outside export the grid is unbounded. */
   private exportRect: Rect | null = null;
   /** Size of the sheet at the last draw, to keep the middle where it was. */
@@ -133,20 +137,45 @@ export class Renderer implements RendererApi {
 
   requestRedraw(): void {
     this.needsRedraw = true;
-    this.requestViewUpdate();
+    this.scheduleFrame();
   }
 
   /** Moves the camera and refreshes the layer that depends on its visible area. */
   requestViewUpdate(): void {
+    this.needsViewUpdate = true;
+    this.scheduleFrame();
+  }
+
+  requestOverlayRedraw(): void {
+    this.needsOverlayRedraw = true;
+    this.scheduleFrame();
+  }
+
+  private scheduleFrame(): void {
     if (this.frame !== null) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
       if (this.needsRedraw) {
         this.redrawNow();
-      } else {
-        this.keepCentre();
-        this.applyView();
-        this.wirePreview?.update(this.sight());
+        return;
+      }
+      const updateView = this.needsViewUpdate;
+      const redrawOverlay = this.needsOverlayRedraw;
+      this.needsViewUpdate = false;
+      this.needsOverlayRedraw = false;
+      try {
+        if (updateView) {
+          this.keepCentre();
+          this.applyView();
+          this.wirePreview?.update(this.sight());
+        }
+        if (redrawOverlay && this.overlay) {
+          this.overlay.replaceChildren();
+          this.drawOverlays(this.store.doc, this.overlay);
+        }
+      } catch (error) {
+        this.needsRedraw = true;
+        throw error;
       }
     });
   }
@@ -157,6 +186,8 @@ export class Renderer implements RendererApi {
       this.frame = null;
     }
     this.needsRedraw = false;
+    this.needsViewUpdate = false;
+    this.needsOverlayRedraw = false;
     try {
       this.draw();
     } catch (error) {
@@ -245,6 +276,7 @@ export class Renderer implements RendererApi {
     const gInlines = el("g", {}, world);
     const gConnectors = el("g", {}, world);
     const gOverlay = el("g", { "pointer-events": "none" }, world);
+    this.overlay = exporting ? null : gOverlay;
 
     // Share the optional rule's highlights across all tables for this draw.
     const wireWarnings = doc.wireEndsWarning === true ? checkWireEnds(doc).rowsByTable : undefined;

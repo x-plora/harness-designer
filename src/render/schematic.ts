@@ -115,7 +115,10 @@ export class SchematicRenderer {
   private view = { x: 0, y: 0, k: 1 };
   private frame: number | null = null;
   private needsRedraw = true;
+  private needsViewUpdate = false;
+  private needsGhostRedraw = false;
   private cached: Schematic | null = null;
+  private ghostLayer: SVGGElement | null = null;
   /** Size of the view at the last draw, to keep the middle where it was. */
   private size = { w: 0, h: 0 };
   /** What the last fit produced, to tell a chosen view from an offered one. */
@@ -151,23 +154,42 @@ export class SchematicRenderer {
 
   requestRedraw(): void {
     this.needsRedraw = true;
-    this.requestViewUpdate();
+    this.scheduleFrame();
   }
 
   private requestViewUpdate(): void {
+    this.needsViewUpdate = true;
+    this.scheduleFrame();
+  }
+
+  requestGhostRedraw(): void {
+    this.needsGhostRedraw = true;
+    this.scheduleFrame();
+  }
+
+  private scheduleFrame(): void {
     if (this.frame !== null) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
-      this.keepCentre();
-      this.applyView();
-      if (this.needsRedraw) {
-        this.needsRedraw = false;
-        try {
-          this.draw();
-        } catch (error) {
-          this.needsRedraw = true;
-          throw error;
+      const redraw = this.needsRedraw;
+      const updateView = this.needsViewUpdate;
+      const redrawGhost = this.needsGhostRedraw;
+      this.needsRedraw = false;
+      this.needsViewUpdate = false;
+      this.needsGhostRedraw = false;
+      try {
+        if (redraw || updateView) {
+          this.keepCentre();
+          this.applyView();
         }
+        if (redraw) this.draw();
+        else if (redrawGhost && this.ghostLayer && this.cached) {
+          this.ghostLayer.replaceChildren();
+          if (this.ghost) this.drawGhost(this.ghost, this.cached, this.ghostLayer);
+        }
+      } catch (error) {
+        this.needsRedraw = true;
+        throw error;
       }
     });
   }
@@ -208,6 +230,7 @@ export class SchematicRenderer {
     const model = this.model();
     const world = this.world;
     world.replaceChildren();
+    this.ghostLayer = null;
 
     if (!model.boxes.length) {
       // in the middle of the box an empty model reports, so fitting the view
@@ -230,6 +253,8 @@ export class SchematicRenderer {
     const gWires = el("g", {}, world);
     const gBoxes = el("g", {}, world);
     const gTop = el("g", { "pointer-events": "none" }, world);
+    const gGhost = el("g", { "pointer-events": "none" }, world);
+    this.ghostLayer = gGhost;
 
     // where the wires really land, gathered once: a dot is drawn from the line
     // itself, so it can never sit at a port nothing arrives at
@@ -264,7 +289,7 @@ export class SchematicRenderer {
     for (const wire of model.wires) {
       if (lit.wires.has(wire.id)) this.drawWire(wire, gTop, false, true);
     }
-    if (this.ghost) this.drawGhost(this.ghost, model, gTop);
+    if (this.ghost) this.drawGhost(this.ghost, model, gGhost);
   }
 
   /** The wire in hand, and the cavity it is over. */

@@ -139,7 +139,7 @@ export function attachInteraction(opts: {
   const setHover = (id: string | null): void => {
     if (renderer.hoverNodeId === id) return;
     renderer.hoverNodeId = id;
-    renderer.requestRedraw();
+    renderer.requestOverlayRedraw();
   };
 
   const worldAt = (screen: Point): Point => renderer.screenToWorld({ clientX: screen.x, clientY: screen.y });
@@ -151,7 +151,7 @@ export function attachInteraction(opts: {
     setHover(null);
     if (renderer.branchPreviewTo) {
       renderer.branchPreviewTo = null;
-      renderer.requestRedraw();
+      renderer.requestOverlayRedraw();
     }
   };
 
@@ -159,7 +159,7 @@ export function attachInteraction(opts: {
     setHover(renderer.nodeNear(world, snapRadius()));
     if (branchPrev) {
       renderer.branchPreviewTo = world;
-      renderer.requestRedraw();
+      renderer.requestOverlayRedraw();
     }
   };
 
@@ -196,7 +196,7 @@ export function attachInteraction(opts: {
     else if (!drag && !pinch) {
       hoverScreen = screen;
       if (hoverFrame !== null) return;
-      // The SVG hit targets are replaced during the deferred redraw. Read
+      // The deferred redraw moves the SVG hit targets with the camera. Read
       // them afterwards, using the latest pointer position in this frame.
       hoverFrame = requestAnimationFrame(() => {
         hoverFrame = null;
@@ -276,7 +276,7 @@ export function attachInteraction(opts: {
     branchPrev = targetId;
     renderer.branchPreviewTo = world;
     store.select({ type: "node", id: targetId });
-    renderer.requestRedraw();
+    renderer.requestOverlayRedraw();
   };
 
   /* ---------------- gesti ---------------- */

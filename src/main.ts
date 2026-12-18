@@ -316,7 +316,7 @@ const syncHighlight = (): void => {
   invalidateNativePopup();
   const lit = schematic.boardHighlight();
   renderer.highlight = lit.nodes.size || lit.segments.size ? lit : null;
-  renderer.requestRedraw();
+  renderer.requestOverlayRedraw();
 };
 
 /** Fits each view the first moment it is both waiting for it and on screen. */

@@ -114,3 +114,59 @@ Una verifica comparativa dei ridisegni completi a scala 0,15 utilizzava tre esec
 La variante candidata è stata mantenuta nel progetto. I 256 stati del confronto geometrico, comprese le combinazioni da uno a quattro colori, i raccordi e le curve, le soglie del livello di dettaglio, i limiti di visibilità, i temi e i cambi della selezione, coincidevano con il riferimento nell'ordine e negli attributi dei percorsi. Superate le prove Electron di navigazione, selezione, modifiche e annullamento, ridimensionamento, ritorno da viste nascoste, anteprima e modifica in linea. L'esportazione SVG era identica byte per byte al riferimento. Le schermate di anteprima coincidevano alla scala bassa e mostravano differenze trascurabili alle altre scale. Una prova isolata con Chrome 159 ha confermato che la registrazione di un colore da parte di un plugin aggiorna l’anteprima attiva e rimane valida durante la navigazione.
 
 Superate le verifiche complete sui sorgenti attuali, compresa la modifica indipendente dell'interfaccia del commit `6212868`: 1.134 test dell'editor, 37 test desktop, TypeScript, ESLint, entrambe le build web, formattazione dei file modificati e aggiornamento del grafo del codice. I gesti su un trackpad fisico, Windows e l'interfaccia standalone richiedono verifiche di esecuzione separate.
+
+## Fase 4. Prestazioni delle modifiche interattive
+
+Ambito approvato: misurare le modifiche sul cablaggio di lavoro e su un cablaggio di prova ampliato, separando i ridisegni necessari alla grafica interattiva temporanea da quelli della geometria del documento. Il disegno attualmente ricostruisce la scena quando il puntatore cambia bersaglio, vengono evidenziati elementi dall'altra vista o viene mostrata l'anteprima di un ramo. Lo schema fa lo stesso per il filo trascinato. Aggiornare in modo indipendente il livello di sovrapposizione esistente sul disegno e l'anteprima del filo trascinato sullo schema. Mantenere i ridisegni completi per le modifiche alla geometria del documento, alla selezione e alla presentazione che interessano il disegno.
+
+- [x] Misurare il trascinamento dei connettori, delle curve, delle tabelle e dei riquadri dello schema, oltre al passaggio del puntatore, alla selezione e alle anteprime, su copie isolate del documento di lavoro e di un documento di prova ampliato.
+- [x] Aggiornare entrambi i renderer, `src/ui/interaction.ts`, `src/ui/schematic.ts`, `src/main.ts` e l'interfaccia interna di disegno in `src/app/context.ts`. Raggruppare le richieste della vista e dei livelli interattivi in un fotogramma, dando priorità ai ridisegni completi necessari.
+- [x] Estendere le verifiche di regressione della navigazione e dell'interazione. Verificare anteprime, riconoscimento del bersaglio, gesti sospesi e annullati, selezione ed evidenziazione tra le viste, cambi di vista, modifiche al documento ed esportazione.
+- [x] Ripetere le misure nelle stesse condizioni. Confrontare FPS, latenza delle modifiche e ridisegni delle scene. Verificare il progetto e aggiornare il grafo del codice e la documentazione dell'architettura.
+- [x] Registrare i risultati e valutare l'opportunità dei ridisegni parziali della geometria.
+
+### Risultati delle misure
+
+Il commit di riferimento `14c7bef` e la variante candidata sono stati misurati in Electron 45.8.1 su Apple M5, macOS 27.3 arm64, area della vista 1200 × 760 pixel CSS, DPR 2, utilizzando due documenti di prova. La copia di lavoro conteneva 40 nodi, 39 rami, 23 tabelle e 30 fili. Il documento sintetico ampliato conteneva 64 nodi (40 connettori terminali), 56 rami, 40 tabelle e 128 fili. Tutte le tabelle erano associate a nodi connettore e i percorsi dei fili erano raggiungibili. È stato misurato anche un primo documento di stress, poi la sua topologia è stata corretta e il confronto sul documento ampliato è stato ripetuto.
+
+Ogni scenario utilizzava due esecuzioni di 30 fotogrammi e una prova separata di 12 eventi per le mutazioni. Le azioni del puntatore utilizzavano movimenti sintetici sincronizzati ai fotogrammi dopo la preparazione e la verifica della cattura reale del puntatore per i trascinamenti. Focus e selezione venivano cambiati attraverso i normali metodi dell'applicazione. Scenari separati con eventi reali del puntatore verificavano le azioni risultanti. Gli FPS misurano la cadenza dei fotogrammi, p95 è il percentile dell'intervallo tra fotogrammi e `TaskDuration` è il tempo cumulativo delle attività sul thread principale del renderer. La colonna dei ridisegni riporta il numero di sostituzioni complete delle scene disegno/schema nella prova delle mutazioni. I valori riportano riferimento → variante candidata.
+
+#### Cablaggio di lavoro
+
+| Scenario                             |         FPS |     p95, ms | TaskDuration, ms | Ridisegni completi |
+| ------------------------------------ | ----------: | ----------: | ---------------: | -----------------: |
+| Passaggio del puntatore              | 50,7 → 60,0 | 33,4 → 17,0 |    607,2 → 118,3 |         12/0 → 0/0 |
+| Anteprima ramo                       | 48,6 → 60,0 | 33,4 → 16,8 |    624,8 → 106,7 |         12/0 → 0/0 |
+| Anteprima filo da cavità libera      | 60,1 → 59,9 | 17,2 → 17,2 |     274,3 → 92,7 |         0/12 → 0/0 |
+| Anteprima spostamento estremità filo | 60,0 → 60,0 | 17,1 → 16,8 |     272,1 → 99,5 |         0/12 → 0/0 |
+| Evidenziazione tra le viste          | 37,1 → 60,0 | 33,6 → 17,6 |    814,2 → 308,2 |       12/12 → 0/12 |
+| Trascinamento connettore             | 29,8 → 30,5 | 50,0 → 50,0 |  1029,0 → 1018,4 |      12/12 → 12/12 |
+| Trascinamento curva del ramo         | 30,0 → 29,8 | 50,0 → 50,0 |  1027,2 → 1031,0 |      12/12 → 12/12 |
+| Trascinamento tabella                | 29,5 → 28,8 | 50,5 → 58,4 |  1046,6 → 1070,9 |      12/12 → 12/12 |
+| Trascinamento riquadro dello schema  | 30,0 → 30,5 | 41,7 → 50,0 |  1034,6 → 1011,6 |      12/12 → 12/12 |
+| Selezione                            | 31,3 → 31,6 | 50,0 → 50,0 |    988,4 → 968,8 |      12/12 → 12/12 |
+
+#### Cablaggio ampliato
+
+| Scenario                             |         FPS |     p95, ms | TaskDuration, ms | Ridisegni completi |
+| ------------------------------------ | ----------: | ----------: | ---------------: | -----------------: |
+| Passaggio del puntatore              | 38,7 → 60,0 | 33,6 → 16,9 |    786,4 → 139,8 |         12/0 → 0/0 |
+| Anteprima ramo                       | 37,5 → 60,0 | 41,6 → 16,8 |    822,8 → 118,3 |         12/0 → 0/0 |
+| Anteprima filo da cavità libera      | 60,0 → 60,0 | 16,7 → 16,8 |    449,8 → 117,3 |         0/12 → 0/0 |
+| Anteprima spostamento estremità filo | 60,0 → 60,0 | 16,8 → 16,8 |    439,7 → 125,4 |         0/12 → 0/0 |
+| Evidenziazione tra le viste          | 26,1 → 57,2 | 50,0 → 25,1 |   1179,4 → 515,1 |       12/12 → 0/12 |
+| Trascinamento connettore             | 21,1 → 21,2 | 66,7 → 66,7 |  1468,7 → 1450,8 |      12/12 → 12/12 |
+| Trascinamento curva del ramo         | 21,3 → 17,1 | 66,7 → 75,0 |  1455,0 → 1813,6 |      12/12 → 12/12 |
+| Trascinamento tabella                | 21,2 → 16,7 | 66,7 → 83,9 |  1441,4 → 1863,0 |      12/12 → 12/12 |
+| Trascinamento riquadro dello schema  | 20,5 → 20,3 | 66,7 → 66,7 |  1498,7 → 1527,6 |      12/12 → 12/12 |
+| Selezione                            | 21,6 → 20,6 | 66,7 → 66,8 |  1425,5 → 1516,0 |      12/12 → 12/12 |
+
+Il primo confronto completo sul documento ampliato corretto ha mostrato trascinamenti di curve e tabelle più lenti nella variante candidata. Una ripetizione con un nuovo profilo isolato della variante, senza modifiche al codice, ha dato 20,9 FPS e 1.469 ms di attività del thread principale per le curve e 21,2 FPS e 1.457 ms per le tabelle. In entrambi i casi p95 era di 66,7 ms, vicino al riferimento. Il carico del sistema è variato tra le prove. Il primo confronto rimane nella tabella e il rallentamento non è stato riprodotto nella ripetizione.
+
+La variante candidata ha ridotto il lavoro del thread principale negli scenari con livelli interattivi. Il passaggio del puntatore e l'anteprima dei rami hanno raggiunto 60 FPS su entrambi i documenti senza ricostruire il disegno. L'anteprima del filo trascinato ha cessato di ricostruire lo schema. L'evidenziazione tra le viste ora ridisegna lo schema, dove il filo attivo cambia l'aspetto degli altri fili e riquadri, riutilizzando la scena del disegno.
+
+### Verifiche e decisione
+
+La variante candidata è stata mantenuta nel progetto. Superati dodici scenari Electron con eventi reali del puntatore, tra cui il passaggio del puntatore dopo lo spostamento della vista e la sua uscita, la creazione e l'annullamento di un ramo, i bersagli validi e non validi dei fili, il rilascio e l'annullamento, i cambi della vista, il ritorno alle viste nascoste e il trascinamento con annullamento di connettori, curve, tabelle e riquadri dello schema. Sette stati di confronto coincidevano esattamente negli attributi SVG degli elementi terminali e nell'ordine di disegno. Le esportazioni SVG in stato neutro e con selezione erano identiche byte per byte al riferimento. Superate le verifiche complete sui sorgenti attuali, compresa la modifica indipendente del catalogo del commit `1a8d934`: 1.139 test dell'editor, 37 test desktop, TypeScript, ESLint, entrambe le build web, formattazione dei file modificati e aggiornamento del grafo del codice. I gesti su un trackpad fisico, Windows e l'interfaccia standalone richiedono verifiche di esecuzione separate.
+
+I trascinamenti della geometria misurati ricostruiscono ancora entrambe le scene a ogni aggiornamento e raggiungono circa 29–31 FPS sul cablaggio di lavoro e 20–21 FPS sul cablaggio ampliato nelle esecuzioni ripetibili. La selezione richiede anch'essa il ridisegno completo. Rimane quindi un margine di miglioramento nel ridisegno parziale della geometria interessata.

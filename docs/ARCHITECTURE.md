@@ -219,7 +219,7 @@ Several conventions are implemented by functions outside the type definitions. T
 
 Changes to drawing content or presentation trigger a full redraw from the document. Panning and zooming reuse the rendered SVG elements and update the viewport transform. On the formboard, the selected wire preview keeps the routes, lane order and trail geometry between full redraws. Camera updates reuse strand paths and visible colour marks, applying the visible-area and minimum-size rules to attach, detach or update paths as needed. Each view retains its own camera.
 
-The renderers combine deferred updates within a frame. A pending full redraw takes precedence over a viewport update. The Store identifies camera notifications independently of the edit reason supplied by its callers. Changes to plugin connector symbols and colour names request a redraw, with colour changes also invalidating the cached schematic model. Export and print continue to use a synchronous full redraw to generate the standalone SVG.
+Hover, the temporary line of a branch and highlights received from the schematic update only the formboard overlay. The schematic draws the temporary wire-drag preview in a separate layer above the other drawing layers. The renderers combine deferred viewport and interactive-layer updates within a frame. A pending full redraw takes precedence over both. The Store identifies camera notifications independently of the edit reason supplied by its callers. Changes to plugin connector symbols and colour names request a redraw, with colour changes also invalidating the cached schematic model. Export and print continue to use a synchronous full redraw to generate the standalone SVG.
 
 ### Snapshot-based undo
 

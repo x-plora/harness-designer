@@ -147,7 +147,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   const clearGhost = (): void => {
     if (!schematic.ghost) return;
     schematic.ghost = null;
-    schematic.requestRedraw();
+    schematic.requestGhostRedraw();
   };
 
   /** Picks up a wire by one of its ends, or starts one from a free cavity. */
@@ -227,7 +227,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       hot = { box: target.box.id, pin: target.pin, ok: d.asked.ok };
     }
     schematic.ghost = { from: d.fixed, to: at, hot };
-    schematic.requestRedraw();
+    schematic.requestGhostRedraw();
   };
 
   const navigate = (changeView: () => void): void => {

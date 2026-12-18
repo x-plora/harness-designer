@@ -133,6 +133,7 @@ describe("navigation while interacting with the drawing", () => {
 
   afterEach(() => {
     for (const cleanup of cleanups.splice(0)) cleanup();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -172,6 +173,8 @@ describe("navigation while interacting with the drawing", () => {
   it("updates a branch preview and the pointer's document coordinates without an edit", () => {
     store.select({ type: "node", id: "a" });
     store.setTool("branch");
+    const fullRedraw = vi.spyOn(board, "requestRedraw");
+    const overlayRedraw = vi.spyOn(board, "requestOverlayRedraw");
     pointer(boardSvg, "pointermove", { x: 160, y: 160 });
     expect(board.branchPreviewTo).toEqual({ x: 160, y: 160 });
     const snapshot = structuredClone(store.doc);
@@ -181,6 +184,11 @@ describe("navigation while interacting with the drawing", () => {
     expect(store.doc).toEqual(snapshot);
     expect(store.tool).toBe("branch");
     expect(store.historyPosition).toBe(0);
+    expect(fullRedraw).not.toHaveBeenCalled();
+    expect(overlayRedraw).toHaveBeenCalledTimes(2);
+    pointer(boardSvg, "pointerleave", { x: 160, y: 160 });
+    expect(board.branchPreviewTo).toBeNull();
+    expect(overlayRedraw).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the schematic box drag independent of simultaneous wheel panning", () => {
@@ -213,6 +221,8 @@ describe("navigation while interacting with the drawing", () => {
     );
     const start = { x: box.x, y: box.y + 10 };
     const moved = { x: start.x + 100, y: start.y + 60 };
+    const fullRedraw = vi.spyOn(schematic, "requestRedraw");
+    const ghostRedraw = vi.spyOn(schematic, "requestGhostRedraw");
     const snapshot = structuredClone(store.doc);
     pointer(schematicSvg, "pointerdown", start, port);
     wheel(schematicSvg, start, 10, 4);
@@ -229,6 +239,8 @@ describe("navigation while interacting with the drawing", () => {
     expect(store.historyPosition).toBe(0);
     pointer(schematicSvg, "pointercancel", moved);
     expect(schematic.ghost).toBeNull();
+    expect(fullRedraw).not.toHaveBeenCalled();
+    expect(ghostRedraw).toHaveBeenCalledTimes(3);
   });
 
   it("discards a pending ambiguous wheel operation when the view changes", () => {

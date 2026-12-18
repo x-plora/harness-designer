@@ -5,7 +5,7 @@ import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
 import * as routing from "@/core/routing";
 import { palette, setDrawingTheme } from "@/render/palette";
-import { drawWirePreview } from "@/render/wires";
+import { drawWirePreview, WirePreview } from "@/render/wires";
 import { t } from "@/i18n";
 import type { Point } from "@/core/types";
 
@@ -109,6 +109,19 @@ class SvgStub {
   readonly children: SvgStub[] = [];
   private parent: SvgStub | null = null;
   textContent = "";
+  width = 640;
+  height = 480;
+
+  constructor(readonly localName = "g") {}
+
+  get innerHTML(): string {
+    return this.children.map((child) => child.outerHTML).join("");
+  }
+
+  get outerHTML(): string {
+    const attrs = [...this.attributes].map(([key, value]) => ` ${key}="${value}"`).join("");
+    return `<${this.localName}${attrs}>${this.textContent}${this.innerHTML}</${this.localName}>`;
+  }
 
   get nextElementSibling(): SvgStub | null {
     if (!this.parent) return null;
@@ -153,7 +166,7 @@ class SvgStub {
   }
 
   getBoundingClientRect() {
-    return { left: 0, top: 0, width: 640, height: 480 };
+    return { left: 0, top: 0, width: this.width, height: this.height };
   }
 }
 
@@ -165,6 +178,7 @@ describe("retaining the drawn SVG during navigation", () => {
   let schematic: SchematicRenderer;
   let boardWorld: SvgStub;
   let schematicWorld: SvgStub;
+  let svgRoot: SvgStub;
   let zoom: { textContent: string };
   let schematicZoom: { textContent: string };
 
@@ -182,7 +196,7 @@ describe("retaining the drawn SVG during navigation", () => {
 
   beforeEach(() => {
     vi.stubGlobal("document", {
-      createElementNS: () => new SvgStub(),
+      createElementNS: (_namespace: string, tag: string) => new SvgStub(tag),
       createElement: () => ({ getContext: () => null }),
     });
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -214,7 +228,8 @@ describe("retaining the drawn SVG during navigation", () => {
       }),
     );
     store.setView({ x: 30, y: 100, k: 1 });
-    const svg = new SvgStub() as unknown as SVGSVGElement;
+    svgRoot = new SvgStub("svg");
+    const svg = svgRoot as unknown as SVGSVGElement;
     boardWorld = new SvgStub();
     schematicWorld = new SvgStub();
     zoom = { textContent: "" };
@@ -408,14 +423,194 @@ describe("retaining the drawn SVG during navigation", () => {
     expect(strandLayer().children).toHaveLength(0);
   });
 
+  const overlayLayer = (): SvgStub => boardWorld.children.at(-1)!;
+  const ghostLayer = (): SvgStub => schematicWorld.children.at(-1)!;
+
+  it("repaints hover, branch preview and highlights without touching the camera or strands", () => {
+    store.select({ type: "node", id: "a" });
+    store.setTool("branch");
+    flushFrame();
+    const layers = [...boardWorld.children];
+    const strands = [...strandLayer().children];
+    const overlay = overlayLayer();
+    const wireUpdate = vi.spyOn(WirePreview.prototype, "update");
+    const camera = vi.spyOn(boardWorld, "setAttribute");
+    const measure = vi.spyOn(svgRoot, "getBoundingClientRect");
+
+    board.highlight = { nodes: new Set(["b"]), segments: new Set(["s1"]) };
+    board.hoverNodeId = "b";
+    board.branchPreviewTo = { x: 123, y: 145 };
+    board.requestOverlayRedraw();
+    board.requestOverlayRedraw();
+    expect(frames.size).toBe(1);
+    flushFrame();
+    expectSameChildren(boardWorld, layers);
+    expectSameChildren(strandLayer(), strands);
+    expect(overlay.getAttribute("pointer-events")).toBe("none");
+    expect(overlay.children.slice(0, 4).map((child) => child.localName)).toEqual([
+      "path",
+      "circle",
+      "circle",
+      "line",
+    ]);
+    expect(overlay.children[1]?.getAttribute("cx")).toBe("200");
+    expect(overlay.children[2]?.getAttribute("cx")).toBe("200");
+    expect(overlay.children[3]?.getAttribute("x2")).toBe("200"); // snapped to hover
+    expect(overlay.children[4]?.localName).toBe("rect"); // selection above transient graphics
+
+    board.hoverNodeId = null;
+    board.highlight = null;
+    board.requestOverlayRedraw();
+    flushFrame();
+    expect(overlay.children[0]?.localName).toBe("line");
+    expect(overlay.children[0]?.getAttribute("x2")).toBe("123");
+    board.branchPreviewTo = null;
+    board.requestOverlayRedraw();
+    flushFrame();
+    expect(overlay.children.every((child) => child.localName === "rect")).toBe(true);
+    expectSameChildren(boardWorld, layers);
+    expectSameChildren(strandLayer(), strands);
+    expect(wireUpdate).not.toHaveBeenCalled();
+    expect(camera).not.toHaveBeenCalled();
+    expect(measure).not.toHaveBeenCalled();
+  });
+
+  it("repaints and clears the schematic wire ghost without rebuilding its model or static layers", () => {
+    const layers = [...schematicWorld.children];
+    const ghost = ghostLayer();
+    const model = vi.spyOn(schematic, "model");
+    const camera = vi.spyOn(schematicWorld, "setAttribute");
+    const measure = vi.spyOn(svgRoot, "getBoundingClientRect");
+    schematic.ghost = {
+      from: { x: 10, y: 20 },
+      to: { x: 100, y: 200 },
+      hot: { box: "B", pin: -1, ok: false },
+    };
+    schematic.requestGhostRedraw();
+    flushFrame();
+    expectSameChildren(schematicWorld, layers);
+    expect(ghost.getAttribute("pointer-events")).toBe("none");
+    expect(ghost.children.map((child) => child.localName)).toEqual(["rect", "line", "circle"]);
+    expect(ghost.children[0]?.getAttribute("stroke")).toBe(palette().errorStroke);
+    expect(ghost.children[1]?.getAttribute("x2")).toBe("100");
+
+    schematic.ghost = { ...schematic.ghost, to: { x: 120, y: 210 }, hot: null };
+    schematic.requestGhostRedraw();
+    flushFrame();
+    expect(ghost.children.map((child) => child.localName)).toEqual(["line", "circle"]);
+    expect(ghost.children[0]?.getAttribute("x2")).toBe("120");
+    schematic.ghost = null;
+    schematic.requestGhostRedraw();
+    flushFrame();
+    expect(ghost.children).toHaveLength(0);
+    expectSameChildren(schematicWorld, layers);
+    expect(model).not.toHaveBeenCalled();
+    expect(camera).not.toHaveBeenCalled();
+    expect(measure).not.toHaveBeenCalled();
+  });
+
+  it("coalesces independent view and transient-layer updates into one frame per drawing", () => {
+    store.select({ type: "segment", id: "s1" });
+    flushFrame();
+    const boardLayers = [...boardWorld.children];
+    const schematicLayers = [...schematicWorld.children];
+    const strands = [...strandLayer().children];
+    const wireUpdate = vi.spyOn(WirePreview.prototype, "update");
+    const boardCamera = vi.spyOn(boardWorld, "setAttribute");
+    const schematicCamera = vi.spyOn(schematicWorld, "setAttribute");
+
+    board.hoverNodeId = "a";
+    board.requestOverlayRedraw();
+    store.setView({ x: 35, y: 110, k: 1 });
+    schematic.setPan(20, 40);
+    schematic.ghost = { from: { x: 10, y: 20 }, to: { x: 30, y: 40 }, hot: null };
+    schematic.requestGhostRedraw();
+    expect(frames.size).toBe(2);
+    flushFrame();
+    expectSameChildren(boardWorld, boardLayers);
+    expectSameChildren(schematicWorld, schematicLayers);
+    expectSameChildren(strandLayer(), strands);
+    expect(wireUpdate).toHaveBeenCalledTimes(1);
+    expect(boardCamera).toHaveBeenCalledTimes(1);
+    expect(schematicCamera).toHaveBeenCalledTimes(1);
+    expect(boardWorld.getAttribute("transform")).toBe("translate(35,110) scale(1)");
+    expect(schematicWorld.getAttribute("transform")).toBe("translate(20,40) scale(1)");
+    expect(overlayLayer().children[0]?.getAttribute("cx")).toBe("0");
+    expect(ghostLayer().children[0]?.getAttribute("x2")).toBe("30");
+  });
+
+  it("draws the initial scene on a transient request and restores the current state when shown again", () => {
+    const newBoardWorld = new SvgStub();
+    const newSchematicWorld = new SvgStub();
+    const svg = svgRoot as unknown as SVGSVGElement;
+    const newBoard = new Renderer({ store, t, svg, world: newBoardWorld as unknown as SVGGElement });
+    const newSchematic = new SchematicRenderer({
+      store,
+      t,
+      svg,
+      world: newSchematicWorld as unknown as SVGGElement,
+    });
+    newBoard.hoverNodeId = "a";
+    newBoard.requestOverlayRedraw();
+    newSchematic.ghost = { from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, hot: null };
+    newSchematic.requestGhostRedraw();
+    flushFrame();
+    expect(newBoardWorld.children[0]?.localName).toBe("rect");
+    expect(newBoardWorld.children.at(-1)?.children[0]?.getAttribute("cx")).toBe("0");
+    expect(newSchematicWorld.children[0]?.children.length).toBeGreaterThan(0);
+    expect(newSchematicWorld.children.at(-1)?.children).toHaveLength(2);
+
+    // A view hidden during cleanup still drops its transient graphics. A full
+    // redraw when shown again uses the current camera and document.
+    svgRoot.width = 0;
+    svgRoot.height = 0;
+    newBoard.hoverNodeId = null;
+    newBoard.requestOverlayRedraw();
+    newSchematic.ghost = null;
+    newSchematic.requestGhostRedraw();
+    flushFrame();
+    expect(newBoardWorld.children.at(-1)?.children).toHaveLength(0);
+    expect(newSchematicWorld.children.at(-1)?.children).toHaveLength(0);
+    svgRoot.width = 640;
+    svgRoot.height = 480;
+    newBoard.requestRedraw();
+    newSchematic.requestRedraw();
+    flushFrame();
+    expect(newBoardWorld.children.at(-1)?.children).toHaveLength(0);
+    expect(newSchematicWorld.children.at(-1)?.children).toHaveLength(0);
+  });
+
+  it("flushes a pending overlay for the working drawing without including it in the export", () => {
+    store.select({ type: "node", id: "a" });
+    store.setTool("branch");
+    flushFrame();
+    board.branchPreviewTo = { x: 123, y: 145 };
+    board.requestOverlayRedraw();
+    const exported = board.renderToString();
+    expect(exported).not.toContain('x2="123" y2="145"');
+    expect(exported).not.toContain('stroke-dasharray="5 4"');
+    expect(frames.size).toBe(0);
+    expect(overlayLayer().children[0]?.getAttribute("x2")).toBe("123");
+    expect(overlayLayer().children[0]?.getAttribute("y2")).toBe("145");
+    expect(strandLayer().children.length).toBeGreaterThan(0);
+    board.branchPreviewTo = null;
+    board.requestOverlayRedraw();
+    flushFrame();
+    expect(overlayLayer().children.every((child) => child.localName === "rect")).toBe(true);
+  });
+
   it.each([true, false])(
-    "gives a content redraw priority over a camera update (camera first: %s)",
+    "gives a content redraw priority over camera and transient updates (camera first: %s)",
     (cameraFirst) => {
       const boardGrid = boardWorld.children[0];
       const schematicWires = schematicWorld.children[0];
       const camera = () => {
         store.setView({ x: 15, y: 25, k: 2 });
         schematic.setPan(40, 50);
+        board.hoverNodeId = "a";
+        board.requestOverlayRedraw();
+        schematic.ghost = { from: { x: 10, y: 20 }, to: { x: 30, y: 40 }, hot: null };
+        schematic.requestGhostRedraw();
       };
       const redraw = () => {
         store.edit((doc) => {
@@ -435,6 +630,8 @@ describe("retaining the drawn SVG during navigation", () => {
       expect(schematicWorld.children[0]).not.toBe(schematicWires);
       expect(boardWorld.attributes.get("transform")).toBe("translate(15,25) scale(2)");
       expect(schematicWorld.attributes.get("transform")).toBe("translate(40,50) scale(1)");
+      expect(overlayLayer().children[0]?.getAttribute("cx")).toBe("10");
+      expect(ghostLayer().children[0]?.getAttribute("x2")).toBe("30");
     },
   );
 

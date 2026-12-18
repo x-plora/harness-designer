@@ -30,6 +30,8 @@ export interface RendererApi {
   found: FoundMarks | null;
   /** redraw deferred to the next frame: safe to call on every event */
   requestRedraw(): void;
+  /** refresh the transient hover, highlight and branch-preview layer */
+  requestOverlayRedraw(): void;
   /** immediate redraw: only when the result has to be read straight away */
   redrawNow(): void;
   /** box containing the whole drawing, with a margin */

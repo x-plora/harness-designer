@@ -114,3 +114,59 @@ A paired full-redraw check at scale 0.15 used three runs of ten redraws or selec
 Retained the candidate in the project. The 256 geometry comparison states, including one to four colours, joints and bends, LOD thresholds, culling boundaries, themes and selection changes, matched the reference in path order and attributes. Electron checks of navigation, selection, editing and undo, resizing, hidden-view return, preview and inline editing passed. SVG export was byte-identical to the reference. The preview screenshots matched at low scale and showed negligible differences at other scales. An isolated Chrome 159 run confirmed that registering a plugin colour updates the active preview and survives navigation.
 
 The complete checks against the current source, including the independent UI change in commit `6212868`, passed: 1,134 editor tests, 37 desktop tests, TypeScript, ESLint, both web builds, changed-file formatting and the code graph update. Physical trackpad gestures, Windows and the standalone interface require separate runtime checks.
+
+## Stage 4. Interactive editing performance
+
+Approved scope: measure editing on the working harness and an enlarged test harness, and separate the redraws needed by temporary interactive graphics from document geometry redraws. The formboard currently rebuilds the scene for hover, cross-view highlights and branch previews. The schematic does the same for the wire being dragged. Update the existing overlay layer on the formboard and the wire-drag preview on the schematic independently. Keep full redraws for document geometry, selection and presentation changes that affect the drawing.
+
+- [x] Measure dragging connectors, bends, tables and schematic boxes, as well as hover, selection and previews, on isolated working and enlarged test documents.
+- [x] Update both renderers, `src/ui/interaction.ts`, `src/ui/schematic.ts`, `src/main.ts` and the internal drawing interface in `src/app/context.ts`. Combine camera and interactive-layer requests within an animation frame and give required full redraws priority.
+- [x] Extend the navigation and interaction regression checks. Verify preview drawing, hit-testing, suspended and cancelled gestures, selection and cross-view highlight, camera changes, document edits and export.
+- [x] Repeat the measurements under the same conditions. Compare FPS, editing latency and scene redraws. Verify the project and update the code graph and architecture documentation.
+- [x] Record the results and evaluate whether partial geometry redraws are justified.
+
+### Performance results
+
+Reference commit `14c7bef` and the candidate were measured in Electron 45.8.1 on Apple M5, macOS 27.3 arm64, viewport 1200 × 760 CSS pixels, DPR 2, using two test documents. The working copy contained 40 nodes, 39 branches, 23 tables and 30 wires. The enlarged synthetic document contained 64 nodes (40 terminal connectors), 56 branches, 40 tables and 128 wires. All its tables were attached to connector nodes and all wire routes were reachable. The initial stress document was also tested, then its topology was corrected and the enlarged-document comparison repeated.
+
+Each scenario used two runs of 30 frames and a separate 12-event mutation probe. Pointer actions used synthetic moves driven by animation frames after setup and verified trusted pointer capture for drags. Focus and selection were switched through the application's normal methods. Separate trusted pointer scenarios checked the resulting actions. FPS measures animation-frame cadence, p95 is the frame interval percentile and `TaskDuration` is cumulative renderer main-thread task time. The root rebuild column gives the number of complete formboard/schematic scene replacements in the mutation probe. The values show reference → candidate.
+
+#### Working harness
+
+| Scenario                        |         FPS |     p95, ms | TaskDuration, ms | Root rebuilds |
+| ------------------------------- | ----------: | ----------: | ---------------: | ------------: |
+| Hover                           | 50.7 → 60.0 | 33.4 → 17.0 |    607.2 → 118.3 |    12/0 → 0/0 |
+| Branch preview                  | 48.6 → 60.0 | 33.4 → 16.8 |    624.8 → 106.7 |    12/0 → 0/0 |
+| Wire preview from a free cavity | 60.1 → 59.9 | 17.2 → 17.2 |     274.3 → 92.7 |    0/12 → 0/0 |
+| Moving wire end preview         | 60.0 → 60.0 | 17.1 → 16.8 |     272.1 → 99.5 |    0/12 → 0/0 |
+| Cross-view highlight            | 37.1 → 60.0 | 33.6 → 17.6 |    814.2 → 308.2 |  12/12 → 0/12 |
+| Drag connector                  | 29.8 → 30.5 | 50.0 → 50.0 |  1029.0 → 1018.4 | 12/12 → 12/12 |
+| Drag branch bend                | 30.0 → 29.8 | 50.0 → 50.0 |  1027.2 → 1031.0 | 12/12 → 12/12 |
+| Drag table                      | 29.5 → 28.8 | 50.5 → 58.4 |  1046.6 → 1070.9 | 12/12 → 12/12 |
+| Drag schematic box              | 30.0 → 30.5 | 41.7 → 50.0 |  1034.6 → 1011.6 | 12/12 → 12/12 |
+| Selection                       | 31.3 → 31.6 | 50.0 → 50.0 |    988.4 → 968.8 | 12/12 → 12/12 |
+
+#### Enlarged harness
+
+| Scenario                        |         FPS |     p95, ms | TaskDuration, ms | Root rebuilds |
+| ------------------------------- | ----------: | ----------: | ---------------: | ------------: |
+| Hover                           | 38.7 → 60.0 | 33.6 → 16.9 |    786.4 → 139.8 |    12/0 → 0/0 |
+| Branch preview                  | 37.5 → 60.0 | 41.6 → 16.8 |    822.8 → 118.3 |    12/0 → 0/0 |
+| Wire preview from a free cavity | 60.0 → 60.0 | 16.7 → 16.8 |    449.8 → 117.3 |    0/12 → 0/0 |
+| Moving wire end preview         | 60.0 → 60.0 | 16.8 → 16.8 |    439.7 → 125.4 |    0/12 → 0/0 |
+| Cross-view highlight            | 26.1 → 57.2 | 50.0 → 25.1 |   1179.4 → 515.1 |  12/12 → 0/12 |
+| Drag connector                  | 21.1 → 21.2 | 66.7 → 66.7 |  1468.7 → 1450.8 | 12/12 → 12/12 |
+| Drag branch bend                | 21.3 → 17.1 | 66.7 → 75.0 |  1455.0 → 1813.6 | 12/12 → 12/12 |
+| Drag table                      | 21.2 → 16.7 | 66.7 → 83.9 |  1441.4 → 1863.0 | 12/12 → 12/12 |
+| Drag schematic box              | 20.5 → 20.3 | 66.7 → 66.7 |  1498.7 → 1527.6 | 12/12 → 12/12 |
+| Selection                       | 21.6 → 20.6 | 66.7 → 66.8 |  1425.5 → 1516.0 | 12/12 → 12/12 |
+
+The first full comparison of the corrected enlarged document showed slower bend and table dragging with the candidate. A repeat on a fresh isolated candidate profile, without code changes, gave 20.9 FPS and 1,469 ms of main-thread task time for bend dragging, and 21.2 FPS and 1,457 ms for table dragging. Both had p95 66.7 ms, close to the reference. The system workload varied between test runs. The first pair remains in the table and the slowdown was not reproduced in the repeat.
+
+The candidate reduced the main-thread work in the interactive-layer scenarios. Hover and branch preview reached 60 FPS for both documents and stopped rebuilding the formboard. The wire-drag preview stopped rebuilding the schematic. Cross-view highlights now rebuild the schematic, where the focused wire changes the appearance of other wires and boxes, while reusing the formboard scene.
+
+### Verification and decision
+
+Retained the candidate in the project. Twelve trusted Electron interaction scenarios passed, including hover after pan and pointer leave, branch commit/undo, valid and invalid wire targets, wire drop and cancellation, camera updates, hidden-view return, and dragging connectors, bends, tables and schematic boxes followed by undo. Seven comparison states matched exactly in leaf SVG attributes and paint order. The neutral and selected SVG exports were byte-identical to the reference. The full checks against the current source, including the independent catalogue change in commit `1a8d934`, passed: 1,139 editor tests, 37 desktop tests, TypeScript, ESLint, both web builds, changed-file formatting and the code graph update. Physical trackpad gestures, Windows and the standalone interface require separate runtime checks.
+
+The measured geometry drags still rebuild both scenes on each update and achieve about 29–31 FPS on the working harness and 20–21 FPS on the enlarged harness in repeatable runs. Selection also requires a full redraw. Partial redraw of the affected geometry is the remaining performance opportunity.
