@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><defs>
+<linearGradient id="frame" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#51555B"/><stop offset="1" stop-color="#1D2025"/></linearGradient>
+<linearGradient id="bg" x2="0" y2="1"><stop stop-color="#2B2F34"/><stop offset="1" stop-color="#191B20"/></linearGradient>
+<linearGradient id="wire" x2="0" y2="1"><stop stop-color="#FF8A33"/><stop offset=".45" stop-color="#F4771F"/><stop offset="1" stop-color="#D9530D"/></linearGradient>
+<linearGradient id="plug" x2="0" y2="1"><stop stop-color="#D6D8DA"/><stop offset="1" stop-color="#9CA1A8"/></linearGradient></defs>
+<rect x=".3" y=".3" width="31.4" height="31.4" rx="6.1" fill="url(#frame)"/><rect x="1.7" y="1.7" width="28.6" height="28.6" rx="4.9" fill="url(#bg)" stroke="#12151A" stroke-width=".65"/>
+<g fill="none" stroke="#101115" stroke-width="3.5" stroke-linecap="square" stroke-linejoin="round" opacity=".7" transform="translate(0 .55)"><path d="M2.5 16H8.5L18 7H24M8.5 16H24M8.5 16L18 25H24"/></g>
+<g fill="none" stroke="url(#wire)" stroke-width="2.7" stroke-linecap="square" stroke-linejoin="round"><path d="M2.5 16H8.5L18 7H24M8.5 16H24M8.5 16L18 25H24"/></g><rect x="6" y="13.5" width="3.4" height="5" rx=".7" fill="url(#wire)" stroke="#C95717" stroke-width=".4"/>
+<g fill="#858B93"><rect x="22" y="5.6" width="3" height="2.8" rx=".4"/><rect x="22" y="14.6" width="3" height="2.8" rx=".4"/><rect x="22" y="23.6" width="3" height="2.8" rx=".4"/></g>
+<g fill="url(#plug)" stroke="#777D84" stroke-width=".4"><rect x="24" y="4.1" width="6" height="5.8" rx="1.2"/><rect x="24" y="13.1" width="6" height="5.8" rx="1.1"/><rect x="24" y="22.1" width="6" height="5.8" rx="1.2"/></g>
+<g fill="#24272B" shape-rendering="crispEdges"><rect x="25" y="6" width="1.5" height="2"/><rect x="27.5" y="6" width="1.5" height="2"/><rect x="25" y="15" width="1.5" height="2"/><rect x="27.5" y="15" width="1.5" height="2"/><rect x="25.2" y="24" width="3.6" height="2"/></g>
+<g fill="#C5C9CD"><rect x="26" y="3.2" width="2" height="1" rx=".25"/><rect x="26" y="21.2" width="2" height="1" rx=".25"/></g>
+</svg>
