@@ -86,6 +86,9 @@ dall’icona dell’applicazione o dal Dock.
 | `npm run package:mac`  | macOS su Apple Silicon (arm64)                   |
 | `npm run test:desktop` | Test del processo principale, IPC, file e stampa |
 
+`npm run package:mac` installa automaticamente tutte le dipendenze del progetto, comprese quelle
+di sviluppo, prima di compilare l’app.
+
 I pacchetti vengono salvati in `dist-desktop/`. Su Windows, avvia
 `dist-desktop/Harness Designer-win32-x64/Harness Designer.exe`. La build nativa per macOS crea
 `dist-desktop/Harness Designer-darwin-arm64/Harness Designer.app`. È preferibile preparare il pacchetto

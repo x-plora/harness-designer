@@ -13,7 +13,7 @@
     "build:standalone": "vite build --config vite.standalone.config.ts",
     "desktop": "npm run build && electron .",
     "package:win": "npm run build && node scripts/package-desktop.mjs win32 x64",
-    "package:mac": "npm run build && node scripts/package-desktop.mjs darwin arm64",
+    "package:mac": "npm install --include=dev --no-audit --no-fund && npm run build && node scripts/package-desktop.mjs darwin arm64",
     "preview": "vite preview",
     "test": "vitest run",
     "test:desktop": "node --test \"electron/**/*.test.mjs\"",

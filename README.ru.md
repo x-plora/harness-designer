@@ -72,6 +72,8 @@ npm run dev        # http://localhost:5173
 | `npm run package:mac`  | macOS на Apple Silicon (arm64)                           |
 | `npm run test:desktop` | Тесты главного процесса, IPC, файловых операций и печати |
 
+Команда `npm run package:mac` перед сборкой приложения автоматически устанавливает все зависимости проекта, включая зависимости для разработки.
+
 Пакеты создаются в `dist-desktop/`. На Windows запустите `dist-desktop/Harness Designer-win32-x64/Harness Designer.exe`. При сборке на macOS создаётся `dist-desktop/Harness Designer-darwin-arm64/Harness Designer.app`. Пакет для macOS предпочтительно собирать на Mac. При сборке пакета macOS на Windows без прав на создание символических ссылок используется Python 3 и стандартный раннер для создания архива `dist-desktop/Harness Designer-darwin-arm64.zip`. Локальные сборки не подписаны. Для запуска и проверки приложения macOS нужен Mac.
 
 ## Работа с редактором

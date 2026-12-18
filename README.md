@@ -86,6 +86,9 @@ or Dock after installation.
 | `npm run package:mac`  | macOS on Apple Silicon (arm64)          |
 | `npm run test:desktop` | Main process, IPC, file and print tests |
 
+`npm run package:mac` automatically installs all project dependencies, including development
+dependencies, before building the app.
+
 Packages are written to `dist-desktop/`. On Windows, launch
 `dist-desktop/Harness Designer-win32-x64/Harness Designer.exe`. The native macOS build creates
 `dist-desktop/Harness Designer-darwin-arm64/Harness Designer.app`. Prefer packaging macOS on a Mac.
