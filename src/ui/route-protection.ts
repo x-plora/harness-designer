@@ -10,6 +10,8 @@ import type { RouteProtectionMergeGroup, RouteProtectionSplitChoice } from "@/co
 import type { HarnessDoc, Segment } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { openDialog } from "./dialogs";
+import { createButton, createSelect, focusWhenReady, getSelectValue } from "./form-controls";
+import type { SelectChoice } from "./form-controls";
 
 export const protectionSnapshot = (segments: readonly Segment[]): string =>
   JSON.stringify(segments.map(({ id, a, b, protection }) => [id, a, b, protection ?? []]));
@@ -186,6 +188,11 @@ function chooseProtectionLayers(
       if (!materials.has(id)) materials.set(id, t("routeProtection.unknown", { id }));
     }
   }
+  const placeholder: SelectChoice = { value: "", label: t("catalog.choose"), disabled: true };
+  const materialChoices: SelectChoice[] = [
+    placeholder,
+    ...Array.from(materials, ([value, label]) => ({ value, label })),
+  ];
   let draft = options.start ? undefined : [...(stacks[0] ?? [])];
 
   return openDialog<string[] | null>({
@@ -197,13 +204,13 @@ function chooseProtectionLayers(
     confirmValue: () => draft ?? null,
     cancelValue: () => null,
     fillBody: (body) => {
-      const describedBy: string[] = [];
+      const describedBy: HTMLElement[] = [];
       if (options.detail) {
         const detail = document.createElement("p");
         detail.id = `${body.id}-detail`;
         detail.textContent = options.detail;
         body.append(detail);
-        describedBy.push(detail.id);
+        describedBy.push(detail);
       }
       const intro = document.createElement("p");
       intro.textContent = t("routeProtection.body");
@@ -211,55 +218,31 @@ function chooseProtectionLayers(
 
       const rows = document.createElement("div");
       rows.className = "route-protection__layers";
-      const add = document.createElement("button");
-      add.type = "button";
-      add.className = "btn btn--small";
-      add.textContent = t("routeProtection.add");
+      const add = createButton(t("routeProtection.add"));
 
-      function selectField(select: HTMLSelectElement, text: string): HTMLLabelElement {
-        const label = document.createElement("label");
-        label.className = "field";
-        const caption = document.createElement("span");
-        caption.className = "field__label";
-        caption.textContent = text;
-        label.append(caption, select);
-        // Enter inside a native select is for choosing its option.
-        select.addEventListener("keydown", (event) => {
-          if (event.key === "Enter") event.stopPropagation();
-        });
-        return label;
-      }
-
-      function draw(): HTMLSelectElement[] {
+      function draw(): ReturnType<typeof createSelect>[] {
         rows.replaceChildren();
         add.hidden = draft === undefined;
-        const selects: HTMLSelectElement[] = [];
+        const selects: ReturnType<typeof createSelect>[] = [];
         draft?.forEach((id, index) => {
           const number = index + 1;
           const row = document.createElement("div");
           row.className = "route-protection__layer";
-          const select = document.createElement("select");
-          const placeholder = new Option(t("catalog.choose"), "");
-          placeholder.disabled = true;
-          select.add(placeholder);
-          for (const [option, label] of materials) select.add(new Option(label, option));
-          select.value = id;
+          const select = createSelect(materialChoices, id, { label: t("routeProtection.layer", { number }) });
+          select.className = "field";
           select.addEventListener("change", () => {
-            if (draft) draft[index] = select.value;
+            if (draft) draft[index] = getSelectValue(select);
           });
           selects.push(select);
 
-          const remove = document.createElement("button");
-          remove.type = "button";
-          remove.className = "btn btn--small";
-          remove.textContent = t("routeProtection.remove", { number });
+          const remove = createButton(t("routeProtection.remove", { number }));
           remove.addEventListener("click", () => {
             draft?.splice(index, 1);
             const remaining = draw();
-            (remaining[index] ?? remaining.at(-1) ?? add).focus();
-            rows.dispatchEvent(new Event("change", { bubbles: true }));
+            void focusWhenReady(remaining[index] ?? remaining.at(-1) ?? add);
+            rows.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
           });
-          row.append(selectField(select, t("routeProtection.layer", { number })), remove);
+          row.append(select, remove);
           rows.append(row);
         });
         return selects;
@@ -267,38 +250,39 @@ function chooseProtectionLayers(
 
       add.addEventListener("click", () => {
         draft?.push("");
-        draw().at(-1)?.focus();
-        rows.dispatchEvent(new Event("change", { bubbles: true }));
+        void focusWhenReady(draw().at(-1) ?? null);
+        rows.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
       });
 
-      let start: HTMLSelectElement | undefined;
+      let start: ReturnType<typeof createSelect> | undefined;
       if (options.start) {
         const note = document.createElement("p");
         note.id = `${body.id}-note`;
         note.textContent = options.start.note;
-        describedBy.push(note.id);
-        start = document.createElement("select");
-        start.setAttribute("aria-describedby", describedBy.join(" "));
-        const placeholder = new Option(t("catalog.choose"), "");
-        placeholder.disabled = true;
-        start.add(placeholder);
+        describedBy.push(note);
+        const startChoices: SelectChoice[] = [placeholder];
         if (!options.start.newLabel) layerSets.set("[]", []);
         for (const [key, layers] of layerSets) {
           const label = layers.map((id) => materials.get(id)).join(" → ") || t("catalog.none");
-          start.add(new Option(label, key));
+          startChoices.push({ value: key, label });
         }
         if (options.start.newLabel) {
-          start.add(new Option(options.start.newLabel, "new"));
+          startChoices.push({ value: "new", label: options.start.newLabel });
           layerSets.set("new", []);
         }
-        const picker = start;
+        const picker = createSelect(startChoices, "", { label: options.start.label });
+        picker.className = "field";
+        void picker.updateComplete.then(() => {
+          picker.displayInput.ariaDescribedByElements = describedBy;
+        });
         picker.addEventListener("change", () => {
-          const layers = layerSets.get(picker.value);
+          const layers = layerSets.get(getSelectValue(picker));
           if (!layers) return;
           draft = [...layers];
           draw();
         });
-        body.append(note, selectField(start, options.start.label));
+        start = picker;
+        body.append(note, picker);
       }
 
       body.append(rows, add);

@@ -1055,9 +1055,25 @@ label.field {
   color: var(--txt-dim);
   font-weight: 600;
 }
+.connector-assignment {
+  table-layout: fixed;
+}
+.connector-assignment th,
+.connector-assignment td {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connector-assignment th:first-child {
+  width: 55%;
+}
 .connector-assignment tbody th,
 .connector-assignment tbody td {
   vertical-align: top;
+}
+.connector-assignment__preview {
+  display: block;
+  max-width: 100%;
+  margin-block: 8px 12px;
 }
 .connector-assignment__wires {
   list-style: none;
@@ -1163,6 +1179,10 @@ label.field {
   background: var(--accent);
   color: #fff;
 }
+.picker__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .picker__item small {
   color: var(--txt-dim);
   font-size: 11px;
@@ -1181,6 +1201,7 @@ label.field {
 }
 .picker__more {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
 }

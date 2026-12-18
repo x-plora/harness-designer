@@ -15,22 +15,19 @@ import type { ConnectorEndProtection, EndContactProtection, HarnessDoc } from "@
 import { sizeForCell, wireUnitOf } from "@/core/wiresize";
 import type { Translate } from "@/i18n";
 import { connectorEndProtectionPreview } from "@/render/connector-end-protection";
+import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
 import { swatch } from "./colorpicker";
 import { openDialog } from "./dialogs";
+import { createButton, createCheckbox, createSelect, focusWhenReady, getSelectValue } from "./form-controls";
 
 type Part = { id: string; partNumber: string };
 
-function selectField(select: HTMLSelectElement, text: string): HTMLLabelElement {
-  const label = document.createElement("label");
-  label.className = "field";
-  const caption = document.createElement("span");
-  caption.className = "field__label";
-  caption.textContent = text;
-  label.append(caption, select);
-  select.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") event.stopPropagation();
-  });
-  return label;
+function selectField(select: WaSelect, text: string): HTMLElement {
+  const field = document.createElement("div");
+  field.className = "field";
+  select.label = text;
+  field.append(select);
+  return field;
 }
 
 function selectPart(
@@ -39,19 +36,17 @@ function selectPart(
   allowed: readonly Part[],
   value: string | undefined,
   saved: string | undefined,
-): HTMLSelectElement {
-  const select = document.createElement("select");
-  select.add(new Option(t("catalog.none"), ""));
+): WaSelect {
   const options = new Set(allowed.map(({ id }) => id));
   if (value) options.add(value);
   if (saved) options.add(saved);
+  const choices = [{ value: "", label: t("catalog.none") }];
   for (const id of options) {
     const part = catalogue.find((item) => item.id === id);
     const name = part?.partNumber || (part ? id : t("connectorEnd.unknown", { id }));
-    select.add(new Option(name, id));
+    choices.push({ value: id, label: name });
   }
-  select.value = value ?? "";
-  return select;
+  return createSelect(choices, value ?? "");
 }
 
 function drawPreview(t: Translate, container: HTMLElement, id?: string): void {
@@ -168,14 +163,15 @@ export async function openConnectorEndProtection(
       );
       const bootPreview = document.createElement("div");
       bootPreview.className = "connector-end__previews";
-      const contactSelect = document.createElement("select");
-      for (const contactId of contactIds) {
-        const target = byId.get(contactId);
-        const label = target
-          ? target.label || t("connectorEnd.bare")
-          : t("connectorEnd.missingContact", { id: contactId || t("connectorEnd.bare") });
-        contactSelect.add(new Option(label, contactId));
-      }
+      const contactSelect = createSelect(
+        [...contactIds].map((contactId) => {
+          const target = byId.get(contactId);
+          const label = target
+            ? target.label || t("connectorEnd.bare")
+            : t("connectorEnd.missingContact", { id: contactId || t("connectorEnd.bare") });
+          return { value: contactId, label };
+        }),
+      );
       const contactFields = document.createElement("div");
       const status = document.createElement("p");
       status.className = "small connector-end__status";
@@ -210,26 +206,22 @@ export async function openConnectorEndProtection(
           fieldset.append(note);
         }
         for (const id of choices) {
-          const row = document.createElement("label");
+          const row = document.createElement("div");
           row.className = "connector-end__wire";
-          const check = document.createElement("input");
-          check.type = "checkbox";
-          check.dataset.wireId = id;
-          check.checked = selected.has(id);
           const wire = wires.get(id);
-          const text = document.createElement("span");
           const label = labels.get(id);
           const shared = label && [...labels].some(([key, other]) => key !== id && other === label);
-          text.textContent = wire
+          const text = wire
             ? [label, !label || shared ? id : ""].filter(Boolean).join(" · ")
             : t("connectorEnd.missingWire", { id });
-          row.append(check);
+          const check = createCheckbox(text, selected.has(id));
+          check.dataset.wireId = id;
           if (wire && colorsOf(wire.color)) {
             const sample = swatch(wire.color, 22, 12);
             sample.setAttribute("aria-hidden", "true");
-            row.append(sample);
+            check.prepend(sample, " ");
           }
-          row.append(text);
+          row.append(check);
           check.addEventListener("change", () => {
             if (check.checked) selected.add(id);
             else selected.delete(id);
@@ -245,7 +237,7 @@ export async function openConnectorEndProtection(
 
       function drawContact(): void {
         contactFields.replaceChildren();
-        const contactId = contactSelect.value;
+        const contactId = getSelectValue(contactSelect);
         const target = byId.get(contactId);
         const previous = saved.get(contactId);
         const duplicate = duplicateContacts.has(contactId) && !clearedDuplicates.has(contactId);
@@ -257,17 +249,13 @@ export async function openConnectorEndProtection(
             note.textContent = t("connectorEnd.duplicateContact");
             contactFields.append(note);
           }
-          const clear = document.createElement("button");
-          clear.type = "button";
-          clear.className = "btn btn--small";
-          clear.textContent = t("connectorEnd.clearContact");
-          clear.disabled = !contacts.has(contactId);
+          const clear = createButton(t("connectorEnd.clearContact"), { disabled: !contacts.has(contactId) });
           clear.addEventListener("click", () => {
             contacts.delete(contactId);
             historicalWires.delete(contactId);
             if (duplicate) clearedDuplicates.add(contactId);
             drawContact();
-            contactSelect.focus();
+            void focusWhenReady(contactSelect);
             statusUpdate();
             contactFields.dispatchEvent(new Event("change", { bubbles: true }));
           });
@@ -287,11 +275,14 @@ export async function openConnectorEndProtection(
         const terminalPreview = document.createElement("div");
         terminalPreview.className = "connector-end__previews";
         const insulatorField = document.createElement("div");
-        const shrink = document.createElement("select");
-        shrink.add(new Option(t("catalog.none"), ""));
-        shrink.add(new Option(t("connectorEnd.wholeTerminal"), "terminal"));
-        shrink.add(new Option(t("connectorEnd.selectedWires"), "wires"));
-        shrink.value = entry.heatShrink?.mode ?? "";
+        const shrink = createSelect(
+          [
+            { value: "", label: t("catalog.none") },
+            { value: "terminal", label: t("connectorEnd.wholeTerminal") },
+            { value: "wires", label: t("connectorEnd.selectedWires") },
+          ],
+          entry.heatShrink?.mode ?? "",
+        );
         const list = document.createElement("div");
 
         const drawInsulator = (): void => {
@@ -308,7 +299,8 @@ export async function openConnectorEndProtection(
           const preview = document.createElement("div");
           preview.className = "connector-end__previews";
           insulating.addEventListener("change", () => {
-            if (insulating.value) entry.insulatorId = insulating.value;
+            const value = getSelectValue(insulating);
+            if (value) entry.insulatorId = value;
             else delete entry.insulatorId;
             drawPreview(t, preview, entry.insulatorId);
             statusUpdate();
@@ -329,15 +321,17 @@ export async function openConnectorEndProtection(
         };
 
         terminal.addEventListener("change", () => {
-          if (terminal.value) entry.terminalId = terminal.value;
+          const value = getSelectValue(terminal);
+          if (value) entry.terminalId = value;
           else delete entry.terminalId;
           drawPreview(t, terminalPreview, entry.terminalId);
           drawInsulator();
           statusUpdate();
         });
         shrink.addEventListener("change", () => {
-          if (shrink.value === "terminal") entry.heatShrink = { mode: "terminal" };
-          else if (shrink.value === "wires")
+          const mode = getSelectValue(shrink);
+          if (mode === "terminal") entry.heatShrink = { mode: "terminal" };
+          else if (mode === "wires")
             entry.heatShrink = { mode: "wires", wireIds: historicalWires.get(contactId) ?? [] };
           else delete entry.heatShrink;
           drawWires();
@@ -362,7 +356,7 @@ export async function openConnectorEndProtection(
       }
 
       boot.addEventListener("change", () => {
-        bootId = boot.value || undefined;
+        bootId = getSelectValue(boot) || undefined;
         drawPreview(t, bootPreview, bootId);
         statusUpdate();
       });

@@ -82,28 +82,78 @@
 /* Compact controls share the existing field spacing and focus colour. */
 .app-dialog :is(wa-input, wa-textarea, wa-select),
 .field > :is(wa-input, wa-textarea, wa-select) {
-  display: block;
   width: 100%;
   min-width: 0;
   --wa-font-size-s: 12.5px;
   --wa-form-control-height: 32px;
   --wa-form-control-padding-inline: 9px;
 }
+/* Dialog prose preserves line breaks, but component templates must not turn
+ * indentation in the shadow DOM into additional visible lines. */
+.app-dialog :is(wa-input, wa-textarea, wa-select, wa-checkbox, wa-button) {
+  white-space: normal;
+}
+.app-dialog :is(wa-input, wa-textarea, wa-select)::part(form-control-label) {
+  font-size: 11.5px;
+  margin-block-end: 4px;
+}
+
+/* Search and mapping tables already have visible captions. Keep the repeated
+ * names and descriptions in the accessibility tree without an extra row. */
+wa-input.catalog-search,
+wa-select.connector-assignment__pin {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+}
+wa-input.catalog-search::part(form-control-label),
+wa-select.connector-assignment__pin::part(form-control-label),
+wa-select.connector-assignment__pin::part(hint) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .app-dialog .dialog__actions wa-button,
+.app-dialog .dialog__body wa-button,
 .app-dialog::part(close-button) {
   --wa-font-size-s: 12.5px;
   --wa-form-control-height: 30px;
   --wa-form-control-padding-inline: 11px;
 }
-.app-dialog .dialog__actions wa-button {
+.app-dialog :is(.dialog__actions, .dialog__body) wa-button {
   min-width: 0;
   max-width: 100%;
 }
-.app-dialog .dialog__actions wa-button::part(button) {
+.app-dialog :is(.dialog__actions, .dialog__body) wa-button::part(button) {
   min-height: 30px;
   height: auto;
   padding-block: 5px;
   white-space: normal;
+}
+.app-dialog :is(wa-button, wa-input, wa-textarea, wa-select, wa-checkbox)[hidden] {
+  display: none;
+}
+
+.connector-end__wire > wa-checkbox {
+  --wa-font-size-s: 12.5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.connector-end__wire > wa-checkbox::part(label) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connector-end__wire > wa-checkbox > :is(.swatch, svg[aria-hidden="true"]) {
+  margin-inline-end: 6px;
+  vertical-align: middle;
 }
 
 @media (max-width: 480px) {

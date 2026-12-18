@@ -30,6 +30,8 @@ import type { HarnessDoc, Table } from "@/core/types";
 import { symbolsWithRole } from "@/render/connectors";
 import { tableSize } from "@/render/tables";
 import { openDialog } from "./dialogs";
+import { createButton, createInput, createSelect, getSelectValue, textValue } from "./form-controls";
+import { isComposingKey } from "./focus";
 import { insertTable, placeTable, tellPlacedFar, viewCenter } from "./insert";
 
 /* ============================ the tables themselves ============================ */
@@ -79,6 +81,59 @@ interface PickOptions {
   newLabel: string;
 }
 
+/** Search is a free input paired with the existing light-DOM listbox.
+ * The focused inner input must reference the actual options across its shadow root. */
+export function createCatalogueSearch(label: string, list: HTMLElement) {
+  const canReferenceOptions =
+    "ariaActiveDescendantElement" in Element.prototype && "ariaControlsElements" in Element.prototype;
+  const search = canReferenceOptions
+    ? createInput({ label, type: "search", placeholder: label, autocomplete: "off" })
+    : document.createElement("input");
+  search.classList.add("catalog-search");
+  if (search instanceof HTMLInputElement) {
+    search.type = "search";
+    search.autocomplete = "off";
+    search.placeholder = label;
+    search.setAttribute("aria-label", label);
+  }
+
+  const updateSelection = (): void => {
+    const apply = (): void => {
+      const input = search instanceof HTMLInputElement ? search : search.input;
+      const active = list.querySelector<HTMLElement>(".is-active");
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-autocomplete", "list");
+      input.setAttribute("aria-expanded", "true");
+      if (canReferenceOptions) {
+        input.ariaControlsElements = [list];
+        input.ariaActiveDescendantElement = active;
+      } else {
+        input.setAttribute("aria-controls", list.id);
+        if (active) input.setAttribute("aria-activedescendant", active.id);
+        else input.removeAttribute("aria-activedescendant");
+      }
+
+      // Move only the inner list so selecting a row cannot push the search
+      // input or the drawing preview out of the dialog viewport.
+      if (active && list.isConnected) {
+        const bounds = list.getBoundingClientRect();
+        const row = active.getBoundingClientRect();
+        const top = bounds.top + list.clientTop;
+        const bottom = top + list.clientHeight;
+        if (row.top < top) list.scrollTop += row.top - top;
+        else if (row.bottom > bottom) list.scrollTop += row.bottom - bottom;
+      }
+    };
+    if (search instanceof HTMLInputElement || search.input) apply();
+    else
+      void search.updateComplete.then(() => {
+        if (search.isConnected) apply();
+      });
+  };
+  search.addEventListener("focus", updateSelection);
+  return { search, updateSelection };
+}
+
 /** A list to filter and pick from, with "+ New" beside it. */
 function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null> {
   const t = app.t;
@@ -96,16 +151,13 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
     fillBody: (body, submit) => {
       const field = document.createElement("div");
       field.className = "field";
-      const search = document.createElement("input");
-      search.type = "search";
-      search.autocomplete = "off";
-      search.placeholder = t("catalog.search");
-      search.setAttribute("aria-label", t("catalog.search"));
-      field.append(search);
-
       const list = document.createElement("div");
+      list.id = `${body.id}-catalogue`;
       list.className = "picker__list";
       list.setAttribute("role", "listbox");
+      list.setAttribute("aria-label", options.title);
+      const { search, updateSelection } = createCatalogueSearch(t("catalog.search"), list);
+      field.append(search);
 
       const draw = (): void => {
         list.replaceChildren();
@@ -114,11 +166,13 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
           empty.className = "picker__empty";
           empty.textContent = t(options.items.length ? "catalog.noMatch" : "catalog.empty");
           list.append(empty);
+          updateSelection();
           return;
         }
         shown.forEach((item, i) => {
           const row = document.createElement("button");
           row.type = "button";
+          row.id = `${list.id}-${i}`;
           row.tabIndex = -1;
           row.className = "picker__item" + (i === active ? " is-active" : "");
           row.setAttribute("role", "option");
@@ -134,17 +188,22 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
           });
           list.append(row);
         });
-        list.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+        updateSelection();
       };
 
       search.addEventListener("input", () => {
-        const q = search.value.trim().toLowerCase();
+        const q = textValue(search).trim().toLowerCase();
         shown = options.items.filter((item) => `${item.name} ${item.detail}`.toLowerCase().includes(q));
         active = 0;
         draw();
       });
       search.addEventListener("keydown", (ev) => {
-        if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+        if (
+          !(ev instanceof KeyboardEvent) ||
+          isComposingKey(ev) ||
+          (ev.key !== "ArrowDown" && ev.key !== "ArrowUp")
+        )
+          return;
         ev.preventDefault();
         if (!shown.length) return;
         active = (active + (ev.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
@@ -153,11 +212,8 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
 
       const more = document.createElement("div");
       more.className = "picker__more";
-      const add = (label: string, choice: Choice, primary = false): void => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = primary ? "btn btn--primary" : "btn";
-        button.textContent = label;
+      const add = (label: string, choice: Choice): void => {
+        const button = createButton(label, { variant: "neutral", appearance: "outlined" });
         button.addEventListener("click", () => {
           chosen = choice;
           submit();
@@ -167,8 +223,8 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
       add(options.newLabel, { type: "new" });
       if (options.clearable) add(t("catalog.none"), { type: "none" });
 
-      draw();
       body.append(field, list, more);
+      draw();
       return search;
     },
     // Enter takes the highlighted entry, as a click on it would
@@ -220,7 +276,7 @@ function entryForm(
   const t = app.t;
   const fields = catalogFields(kind).filter((f) => f !== "quantity" && f !== "whereUsed");
   const symbols = symbolsWithRole(kind === "housings" ? "housing" : "termination");
-  const controls = new Map<string, HTMLInputElement | HTMLSelectElement>();
+  const readValues = new Map<string, () => string>();
 
   const labelOf: Record<string, string> = {
     name: kind === "housings" ? "catalog.head.name" : "catalog.head.termination",
@@ -232,14 +288,10 @@ function entryForm(
     description: "table.head.description",
   };
 
-  const wrap = (id: string, label: string, control: HTMLElement): HTMLElement => {
+  const wrap = (control: HTMLElement): HTMLElement => {
     const field = document.createElement("div");
     field.className = "field";
-    const caption = document.createElement("label");
-    caption.className = "field__label";
-    caption.htmlFor = id;
-    caption.textContent = label;
-    field.append(caption, control);
+    field.append(control);
     return field;
   };
 
@@ -249,34 +301,39 @@ function entryForm(
     cancelLabel: t("dialog.cancel"),
     fillBody: (body) => {
       const made = new Map<string, HTMLElement>();
+      let first: HTMLElement | null = null;
       for (const name of fields) {
         const id = `catalog-${name}`;
-        let control: HTMLInputElement | HTMLSelectElement;
+        const label = t(labelOf[name] ?? name);
+        let control: HTMLElement;
         if (name === "form") {
-          const select = document.createElement("select");
-          for (const [value, key] of [
-            ["", "catalog.form.none"],
-            [t("catalog.form.plug"), "catalog.form.plug"],
-            [t("catalog.form.receptacle"), "catalog.form.receptacle"],
-          ] as const) {
-            const option = document.createElement("option");
-            option.value = value;
-            option.textContent = t(key);
-            select.append(option);
-          }
-          select.value = initial[name] ?? "";
+          const plug = t("catalog.form.plug");
+          const receptacle = t("catalog.form.receptacle");
+          const select = createSelect(
+            [
+              { value: "", label: t("catalog.form.none") },
+              { value: plug, label: plug },
+              { value: receptacle, label: receptacle },
+            ],
+            initial[name] ?? "",
+            { label },
+          );
+          readValues.set(name, () => getSelectValue(select));
           control = select;
         } else {
-          const input = document.createElement("input");
-          input.type = name === "cavities" ? "number" : "text";
-          if (name === "cavities") input.min = "1";
-          input.autocomplete = "off";
-          input.value = initial[name] ?? "";
+          const input = createInput({
+            label,
+            type: name === "cavities" ? "number" : "text",
+            ...(name === "cavities" && { min: 1 }),
+            autocomplete: "off",
+            value: initial[name] ?? "",
+          });
+          readValues.set(name, () => textValue(input));
           control = input;
         }
         control.id = id;
-        controls.set(name, control);
-        made.set(name, wrap(id, t(labelOf[name] ?? name), control));
+        if (name === "name") first = control;
+        made.set(name, wrap(control));
       }
 
       const pair = (a: string, b: string): void => {
@@ -297,24 +354,21 @@ function entryForm(
       for (const field of made.values()) body.append(field);
 
       if (symbols.length > 1) {
-        const select = document.createElement("select");
+        const select = createSelect(
+          symbols.map((symbol) => ({ value: symbol.id, label: t(symbol.labelKey) })),
+          initial["symbol"] ?? symbols[0]?.id ?? "",
+          { label: t("catalog.symbol") },
+        );
         select.id = "catalog-symbol";
-        for (const symbol of symbols) {
-          const option = document.createElement("option");
-          option.value = symbol.id;
-          option.textContent = t(symbol.labelKey);
-          select.append(option);
-        }
-        select.value = initial["symbol"] ?? symbols[0]?.id ?? "";
-        controls.set("symbol", select);
-        body.append(wrap("catalog-symbol", t("catalog.symbol"), select));
+        readValues.set("symbol", () => getSelectValue(select));
+        body.append(wrap(select));
       }
-      return controls.get("name") ?? null;
+      return first;
     },
     confirmValue: () => {
       const values: Record<string, string> = {};
-      for (const name of fields) values[name] = controls.get(name)?.value ?? "";
-      return { values, symbol: controls.get("symbol")?.value ?? symbols[0]?.id ?? "" };
+      for (const name of fields) values[name] = readValues.get(name)?.() ?? "";
+      return { values, symbol: readValues.get("symbol")?.() ?? symbols[0]?.id ?? "" };
     },
     cancelValue: () => null,
   });

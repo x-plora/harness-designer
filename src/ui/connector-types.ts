@@ -19,8 +19,11 @@ import {
   CONNECTOR_PROJECTIONS_WIDTH,
   drawConnectorProjections,
 } from "@/render/connector-projections";
+import { createCatalogueSearch } from "./catalog";
 import { swatch } from "./colorpicker";
 import { openDialog } from "./dialogs";
+import { createSelect, focusWhenReady, getSelectValue, textValue } from "./form-controls";
+import { isComposingKey } from "./focus";
 import { viewCenter } from "./insert";
 import { settleNewTable } from "./separate";
 import { setViewMode, showsSchematic } from "./viewmode";
@@ -69,22 +72,13 @@ function chooseType(
       );
       const field = document.createElement("div");
       field.className = "field";
-      const search = document.createElement("input");
-      search.type = "search";
-      search.autocomplete = "off";
-      search.placeholder = t("catalog.search");
-      search.setAttribute("aria-label", t("catalog.search"));
-      search.setAttribute("role", "combobox");
-      search.setAttribute("aria-autocomplete", "list");
-      search.setAttribute("aria-expanded", "true");
-      field.append(search);
-
       const list = document.createElement("div");
       list.id = `${body.id}-connector-types`;
       list.className = "picker__list";
       list.setAttribute("role", "listbox");
       list.setAttribute("aria-label", t("connectorTypes.catalogueTitle"));
-      search.setAttribute("aria-controls", list.id);
+      const { search, updateSelection } = createCatalogueSearch(t("catalog.search"), list);
+      field.append(search);
 
       const preview = document.createElement("div");
       const svg = previewSvg(app);
@@ -96,11 +90,11 @@ function chooseType(
         const type = visible[selected]?.type;
         preview.hidden = !type;
         if (!type) {
-          search.removeAttribute("aria-activedescendant");
           const empty = document.createElement("div");
           empty.className = "picker__empty";
           empty.textContent = t("catalog.noMatch");
           list.append(empty);
+          updateSelection();
           return;
         }
         visible.forEach(({ type, detail }, index) => {
@@ -119,23 +113,27 @@ function chooseType(
           row.addEventListener("click", () => {
             selected = index;
             draw();
-            search.focus({ preventScroll: true });
+            void focusWhenReady(search, { preventScroll: true });
           });
           list.append(row);
         });
-        search.setAttribute("aria-activedescendant", `${list.id}-${selected}`);
-        list.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+        updateSelection();
         drawConnectorProjections(svg, type, t);
       };
 
       search.addEventListener("input", () => {
-        const query = search.value.trim().toLowerCase();
+        const query = textValue(search).trim().toLowerCase();
         visible = items.filter(({ type, detail }) => `${type.name} ${detail}`.toLowerCase().includes(query));
         selected = 0;
         draw();
       });
       search.addEventListener("keydown", (event) => {
-        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        if (
+          !(event instanceof KeyboardEvent) ||
+          isComposingKey(event) ||
+          (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+        )
+          return;
         event.preventDefault();
         if (!visible.length) return;
         const step = event.key === "ArrowDown" ? 1 : -1;
@@ -188,6 +186,7 @@ function choosePinMapping(
       const intro = document.createElement("p");
       intro.textContent = t("connectorTypes.assignmentBody");
       const preview = previewSvg(app);
+      preview.classList.add("connector-assignment__preview");
       drawConnectorProjections(preview, definition, t);
       const table = document.createElement("table");
       table.className = "dialog__compare connector-assignment";
@@ -206,7 +205,11 @@ function choosePinMapping(
         note.textContent = valid() ? "" : t("connectorTypes.assignmentConflict");
       };
       const rows = table.createTBody();
-      let focus: HTMLSelectElement | null = null;
+      let focus: HTMLElement | null = null;
+      const pinOptions = [
+        { value: "", label: t("catalog.none") },
+        ...definition.pins.map((pin) => ({ value: pin, label: pin })),
+      ];
       for (const { label, required, fixed } of pins) {
         const row = rows.insertRow();
         const source = label || t("connectorTypes.assignmentUnnamed");
@@ -215,8 +218,11 @@ function choosePinMapping(
         heading.scope = "row";
         heading.textContent = name;
         row.append(heading);
-        const select = document.createElement("select");
-        select.setAttribute("aria-label", `${t("connectorTypes.assignmentPin")} · ${name}`);
+        const select = createSelect(pinOptions, choices.get(label) ?? "", {
+          label: `${t("connectorTypes.assignmentPin")} · ${name}`,
+          disabled: fixed === true,
+        });
+        select.classList.add("connector-assignment__pin");
         const wires = wiresByCavity.get(label);
         if (wires?.length) {
           const list = document.createElement("ul");
@@ -240,14 +246,19 @@ function choosePinMapping(
             list.append(item);
           }
           heading.append(list);
-          select.setAttribute("aria-describedby", list.id);
+          if ("ariaDescribedByElements" in Element.prototype) {
+            void select.updateComplete.then(() => {
+              if (select.isConnected) select.displayInput.ariaDescribedByElements = [list];
+            });
+          } else {
+            select.hint = Array.from(list.children)
+              .map((item) => item.textContent)
+              .join(" · ");
+          }
         }
-        select.add(new Option(t("catalog.none"), ""));
-        for (const pin of definition.pins) select.add(new Option(pin, pin));
-        select.value = choices.get(label) ?? "";
-        select.disabled = fixed === true;
         select.addEventListener("change", () => {
-          if (select.value) choices.set(label, select.value);
+          const value = getSelectValue(select);
+          if (value) choices.set(label, value);
           else choices.delete(label);
           update();
         });

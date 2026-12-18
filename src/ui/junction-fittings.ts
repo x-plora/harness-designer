@@ -13,7 +13,9 @@ import type {
   JunctionOutletSegments,
 } from "@/core/types";
 import { junctionFittingPreview } from "@/render/junction-fittings";
+import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
 import { openDialog } from "./dialogs";
+import { createSelect, getSelectValue, setSelectValue, type SelectChoice } from "./form-controls";
 
 const products = new Map(JUNCTION_FITTING_CATALOGUE.map((product) => [product.id, product]));
 
@@ -22,17 +24,12 @@ export function canEditJunctionFitting(doc: HarnessDoc, id: string): boolean {
   return !!node && (!!node.junctionProtection || (node.kind === "junction" && nodeDegree(doc, id) === 3));
 }
 
-function selectField(select: HTMLSelectElement, text: string): HTMLLabelElement {
-  const label = document.createElement("label");
-  label.className = "field";
-  const caption = document.createElement("span");
-  caption.className = "field__label";
-  caption.textContent = text;
-  label.append(caption, select);
-  select.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") event.stopPropagation();
-  });
-  return label;
+function selectField(select: WaSelect, text: string): HTMLElement {
+  const field = document.createElement("div");
+  field.className = "field";
+  select.label = text;
+  field.append(select);
+  return field;
 }
 
 export async function openJunctionFitting(app: AppContext, id: string, opened: HarnessDoc): Promise<void> {
@@ -107,25 +104,28 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
     confirmValue: () => (productId ? { productId, outletSegments } : null),
     cancelValue: () => undefined,
     fillBody: (body) => {
-      const productSelect = document.createElement("select");
-      productSelect.add(new Option(t("catalog.none"), ""));
+      const productChoices: SelectChoice[] = [{ value: "", label: t("catalog.none") }];
       for (const product of products.values()) {
         if (!canAssign && product.id !== initial?.productId) continue;
         const sizes = product.outlets.map(({ nw }) => nw).join("–");
-        productSelect.add(new Option(`Schlemmer ${product.id} · ${product.kind} · NW ${sizes}`, product.id));
+        productChoices.push({
+          value: product.id,
+          label: `Schlemmer ${product.id} · ${product.kind} · NW ${sizes}`,
+        });
       }
       if (initial && !products.has(initial.productId)) {
-        productSelect.add(
-          new Option(t("junctionFitting.unknownProduct", { id: initial.productId }), initial.productId),
-        );
+        productChoices.push({
+          value: initial.productId,
+          label: t("junctionFitting.unknownProduct", { id: initial.productId }),
+        });
       }
-      productSelect.value = productId;
+      const productSelect = createSelect(productChoices, productId);
 
       const previews = document.createElement("div");
       previews.className = "junction-fitting__previews";
       const hint = document.createElement("p");
       const fields = document.createElement("div");
-      const outletSelects = new Map<JunctionOutlet, HTMLSelectElement>();
+      const outletSelects = new Map<JunctionOutlet, WaSelect>();
       const clearedOutlets = new Set<JunctionOutlet>();
       const status = document.createElement("p");
       status.className = "small junction-fitting__status";
@@ -170,23 +170,25 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
         status.textContent = "";
         if (!canAssign || !product) return;
         for (const { id: outlet, nw } of product.outlets) {
-          const select = document.createElement("select");
-          select.add(new Option(t("catalog.none"), ""));
-          for (const { segmentId, label } of routeOptions) select.add(new Option(label, segmentId));
+          const choices: SelectChoice[] = [{ value: "", label: t("catalog.none") }];
+          for (const { segmentId, label } of routeOptions) choices.push({ value: segmentId, label });
           const assigned = outletSegments[outlet];
           if (assigned && !routesById.has(assigned)) {
-            const removed = new Option(t("junctionFitting.disconnectedRoute", { id: assigned }), assigned);
-            removed.disabled = true;
-            select.add(removed);
+            choices.push({
+              value: assigned,
+              label: t("junctionFitting.disconnectedRoute", { id: assigned }),
+              disabled: true,
+            });
           }
-          select.value = assigned ?? "";
+          const select = createSelect(choices, assigned ?? "");
           select.addEventListener("change", () => {
-            if (select.value) {
+            const value = getSelectValue(select);
+            if (value) {
               clearedOutlets.delete(outlet);
-              outletSegments[outlet] = select.value;
+              outletSegments[outlet] = value;
               outletSegments = inferJunctionOutlets(opened, id, productId, outletSegments);
               for (const cleared of clearedOutlets) delete outletSegments[cleared];
-              for (const [key, control] of outletSelects) control.value = outletSegments[key] ?? "";
+              for (const [key, control] of outletSelects) setSelectValue(control, outletSegments[key] ?? "");
             } else {
               clearedOutlets.add(outlet);
               delete outletSegments[outlet];
@@ -200,7 +202,7 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
       };
 
       productSelect.addEventListener("change", () => {
-        productId = productSelect.value;
+        productId = getSelectValue(productSelect);
         clearedOutlets.clear();
         if (!productId) outletSegments = {};
         else if (productId === initial?.productId) outletSegments = { ...initial.outletSegments };
