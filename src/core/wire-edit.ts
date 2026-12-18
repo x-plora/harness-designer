@@ -1,3 +1,4 @@
+import { connectorEndTerminalForContact } from "./connector-end-protection";
 import { cavityTables, cell, resolveDest } from "./doc";
 import type { CavityTable } from "./doc";
 import { uid } from "./ids";
@@ -158,6 +159,16 @@ export function createPhysicalWire(doc: HarnessDoc, fields: WireFields): Physica
     func: "",
   };
   applyFields(doc, wire, fields);
+  for (const [index, key] of [
+    [0, "fromTermination"],
+    [1, "toTermination"],
+  ] as const) {
+    // Imported or explicitly entered data has priority over the selection at
+    // the connector, including an explicit request to leave the end empty.
+    if (Object.hasOwn(fields, key)) continue;
+    const terminal = connectorEndTerminalForContact(doc, contacts[index]);
+    if (terminal) wire[key] = terminal.id;
+  }
   wires.push(wire);
   projectEdit(doc, wire, contacts);
   return wire;

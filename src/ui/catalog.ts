@@ -530,18 +530,18 @@ export async function assignTermination(app: AppContext, tableId: string, row: n
   sayIfFar(app, far, "terminations");
 }
 
-/** Gives a cavity table the column its terminations are picked in, after the wire's colour and size. */
+/** Gives a cavity table its termination column, after the wire type if present. */
 export function addTerminationColumn(app: AppContext, tableId: string): void {
   app.store.edit((doc) => {
     const table = findTable(doc, tableId);
     if (!table || !isCavityTable(table) || tableColumns(table).termination !== undefined) return;
     const cols = tableColumns(table);
-    const after = cols.section ?? cols.color ?? cols.cavity;
+    const after = cols.type ?? cols.section ?? cols.color ?? cols.cavity;
     const at = after === undefined ? (table.head?.length ?? 0) : after + 1;
     const head = table.head ?? (table.head = []);
     const width = Math.max(head.length, ...table.rows.map((r) => r.length), 1);
     while (head.length < width) head.push("");
-    head.splice(at, 0, app.t("table.head.termination"));
+    head.splice(at, 0, "termination");
     for (const row of table.rows) {
       while (row.length < width) row.push("");
       row.splice(at, 0, "");

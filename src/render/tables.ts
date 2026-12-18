@@ -1,7 +1,9 @@
 import { tableColumns } from "@/core/doc";
 import { colorsOf } from "@/core/colors";
+import { tableHeadingLabel } from "@/core/cavity-table";
 import type { ConnectorTypeDefinition, DocMeta, DocumentComponent, Table } from "@/core/types";
 import type { Rect } from "@/core/types";
+import { t as translate } from "@/i18n";
 import type { Translate } from "@/i18n";
 import { connectorProjectionsSize } from "@/core/schematic";
 import { drawConnectorProjections } from "./connector-projections";
@@ -24,16 +26,22 @@ function colorColumn(t: Table): number | undefined {
   return tableColumns(t).color;
 }
 
-export function tableColumnWidths(t: Table): number[] {
-  const columns = Math.max(t.head?.length ?? 0, ...t.rows.map((r) => r.length), 1);
-  const colorCol = colorColumn(t);
+export function tableColumnWidths(
+  table: Table,
+  t: Translate = translate,
+  endProtection?: ConnectorEndProtectionTableLayout,
+): number[] {
+  const columns = Math.max(table.head?.length ?? 0, ...table.rows.map((r) => r.length), 1);
+  const colorCol = colorColumn(table);
+  const terminationCol = tableColumns(table).termination;
   const widths: number[] = [];
 
   for (let c = 0; c < columns; c++) {
-    const heading = t.head?.[c];
+    const heading = tableHeadingLabel(table, c, t);
     let width = heading ? textWidth(heading, FONT, true) + 14 : MIN_COL;
-    for (const row of t.rows) {
-      const value = row[c] ?? "";
+    for (const [index, row] of table.rows.entries()) {
+      const value =
+        (c === terminationCol ? endProtection?.terminations?.get(index) : undefined) ?? row[c] ?? "";
       const bands = c === colorCol ? colorsOf(value) : null;
       width = Math.max(width, bands ? Math.max(34, bands.length * 13 + 8) : textWidth(value, FONT) + 14);
     }
@@ -67,8 +75,9 @@ function cellLayout(
   table: Table,
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
+  t: Translate = translate,
 ) {
-  let widths = tableColumnWidths(table);
+  let widths = tableColumnWidths(table, t, endProtection);
   let w = widths.reduce((a, b) => a + b, 0);
   const projections = connectorType ? connectorProjectionsSize(connectorType) : { w: 0, h: 0 };
   const headerWidth = projections.w + (endProtection?.w ?? 0);
@@ -104,7 +113,7 @@ export function tableSize(
     const layout = titleBlockLayout(meta, t);
     return { w: layout.W, h: layout.H };
   }
-  const { w, h } = cellLayout(table, connectorType, endProtection);
+  const { w, h } = cellLayout(table, connectorType, endProtection, t);
   return { w, h };
 }
 
@@ -126,6 +135,7 @@ export function tableRowsBounds(
   rows: readonly number[],
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
+  t: Translate = translate,
 ): Rect | null {
   if (
     table.kind === "title" ||
@@ -133,7 +143,7 @@ export function tableRowsBounds(
     rows.some((row) => !Number.isInteger(row) || row < 0 || row >= table.rows.length)
   )
     return null;
-  const { w, bodyY } = cellLayout(table, connectorType, endProtection);
+  const { w, bodyY } = cellLayout(table, connectorType, endProtection, t);
   const first = Math.min(...rows);
   return { x: table.x, y: table.y + bodyY + first * ROW_H, w, h: (Math.max(...rows) - first + 1) * ROW_H };
 }
@@ -179,8 +189,9 @@ export function drawTable(
     bodyY,
     headerWidth,
     projections,
-  } = cellLayout(table, connectorType, endProtection);
+  } = cellLayout(table, connectorType, endProtection, t);
   const colorCol = colorColumn(table);
+  const terminationCol = tableColumns(table).termination;
 
   /** Marks one cell Find matched; behind the text, so the text stays readable. */
   const mark = (key: string, x: number, top: number, w: number): void => {
@@ -296,13 +307,13 @@ export function drawTable(
       g,
     );
     let x = 0;
-    table.head.forEach((heading, c) => {
+    table.head.forEach((_heading, c) => {
       const w = widths[c] ?? MIN_COL;
       mark(`h:${c}`, x, headY, w);
       text(
         x + 5,
         headY + ROW_H - 5,
-        ellipsize(heading, FONT, w - 9, true),
+        ellipsize(tableHeadingLabel(table, c, t), FONT, w - 9, true),
         {
           "font-size": FONT,
           "font-weight": 600,
@@ -327,7 +338,8 @@ export function drawTable(
     for (let c = 0; c < widths.length; c++) {
       cellHits.push({ x, y, w: widths[c] ?? MIN_COL, r: rowIndex, c });
       const w = widths[c] ?? MIN_COL;
-      const value = row[c] ?? "";
+      const value =
+        (c === terminationCol ? endProtection?.terminations?.get(rowIndex) : undefined) ?? row[c] ?? "";
       const bands = c === colorCol ? colorsOf(value) : null;
       mark(`r:${rowIndex}:${c}`, x, y, w);
       if (bands) {
@@ -478,9 +490,10 @@ export function cellAt(
   point: { x: number; y: number },
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
+  t: Translate = translate,
 ): { row: number; col: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, titleHeight, headY, bodyY } = cellLayout(table, connectorType, endProtection);
+  const { widths, w, titleHeight, headY, bodyY } = cellLayout(table, connectorType, endProtection, t);
   const local = { x: point.x - table.x, y: point.y - table.y };
   if (local.x < 0 || local.x > w || local.y < 0) return null;
 
@@ -512,9 +525,10 @@ export function cellRect(
   col: number,
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
+  t: Translate = translate,
 ): { x: number; y: number; w: number; h: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, headY, bodyY } = cellLayout(table, connectorType, endProtection);
+  const { widths, w, headY, bodyY } = cellLayout(table, connectorType, endProtection, t);
   const width = widths[col];
   if (width === undefined) return null;
 

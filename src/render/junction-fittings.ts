@@ -1,9 +1,10 @@
 import { componentShortName } from "@/core/component-library";
-import { branchDirection, segmentPath, segmentsOf } from "@/core/doc";
+import { branchDirection, findNode, findSegment, segmentPath, segmentsOf } from "@/core/doc";
 import { dist, inflate, readableAngle, rectUnion } from "@/core/geometry";
-import { JUNCTION_FITTING_CATALOGUE } from "@/core/junction-fittings";
+import { JUNCTION_FITTING_CATALOGUE, type JunctionRoute } from "@/core/junction-fittings";
 import { freeSpot } from "@/core/overlap";
-import type { HarnessDoc, HNode, Point, Rect } from "@/core/types";
+import type { HarnessDoc, HNode, JunctionOutletSegments, Point, Rect } from "@/core/types";
+import type { Translate } from "@/i18n";
 import { artworkUrl, componentArtwork } from "./component-artwork";
 import { palette } from "./palette";
 import { el, text, textWidth } from "./svg";
@@ -52,6 +53,139 @@ const offset = (from: Point, direction: Point, amount: number): Point => ({
   x: from.x + direction.x * amount,
   y: from.y + direction.y * amount,
 });
+
+export interface FittingBranch extends JunctionRoute {
+  number: number;
+  label: string;
+  direction: Point | null;
+}
+
+/** Use the same numbered branches in all selectors and in the junction preview. */
+export function junctionFittingBranches(
+  doc: HarnessDoc,
+  nodeId: string,
+  routes: readonly JunctionRoute[],
+  t: Translate,
+): FittingBranch[] {
+  return routes.map((route, index) => {
+    const number = index + 1;
+    const endNode = findNode(doc, route.endId);
+    const end =
+      endNode?.name.trim() ||
+      t(endNode?.kind === "junction" ? "junctionFitting.unnamedJunction" : "junctionFitting.unnamedNode");
+    const branch = t("junctionFitting.branch", { number, end });
+    const segment = findSegment(doc, route.segmentId);
+    return {
+      ...route,
+      number,
+      label:
+        route.conduitNw === undefined
+          ? t("junctionFitting.routeUnknown", { end: branch })
+          : t("junctionFitting.route", { end: branch, nw: route.conduitNw }),
+      direction: segment ? branchDirection(doc, segment, nodeId) : null,
+    };
+  });
+}
+
+const DIAGRAM_HUB = { x: 0, y: 0 };
+const BRANCH_LABEL_WIDTH = 70;
+const BRANCH_LABEL_HEIGHT = 22;
+
+export function layoutJunctionFittingBranches(branches: readonly FittingBranch[]) {
+  let bounds = { x: -55, y: -55, w: 110, h: 110 };
+  const occupied = [inflate({ ...DIAGRAM_HUB, w: 0, h: 0 }, 7)];
+  const items = branches.map((branch) => {
+    // Keep an initial straight section in the drawn direction. Fan labels out
+    // when several branches leave the junction in the same direction.
+    const lead = branch.direction ? offset(DIAGRAM_HUB, branch.direction, 20) : null;
+    const at = branch.direction ? offset(DIAGRAM_HUB, branch.direction, 49) : { x: 0, y: 68 };
+    const spot = freeSpot(
+      {
+        x: at.x - BRANCH_LABEL_WIDTH / 2,
+        y: at.y - BRANCH_LABEL_HEIGHT / 2,
+        w: BRANCH_LABEL_WIDTH,
+        h: BRANCH_LABEL_HEIGHT,
+      },
+      occupied,
+      { gap: 5 },
+    );
+    const badge = { ...spot, w: BRANCH_LABEL_WIDTH, h: BRANCH_LABEL_HEIGHT };
+    occupied.push(badge);
+    bounds = rectUnion(bounds, badge);
+    return { branch, lead, badge };
+  });
+  return { items, bounds: inflate(bounds, 6) };
+}
+
+/** Draw the assignment in the modal without modifying the sheet or the document. */
+export function drawJunctionFittingBranches(
+  parent: SVGSVGElement,
+  layout: ReturnType<typeof layoutJunctionFittingBranches>,
+  assignment: JunctionOutletSegments,
+): void {
+  parent.replaceChildren();
+  const { bounds, items } = layout;
+  parent.setAttribute("viewBox", `${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`);
+  const assignedOutlets = (segmentId: string) =>
+    Object.entries(assignment)
+      .filter(([, assigned]) => assigned === segmentId)
+      .map(([outlet]) => outlet);
+  for (const { branch, lead, badge } of items) {
+    if (!lead) continue;
+    const assigned = assignedOutlets(branch.segmentId).length > 0;
+    const end = { x: badge.x + badge.w / 2, y: badge.y + badge.h / 2 };
+    el(
+      "polyline",
+      {
+        points: `0,0 ${lead.x},${lead.y} ${end.x},${end.y}`,
+        fill: "none",
+        stroke: assigned ? "var(--accent)" : "var(--txt-dim)",
+        "stroke-width": assigned ? 3 : 2,
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      },
+      parent,
+    );
+  }
+  el("circle", { cx: 0, cy: 0, r: 5, fill: "var(--txt)" }, parent);
+  for (const { branch, badge } of items) {
+    const outlets = assignedOutlets(branch.segmentId);
+    const caption = [String(branch.number), outlets.join("/")].filter(Boolean).join(" · ");
+    const group = el(
+      "g",
+      { "data-fitting-branch": branch.number, "data-fitting-segment": branch.segmentId },
+      parent,
+    );
+    el("title", {}, group).textContent = [branch.label, outlets.join("/")].filter(Boolean).join(" · ");
+    el(
+      "rect",
+      {
+        x: badge.x,
+        y: badge.y,
+        width: badge.w,
+        height: badge.h,
+        rx: 5,
+        fill: "var(--surface)",
+        stroke: outlets.length ? "var(--accent)" : "var(--txt-dim)",
+        "stroke-width": outlets.length ? 2 : 1,
+      },
+      group,
+    );
+    text(
+      badge.x + badge.w / 2,
+      badge.y + badge.h / 2,
+      caption,
+      {
+        "font-size": 12,
+        "font-weight": 600,
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+        fill: "var(--txt)",
+      },
+      group,
+    );
+  }
+}
 
 function fittingLabel(
   value: string,

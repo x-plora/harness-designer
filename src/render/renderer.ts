@@ -1103,6 +1103,7 @@ export class Renderer implements RendererApi {
       rows,
       connectorTypeForTable(doc, table),
       layoutTableEndProtection(doc, table, this.t),
+      this.t,
     );
   }
 

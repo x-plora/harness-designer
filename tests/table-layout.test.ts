@@ -11,12 +11,62 @@ import {
   connectorProjectionsSize,
 } from "@/core/schematic";
 import type { HNode, Table } from "@/core/types";
-import { t } from "@/i18n";
+import { getLocale, setLocale, t } from "@/i18n";
 import { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH } from "@/render/connector-projections";
-import { cellAt, cellRect, HEAD_ROW, ROW_H, tableSize, titleBlockLayout, TITLE_ROW } from "@/render/tables";
+import {
+  cellAt,
+  cellRect,
+  FONT,
+  HEAD_ROW,
+  ROW_H,
+  tableColumnWidths,
+  tableSize,
+  titleBlockLayout,
+  TITLE_ROW,
+} from "@/render/tables";
 import { layoutTableEndProtection } from "@/render/connector-end-protection";
+import { textWidth } from "@/render/svg";
 
 describe("formboard table layout", () => {
+  it("measures localized column labels and protected terminations for the same hit geometry", () => {
+    const doc = emptyDoc();
+    const table: Table = {
+      id: "c1",
+      x: 25,
+      y: 40,
+      kind: "table",
+      title: "C1",
+      head: ["cavity", "section:mm2", "wire-type", "termination", "dest", "pin", "Custom heading"],
+      rows: [["A", "", "", "G155", "", "", ""]],
+    };
+    const display = "G155 + Изол. штыря + ТУТсК 4/1 чёрная";
+    const protection = { w: 0, h: 0, items: [], terminations: new Map([[0, display]]) };
+    const before = JSON.stringify(table);
+    const locale = getLocale();
+    try {
+      for (const language of ["ru", "en", "it"] as const) {
+        setLocale(language);
+        const widths = tableColumnWidths(table, t, protection);
+        expect(widths[1]).toBe(textWidth(`${t("table.head.section")} (mm²)`, FONT, true) + 14);
+        expect(widths[2]).toBe(textWidth(t("table.head.type"), FONT, true) + 14);
+        expect(widths[6]).toBe(textWidth("Custom heading", FONT, true) + 14);
+        expect(widths[3]).toBeGreaterThan(tableColumnWidths(table)[3]!);
+        expect(widths[3]).toBe(textWidth(display, FONT) + 14);
+        const size = tableSize(table, doc.meta, t, undefined, protection);
+        const rect = cellRect(table, 0, 3, undefined, protection, t)!;
+        const end = cellRect(table, 0, 6, undefined, protection, t)!;
+        expect(end.x + end.w).toBeCloseTo(table.x + size.w);
+        expect(cellAt(table, { x: rect.x + rect.w - 1, y: rect.y + 2 }, undefined, protection, t)).toEqual({
+          row: 0,
+          col: 3,
+        });
+        expect(JSON.stringify(table)).toBe(before);
+      }
+    } finally {
+      setLocale(locale);
+    }
+  });
+
   it("keeps the projections between the title and the editable grid", () => {
     const doc = emptyDoc();
     const type = connectorTypeChoices(doc)[0]!;

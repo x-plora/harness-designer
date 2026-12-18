@@ -1,7 +1,11 @@
-import { libraryComponents } from "./component-library";
-import { findNode, tableForNode } from "./doc";
+import { t as translate, type Translate } from "@/i18n";
+import { addEntry, catalogOf, entryRow, fieldColumn } from "./catalog";
+import { componentById, componentName, libraryComponents } from "./component-library";
+import { builtInConnectorTypes, connectorTypeForTable } from "./connector-types";
+import { cell, findNode, findTable, isCavityTable, nodeForTable, tableColumns, tableForNode } from "./doc";
+import { catalogTable } from "./factories";
 import { contactLabel } from "./wiring";
-import type { ConnectorEndProtection, EndContactProtection, HarnessDoc, HNode } from "./types";
+import type { ConnectorEndProtection, EndContactProtection, HarnessDoc, HNode, WireContact } from "./types";
 
 interface EndProduct {
   id: string;
@@ -54,21 +58,32 @@ export interface ConnectorEndTarget {
   wires: readonly ConnectorEndWire[];
 }
 
-export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly ConnectorEndTarget[] {
-  const node = findNode(doc, nodeId);
-  if (node?.kind !== "connector") return [];
-  const table = tableForNode(doc, nodeId);
+function ownedContacts(doc: HarnessDoc, node: HNode): WireContact[] {
+  const table = tableForNode(doc, node.id);
+  const cavityColumn = table && isCavityTable(table) ? tableColumns(table).cavity : undefined;
+  const declared = new Set(
+    table && cavityColumn !== undefined ? table.rows.map((row) => cell(row, cavityColumn)) : [],
+  );
   const unambiguousName = node.name && doc.nodes.filter(({ name }) => name === node.name).length === 1;
-  const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
-  const owned = new Map<string, ConnectorEndWire[]>();
-  const targets = new Map<string, { contactId: string; label: string; wires: ConnectorEndWire[] }>();
-  for (const contact of contacts.values()) {
+  return (doc.contacts ?? []).filter((contact) => {
     const belongs = contact.nodeId
-      ? contact.nodeId === nodeId
+      ? contact.nodeId === node.id
       : contact.tableId
         ? contact.tableId === table?.id
         : unambiguousName && contact.owner === node.name;
-    if (!belongs || (contact.cavity && contact.unconfirmed)) continue;
+    // Legacy W-numbered cavities are unconfirmed even with a real local row.
+    // Allow protection on those declarations without confirming an inferred pin.
+    return belongs && (!contact.cavity || !contact.unconfirmed || declared.has(contact.cavity));
+  });
+}
+
+export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly ConnectorEndTarget[] {
+  const node = findNode(doc, nodeId);
+  if (node?.kind !== "connector") return [];
+  const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
+  const owned = new Map<string, ConnectorEndWire[]>();
+  const targets = new Map<string, { contactId: string; label: string; wires: ConnectorEndWire[] }>();
+  for (const contact of ownedContacts(doc, node)) {
     const contactId = contact.cavity ? contact.id : "";
     let target = targets.get(contactId);
     if (!target) {
@@ -92,10 +107,26 @@ export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly C
   return [...targets.values()];
 }
 
-export function connectorEndCanAssignTerminal(doc: HarnessDoc, nodeId: string): boolean {
-  if (findNode(doc, nodeId)?.kind !== "connector") return false;
+export function connectorEndTerminalChoices(doc: HarnessDoc, nodeId: string): readonly EndTerminalProduct[] {
+  if (findNode(doc, nodeId)?.kind !== "connector") return [];
   const table = tableForNode(doc, nodeId);
-  return !table?.housing && !table?.connectorTypeId;
+  if (!table?.housing && !table?.connectorTypeId) return END_TERMINAL_CATALOGUE;
+  const housing = table.connectorTypeId ? componentById(table.connectorTypeId) : undefined;
+  const selection = housing?.type === "connector" ? housing.properties.terminalSelection : undefined;
+  if (!selection) return [];
+  const definition = connectorTypeForTable(doc, table);
+  const bundled = builtInConnectorTypes.find(({ id }) => id === table.connectorTypeId);
+  // A custom housing may use the same id as a bundled part. Its dimensions and
+  // contacts must actually match the documented housing to use this selection.
+  if (!definition || JSON.stringify(definition) !== JSON.stringify(bundled)) return [];
+  return END_TERMINAL_CATALOGUE.filter(({ id, kind }) => {
+    const component = componentById(id);
+    return kind === selection.kind && component?.properties.widthMm === selection.widthMm;
+  });
+}
+
+export function connectorEndCanAssignTerminal(doc: HarnessDoc, nodeId: string): boolean {
+  return connectorEndTerminalChoices(doc, nodeId).length > 0;
 }
 
 export interface ActiveEndContactProtection {
@@ -130,12 +161,13 @@ export function activeConnectorEndProtection(
       ? connectorEndTargets(doc, node.id).map((target) => [target.contactId, target])
       : [],
   );
-  const terminalAllowed = protection.contacts.length > 0 && connectorEndCanAssignTerminal(doc, node.id);
+  const allowedTerminals = new Set(connectorEndTerminalChoices(doc, node.id).map(({ id }) => id));
   for (const item of protection.contacts) {
     const target = targets.get(item.contactId);
     if (!target || conflictingContactIds.has(item.contactId)) continue;
     const contact: ActiveEndContactProtection = { contactId: item.contactId, label: target.label };
-    const terminal = terminalAllowed && item.terminalId ? terminals.get(item.terminalId) : undefined;
+    const terminal =
+      item.terminalId && allowedTerminals.has(item.terminalId) ? terminals.get(item.terminalId) : undefined;
     if (terminal) {
       contact.terminal = terminal;
       const insulator = item.insulatorId ? insulators.get(item.insulatorId) : undefined;
@@ -153,6 +185,26 @@ export function activeConnectorEndProtection(
     active.push(contact);
   }
   return { ...(boot ? { boot } : {}), contacts: active, conflictingContactIds };
+}
+
+/** A new wire can inherit a valid existing selection at its own contact. */
+export function connectorEndTerminalForContact(
+  doc: HarnessDoc,
+  contact: WireContact,
+): EndTerminalProduct | undefined {
+  let node: HNode | undefined;
+  if (contact.nodeId) node = findNode(doc, contact.nodeId);
+  else if (contact.tableId) {
+    const table = findTable(doc, contact.tableId);
+    if (table) node = nodeForTable(doc, table);
+  } else {
+    const matching = doc.nodes.filter(({ name }) => name === contact.owner);
+    if (matching.length === 1) node = matching[0];
+  }
+  if (!node?.endProtection || !ownedContacts(doc, node).some(({ id }) => id === contact.id)) return undefined;
+  const contactId = contact.cavity ? contact.id : "";
+  return activeConnectorEndProtection(doc, node).contacts.find((item) => item.contactId === contactId)
+    ?.terminal;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -225,7 +277,7 @@ function protectionProblems(
   if (protection.bootId && !boots.has(protection.bootId))
     add("checkPart", { part: protection.bootId }, "boot");
   const targets = new Map(connectorEndTargets(doc, nodeId).map((target) => [target.contactId, target]));
-  const terminalAllowed = connectorEndCanAssignTerminal(doc, nodeId);
+  const allowedTerminals = new Set(connectorEndTerminalChoices(doc, nodeId).map(({ id }) => id));
   const seen = new Set<string>();
   for (const entry of protection.contacts) {
     const { contactId, terminalId, insulatorId, heatShrink } = entry;
@@ -240,7 +292,12 @@ function protectionProblems(
     if (terminalId && !terminals.has(terminalId)) {
       add("checkPart", { part: terminalId }, [contactId, "terminal"]);
     }
-    if (terminalId && !terminalAllowed) add("checkHousing", { contact, part: terminalId }, contactId);
+    if (
+      terminalId &&
+      !allowedTerminals.has(terminalId) &&
+      (terminals.has(terminalId) || !allowedTerminals.size)
+    )
+      add("checkHousing", { contact, part: terminalId }, contactId);
     if (insulatorId) {
       const matching = insulators.get(insulatorId);
       if (!matching) add("checkPart", { part: insulatorId }, [contactId, "insulator"]);
@@ -269,6 +326,101 @@ export function connectorEndProtectionProblems(doc: HarnessDoc): ConnectorEndPro
   );
 }
 
+interface TerminalChange {
+  contactId: string;
+  before?: string;
+  after?: string;
+}
+
+/** Do not infer a terminal from conflicting historical assignments. */
+function uniqueTerminals(protection: ConnectorEndProtection | undefined): Map<string, string | undefined> {
+  const byContact = new Map<string, string | undefined>();
+  for (const entry of protection?.contacts ?? []) {
+    byContact.set(entry.contactId, byContact.has(entry.contactId) ? undefined : entry.terminalId);
+  }
+  return byContact;
+}
+
+function terminalChanges(
+  previous: ConnectorEndProtection | undefined,
+  next: ConnectorEndProtection | undefined,
+): TerminalChange[] {
+  const before = uniqueTerminals(previous);
+  const after = uniqueTerminals(next);
+  const ids = new Set([...before.keys(), ...after.keys()]);
+  return [...ids].flatMap((contactId) => {
+    const old = before.get(contactId);
+    const current = after.get(contactId);
+    if (old === current || (next?.contacts.filter((entry) => entry.contactId === contactId).length ?? 0) > 1)
+      return [];
+    return [{ contactId, before: old, after: current }];
+  });
+}
+
+function catalogAcceptsTerminal(doc: HarnessDoc, terminal: EndTerminalProduct): boolean {
+  const catalog = catalogOf(doc, "terminations");
+  if (!catalog) return true;
+  const part = cell(catalog.rows[entryRow(catalog, terminal.id)], fieldColumn("terminations", "partNumber"));
+  return !part || part.toLowerCase() === terminal.partNumber.trim().toLowerCase();
+}
+
+/** The catalogue uses the designation as its key, but keeps the actual article separately. */
+function ensureTerminalEntry(doc: HarnessDoc, node: HNode, terminal: EndTerminalProduct, t: Translate): void {
+  let catalog = catalogOf(doc, "terminations");
+  if (!catalog) {
+    catalog = catalogTable(t, "terminations", node.x + 60, node.y + 120);
+    doc.tables.push(catalog);
+  }
+  const component = componentById(terminal.id);
+  const values = {
+    name: terminal.id,
+    partNumber: terminal.partNumber,
+    manufacturer: component?.manufacturer ?? "",
+    description: componentName(terminal.id),
+  };
+  const row = catalog.rows[entryRow(catalog, terminal.id)];
+  if (!row) addEntry(catalog, values);
+  else {
+    for (const field of ["partNumber", "manufacturer", "description"] as const) {
+      const col = fieldColumn("terminations", field);
+      if (!cell(row, col) && values[field]) row[col] = values[field];
+    }
+  }
+}
+
+function writeTerminalAssignments(doc: HarnessDoc, node: HNode, changes: readonly TerminalChange[]): void {
+  const table = tableForNode(doc, node.id);
+  const cols = table && tableColumns(table);
+  const changesByContact = new Map(changes.map((change) => [change.contactId, change]));
+  const byId = new Map<string, TerminalChange>();
+  for (const contact of ownedContacts(doc, node)) {
+    const change = changesByContact.get(contact.cavity ? contact.id : "");
+    if (!change) continue;
+    byId.set(contact.id, change);
+    if (table && cols?.termination !== undefined && contact.cavity) {
+      for (const row of table.rows) {
+        if (cell(row, cols.cavity) !== contact.cavity) continue;
+        if (change.after || cell(row, cols.termination) === change.before)
+          row[cols.termination] = change.after ?? "";
+      }
+    }
+  }
+
+  // The canonical wire carries its own termination at each end, even when
+  // the connector has no cavity table or the wire has no source row.
+  for (const wire of doc.wires ?? []) {
+    for (const [end, field] of [
+      ["from", "fromTermination"],
+      ["to", "toTermination"],
+    ] as const) {
+      const change = byId.get(wire[end]);
+      if (!change) continue;
+      if (change.after) wire[field] = change.after;
+      else if (wire[field] === change.before) delete wire[field];
+    }
+  }
+}
+
 /** Existing diagnostics may remain while the user clears or repairs other fields. */
 export function canSetConnectorEndProtection(
   doc: HarnessDoc,
@@ -294,6 +446,10 @@ export function canSetConnectorEndProtection(
     if (!count) return false;
     current.set(key, count - 1);
   }
+  for (const { after } of terminalChanges(node.endProtection, candidate)) {
+    const product = after ? terminals.get(after) : undefined;
+    if (product && !catalogAcceptsTerminal(doc, product)) return false;
+  }
   return true;
 }
 
@@ -301,11 +457,20 @@ export function setConnectorEndProtection(
   doc: HarnessDoc,
   nodeId: string,
   assignment: ConnectorEndProtection | null,
+  t: Translate = translate,
 ): boolean {
   const node = findNode(doc, nodeId);
   if (!node || !canSetConnectorEndProtection(doc, nodeId, assignment)) return false;
   const protection = normalizeConnectorEndProtection(assignment);
   if (JSON.stringify(protection) === JSON.stringify(node.endProtection)) return false;
+  const changes = terminalChanges(node.endProtection, protection);
+  const allowed = new Set(connectorEndTerminalChoices(doc, nodeId).map(({ id }) => id));
+  const writable = changes.filter(({ after }) => !after || allowed.has(after));
+  for (const { after } of writable) {
+    const product = after ? terminals.get(after) : undefined;
+    if (product) ensureTerminalEntry(doc, node, product, t);
+  }
+  writeTerminalAssignments(doc, node, writable);
   if (protection) node.endProtection = protection;
   else delete node.endProtection;
   return true;

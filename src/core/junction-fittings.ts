@@ -1,4 +1,5 @@
 import { libraryComponents } from "./component-library";
+import { branchDirection } from "./doc";
 import { physicalRouteEndLookup, ROUTE_PROTECTION_CATALOGUE } from "./protection";
 import type {
   HarnessDoc,
@@ -10,6 +11,21 @@ import type {
 } from "./types";
 
 const OUTLETS: readonly JunctionOutlet[] = ["A", "B", "C"];
+
+// Directions of the outlets in the front views, before rotating the fitting.
+const FRONT_ANGLES = {
+  T: { A: Math.PI, B: Math.PI / 2, C: 0 },
+  Y: { A: Math.PI, B: Math.PI / 4, C: 0 },
+} as const;
+const ROUTE_ORDERS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+] as const;
+const ANGLE_EPSILON = 1e-8;
 
 export interface JunctionFittingProduct {
   id: string;
@@ -57,7 +73,79 @@ export function junctionRoutes(doc: HarnessDoc, nodeId: string): readonly Juncti
   return result;
 }
 
-/** Match only a single compatible open outlet to a single available route of that size. */
+/** Fit the three branch directions to the front-view outlets under a single rotation. */
+function inferByDirection(
+  doc: HarnessDoc,
+  nodeId: string,
+  product: JunctionFittingProduct,
+  routes: readonly JunctionRoute[],
+  result: JunctionOutletSegments,
+): void {
+  if (OUTLETS.every((id) => result[id])) return;
+  const directions: number[] = [];
+  for (const { segmentId } of routes) {
+    const segment = doc.segments.find(({ id }) => id === segmentId);
+    const direction = segment && branchDirection(doc, segment, nodeId);
+    if (!direction) return;
+    const angle = Math.atan2(direction.y, direction.x);
+    // Branches leaving in the same direction cannot be distinguished geometrically.
+    if (directions.some((other) => 1 - Math.cos(angle - other) < ANGLE_EPSILON)) return;
+    directions.push(angle);
+  }
+
+  const matches: { assignment: JunctionOutletSegments; score: number }[] = [];
+  const frontAngles = OUTLETS.map((id) => FRONT_ANGLES[product.kind][id]);
+  const expected = new Map(product.outlets.map(({ id, nw }) => [id, nw]));
+  for (const order of ROUTE_ORDERS) {
+    const assigned = order.map((index) => routes[index]!);
+    if (
+      OUTLETS.some((id, index) => {
+        const { segmentId, conduitNw } = assigned[index]!;
+        // A fixed choice may have a size mismatch that Check must report.
+        // It still anchors the mapping of remaining compatible outlets.
+        if (result[id]) return result[id] !== segmentId;
+        return conduitNw !== undefined && conduitNw !== expected.get(id);
+      })
+    )
+      continue;
+
+    const angles = order.map((index) => directions[index]!);
+    const rotations = angles.map((angle, index) => angle - frontAngles[index]!);
+    const x = rotations.reduce((sum, angle) => sum + Math.cos(angle), 0);
+    const y = rotations.reduce((sum, angle) => sum + Math.sin(angle), 0);
+    const score = Math.hypot(x, y);
+    if (score < ANGLE_EPSILON) continue;
+    const rotation = Math.atan2(y, x);
+
+    // A best fit still has to place each branch at its nearest rotated outlet.
+    // Grossly different branch geometry must not force a correspondence.
+    if (
+      angles.some((angle, index) => {
+        const similarities = frontAngles.map((front) => Math.cos(angle - front - rotation));
+        return Math.max(...similarities) - similarities[index]! > ANGLE_EPSILON;
+      })
+    )
+      continue;
+
+    matches.push({
+      assignment: { A: assigned[0]!.segmentId, B: assigned[1]!.segmentId, C: assigned[2]!.segmentId },
+      score,
+    });
+  }
+  if (!matches.length) return;
+
+  // The maximum directional agreement is invariant under rotation. If several
+  // rotations fit equally well, only transfer the assignments they share.
+  const highest = Math.max(...matches.map(({ score }) => score));
+  const best = matches.filter(({ score }) => highest - score <= ANGLE_EPSILON);
+  for (const id of OUTLETS) {
+    const candidate = best[0]!.assignment[id];
+    if (!result[id] && candidate && best.every(({ assignment }) => assignment[id] === candidate))
+      result[id] = candidate;
+  }
+}
+
+/** Fill unique NW matches first, then resolve remaining outlets by their directions. */
 export function inferJunctionOutlets(
   doc: HarnessDoc,
   nodeId: string,
@@ -84,6 +172,7 @@ export function inferJunctionOutlets(
       used.add(segmentId);
     }
   }
+  inferByDirection(doc, nodeId, product, routes, result);
   return result;
 }
 

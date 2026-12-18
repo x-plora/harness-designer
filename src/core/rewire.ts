@@ -1,4 +1,5 @@
 import { applyBirthDefaults, autoLinkRow, insertCavityRow } from "./autolink";
+import { tableHeadingLabel } from "./cavity-table";
 import { wireColorKey } from "./colors";
 import { applyWireDefaults } from "./defaults";
 import {
@@ -22,6 +23,7 @@ import { findPath, namedNodes, pathNodes } from "./routing";
 import type { HarnessDoc, HNode, PhysicalWire, WireUnit } from "./types";
 import { bindNewWireRows, contactLabel, projectWiringToTables } from "./wiring";
 import { columnUnit, sameSize, sizeAcross, sizeForCell, wireUnitOf } from "./wiresize";
+import { t } from "@/i18n";
 
 /**
  * Connecting and re-connecting wires.
@@ -306,12 +308,18 @@ export function detailsConflict(doc: HarnessDoc, op: WireOp, to: string): Detail
         ? sameSize(value, sizeUnitOf(from, unit), theirs, sizeUnitOf(ft, unit))
         : sameDetail(prop, value, theirs);
     if (same) continue;
-    const heading = fk?.ct.cols[prop] === undefined ? undefined : fk.ct.table.head?.[fk.ct.cols[prop]];
+    const sourceCol = fk?.ct.cols[prop];
+    const heading =
+      fk && sourceCol !== undefined && fk.ct.table.head?.[sourceCol] !== undefined
+        ? tableHeadingLabel(fk.ct.table, sourceCol, t)
+        : undefined;
     // two sizes are shown each with its unit and a point, as the check shows them
     const shown = (text: string, f: Found | null): string =>
       prop === "section" ? sizeForCell(text, sizeUnitOf(f, unit), undefined) : text;
     differences.push({
-      label: heading ?? ft.ct.table.head?.[col ?? 0] ?? prop,
+      label:
+        heading ??
+        (ft.ct.table.head?.[col ?? 0] !== undefined ? tableHeadingLabel(ft.ct.table, col ?? 0, t) : prop),
       start: shown(value, from),
       target: shown(theirs, ft),
     });

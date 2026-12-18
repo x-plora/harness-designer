@@ -1,6 +1,8 @@
 import { findInline, findNode, findSegment, findTable, nodeForTable, renameNode, titleProblem } from "./doc";
+import { tableHeadingLabel } from "./cavity-table";
 import { setUnconfirmedLength } from "./length";
 import type { DocMeta, HarnessDoc } from "./types";
+import { t } from "@/i18n";
 
 /**
  * Find and replace over everything in the drawing that is text somebody typed.
@@ -51,8 +53,10 @@ export function textOf(doc: HarnessDoc, target: FindTarget): string | undefined 
   switch (target.kind) {
     case "title":
       return findTable(doc, target.table)?.title;
-    case "head":
-      return findTable(doc, target.table)?.head?.[target.col];
+    case "head": {
+      const table = findTable(doc, target.table);
+      return table?.head?.[target.col] === undefined ? undefined : tableHeadingLabel(table, target.col, t);
+    }
     case "cell":
       return findTable(doc, target.table)?.rows[target.row]?.[target.col];
     case "connector":
@@ -128,8 +132,8 @@ export function findAll(doc: HarnessDoc, query: string, options: FindOptions): F
   for (const table of doc.tables) {
     if (table.kind !== "table") continue;
     if (test(table.title)) hits.push({ kind: "title", table: table.id });
-    table.head?.forEach((heading, col) => {
-      if (test(heading)) hits.push({ kind: "head", table: table.id, col });
+    table.head?.forEach((_heading, col) => {
+      if (test(tableHeadingLabel(table, col, t))) hits.push({ kind: "head", table: table.id, col });
     });
     table.rows.forEach((row, r) =>
       row.forEach((value, col) => {

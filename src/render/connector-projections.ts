@@ -122,7 +122,15 @@ export function drawConnectorProjections(
     { name: "latch", view: type.latchSide, label: latchLabel },
   ];
   if (type.topSide)
-    captions.push({ name: "top", view: type.topSide, label: t("schematic.connector.topSide") });
+    captions.push({
+      name: "top",
+      view: type.topSide,
+      label: t(
+        matchesGeometry && entry?.type === "connector" && entry.properties.thirdView === "side"
+          ? "schematic.connector.sideView"
+          : "schematic.connector.topSide",
+      ),
+    });
   for (const [index, pane] of captions.entries()) {
     const panelW = CONNECTOR_PROJECTION_PANEL_WIDTH;
     const panelH = CONNECTOR_PROJECTION_PANEL_HEIGHT;

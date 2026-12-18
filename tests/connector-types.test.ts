@@ -124,9 +124,9 @@ describe("assigning a housing to a placed connector", () => {
       }),
     ).toBe(true);
     expect(store.doc.tables.find(({ id }) => id === "own")?.rows).toEqual([
-      ["A", " NC ", "n.c.", "", "", "", "", ""],
-      ["B", "—", "/", "", "", "", "", ""],
-      ["", "", "", "", "", "", "", ""],
+      ["A", "", "", "", "", " NC ", "n.c.", "", ""],
+      ["B", "", "", "", "", "—", "/", "", ""],
+      ["", "", "", "", "", "", "", "", ""],
     ]);
     expect(store.doc.wires).toEqual([]);
   });
@@ -209,13 +209,13 @@ describe("assigning a housing to a placed connector", () => {
       });
     }
     const table = store.doc.tables.find((candidate) => candidate.id === "own")!;
-    expect(table.rows.map((row) => [row[0], row[7]])).toEqual([
+    expect(table.rows.map((row) => [row[0], row[8]])).toEqual([
       ["B", "keep first"],
       ["B", "keep second"],
       ["A", "keep unused data"],
     ]);
-    expect(store.doc.tables.find(({ id }) => id === "a")?.rows[0]?.[2]).toBe("B");
-    expect(store.doc.tables.find(({ id }) => id === "b")?.rows[0]?.[2]).toBe("B");
+    expect(store.doc.tables.find(({ id }) => id === "a")?.rows[0]?.[6]).toBe("B");
+    expect(store.doc.tables.find(({ id }) => id === "b")?.rows[0]?.[6]).toBe("B");
     expect(connectorTypeConflicts(store.doc)).toEqual([]);
     expect(validateDoc(store.doc, (key) => key).filter((issue) => issue.rule === "cross-references")).toEqual(
       [],
@@ -264,8 +264,8 @@ describe("assigning a housing to a placed connector", () => {
     expect(store.doc.wires?.map(({ id, from, to }) => [id, from, to])).toEqual(
       before.wires?.map(({ id, from, to }) => [id, from, to]),
     );
-    expect(store.doc.tables.find(({ id }) => id === "a")?.rows[0]?.[2]).toBe("A");
-    expect(store.doc.tables.find(({ id }) => id === "b")?.rows[0]?.[2]).toBe("B");
+    expect(store.doc.tables.find(({ id }) => id === "a")?.rows[0]?.[6]).toBe("A");
+    expect(store.doc.tables.find(({ id }) => id === "b")?.rows[0]?.[6]).toBe("B");
   });
 
   it("gives a formerly bare end a cavity and creates a reverse row for each of its wires", () => {

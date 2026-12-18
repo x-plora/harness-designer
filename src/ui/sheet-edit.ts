@@ -1,6 +1,7 @@
 import type { AppContext } from "@/app/context";
 import { applyBirthDefaults, autoLinkRow, rowHasDestination } from "@/core/autolink";
 import { isCatalog, isDerivedColumn, nameIsFree, renameEntry } from "@/core/catalog";
+import { tableHeadingLabel } from "@/core/cavity-table";
 import { connectorTypeForTable } from "@/core/connector-types";
 import {
   findInline,
@@ -89,6 +90,7 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
           target.world,
           connectorTypeForTable(doc, table),
           layoutTableEndProtection(doc, table, app.t),
+          app.t,
         );
         if (hit) {
           row = hit.row;
@@ -126,6 +128,7 @@ function editTable(app: AppContext, id: string, row?: number, col?: number): boo
     col,
     connectorTypeForTable(doc, table),
     layoutTableEndProtection(doc, table, app.t),
+    app.t,
   );
   if (!rect) return false;
 
@@ -163,13 +166,14 @@ function editTable(app: AppContext, id: string, row?: number, col?: number): boo
 
 function editCellText(app: AppContext, table: Table, row: number, col: number, rect: Rect): boolean {
   const id = table.id;
+  const displayed = row === HEAD_ROW ? tableHeadingLabel(table, col, app.t) : readCell(table, row, col);
   openInlineEditor({
     rect,
-    value: readCell(table, row, col),
+    value: displayed,
     fontSize: row === TITLE_ROW ? 12 : 11,
     align: row === TITLE_ROW ? "center" : "left",
     onCommit: (value, next) => {
-      commitCell(app, id, row, col, value);
+      if (row !== HEAD_ROW || value !== displayed) commitCell(app, id, row, col, value);
       const step = nextCell(app.store.doc, id, row, col, next);
       if (step) editTable(app, id, step.row, step.col);
     },

@@ -1,10 +1,12 @@
 import type { AppContext } from "@/app/context";
+import { catalogOf } from "@/core/catalog";
 import { colorsOf } from "@/core/colors";
 import { componentById, componentName, componentViewPath } from "@/core/component-library";
 import {
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
   connectorEndTargets,
+  connectorEndTerminalChoices,
   END_BOOT_CATALOGUE,
   END_HEAT_SHRINK_CATALOGUE,
   END_INSULATOR_CATALOGUE,
@@ -28,6 +30,8 @@ import {
   getSelectValue,
   type SelectChoice,
 } from "./form-controls";
+import { tellPlacedFar } from "./insert";
+import { settleNewTable } from "./separate";
 
 type Part = { id: string; partNumber: string };
 
@@ -118,6 +122,7 @@ export async function openConnectorEndProtection(
       current,
       wireUnitOf(opened),
       connectorEndCanAssignTerminal(opened, id),
+      connectorEndTerminalChoices(opened, id),
     ]);
   const before = signature(targets);
   const stillCurrent = (): boolean => app.doc === opened && signature() === before;
@@ -140,6 +145,7 @@ export async function openConnectorEndProtection(
     if (entry.heatShrink?.mode === "wires") historicalWires.set(contactId, [...entry.heatShrink.wireIds]);
   }
   const terminalAllowed = canEdit && connectorEndCanAssignTerminal(opened, id);
+  const terminalChoices = terminalAllowed ? connectorEndTerminalChoices(opened, id) : [];
   const byId = new Map(targets.map((target) => [target.contactId, target]));
   const contactIds = new Set([...byId.keys(), ...contacts.keys()]);
   let bootId = node.endProtection?.bootId;
@@ -305,7 +311,7 @@ export async function openConnectorEndProtection(
         const terminal = selectPart(
           t,
           END_TERMINAL_CATALOGUE,
-          terminalAllowed ? END_TERMINAL_CATALOGUE : [],
+          terminalChoices,
           entry.terminalId,
           previous?.terminalId,
         );
@@ -456,6 +462,21 @@ export async function openConnectorEndProtection(
     app.toast.error(t("connectorEnd.stale"));
     return;
   }
-  if (store.edit((doc) => void setConnectorEndProtection(doc, id, result), "connector-end-protection"))
+  if (!canSetConnectorEndProtection(opened, id, result)) {
+    app.toast.error(t("connectorEnd.invalid"));
+    return;
+  }
+  let farTableId: string | undefined;
+  if (
+    store.edit((doc) => {
+      const existing = catalogOf(doc, "terminations");
+      if (!setConnectorEndProtection(doc, id, result, t)) return;
+      const catalog = catalogOf(doc, "terminations");
+      if (!existing && catalog && settleNewTable(doc, app.renderer, store.snapEnabled, catalog.id) === "far")
+        farTableId = catalog.id;
+    }, "connector-end-protection")
+  ) {
     app.refreshProps();
+    if (farTableId) tellPlacedFar(app, farTableId, false);
+  }
 }

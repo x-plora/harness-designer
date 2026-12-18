@@ -12,6 +12,10 @@ interface ComponentProperties {
     latchSide: unknown;
     topSide?: unknown;
     terminalViews?: true;
+    thirdView?: "side";
+    terminalSelection?: { kind: "female"; widthMm: number };
+    terminalWidthMm?: number;
+    okpCode?: string;
   };
   terminal: { kind: "male" | "female" | "ring" | "ferrule" };
   conduit: { nominalNw: number; innerDiameterMm: number; outerDiameterMm: number };
@@ -65,7 +69,14 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
         record(props.wireSide) &&
         record(props.latchSide) &&
         (props.topSide === undefined || record(props.topSide)) &&
-        (props.terminalViews === undefined || props.terminalViews === true)
+        (props.terminalViews === undefined || props.terminalViews === true) &&
+        (props.thirdView === undefined || (props.thirdView === "side" && record(props.topSide))) &&
+        (props.terminalSelection === undefined ||
+          (record(props.terminalSelection) &&
+            props.terminalSelection.kind === "female" &&
+            positive(props.terminalSelection.widthMm))) &&
+        (props.terminalWidthMm === undefined || positive(props.terminalWidthMm)) &&
+        (props.okpCode === undefined || nonempty(props.okpCode))
       );
     case "terminal":
       return ["male", "female", "ring", "ferrule"].some((kind) => props.kind === kind);

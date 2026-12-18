@@ -62,6 +62,7 @@ import { pickFreeColor } from "./colorpicker";
 import { menuContributors, openMenu } from "./menu";
 import type { MenuItem } from "./menu";
 import { parseCsv } from "@/core/wirelist";
+import { standardizeCavityTable } from "@/core/cavity-table";
 import { TITLE_ROW } from "@/render/tables";
 import { placeTable, tellPlacedFar } from "./insert";
 import { canEditJunctionFitting, openJunctionFitting } from "./junction-fittings";
@@ -1069,6 +1070,7 @@ async function importCsvFlow(app: AppContext, id: string): Promise<void> {
     table.rows = body.length ? body : [new Array<string>(head.length).fill("")];
     const width = head.length;
     for (const row of table.rows) while (row.length < width) row.push("");
+    standardizeCavityTable(table);
   }, "table.csv");
   if (changed) app.toast.show(app.t("toast.csvImported", { n: body.length }));
 }

@@ -266,13 +266,13 @@ describe("connectEnds", () => {
     // target the mirror belonging to the selected physical wire.
     expect(
       store.edit((drawing) => {
-        drawing.tables[0]!.rows[3]![3] = "Blue";
-        drawing.tables[0]!.rows[3]![4] = "0.75";
+        drawing.tables[0]!.rows[3]![1] = "Blue";
+        drawing.tables[0]!.rows[3]![2] = "0.75";
         expect(autoLinkRow(drawing, "ta", 3).status).toBe("updated");
       }),
     ).toBe(true);
-    expect(rowOf(store.doc, "tb", "1").slice(3, 5)).toEqual(["Red", "1.5"]);
-    expect(store.doc.tables[1]!.rows[3]!.slice(3, 5)).toEqual(["Blue", "0.75 mm²"]);
+    expect(rowOf(store.doc, "tb", "1").slice(1, 3)).toEqual(["Red", "1.5"]);
+    expect(store.doc.tables[1]!.rows[3]!.slice(1, 3)).toEqual(["Blue", "0.75 mm²"]);
     expect(store.doc.wires!.find(({ id }) => id === parallelId)).toMatchObject({
       color: "Blue",
       section: "0.75 mm²",
@@ -280,13 +280,13 @@ describe("connectEnds", () => {
     expect(store.doc.wires!.find(({ id }) => id === first.id)).toEqual(first);
     expect(
       store.edit((drawing) => {
-        drawing.tables[1]!.rows[0]![3] = "Yellow";
-        drawing.tables[1]!.rows[0]![4] = "2.5";
+        drawing.tables[1]!.rows[0]![1] = "Yellow";
+        drawing.tables[1]!.rows[0]![2] = "2.5";
         expect(autoLinkRow(drawing, "tb", 0).status).toBe("updated");
       }),
     ).toBe(true);
-    expect(rowOf(store.doc, "ta", "1").slice(3, 5)).toEqual(["Yellow", "2.5 mm²"]);
-    expect(store.doc.tables[0]!.rows[3]!.slice(3, 5)).toEqual(["Blue", "0.75"]);
+    expect(rowOf(store.doc, "ta", "1").slice(1, 3)).toEqual(["Yellow", "2.5 mm²"]);
+    expect(store.doc.tables[0]!.rows[3]!.slice(1, 3)).toEqual(["Blue", "0.75"]);
     expect(store.doc.wires!.find(({ id }) => id === first.id)).toMatchObject({
       color: "Yellow",
       section: "2.5 mm²",
@@ -315,7 +315,7 @@ describe("connectEnds", () => {
       color: "Blue",
       sources: [{ tableId: "ta", row: 3 }],
     });
-    expect(rowOf(store.doc, "tc", "1")[1]).toBe("");
+    expect(rowOf(store.doc, "tc", "1").slice(5, 7)).toEqual(["", ""]);
   });
 
   it("does not mistake an inserted mirror row for the old source at that index", () => {
@@ -327,12 +327,12 @@ describe("connectEnds", () => {
     const other = structuredClone(store.doc.wires!.find(({ color }) => color === "Black")!);
     expect(
       store.edit((drawing) => {
-        rowOf(drawing, "ta", "1")[1] = "C.1";
+        rowOf(drawing, "ta", "1")[5] = "C";
         expect(autoLinkRow(drawing, "ta", 0)).toMatchObject({ status: "linked", rowCreated: true });
       }),
     ).toBe(true);
-    expect(rowOf(store.doc, "tc", "1").slice(1, 4)).toEqual(["A.1", "Power", "Red"]);
-    expect(rowOf(store.doc, "tc", "2").slice(1)).toEqual(["S1", "Ground", "Black", "2.5", "GXL"]);
+    expect(rowOf(store.doc, "tc", "1")).toEqual(["1", "Red", "1.5 mm²", "GXL", "", "A", "1", "Power", ""]);
+    expect(rowOf(store.doc, "tc", "2")).toEqual(["2", "Black", "2.5", "GXL", "", "S1", "", "Ground", ""]);
     expect(store.doc.wires!.find(({ id }) => id === other.id)).toMatchObject({
       color: "Black",
       func: "Ground",
@@ -348,7 +348,7 @@ describe("connectEnds", () => {
     const oldTarget = [...rowOf(store.doc, "tb", "1")];
     expect(
       store.edit((drawing) => {
-        drawing.tables[0]!.rows.push(["1", "B.1", "Sense", "Blue", "", ""]);
+        drawing.tables[0]!.rows.push(["1", "Blue", "", "", "", "B", "1", "Sense", ""]);
       }),
     ).toBe(true);
     expect(
@@ -358,7 +358,7 @@ describe("connectEnds", () => {
       }),
     ).toBe(true);
     expect(rowOf(store.doc, "tb", "1")).toEqual(oldTarget);
-    expect(store.doc.tables[0]!.rows[3]!.slice(3)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.tables[0]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
     expect(store.doc.wires!.find(({ id }) => id === original.id)).toEqual(original);
     expect(store.doc.wires!.find(({ id }) => id !== original.id)).toMatchObject({
       color: "Blue",
@@ -381,8 +381,8 @@ describe("connectEnds", () => {
         applyBirthDefaults(drawing, "ta", 3);
       }),
     ).toBe(true);
-    expect(store.doc.tables[0]!.rows[3]!.slice(3)).toEqual(["Blue", "0.75 mm²", "TXL"]);
-    expect(store.doc.tables[1]!.rows[3]!.slice(3)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.tables[0]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.tables[1]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
     expect(store.doc.wires!.find(({ id }) => id === original.id)).toEqual(original);
   });
 });
@@ -514,8 +514,10 @@ describe("moveWireEnd", () => {
       from: target.id,
       sources: [{ tableId: "tc", row: 3 }],
     });
-    expect(rowOf(store.doc, "tc", "1").slice(1)).toEqual(["S1", "Ground", "Black", "2.5", "GXL"]);
-    expect(store.doc.tables[2]!.rows.at(-1)?.slice(1, 4)).toEqual(["B.1", "Power", "Red"]);
+    expect(rowOf(store.doc, "tc", "1")).toEqual(["1", "Black", "2.5", "GXL", "", "S1", "", "Ground", ""]);
+    const addedRow = store.doc.tables[2]!.rows.at(-1)!;
+    expect(addedRow.slice(5, 8)).toEqual(["B", "1", "Power"]);
+    expect(addedRow[1]).toBe("Red");
   });
 
   it("moves the far end to another cavity", () => {

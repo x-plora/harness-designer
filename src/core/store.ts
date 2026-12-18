@@ -1,4 +1,5 @@
 import { syncCatalogs } from "./catalog";
+import { standardizeCavityTables } from "./cavity-table";
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
 import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
@@ -251,6 +252,8 @@ export class Store {
   load(input: unknown, options: { resetHistory?: boolean; reason?: string } = {}): void {
     const next = normalizeDoc(input);
     if (!next.contacts || !next.wires) syncWiringFromTables(next);
+    standardizeCavityTables(next);
+    projectWiringToTables(next);
     syncCatalogs(next);
     if (options.resetHistory !== false) {
       this.undoStack = [];

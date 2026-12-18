@@ -146,7 +146,7 @@ describe("mutual linking", () => {
     const target = cavityTable(english, 100, 0, "C3", "mm2");
     source.node = "n1";
     target.node = "n3";
-    source.rows[0] = ["1", "бело-жёлтый", "0,5", "GXL", "G155", "C3", "2", "Примечание"];
+    source.rows[0] = ["1", "бело-жёлтый", "0,5", "GXL", "G155", "C3", "2", "", "Примечание"];
     const doc = normalizeDoc({
       nodes: [
         { id: "n1", x: 0, y: 0, kind: "connector", name: "C1" },
@@ -162,6 +162,7 @@ describe("mutual linking", () => {
       termination: 4,
       dest: 5,
       destPin: 6,
+      func: 7,
     });
     expect(autoLinkRow(doc, source.id, 0)).toMatchObject({ status: "linked", to: "C3.2" });
     expect(cellsOf(doc, target.id, "2")?.slice(0, 7)).toEqual([

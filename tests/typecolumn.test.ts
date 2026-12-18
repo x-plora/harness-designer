@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { AppContext } from "@/app/context";
+import { cavityHeadings, tableHeadingLabel } from "@/core/cavity-table";
 import { normalizeDoc, tableColumns } from "@/core/doc";
+import { Store } from "@/core/store";
 import { addTypeColumn } from "@/core/typecolumn";
 import type { HarnessDoc, Table } from "@/core/types";
+import { en } from "@/i18n/en";
+import { ru } from "@/i18n/ru";
+import { addTerminationColumn } from "@/ui/catalog";
 
 const table = (id: string, head: string[], rows: string[][]): Table => ({
   id,
@@ -54,7 +60,7 @@ describe("addTypeColumn", () => {
       "Function",
       "Colour",
       "Section",
-      "Wire type",
+      "wire-type",
       "Notes",
     ]);
     expect(doc.tables[0]?.rows[0]).toEqual(["1", "B.1", "Power", "Red", "1.5", "", "n"]);
@@ -66,8 +72,8 @@ describe("addTypeColumn", () => {
       table("b", ["Cavity", "To"], [["1", "B.1"]]),
     );
     addTypeColumn(doc, "Wire type");
-    expect(doc.tables[0]?.head).toEqual(["Cavity", "Colour", "Wire type", "To"]);
-    expect(doc.tables[1]?.head).toEqual(["Cavity", "Wire type", "To"]);
+    expect(doc.tables[0]?.head).toEqual(["Cavity", "Colour", "wire-type", "To"]);
+    expect(doc.tables[1]?.head).toEqual(["Cavity", "wire-type", "To"]);
   });
 
   it("pads a row that is shorter than the place the column goes", () => {
@@ -89,7 +95,7 @@ describe("addTypeColumn", () => {
   it("leaves a plain Type column alone and adds a Wire type column beside it", () => {
     const doc = docWith(table("t", ["Cavity", "Type", "Colour", "To"], [["1", "blade", "Red", "B.1"]]));
     expect(addTypeColumn(doc, "Wire type")).toEqual(["t"]);
-    expect(doc.tables[0]?.head).toEqual(["Cavity", "Type", "Colour", "Wire type", "To"]);
+    expect(doc.tables[0]?.head).toEqual(["Cavity", "Type", "Colour", "wire-type", "To"]);
     expect(doc.tables[0]?.rows[0]).toEqual(["1", "blade", "Red", "", "B.1"]);
   });
 
@@ -99,5 +105,47 @@ describe("addTypeColumn", () => {
     const cols = tableColumns(doc.tables[0]!);
     expect(cols).toMatchObject({ cavity: 0, dest: 1, color: 2, type: 3 });
     expect(doc.tables[0]?.rows[0]?.[cols.dest!]).toBe("B.1");
+  });
+
+  it("keeps the caller's heading for a legacy table that has no destination column", () => {
+    const doc = docWith(table("t", ["Cavity", "Colour"], [["1", "Red"]]));
+    expect(addTypeColumn(doc, "Тип провода")).toEqual(["t"]);
+    expect(doc.tables[0]?.head).toEqual(["Cavity", "Colour", "Тип провода"]);
+  });
+
+  it("re-adds the two standard columns in order and displays them in either interface language", () => {
+    const russian = (key: string) => ru[key as keyof typeof ru] ?? key;
+    const english = (key: string) => en[key as keyof typeof en] ?? key;
+    const store = new Store();
+    store.load({
+      tables: [
+        table(
+          "t",
+          [...cavityHeadings("mm2"), "Customer data"],
+          [["1", "Red", "0.5", "GXL", "D8", "B", "1", "Power", "note", "keep"]],
+        ),
+      ],
+    });
+    store.edit((doc) => {
+      doc.tables[0]!.head!.splice(3, 2);
+      doc.tables[0]!.rows[0]!.splice(3, 2);
+    });
+    const without = store.snapshot();
+    store.edit((doc) => void addTypeColumn(doc, russian("table.head.type")));
+    const app = { store, t: russian } as unknown as AppContext;
+    addTerminationColumn(app, "t");
+    const restored = store.doc.tables[0]!;
+    expect(restored.head).toEqual([...cavityHeadings("mm2"), "Customer data"]);
+    expect(restored.rows[0]).toEqual(["1", "Red", "0.5", "", "", "B", "1", "Power", "note", "keep"]);
+    expect(tableHeadingLabel(restored, 3, russian)).toBe("Тип провода");
+    expect(tableHeadingLabel(restored, 4, russian)).toBe("Оконцевание");
+    expect(tableHeadingLabel(restored, 3, english)).toBe("Wire type");
+    expect(tableHeadingLabel(restored, 4, english)).toBe("Termination");
+    expect(store.undo()).toBe(true);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(without);
+    expect(store.redo()).toBe(true);
+    expect(store.redo()).toBe(true);
+    expect(store.doc.tables[0]).toEqual(restored);
   });
 });

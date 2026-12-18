@@ -336,6 +336,7 @@ function renderFind(
       next.relabel(t("find.next"));
       replaceOne.textContent = t("find.replaceOne");
       replaceAllButton.textContent = t("find.replaceAll");
+      search(app);
       refreshStatus();
     },
   };

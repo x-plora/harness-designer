@@ -1,4 +1,4 @@
-import { cell, ownerName, tableColumns, tableForNode } from "./doc";
+import { cell, nodeForTable, ownerName, tableColumns, tableForNode } from "./doc";
 import type { HarnessDoc, Table } from "./types";
 
 /**
@@ -239,11 +239,36 @@ export function symbolFor(doc: HarnessDoc, table: Table): string | undefined {
     if (at >= 0) return symbolOf(housings, housings.rows[at]?.[0] ?? "") ?? "plug";
   }
   const terminations = catalogOf(doc, "terminations");
-  const col = tableColumns(table).termination;
+  const cols = tableColumns(table);
+  const col = cols.termination;
   if (terminations && col !== undefined) {
+    const node = nodeForTable(doc, table);
     for (const row of table.rows) {
-      const at = entryRow(terminations, cell(row, col));
-      if (at >= 0) return symbolOf(terminations, terminations.rows[at]?.[0] ?? "") ?? "pin";
+      const name = cell(row, col);
+      const at = entryRow(terminations, name);
+      if (at < 0) continue;
+      const symbol = symbolOf(terminations, name);
+      if (symbol) return symbol;
+      // Selecting a concrete part automatically adds its designation to the
+      // catalogue. Without an explicit drawing symbol this does not change
+      // the form the user chose for that contact or connector.
+      const cavity = cell(row, cols.cavity);
+      const assigned = node?.endProtection?.contacts.some(
+        ({ contactId, terminalId }) =>
+          !!terminalId &&
+          same(terminalId, name) &&
+          doc.contacts?.some(
+            (contact) =>
+              contact.id === contactId &&
+              contact.cavity === cavity &&
+              (contact.nodeId
+                ? contact.nodeId === node.id
+                : contact.tableId
+                  ? contact.tableId === table.id
+                  : contact.owner === node.name),
+          ),
+      );
+      if (!assigned) return "pin";
     }
   }
   return undefined;

@@ -1,9 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { componentShortName } from "@/core/component-library";
 import { emptyDoc } from "@/core/doc";
 import { JUNCTION_FITTING_CATALOGUE } from "@/core/junction-fittings";
+import { overlapsAny } from "@/core/overlap";
 import type { HNode } from "@/core/types";
-import { junctionFittingPreview, layoutJunctionFittings } from "@/render/junction-fittings";
+import { getLocale, setLocale, t } from "@/i18n";
+import {
+  drawJunctionFittingBranches,
+  junctionFittingBranches,
+  junctionFittingPreview,
+  layoutJunctionFittingBranches,
+  layoutJunctionFittings,
+} from "@/render/junction-fittings";
 
 const junction = (id: string, x: number, y: number): HNode => ({
   id,
@@ -81,5 +89,128 @@ describe("junction fitting artwork", () => {
     doc.segments.pop();
     expect(layoutJunctionFittings(doc, []).has(body.id)).toBe(false);
     expect(body.junctionProtection.outletSegments.B).toBe("branch");
+  });
+});
+
+describe("junction fitting branch preview", () => {
+  const drawing = () => {
+    const doc = emptyDoc();
+    doc.nodes = [
+      junction("body", 0, 0),
+      { ...junction("end1", 100, -80), name: "E31" },
+      { ...junction("end2", 100, 80), name: "E31" },
+      junction("end3", -100.125, 0),
+    ];
+    doc.segments = [
+      { id: "route1", a: "body", b: "end1", points: [{ x: 30, y: 0 }], len: "", refs: "" },
+      { id: "route2", a: "end2", b: "body", points: [{ x: 40, y: 0 }], len: "", refs: "" },
+      { id: "route3", a: "body", b: "end3", len: "", refs: "" },
+    ];
+    const routes = [
+      { segmentId: "route1", endId: "end1", conduitNw: 10 },
+      { segmentId: "route2", endId: "end2", conduitNw: 10 },
+      { segmentId: "route3", endId: "end3" },
+    ];
+    return { doc, routes };
+  };
+
+  it("numbers real segment directions and identifies unnamed and duplicate ends in every locale", () => {
+    const { doc, routes } = drawing();
+    const locale = getLocale();
+    const before = JSON.stringify(doc);
+    try {
+      for (const language of ["ru", "en", "it"] as const) {
+        setLocale(language);
+        const branches = junctionFittingBranches(doc, "body", routes, t);
+        expect(branches.map(({ number, segmentId, direction }) => [number, segmentId, direction])).toEqual([
+          [1, "route1", { x: 1, y: 0 }],
+          [2, "route2", { x: 1, y: 0 }],
+          [3, "route3", { x: -1, y: 0 }],
+        ]);
+        const named = [1, 2].map((number) =>
+          t("junctionFitting.route", { end: t("junctionFitting.branch", { number, end: "E31" }), nw: 10 }),
+        );
+        const unnamed = t("junctionFitting.routeUnknown", {
+          end: t("junctionFitting.branch", { number: 3, end: t("junctionFitting.unnamedJunction") }),
+        });
+        expect(branches.map(({ label }) => label)).toEqual([...named, unnamed]);
+        expect(named[0]).not.toBe(named[1]);
+        expect(unnamed).not.toContain("100.125");
+        expect(JSON.stringify(doc)).toBe(before);
+      }
+    } finally {
+      setLocale(locale);
+    }
+  });
+
+  it("fans out overlapping branch badges without changing their initial directions", () => {
+    const { doc, routes } = drawing();
+    const { items, bounds } = layoutJunctionFittingBranches(junctionFittingBranches(doc, "body", routes, t));
+    expect(items.map(({ lead }) => lead)).toEqual([
+      { x: 20, y: 0 },
+      { x: 20, y: 0 },
+      { x: -20, y: 0 },
+    ]);
+    for (const item of items) {
+      expect(
+        overlapsAny(
+          item.badge,
+          items.filter((other) => other !== item).map(({ badge }) => badge),
+        ),
+      ).toBe(false);
+      expect(item.badge.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(item.badge.y).toBeGreaterThanOrEqual(bounds.y);
+      expect(item.badge.x + item.badge.w).toBeLessThanOrEqual(bounds.x + bounds.w);
+      expect(item.badge.y + item.badge.h).toBeLessThanOrEqual(bounds.y + bounds.h);
+    }
+  });
+
+  it("updates assigned outlet annotations on the same numbered branches", () => {
+    class SvgStub {
+      children: SvgStub[] = [];
+      attributes = new Map<string, string>();
+      textContent = "";
+
+      constructor(readonly tag: string) {}
+
+      setAttribute(key: string, value: string) {
+        this.attributes.set(key, value);
+      }
+
+      appendChild(child: SvgStub) {
+        this.children.push(child);
+      }
+
+      replaceChildren() {
+        this.children = [];
+      }
+    }
+    const { doc, routes } = drawing();
+    const layout = layoutJunctionFittingBranches(junctionFittingBranches(doc, "body", routes, t));
+    const parent = new SvgStub("svg");
+    vi.stubGlobal("document", { createElementNS: (_namespace: string, tag: string) => new SvgStub(tag) });
+    try {
+      const readLabels = () =>
+        parent.children
+          .filter(({ attributes }) => attributes.has("data-fitting-branch"))
+          .map(({ attributes, children }) => [
+            attributes.get("data-fitting-segment"),
+            children.find(({ tag }) => tag === "text")?.textContent,
+          ]);
+      drawJunctionFittingBranches(parent as unknown as SVGSVGElement, layout, { A: "route1", B: "route2" });
+      expect(readLabels()).toEqual([
+        ["route1", "1 · A"],
+        ["route2", "2 · B"],
+        ["route3", "3"],
+      ]);
+      drawJunctionFittingBranches(parent as unknown as SVGSVGElement, layout, { A: "route3", C: "route2" });
+      expect(readLabels()).toEqual([
+        ["route1", "1"],
+        ["route2", "2 · C"],
+        ["route3", "3 · A"],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

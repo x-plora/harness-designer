@@ -7,7 +7,7 @@ import {
   libraryComponents,
 } from "@/core/component-library";
 import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
-import { emptyDoc, normalizeDoc } from "@/core/doc";
+import { emptyDoc, normalizeDoc, tableColumns } from "@/core/doc";
 import type { HarnessDoc } from "@/core/types";
 import { serializeDoc } from "@/io/file";
 import { t } from "@/i18n";
@@ -64,6 +64,45 @@ describe("X-Components library", () => {
     expect(componentViewPath("НШВИ 2,5-8", "preview")).toBe("terminals/NSHVI.svg");
     expect(componentName("unlisted", "manual")).toBe("manual");
     expect(componentShortName("unlisted")).toBe("unlisted");
+  });
+
+  it("places the five-contact Ф57.830.065 relay socket and preserves its views and terminal selection metadata", () => {
+    const doc = emptyDoc();
+    const id = "f57-830-065";
+    const pins = ["30", "85", "86", "87", "87a"];
+    const properties = {
+      pins,
+      terminalViews: true,
+      thirdView: "side",
+      gender: "female",
+      terminalWidthMm: 6.3,
+      terminalSelection: { kind: "female", widthMm: 6.3 },
+      okpCode: "45 7373 9078",
+    };
+    expect(componentById(id)).toMatchObject({ partNumber: "Ф57.830.065", properties });
+    expect(componentViewPath(id, "wireSide")).toBe("connectors/F57-830-065_rear.svg");
+    expect(componentViewPath(id, "latchSide")).toBe("connectors/F57-830-065_front.svg");
+    expect(componentViewPath(id, "topSide")).toBe("connectors/F57-830-065_side.svg");
+
+    const definition = connectorTypeChoices(doc).find((type) => type.id === id)!;
+    expect(definition.pins).toEqual(pins);
+    expect(definition.wireSide.contacts.map(({ label }) => label)).toEqual(pins);
+    expect(definition.latchSide.contacts.map(({ label }) => label)).toEqual(pins);
+    expect(definition.topSide?.contacts).toEqual([]);
+    // The mating face and cable entry show opposite orientations of 85 and 86.
+    expect(definition.latchSide.contacts.find(({ label }) => label === "85")!.x).toBeLessThan(
+      definition.latchSide.contacts.find(({ label }) => label === "86")!.x,
+    );
+    expect(definition.wireSide.contacts.find(({ label }) => label === "85")!.x).toBeGreaterThan(
+      definition.wireSide.contacts.find(({ label }) => label === "86")!.x,
+    );
+
+    const { table } = placeTypedConnector(doc, t, definition, { x: 0, y: 0 }, { x: 0, y: 0 });
+    expect(table.rows.map((row) => row[tableColumns(table).cavity!])).toEqual(pins);
+    const saved = JSON.parse(serializeDoc(doc)) as HarnessDoc;
+    expect(saved.components?.find((component) => component.id === id)).toMatchObject({ properties });
+    const reopened = normalizeDoc(saved);
+    expect(reopened.connectorTypes?.find((type) => type.id === id)).toEqual(definition);
   });
 
   it("converts legacy connector and protection assignments to one saved component section", () => {
