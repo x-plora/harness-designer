@@ -407,3 +407,15 @@ export function normalizeFormboardLengths(doc: HarnessDoc): NormalizationResult 
   if (!applied) return invalid();
   return { ...result, status: "ok", scale };
 }
+
+/**
+ * Scale the route geometry about the drawing origin, keeping table offsets
+ * relative to their connectors. True means the operation is valid, including
+ * an unchanged drawing. Store.edit records the action only when it changes it.
+ */
+export function scaleFormboard(doc: HarnessDoc, factor: number): boolean {
+  if (!Number.isFinite(factor) || factor <= 0) return false;
+  if (factor === 1) return true;
+  const positions = new Map(doc.nodes.map((node) => [node.id, multiply(node, factor)]));
+  return applyGeometry(doc, positions, (_segment, point) => multiply(point, factor));
+}

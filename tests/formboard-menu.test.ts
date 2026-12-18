@@ -11,22 +11,36 @@ function appFor(input: unknown) {
   const show = vi.fn();
   const error = vi.fn();
   const alert = vi.fn(() => Promise.resolve());
+  const prompt = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
   const refreshProps = vi.fn();
   const app = {
     store,
     t: translate,
     toast: { show, error },
-    dialogs: { alert },
+    dialogs: { alert, prompt },
     refreshProps,
     get doc() {
       return store.doc;
     },
   } as unknown as AppContext;
-  const item = contextMenuItems(app, null, { x: 0, y: 0 }).find(
-    (item) => "label" in item && item.label === t("menu.normalizeLengths"),
-  );
-  if (!item || !("run" in item)) throw new Error("Missing formboard normalization command");
-  return { app, store, translate, show, error, alert, refreshProps, normalize: item.run };
+  const items = contextMenuItems(app, null, { x: 0, y: 0 });
+  const command = (key: string) => {
+    const item = items.find((item) => "label" in item && item.label === t(key));
+    if (!item || !("run" in item)) throw new Error(`Missing formboard command ${key}`);
+    return item.run;
+  };
+  return {
+    app,
+    store,
+    translate,
+    show,
+    error,
+    alert,
+    prompt,
+    refreshProps,
+    normalize: command("menu.normalizeLengths"),
+    scale: command("menu.scaleFormboard"),
+  };
 }
 
 const chain = (len1: string, len2: string) => ({
@@ -116,6 +130,93 @@ describe("normalize lengths from the formboard context menu", () => {
     expect(show).toHaveBeenCalledWith(t("toast.normalizeLengths.empty"));
     expect(translate).toHaveBeenCalledWith("dialog.normalizeLengths.degenerate", { segments: "ab" });
     expect(alert).toHaveBeenCalledOnce();
+    expect(store.canUndo).toBe(false);
+  });
+});
+
+describe("scale the formboard from the context menu", () => {
+  it.each([
+    ["0,5", 0.5],
+    ["1.5", 1.5],
+    ["2", 2],
+    ["5e-1", 0.5],
+  ])("accepts %s and records exactly one undo step", async (input, factor) => {
+    const { app, store, prompt, scale, show, refreshProps, error } = appFor(chain("10 mm", "20 mm"));
+    const before = JSON.stringify(store.doc);
+    expect(schematicMenuItems(app, { kind: "background" })).not.toContainEqual(
+      expect.objectContaining({ label: t("menu.scaleFormboard") }),
+    );
+    prompt.mockResolvedValue(input);
+    scale();
+    await Promise.resolve();
+    expect(prompt).toHaveBeenCalledWith({
+      title: t("dialog.scaleFormboard.title"),
+      label: t("dialog.scaleFormboard.label"),
+      value: "1",
+    });
+    expect(store.doc.nodes.map(({ x }) => x)).toEqual([0, 10 * factor, 40 * factor]);
+    expect(store.doc.segments.map(({ len }) => len)).toEqual(["10 mm", "20 mm"]);
+    expect(error).not.toHaveBeenCalled();
+    expect(show).toHaveBeenCalledWith(t("toast.scaleFormboard.done"));
+    expect(refreshProps).toHaveBeenCalledOnce();
+    const after = JSON.stringify(store.doc);
+    expect(store.undo()).toBe(true);
+    expect(JSON.stringify(store.doc)).toBe(before);
+    expect(store.canUndo).toBe(false);
+    expect(store.redo()).toBe(true);
+    expect(JSON.stringify(store.doc)).toBe(after);
+  });
+
+  it.each(["", "0", "-1", "Infinity", "1e309", "0x10", "0,5.1", "xyz"])(
+    "rejects invalid factor %j without entering a Store transaction",
+    async (input) => {
+      const { store, prompt, scale, error, refreshProps } = appFor(chain("10 mm", "20 mm"));
+      const before = JSON.stringify(store.doc);
+      const edit = vi.spyOn(store, "edit");
+      prompt.mockResolvedValue(input);
+      scale();
+      await Promise.resolve();
+      expect(error).toHaveBeenCalledWith(t("toast.scaleFormboard.invalidFactor"));
+      expect(edit).not.toHaveBeenCalled();
+      expect(refreshProps).not.toHaveBeenCalled();
+      expect(store.canUndo).toBe(false);
+      expect(JSON.stringify(store.doc)).toBe(before);
+    },
+  );
+
+  it("reports a factor producing invalid geometry without recording history", async () => {
+    const { store, prompt, scale, error, refreshProps } = appFor(chain("10 mm", "20 mm"));
+    const before = JSON.stringify(store.doc);
+    prompt.mockResolvedValue("1e308");
+    scale();
+    await Promise.resolve();
+    expect(error).toHaveBeenCalledWith(t("toast.scaleFormboard.invalidGeometry"));
+    expect(refreshProps).not.toHaveBeenCalled();
+    expect(store.canUndo).toBe(false);
+    expect(JSON.stringify(store.doc)).toBe(before);
+  });
+
+  it("leaves the document and history intact when the prompt is cancelled", async () => {
+    const { store, scale, error, show } = appFor(chain("10 mm", "20 mm"));
+    const before = JSON.stringify(store.doc);
+    const edit = vi.spyOn(store, "edit");
+    scale();
+    await Promise.resolve();
+    expect(edit).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    expect(store.canUndo).toBe(false);
+    expect(JSON.stringify(store.doc)).toBe(before);
+  });
+
+  it("reports an unchanged scale without recording history", async () => {
+    const { store, prompt, scale, show, error, refreshProps } = appFor(chain("10 mm", "20 mm"));
+    prompt.mockResolvedValue("1");
+    scale();
+    await Promise.resolve();
+    expect(show).toHaveBeenCalledWith(t("toast.scaleFormboard.unchanged"));
+    expect(error).not.toHaveBeenCalled();
+    expect(refreshProps).not.toHaveBeenCalled();
     expect(store.canUndo).toBe(false);
   });
 });

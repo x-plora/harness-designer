@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findNode, findSegment, findTable, normalizeDoc, segmentPath } from "@/core/doc";
-import { normalizeFormboardLengths } from "@/core/formboard-geometry";
+import { normalizeFormboardLengths, scaleFormboard } from "@/core/formboard-geometry";
 import { polylineLength } from "@/core/geometry";
 import { Store } from "@/core/store";
 import type { HarnessDoc, Point } from "@/core/types";
@@ -45,6 +45,36 @@ function bentHarness(): HarnessDoc {
     inlines: [{ id: "label", seg: "bent", t: 0.6, text: "Marker", color: "red" }],
     schematic: { A: { x: 40, y: 60 }, E: { x: 120, y: 30 } },
   });
+}
+
+function wiredStore(): Store {
+  const store = new Store();
+  store.load({
+    nodes: [
+      { id: "a", name: "A", kind: "connector", x: 0, y: 0 },
+      { id: "j", x: 10, y: 0 },
+      { id: "b", name: "B", kind: "connector", x: 20, y: 0 },
+    ],
+    segments: [
+      { id: "s1", a: "a", b: "j", len: "10" },
+      { id: "s2", a: "j", b: "b", len: "30" },
+    ],
+    tables: [
+      {
+        id: "ta",
+        node: "a",
+        head: ["Cavity", "To", "Colour", "Section"],
+        rows: [["1", "B.1", "red", "1.5"]],
+      },
+      {
+        id: "tb",
+        node: "b",
+        head: ["Cavity", "To", "Colour", "Section"],
+        rows: [["1", "A.1", "red", "1.5"]],
+      },
+    ],
+  });
+  return store;
 }
 
 describe("formboard length normalization", () => {
@@ -394,32 +424,7 @@ describe("formboard length normalization", () => {
   });
 
   it("preserves the physical length, routing and wiring through a single undo/redo step", () => {
-    const store = new Store();
-    store.load({
-      nodes: [
-        { id: "a", name: "A", kind: "connector", x: 0, y: 0 },
-        { id: "j", x: 10, y: 0 },
-        { id: "b", name: "B", kind: "connector", x: 20, y: 0 },
-      ],
-      segments: [
-        { id: "s1", a: "a", b: "j", len: "10" },
-        { id: "s2", a: "j", b: "b", len: "30" },
-      ],
-      tables: [
-        {
-          id: "ta",
-          node: "a",
-          head: ["Cavity", "To", "Colour", "Section"],
-          rows: [["1", "B.1", "red", "1.5"]],
-        },
-        {
-          id: "tb",
-          node: "b",
-          head: ["Cavity", "To", "Colour", "Section"],
-          rows: [["1", "A.1", "red", "1.5"]],
-        },
-      ],
-    });
+    const store = wiredStore();
     expect(store.doc.wires).toHaveLength(1);
     const before = structuredClone(store.doc);
     expect(store.edit((doc) => void normalizeFormboardLengths(doc), "normalize-lengths")).toBe(true);
@@ -429,6 +434,188 @@ describe("formboard length normalization", () => {
     expect(after.segments).toEqual(before.segments);
     expect(position(after, "b")).toEqual({ x: 40, y: 0 });
     expect(store.edit((doc) => void normalizeFormboardLengths(doc), "normalize-lengths")).toBe(false);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.canUndo).toBe(false);
+    expect(store.redo()).toBe(true);
+    expect(store.doc).toEqual(after);
+  });
+});
+
+describe("formboard scaling", () => {
+  it.each([0.5, 1.5, 2])("scales all geometry by %s while translating linked tables", (factor) => {
+    const doc = bentHarness();
+    findNode(doc, "h")!.x = -500;
+    const before = structuredClone(doc);
+    expect(scaleFormboard(doc, factor)).toBe(true);
+
+    const scaled = (p: Point): Point => ({ x: p.x * factor, y: p.y * factor });
+    expect(doc.nodes).toEqual(before.nodes.map((node) => ({ ...node, ...scaled(node) })));
+    expect(doc.segments).toEqual(
+      before.segments.map((segment) => ({
+        ...segment,
+        ...(segment.points && { points: segment.points.map(scaled) }),
+      })),
+    );
+    for (const [tableId, connectorId] of [
+      ["td", "d"],
+      ["te", "e"],
+      ["ta", "a"],
+    ] as const) {
+      const originalTable = tablePosition(before, tableId);
+      const originalConnector = position(before, connectorId);
+      const newConnector = position(doc, connectorId);
+      expect(tablePosition(doc, tableId)).toEqual({
+        x: originalTable.x + newConnector.x - originalConnector.x,
+        y: originalTable.y + newConnector.y - originalConnector.y,
+      });
+    }
+    for (const id of ["free", "title", "catalog"]) {
+      expect(findTable(doc, id)).toEqual(findTable(before, id));
+    }
+    expect(doc.tables.map((table) => ({ ...table, x: 0, y: 0 }))).toEqual(
+      before.tables.map((table) => ({ ...table, x: 0, y: 0 })),
+    );
+    expect(doc.inlines).toEqual(before.inlines);
+    expect(doc.schematic).toEqual(before.schematic);
+    expect(doc.contacts).toEqual(before.contacts);
+    expect(doc.wires).toEqual(before.wires);
+  });
+
+  it("keeps automatic bends automatic, including branches below the corner threshold", () => {
+    const doc = normalizeDoc({
+      square: true,
+      nodes: [
+        { id: "a", x: 10, y: 20 },
+        { id: "b", x: 10.6, y: 22 },
+      ],
+      segments: [{ id: "automatic", a: "a", b: "b", len: "20", flip: true }],
+    });
+    expect(path(doc, "automatic")).toHaveLength(4);
+    expect(scaleFormboard(doc, 0.5)).toBe(true);
+    expect(path(doc, "automatic")).toHaveLength(2);
+    expect(findSegment(doc, "automatic")).toMatchObject({ flip: true, len: "20" });
+    expect(findSegment(doc, "automatic")?.points).toBeUndefined();
+  });
+
+  it("scales bend coordinates directly about the origin even if their distance from the start overflows", () => {
+    const doc = normalizeDoc({
+      nodes: [
+        { id: "a", x: 1e308, y: 0 },
+        { id: "b", x: 8e307, y: 0 },
+      ],
+      segments: [{ id: "bent", a: "a", b: "b", points: [{ x: -1e308, y: 100 }] }],
+    });
+    expect(scaleFormboard(doc, 0.25)).toBe(true);
+    expect(position(doc, "a")).toEqual({ x: 2.5e307, y: 0 });
+    expect(findSegment(doc, "bent")?.points).toEqual([{ x: -2.5e307, y: 25 }]);
+  });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    "rejects the invalid factor %s without modifying the document",
+    (factor) => {
+      const doc = bentHarness();
+      const before = structuredClone(doc);
+      expect(scaleFormboard(doc, factor)).toBe(false);
+      expect(doc).toEqual(before);
+    },
+  );
+
+  it("preserves the axis of an automatic corner when scaling equal axes rounds them differently", () => {
+    const doc = normalizeDoc({
+      square: true,
+      nodes: [
+        { id: "a", x: 1001, y: 0 },
+        { id: "b", x: 1011, y: 10 },
+      ],
+      segments: [{ id: "s1", a: "a", b: "b" }],
+    });
+    expect(path(doc, "s1")[1]?.y).toBe(0);
+    expect(scaleFormboard(doc, 0.101)).toBe(true);
+    expect(path(doc, "s1")[1]?.y).toBe(0);
+    expect(findSegment(doc, "s1")?.points).toBeUndefined();
+  });
+
+  it("rejects non-finite route spans and collapsed nonzero paths without modifying the doc", () => {
+    for (const [doc, factor] of [
+      [
+        normalizeDoc({
+          nodes: [
+            { id: "a", x: -10 },
+            { id: "b", x: 10 },
+          ],
+          segments: [{ id: "s", a: "a", b: "b" }],
+        }),
+        1e307,
+      ],
+      [
+        normalizeDoc({
+          nodes: [
+            { id: "a", x: -10 },
+            { id: "b", x: 10 },
+          ],
+        }),
+        1e307,
+      ],
+      [
+        normalizeDoc({
+          nodes: [
+            { id: "a", x: 0.1 },
+            { id: "b", x: 0.2 },
+          ],
+          segments: [{ id: "s", a: "a", b: "b" }],
+        }),
+        5e-324,
+      ],
+    ] as const) {
+      const before = structuredClone(doc);
+      expect(scaleFormboard(doc, factor)).toBe(false);
+      expect(doc).toEqual(before);
+    }
+  });
+
+  it("rejects node, bend and linked table overflow before applying any edits", () => {
+    const overflow = (x: number, bendX: number, tableX: number): HarnessDoc =>
+      normalizeDoc({
+        nodes: [
+          { id: "a", x, y: 10, name: "A", kind: "connector" },
+          { id: "b", x: 20, y: 20 },
+        ],
+        segments: [{ id: "s1", a: "a", b: "b", points: [{ x: bendX, y: 30 }] }],
+        tables: [{ id: "ta", kind: "table", node: "a", title: "A", x: tableX, y: 20 }],
+      });
+    for (const doc of [overflow(1e308, 20, 20), overflow(10, 1e308, 20), overflow(8e307, 20, 1.4e308)]) {
+      const before = structuredClone(doc);
+      expect(scaleFormboard(doc, 2)).toBe(false);
+      expect(doc).toEqual(before);
+    }
+  });
+
+  it("reports factor one and an empty route as valid no-ops without an undo entry", () => {
+    const store = new Store();
+    store.load(bentHarness());
+    const before = structuredClone(store.doc);
+    expect(scaleFormboard(store.doc, 1)).toBe(true);
+    expect(store.edit((doc) => void scaleFormboard(doc, 1), "scale-formboard")).toBe(false);
+    expect(store.doc).toEqual(before);
+    expect(store.canUndo).toBe(false);
+
+    store.load({});
+    expect(scaleFormboard(store.doc, 2)).toBe(true);
+    expect(store.edit((doc) => void scaleFormboard(doc, 2), "scale-formboard")).toBe(false);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("preserves wiring and physical measurements through a single undo/redo step", () => {
+    const store = wiredStore();
+    expect(store.doc.wires).toHaveLength(1);
+    const before = structuredClone(store.doc);
+    expect(store.edit((doc) => void scaleFormboard(doc, 1.5), "scale-formboard")).toBe(true);
+    const after = structuredClone(store.doc);
+    expect(after.wires).toEqual(before.wires);
+    expect(after.contacts).toEqual(before.contacts);
+    expect(after.segments).toEqual(before.segments);
+    expect(position(after, "b")).toEqual({ x: 30, y: 0 });
     expect(store.undo()).toBe(true);
     expect(store.doc).toEqual(before);
     expect(store.canUndo).toBe(false);

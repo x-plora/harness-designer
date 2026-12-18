@@ -98,6 +98,7 @@ to pan, wheel to zoom. The same gestures work with fingers.
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Draw a branch             | Right-click empty space → _Start a branch here_, or press `B`                                                         |
 | Normalize lengths         | Formboard context menu → _Normalize lengths_. The segment with the shortest specified physical length sets the scale. |
+| Scale formboard           | Formboard context menu → _Scale formboard…_, then enter a positive factor.                                            |
 | Edit anything             | Double-click it on the sheet                                                                                          |
 | Add an inline label       | Right-click a branch → _Add inline label here_                                                                        |
 | Fill a pin-out            | Double-click a cell, `Tab` to the next one                                                                            |

@@ -37,7 +37,7 @@ import { catalogOf, isCatalog, isDerivedColumn, namesATermination } from "@/core
 import { hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
 import { connectionCount, deleteConnector } from "@/core/rewire";
 import { cavityTable, cavityTableFor } from "@/core/factories";
-import { normalizeFormboardLengths } from "@/core/formboard-geometry";
+import { normalizeFormboardLengths, scaleFormboard } from "@/core/formboard-geometry";
 import { projectT, snapTo } from "@/core/geometry";
 import { hasJunctionFittingMergeConflict } from "@/core/junction-fittings";
 import { setUnconfirmedLength } from "@/core/length";
@@ -1136,6 +1136,7 @@ function backgroundItems(app: AppContext, world: Point): MenuItem[] {
     { label: t("menu.fitView"), shortcut: "F", run: () => app.renderer.fitView() },
     { label: t("cmd.separate"), run: () => app.commands.run("arrange.separate") },
     { label: t("menu.normalizeLengths"), run: () => void normalizeLengths(app) },
+    { label: t("menu.scaleFormboard"), run: () => void scaleFormboardFlow(app) },
     { label: t("cmd.guide"), shortcut: "F1", run: () => app.showGuide() },
     { label: t("menu.addCavityTable"), run: () => addCavityTableAt(app, world) },
   ];
@@ -1174,6 +1175,35 @@ async function normalizeLengths(app: AppContext): Promise<void> {
   } else if (result.status === "ok" && !changed) {
     app.toast.show(t("toast.normalizeLengths.unchanged"));
   }
+}
+
+/** Scale only route geometry, leaving physical lengths and symbol sizes alone. */
+async function scaleFormboardFlow(app: AppContext): Promise<void> {
+  const t = app.t;
+  const value = await app.dialogs.prompt({
+    title: t("dialog.scaleFormboard.title"),
+    label: t("dialog.scaleFormboard.label"),
+    value: "1",
+  });
+  if (value === null) return;
+
+  const text = value.trim();
+  const factor = Number(text.replace(",", "."));
+  if (
+    !/^\+?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(text) ||
+    !Number.isFinite(factor) ||
+    factor <= 0
+  ) {
+    app.toast.error(t("toast.scaleFormboard.invalidFactor"));
+    return;
+  }
+  let accepted = false;
+  const changed = editDoc(app, (doc) => (accepted = scaleFormboard(doc, factor)), "scale-formboard");
+  if (!accepted) {
+    app.toast.error(t("toast.scaleFormboard.invalidGeometry"));
+    return;
+  }
+  app.toast.show(t(changed ? "toast.scaleFormboard.done" : "toast.scaleFormboard.unchanged"));
 }
 
 /**

@@ -99,6 +99,7 @@ etichette; trascina il vuoto per la vista, rotella per lo zoom. Gli stessi gesti
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | Disegnare un ramo              | Tasto destro sul vuoto → _Inizia un ramo qui_, oppure `B`                                                                                     |
 | Normalizzare le lunghezze      | Menu contestuale del foglio di montaggio → _Normalizza lunghezze_. Il segmento con la lunghezza fisica indicata più breve determina la scala. |
+| Ridimensionare il foglio       | Menu contestuale del foglio di montaggio → _Ridimensiona il foglio di montaggio…_, poi inserisci un fattore positivo.                         |
 | Modificare qualsiasi cosa      | Doppio clic sul foglio                                                                                                                        |
 | Aggiungere un'etichetta inline | Tasto destro su un ramo → _Aggiungi etichetta inline qui_                                                                                     |
 | Compilare un pin-out           | Doppio clic su una cella, `Tab` per la successiva                                                                                             |

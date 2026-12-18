@@ -153,6 +153,13 @@ export const it = {
   "menu.deleteNode": "Elimina nodo",
   "menu.length": "Lunghezza…",
   "menu.normalizeLengths": "Normalizza lunghezze",
+  "menu.scaleFormboard": "Ridimensiona il foglio di montaggio…",
+  "dialog.scaleFormboard.title": "Ridimensiona il foglio di montaggio",
+  "dialog.scaleFormboard.label": "Fattore di scala positivo (es. 0,5, 1,5 o 2)",
+  "toast.scaleFormboard.invalidFactor": "Inserisci un fattore di scala positivo.",
+  "toast.scaleFormboard.invalidGeometry": "Le coordinate risultanti sono fuori dall’intervallo consentito.",
+  "toast.scaleFormboard.done": "Foglio di montaggio ridimensionato.",
+  "toast.scaleFormboard.unchanged": "Le coordinate del foglio di montaggio sono rimaste invariate.",
   "toast.normalizeLengths.done": "Lunghezze normalizzate. Scala: {scale} unità del disegno/mm.",
   "toast.normalizeLengths.unchanged": "Le lunghezze sono già normalizzate.",
   "toast.normalizeLengths.empty":
