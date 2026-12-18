@@ -2,6 +2,7 @@ import { migrateLegacyComponents, syncCatalogs } from "./catalog";
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
 import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
+import { captureDocumentComponents } from "./document-components";
 import type { HarnessDoc, Selection, Viewport } from "./types";
 import { projectWiringToTables, syncWiringFromTables } from "./wiring";
 
@@ -127,6 +128,7 @@ export class Store {
       }
     }
     migrateLegacyComponents(this.doc);
+    if (previous) captureDocumentComponents(this.doc, previous);
     syncCatalogs(this.doc, previous);
     if (before === JSON.stringify(this.doc)) return false;
     const conflicts = connectorTypeConflicts(this.doc);
@@ -259,6 +261,7 @@ export class Store {
     const next = normalizeDoc(input, true);
     if (!next.contacts || !next.wires) syncWiringFromTables(next);
     migrateLegacyComponents(next);
+    captureDocumentComponents(next);
     syncCatalogs(next);
     if (options.resetHistory !== false) {
       this.undoStack = [];

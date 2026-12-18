@@ -207,6 +207,10 @@ export interface ConnectorTypeDefinition {
 export interface DocumentComponent {
   id: string;
   type: string;
+  /** Original library component ID when the local ID represents a separate version. */
+  sourceComponentId?: string;
+  /** Portable artwork keyed by the role from the descriptor's views. */
+  artwork?: Record<string, string>;
   [key: string]: unknown;
 }
 

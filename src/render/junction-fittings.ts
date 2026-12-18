@@ -1,21 +1,27 @@
-import { componentShortName } from "@/core/component-library";
+import { componentById } from "@/core/component-library";
+import { assignedComponentLabel, findComponentChoice } from "@/core/document-components";
 import { branchDirection, segmentPath, segmentsOf } from "@/core/doc";
 import { dist, inflate, readableAngle, rectUnion } from "@/core/geometry";
-import { JUNCTION_FITTING_CATALOGUE } from "@/core/junction-fittings";
+import { junctionFittingProduct } from "@/core/junction-fittings";
 import { freeSpot } from "@/core/overlap";
 import type { HarnessDoc, HNode, Point, Rect } from "@/core/types";
-import { artworkUrl, componentArtwork } from "./component-artwork";
+import { artworkUrl, choiceArtwork, componentArtwork } from "./component-artwork";
 import { palette } from "./palette";
 import { el, text, textWidth } from "./svg";
 
-export function junctionFittingPreview(productId: string): readonly [string, string] | undefined {
-  if (!products.has(productId)) return undefined;
-  const front = componentArtwork(productId, "front");
-  const end = componentArtwork(productId, "end");
+export function junctionFittingPreview(
+  productId: string,
+  doc?: HarnessDoc,
+): readonly [string, string] | undefined {
+  if (doc ? !findComponentChoice(doc, productId, "fitting") : componentById(productId)?.type !== "fitting")
+    return undefined;
+  const artwork = (role: string) =>
+    doc ? choiceArtwork(doc, productId, "fitting", role) : componentArtwork(productId, role);
+  const front = artwork("front");
+  const end = artwork("end");
   return front && end ? [artworkUrl(front), artworkUrl(end)] : undefined;
 }
 
-const products = new Map(JUNCTION_FITTING_CATALOGUE.map((product) => [product.id, product]));
 const BODY_RADIUS = 9;
 const OUTLET_FONT = 10;
 const ARTICLE_FONT = 11;
@@ -100,7 +106,7 @@ export function layoutJunctionFittings(
   const occupied = [...reserved];
   for (const node of doc.nodes) {
     const assignment = node.junctionProtection;
-    const product = assignment && products.get(assignment.productId);
+    const product = assignment && junctionFittingProduct(doc, assignment.productId);
     if (node.kind !== "junction" || !assignment || !product) continue;
     const segments = segmentsOf(doc, node.id);
     if (segments.length !== 3) continue;
@@ -150,7 +156,8 @@ export function layoutJunctionFittings(
       bounds = rectUnion(bounds, label.bounds);
     }
 
-    const article = componentShortName(product.id, `${product.kind} ${product.id}`);
+    const article =
+      assignedComponentLabel(doc, product.id, "fitting", "shortName") ?? `${product.kind} ${product.id}`;
     const space = articleDirection(mouths);
     const clearance = BODY_RADIUS + 9 + (Math.abs(space.x) * textWidth(article, ARTICLE_FONT, true)) / 2;
     const caption = fittingLabel(article, offset(node, space, clearance), 0, ARTICLE_FONT, blocked);

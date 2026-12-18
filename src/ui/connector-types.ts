@@ -17,6 +17,8 @@ import { freeSpot } from "@/core/overlap";
 import { buildSchematic, connectorProjectionsSize } from "@/core/schematic";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, Point, WireUnit } from "@/core/types";
 import { nearestSize, parseSize, sizeForCell, unitLabel, wireUnitOf } from "@/core/wiresize";
+import { componentChoiceLabel, findComponentChoice } from "@/core/document-components";
+import { componentChoiceVersionLabels } from "./component-choice";
 import { connectorDisplayLabel, drawConnectorProjections } from "@/render/connector-projections";
 import { createCatalogueSearch, createUserComponent } from "./catalog";
 import { swatch } from "./colorpicker";
@@ -40,11 +42,12 @@ function drawPreview(
   type: ConnectorTypeDefinition,
   t: AppContext["t"],
   components?: readonly DocumentComponent[],
+  componentAssignments = false,
 ): void {
   const size = connectorProjectionsSize(type);
   svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
   svg.setAttribute("height", String(size.h));
-  drawConnectorProjections(svg, type, t, { components });
+  drawConnectorProjections(svg, type, t, { components, componentAssignments });
 }
 
 async function chooseType(
@@ -54,15 +57,26 @@ async function chooseType(
   current?: string,
 ): Promise<ConnectorCatalogueChoice | "none" | null> {
   const { t } = app;
+  const versionLabel = componentChoiceVersionLabels(draft, t);
   const items = connectorCatalogueChoices(draft).map<{
     type: ConnectorCatalogueChoice | "none";
     name: string;
     detail: string;
     searchText: string;
   }>((type) => {
-    const name = "legacy" in type ? type.name : connectorDisplayLabel(type, draft.components, "name");
+    const name = versionLabel(
+      type.id,
+      "connector",
+      "legacy" in type
+        ? type.name
+        : (componentChoiceLabel(draft, type.id, "connector", "name") ??
+            connectorDisplayLabel(type, draft.components, "name", draft.componentAssignments)),
+    );
     const shortName =
-      "legacy" in type ? type.name : connectorDisplayLabel(type, draft.components, "shortName");
+      "legacy" in type
+        ? type.name
+        : (componentChoiceLabel(draft, type.id, "connector", "shortName") ??
+          connectorDisplayLabel(type, draft.components, "shortName", draft.componentAssignments));
     const pinCount = "legacy" in type ? type.cavities : type.pins.length;
     const detail = [
       type.manufacturer,
@@ -153,7 +167,10 @@ async function chooseType(
           list.append(row);
         });
         updateSelection();
-        if (type !== "none" && !("legacy" in type)) drawPreview(svg, type, t, draft.components);
+        if (type !== "none" && !("legacy" in type)) {
+          const choice = findComponentChoice(draft, type.id, "connector");
+          drawPreview(svg, type, t, choice ? [choice] : draft.components, draft.componentAssignments);
+        }
       };
 
       search.addEventListener("input", () => {
@@ -224,7 +241,14 @@ function choosePinMapping(
       intro.textContent = t("connectorTypes.assignmentBody");
       const preview = previewSvg(app);
       preview.classList.add("connector-assignment__preview");
-      drawPreview(preview, definition, t, app.doc.components);
+      const choice = findComponentChoice(app.doc, definition.id, "connector");
+      drawPreview(
+        preview,
+        definition,
+        t,
+        choice ? [choice] : app.doc.components,
+        app.doc.componentAssignments,
+      );
       const table = document.createElement("table");
       table.className = "dialog__compare connector-assignment";
       const header = table.createTHead().insertRow();

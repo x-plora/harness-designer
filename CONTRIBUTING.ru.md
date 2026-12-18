@@ -16,7 +16,7 @@ npm run format     # Prettier
 npm run build:renderer # проверка типов и сборка интерфейса в dist/
 ```
 
-Сборка пакетов для Windows и macOS описана в [инструкции](docs/DEPLOY.ru.md).
+Команды `desktop`, `package:win` и `package:mac` автоматически собирают библиотеку компонентов. Используйте `npm run library:build`, чтобы собрать или обновить её независимо от интерфейса. Проверка и установка описаны в [документации библиотеки компонентов](docs/COMPONENT_LIBRARY.ru.md), создание пакетов — в [инструкции сборки](docs/DEPLOY.ru.md).
 
 ## Соглашения
 
@@ -49,7 +49,7 @@ npm run build:renderer # проверка типов и сборка интер�
 ## Перед открытием pull request
 
 ```bash
-npm run typecheck && npm run lint && npm test && npm run test:desktop && npm run build:renderer
+npm run typecheck && npm run lint && npm test && npm run test:desktop && npm run build:renderer && npm run library:build && npm run library:verify
 ```
 
 Объединяйте в коммите одно логическое изменение и объясняйте его причину в сообщении.

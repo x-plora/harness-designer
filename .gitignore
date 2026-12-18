@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-standalone/
 dist-desktop/
+dist-library/
 .vite/
 coverage/
 *.local

@@ -1,21 +1,21 @@
 import type { AppContext } from "@/app/context";
-import { componentName } from "@/core/component-library";
+import { componentChoiceLabel } from "@/core/document-components";
 import { findNode, findSegment } from "@/core/doc";
 import {
   protectedRouteSegments,
-  ROUTE_PROTECTION_CATALOGUE,
+  routeProtectionChoices,
+  routeProtectionProduct,
   routeProtectionMergeState,
   setRouteProtection,
 } from "@/core/protection";
 import type { RouteProtectionMergeGroup, RouteProtectionSplitChoice } from "@/core/protection";
 import type { HarnessDoc, Segment } from "@/core/types";
 import type { Translate } from "@/i18n";
-import { artworkUrl, componentArtwork } from "@/render/component-artwork";
+import { artworkUrl, choiceArtwork } from "@/render/component-artwork";
+import { componentChoiceVersionLabels } from "./component-choice";
 import { openDialog } from "./dialogs";
 import { createButton, createSelect, focusWhenReady, getSelectValue } from "./form-controls";
 import type { SelectChoice } from "./form-controls";
-
-const products = new Map(ROUTE_PROTECTION_CATALOGUE.map((product) => [product.id, product]));
 
 export const protectionSnapshot = (segments: readonly Segment[]): string =>
   JSON.stringify(segments.map(({ id, a, b, protection }) => [id, a, b, protection ?? []]));
@@ -31,7 +31,7 @@ export async function openRouteProtection(app: AppContext, segmentId: string): P
   const before = protectionSnapshot(route);
   const stacks = route.map(({ protection }) => protection ?? []);
   const mixed = new Set(stacks.map((layers) => JSON.stringify(layers))).size > 1;
-  const result = await chooseProtectionLayers(t, stacks, {
+  const result = await chooseProtectionLayers(opened, t, stacks, {
     title: t("routeProtection.title"),
     confirmLabel: t("dialog.confirm"),
     cancelLabel: t("dialog.cancel"),
@@ -137,7 +137,7 @@ export async function chooseMergeProtection(
   for (const [index, group] of state.groups.entries()) {
     const progress = total > 1 ? t("routeProtection.mergeGroup", { number: index + 1, total }) : "";
     const detail = [progress, mergeGroupEndpoints(opened, group, ids)].filter(Boolean).join(" · ");
-    const layers = await chooseMergedProtection(t, group.stacks, detail);
+    const layers = await chooseMergedProtection(opened, t, group.stacks, detail);
     if (layers === null) return null;
     if (!stillCurrent()) {
       app.toast.error(t("routeProtection.stale"));
@@ -149,11 +149,12 @@ export async function chooseMergeProtection(
 }
 
 function chooseMergedProtection(
+  doc: HarnessDoc,
   t: Translate,
   stacks: readonly (readonly string[])[],
   detail: string,
 ): Promise<string[] | null> {
-  return chooseProtectionLayers(t, stacks, {
+  return chooseProtectionLayers(doc, t, stacks, {
     title: t("routeProtection.mergeTitle"),
     confirmLabel: t("routeProtection.mergeConfirm"),
     cancelLabel: t("routeProtection.mergeKeepSeparate"),
@@ -174,16 +175,17 @@ interface LayerChoiceOptions {
   start?: { label: string; note: string; newLabel?: string };
 }
 
-function drawLayerArtwork(container: HTMLElement, id: string, t: Translate): void {
+function drawLayerArtwork(doc: HarnessDoc, container: HTMLElement, id: string, t: Translate): void {
   container.replaceChildren();
-  if (!products.has(id)) return;
-  const name = componentName(id);
+  const product = routeProtectionProduct(doc, id, true);
+  if (!product) return;
+  const name = componentChoiceLabel(doc, id, product.kind, "name") ?? id;
   for (const [role, label] of [
     ["preview", name],
     ["side", `${name} · ${t("connectorEnd.sideView")}`],
     ["end", `${name} · ${t("junctionFitting.endView")}`],
   ] as const) {
-    const source = componentArtwork(id, role);
+    const source = choiceArtwork(doc, id, product.kind, role);
     if (!source) continue;
     const image = document.createElement("img");
     image.src = artworkUrl(source);
@@ -194,16 +196,22 @@ function drawLayerArtwork(container: HTMLElement, id: string, t: Translate): voi
 }
 
 function chooseProtectionLayers(
+  doc: HarnessDoc,
   t: Translate,
   stacks: readonly (readonly string[])[],
   options: LayerChoiceOptions,
 ): Promise<string[] | null> {
+  const versionLabel = componentChoiceVersionLabels(doc, t);
+  const choices = routeProtectionChoices(doc);
+  const products = new Map(choices.map((product) => [product.id, product]));
   const materials = new Map(
-    ROUTE_PROTECTION_CATALOGUE.map(({ id, kind, partNumber }) => [
+    choices.map(({ id, kind, partNumber }) => [
       id,
-      componentName(
+      versionLabel(
         id,
-        kind === "tape" ? t("routeProtection.tape") : t("routeProtection.conduit", { partNumber }),
+        kind,
+        componentChoiceLabel(doc, id, kind, "name") ??
+          (kind === "tape" ? t("routeProtection.tape") : t("routeProtection.conduit", { partNumber })),
       ),
     ]),
   );
@@ -261,11 +269,11 @@ function chooseProtectionLayers(
           select.className = "field";
           const preview = document.createElement("div");
           preview.className = "route-protection__preview";
-          drawLayerArtwork(preview, id, t);
+          drawLayerArtwork(doc, preview, id, t);
           select.addEventListener("change", () => {
             const value = getSelectValue(select);
             if (draft) draft[index] = value;
-            drawLayerArtwork(preview, value, t);
+            drawLayerArtwork(doc, preview, value, t);
           });
           selects.push(select);
 

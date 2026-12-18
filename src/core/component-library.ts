@@ -1,4 +1,3 @@
-import library from "../../libs/x-components/library.json";
 import { getLocale } from "@/i18n";
 import type { DocumentComponent, JunctionOutlet } from "./types";
 
@@ -11,7 +10,7 @@ interface ComponentProperties {
     wireSide: unknown;
     latchSide: unknown;
     topSide?: unknown;
-    terminalViews?: true;
+    terminalViews?: boolean;
   };
   terminal: { kind: "male" | "female" | "ring" | "ferrule" };
   conduit: { nominalNw: number; innerDiameterMm: number; outerDiameterMm: number };
@@ -65,7 +64,7 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
         record(props.wireSide) &&
         record(props.latchSide) &&
         (props.topSide === undefined || record(props.topSide)) &&
-        (props.terminalViews === undefined || props.terminalViews === true)
+        (props.terminalViews === undefined || typeof props.terminalViews === "boolean")
       );
     case "terminal":
       return ["male", "female", "ring", "ferrule"].some((kind) => props.kind === kind);
@@ -99,7 +98,7 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
   }
 }
 
-function isDescriptor(raw: unknown): raw is LibraryComponent {
+export function isLibraryComponent(raw: unknown): raw is LibraryComponent {
   if (!record(raw)) return false;
   const { type, order, manufacturer, series, description, properties, views, unit } = raw;
   return (
@@ -120,33 +119,54 @@ function isDescriptor(raw: unknown): raw is LibraryComponent {
   );
 }
 
-const descriptorModules = import.meta.glob<unknown>("../../libs/x-components/*/*.json", {
-  eager: true,
-  import: "default",
-});
-const components = new Map<string, { descriptor: LibraryComponent; directory: string }>();
-
-// Bundled data is an application asset. Report malformed files at the source
-// instead of introducing a partly populated library.
-if (library.schemaVersion !== 1) throw new TypeError("Unsupported component library version");
-for (const [path, descriptor] of Object.entries(descriptorModules)) {
-  if (!isDescriptor(descriptor)) throw new TypeError(`Invalid component descriptor: ${path}`);
-  if (components.has(descriptor.id)) throw new TypeError(`Duplicate library component: ${descriptor.id}`);
-  const directory = path.slice("../../libs/x-components/".length, path.lastIndexOf("/"));
-  if (!library.categories.includes(directory)) throw new TypeError(`Unknown library category: ${directory}`);
-  components.set(descriptor.id, { descriptor, directory });
+export interface LibraryEntry {
+  descriptor: LibraryComponent;
+  directory: string;
+  artwork: Record<string, string>;
 }
 
-export const libraryComponents: readonly LibraryComponent[] = [...components.values()]
-  .map(({ descriptor }) => descriptor)
-  .sort(
-    (a, b) =>
-      (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
-      a.id.localeCompare(b.id, "en"),
-  );
+const components = new Map<string, LibraryEntry>();
+const listeners = new Set<() => void>();
+export let libraryComponents: readonly LibraryComponent[] = [];
+
+/** Replace the verified catalog as a single operation. Derived indexes refresh synchronously. */
+export function setLibraryComponents(entries: readonly LibraryEntry[]): void {
+  const next = new Map<string, LibraryEntry>();
+  for (const entry of entries) {
+    if (next.has(entry.descriptor.id))
+      throw new TypeError(`Duplicate library component: ${entry.descriptor.id}`);
+    next.set(entry.descriptor.id, entry);
+  }
+  components.clear();
+  for (const [id, entry] of next) components.set(id, entry);
+  libraryComponents = [...components.values()]
+    .map(({ descriptor }) => descriptor)
+    .sort(
+      (a, b) =>
+        (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) ||
+        a.id.localeCompare(b.id, "en"),
+    );
+  for (const listener of listeners) listener();
+}
+
+/** Used by model modules to keep their exported projections of the catalog current. */
+export function onLibraryComponentsChanged(listener: () => void): void {
+  listeners.add(listener);
+}
 
 export function componentById(id: string): LibraryComponent | undefined {
   return components.get(id)?.descriptor;
+}
+
+export function componentSvg(id: string, role: string): string | undefined {
+  const entry = components.get(id);
+  return entry && Object.hasOwn(entry.artwork, role) ? entry.artwork[role] : undefined;
+}
+
+/** Preserve a component definition and all its views independently of the catalog. */
+export function componentSnapshot(id: string): DocumentComponent | undefined {
+  const entry = components.get(id);
+  return entry && structuredClone({ ...entry.descriptor, artwork: entry.artwork });
 }
 
 function localizedText(text: LocalizedText): string {
@@ -175,7 +195,7 @@ export function documentComponentLabel(
   return localized(label) ? localizedText(label) : undefined;
 }
 
-/** Path relative to the library root; the renderer resolves the bundled SVG. */
+/** Path relative to the source library root. */
 export function componentViewPath(id: string, role: string): string | undefined {
   const component = components.get(id);
   if (!component || !Object.hasOwn(component.descriptor.views, role)) return undefined;

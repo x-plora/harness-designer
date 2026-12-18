@@ -1,8 +1,8 @@
-import { componentShortName } from "@/core/component-library";
+import { assignedComponentLabel } from "@/core/document-components";
 import { findNode, nodeDegree, segmentPath } from "@/core/doc";
 import { clamp, dist, inflate, lerpPoint, readableAngle } from "@/core/geometry";
 import { overlaps } from "@/core/overlap";
-import { ROUTE_PROTECTION_CATALOGUE, physicalRouteLookup } from "@/core/protection";
+import { routeProtectionProduct, physicalRouteLookup } from "@/core/protection";
 import type { HarnessDoc, Point, Rect, Segment } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { palette } from "./palette";
@@ -13,7 +13,6 @@ const LABEL_OFFSET = 23;
 const LABEL_HEIGHT = LABEL_FONT + 3;
 const LABEL_GAP = 4;
 const BUNDLE_CLEARANCE = 6;
-const products = new Map(ROUTE_PROTECTION_CATALOGUE.map((product) => [product.id, product]));
 
 interface Span {
   from: Point;
@@ -62,6 +61,7 @@ function crossesBox(from: Point, to: Point, box: Rect): boolean {
 }
 
 function labelFor(
+  doc: HarnessDoc,
   paths: ReadonlyMap<string, Span[]>,
   allSpans: readonly Span[],
   run: readonly Segment[],
@@ -86,11 +86,11 @@ function labelFor(
 
   const caption = layers
     .map((id) => {
-      const product = products.get(id);
+      const product = routeProtectionProduct(doc, id);
       if (!product) return id;
-      return componentShortName(
-        id,
-        product.kind === "tape" ? t("routeProtection.tape") : product.partNumber || id,
+      return (
+        assignedComponentLabel(doc, id, product.kind, "shortName") ??
+        (product.kind === "tape" ? t("routeProtection.tape") : product.partNumber || id)
       );
     })
     .join(" + ");
@@ -197,7 +197,7 @@ export function routeProtectionLabels(doc: HarnessDoc, t: Translate): Protection
     }
 
     for (const run of runs) {
-      const label = labelFor(paths, allSpans, run, labels, t);
+      const label = labelFor(doc, paths, allSpans, run, labels, t);
       if (label) labels.push(label);
     }
   }

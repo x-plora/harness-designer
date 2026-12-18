@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fileURLToPath } from "node:url";
+import { readLibrarySource } from "../shared/component-library.mjs";
 import type { ToastApi } from "@/app/context";
+import { setLibraryComponents } from "@/core/component-library";
 import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
 import { emptyDoc } from "@/core/doc";
 import { Store } from "@/core/store";
@@ -248,6 +251,42 @@ afterEach(() => {
 });
 
 describe("autosave", () => {
+  it("keeps an opened drawing clean when a previously absent library appears", async () => {
+    const { components } = await readLibrarySource(
+      fileURLToPath(new URL("../libs/x-components/", import.meta.url)),
+    );
+    setLibraryComponents([]);
+    try {
+      const s = setup();
+      s.file.outside(
+        JSON.stringify({
+          ...emptyDoc(),
+          nodes: [
+            {
+              id: "bare",
+              kind: "connector",
+              name: "C1",
+              style: "none",
+              endProtection: { contacts: [{ contactId: "", terminalId: "G155" }] },
+            },
+          ],
+        }),
+      );
+      await s.session.open();
+      expect(s.session.captureCheckpoint().dirty).toBe(false);
+      setLibraryComponents(components);
+      expect(s.session.captureCheckpoint().dirty).toBe(false);
+      await s.pass();
+      expect(s.file.state.writes).toBe(0);
+      s.edit("edited title");
+      await s.pass();
+      expect(s.file.state.writes).toBe(1);
+      expect((JSON.parse(s.file.state.text) as HarnessDoc).components).toEqual([]);
+    } finally {
+      setLibraryComponents(components);
+    }
+  });
+
   it("writes an edit a moment after it is made, not at once, and not when nothing changed", async () => {
     const s = await opened();
     expect(s.file.state.writes).toBe(0);

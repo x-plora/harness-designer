@@ -1,12 +1,14 @@
 import { catalogOf, fieldColumn, usageMap } from "./catalog";
 import {
   componentById,
+  componentSnapshot,
   documentComponentLabel,
+  isLibraryComponent,
   libraryComponents,
+  type LibraryComponent,
   type LibraryComponentType,
 } from "./component-library";
 import { builtInConnectorTypes, normalizeConnectorTypes } from "./connector-types";
-import { END_HEAT_SHRINK_CATALOGUE } from "./connector-end-protection";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc } from "./types";
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -14,7 +16,167 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const partKey = (partNumber: string): string => partNumber.trim().toLowerCase();
 // Legacy connectors and protection products could share an id: their assignments
 // already identify the applicable component type.
-const componentKey = (type: string, id: string): string => JSON.stringify([type, id]);
+export const componentKey = (type: string, id: string): string => JSON.stringify([type, id]);
+
+/** Old catalogue aliases retain their own identity. The source of a drawing is a separate concern. */
+export function sourceComponentId(component: DocumentComponent): string {
+  return component.sourceComponentId || component.id;
+}
+
+function sameJson(first: unknown, second: unknown): boolean {
+  if (first === second) return true;
+  if (Array.isArray(first) && Array.isArray(second))
+    return first.length === second.length && first.every((value, index) => sameJson(value, second[index]));
+  if (!record(first) || !record(second)) return false;
+  const keys = Object.keys(first);
+  return (
+    keys.length === Object.keys(second).length &&
+    keys.every((key) => Object.hasOwn(second, key) && sameJson(first[key], second[key]))
+  );
+}
+
+function snapshotContent(component: DocumentComponent): Record<string, unknown> {
+  const content: Record<string, unknown> = { ...component };
+  delete content.id;
+  delete content.sourceComponentId;
+  return content;
+}
+
+/** Resolve a version's local identity without changing the drawing (also used for chooser previews). */
+export function resolveComponentSnapshot(doc: HarnessDoc, snapshot: DocumentComponent): DocumentComponent {
+  const sourceId = sourceComponentId(snapshot);
+  const existing = (doc.components ?? []).find(
+    (component) =>
+      component.type === snapshot.type &&
+      sourceComponentId(component) === sourceId &&
+      sameJson(snapshotContent(component), snapshotContent(snapshot)),
+  );
+  if (existing) return existing;
+
+  const used = new Set((doc.components ?? []).map(({ id }) => id));
+  for (const connector of doc.connectorTypes ?? []) {
+    // A legacy in-memory drawing may still have the equivalent geometry under
+    // this ID even if its descriptor has not been captured yet.
+    const same =
+      snapshot.type === "connector" &&
+      connector.id === snapshot.id &&
+      sameSnapshot(connectorSnapshot(snapshot), connector);
+    if (!same) used.add(connector.id);
+  }
+  // Preserve a free local alias when copying from another drawing. A library may also
+  // have a component whose actual ID happens to look like one of our aliases.
+  const free = (id: string): boolean => !used.has(id) && (id === sourceId || !componentById(id));
+  let id = snapshot.id;
+  if (!free(id)) {
+    for (let suffix = 2; ; suffix++) {
+      id = `${sourceId}~${suffix}`;
+      if (free(id)) break;
+    }
+  }
+  return { ...snapshot, id, ...(id === sourceId ? {} : { sourceComponentId: sourceId }) };
+}
+
+/** Capture one exact definition and its SVGs for new assignments or a pasted clipping. */
+export function storeComponentSnapshot(doc: HarnessDoc, snapshot: DocumentComponent): string {
+  const resolved = resolveComponentSnapshot(doc, snapshot);
+  if (!(doc.components ?? []).includes(resolved)) (doc.components ??= []).push(structuredClone(resolved));
+  return resolved.id;
+}
+
+export function libraryComponentChoices(doc: HarnessDoc, type?: LibraryComponentType): DocumentComponent[] {
+  return libraryComponents.flatMap((component) => {
+    if (type !== undefined && component.type !== type) return [];
+    const { id } = component;
+    const snapshot = componentSnapshot(id);
+    return snapshot ? [resolveComponentSnapshot(doc, snapshot)] : [];
+  });
+}
+
+export function findComponentChoice(
+  doc: HarnessDoc,
+  id: string,
+  type: LibraryComponentType,
+): DocumentComponent | undefined {
+  const saved = doc.components?.find((component) => component.id === id && component.type === type);
+  if (saved) return saved;
+  // Current choices can have local IDs allocated for versions not yet used in this drawing.
+  for (const sourceId of new Set([id, id.replace(/~\d+$/, "")])) {
+    const current = componentSnapshot(sourceId);
+    if (current?.type !== type) continue;
+    const choice = resolveComponentSnapshot(doc, current);
+    if (choice.id === id) return choice;
+  }
+  return undefined;
+}
+
+/** Resolve a physical assignment independently of currently installed library revisions.
+ * Legacy raw models still support direct references, before their snapshots are captured. */
+export function assignedComponentSnapshot(
+  doc: HarnessDoc,
+  id: string,
+  type: LibraryComponentType,
+): DocumentComponent | undefined {
+  return (
+    doc.components?.find((component) => component.id === id && component.type === type) ??
+    (doc.componentAssignments === true ? undefined : findComponentChoice(doc, id, type))
+  );
+}
+
+export function documentComponentChoices(doc: HarnessDoc, type: LibraryComponentType): DocumentComponent[] {
+  const saved = (doc.components ?? []).filter((component) => component.type === type);
+  const ids = new Set(saved.map(({ id }) => id));
+  return [...saved, ...libraryComponentChoices(doc, type).filter((component) => !ids.has(component.id))];
+}
+
+export function captureComponentChoice(doc: HarnessDoc, id: string, type: LibraryComponentType): boolean {
+  if (doc.components?.some((component) => component.id === id && component.type === type)) return false;
+  const choice = findComponentChoice(doc, id, type);
+  if (!choice) return false;
+  storeComponentSnapshot(doc, choice);
+  return true;
+}
+
+export function documentLibraryComponent<T extends LibraryComponentType>(
+  doc: HarnessDoc,
+  id: string,
+  type: T,
+): Extract<LibraryComponent, { type: T }> | undefined {
+  const component = findComponentChoice(doc, id, type);
+  return isLibraryComponent(component) && component.type === type
+    ? (component as unknown as Extract<LibraryComponent, { type: T }>)
+    : undefined;
+}
+
+export function assignedLibraryComponent<T extends LibraryComponentType>(
+  doc: HarnessDoc,
+  id: string,
+  type: T,
+): Extract<LibraryComponent, { type: T }> | undefined {
+  const component = assignedComponentSnapshot(doc, id, type);
+  return isLibraryComponent(component) && component.type === type
+    ? (component as unknown as Extract<LibraryComponent, { type: T }>)
+    : undefined;
+}
+
+export function componentChoiceLabel(
+  doc: HarnessDoc,
+  id: string,
+  type: LibraryComponentType,
+  field: "name" | "shortName",
+): string | undefined {
+  const choice = findComponentChoice(doc, id, type);
+  return choice && documentComponentLabel([choice], id, type, field);
+}
+
+export function assignedComponentLabel(
+  doc: HarnessDoc,
+  id: string,
+  type: LibraryComponentType,
+  field: "name" | "shortName",
+): string | undefined {
+  const component = assignedComponentSnapshot(doc, id, type);
+  return component && documentComponentLabel([component], id, type, field);
+}
 
 /** A document can carry descriptions of components absent from the bundled library.
  * Keep their JSON data, including fields unfamiliar to this version of the editor. */
@@ -31,8 +193,21 @@ export function normalizeDocumentComponents(raw: unknown): DocumentComponent[] {
     if (!id || !type || components.has(key)) continue;
     // The rest of the model is cloned on load. Do the same for arbitrary JSON properties.
     try {
-      const copy = JSON.parse(JSON.stringify(candidate)) as Record<string, unknown>;
-      components.set(key, { ...copy, id, type });
+      const copy = { ...(JSON.parse(JSON.stringify(candidate)) as Record<string, unknown>), id, type };
+      const component: DocumentComponent = { ...copy };
+      if (typeof candidate.sourceComponentId !== "string" || !candidate.sourceComponentId.trim())
+        delete component.sourceComponentId;
+      else component.sourceComponentId = candidate.sourceComponentId.trim();
+      if (record(candidate.artwork)) {
+        // Keep SVG source as data. The renderer validates it before use, including
+        // artwork from untrusted drawings made by a different version of the editor.
+        component.artwork = Object.fromEntries(
+          Object.entries(candidate.artwork).filter(
+            (entry): entry is [string, string] => typeof entry[1] === "string",
+          ),
+        );
+      } else if (candidate.artwork !== undefined) component.artwork = {};
+      components.set(key, component);
     } catch {
       // The input can also come from a plugin rather than a JSON file.
     }
@@ -72,6 +247,56 @@ export function documentConnectorTypes(
 
 function sameSnapshot(first: ConnectorTypeDefinition | undefined, second: ConnectorTypeDefinition): boolean {
   return first !== undefined && JSON.stringify(first) === JSON.stringify(second);
+}
+
+function sameConnectorGeometry(first: ConnectorTypeDefinition, second: ConnectorTypeDefinition): boolean {
+  const geometry = ({ pins, wireSide, latchSide, topSide }: ConnectorTypeDefinition) => ({
+    pins: [...pins].sort(),
+    wireSide,
+    latchSide,
+    topSide,
+  });
+  return sameJson(geometry(first), geometry(second));
+}
+
+function artworkSource(component: DocumentComponent): string {
+  const legacy = record(component.properties) && component.properties.sourceConnectorId;
+  return component.sourceComponentId || (typeof legacy === "string" && legacy) || component.id;
+}
+
+/** Old snapshots lack artwork. Only attach it from a corresponding current definition. */
+export function canUseLibraryArtwork(component: DocumentComponent, id = artworkSource(component)): boolean {
+  const current = componentSnapshot(id);
+  if (!current || current.type !== component.type || id !== artworkSource(component)) return false;
+  if (["partNumber", "manufacturer", "series"].some((key) => (component[key] ?? "") !== (current[key] ?? "")))
+    return false;
+  if (
+    record(component.views) &&
+    Object.keys(component.views).length &&
+    !sameJson(component.views, current.views)
+  )
+    return false;
+  if (component.type === "connector") {
+    const saved = connectorSnapshot(component);
+    const loaded = connectorSnapshot(current);
+    return !!saved && !!loaded && sameConnectorGeometry(saved, loaded);
+  }
+  const partProperties = (part: DocumentComponent) => {
+    if (!record(part.properties)) return undefined;
+    const properties = { ...part.properties };
+    // Old catalogue-row metadata describes the user's presentation, rather than the physical part.
+    delete properties.legacyCatalogRow;
+    delete properties.symbol;
+    delete properties.catalogName;
+    return properties;
+  };
+  return component.unit === current.unit && sameJson(partProperties(component), partProperties(current));
+}
+
+function completeArtwork(component: DocumentComponent): DocumentComponent {
+  if (component.artwork !== undefined || !canUseLibraryArtwork(component)) return component;
+  const current = componentSnapshot(artworkSource(component));
+  return current?.artwork ? { ...component, artwork: current.artwork } : component;
 }
 
 /** A saved label belongs to the resolved connector definition only if its snapshot is valid and equivalent. */
@@ -135,31 +360,70 @@ function mergeConnectorDescription(
   };
   if (!snapshot.manufacturer) delete merged.manufacturer;
   if (!snapshot.series) delete merged.series;
+  const old = connectorSnapshot(existing);
+  if (old && !sameConnectorGeometry(old, snapshot)) merged.artwork = {};
   return merged;
+}
+
+type ComponentReferences = Pick<HarnessDoc, "nodes" | "segments" | "tables">;
+
+/** Assignment IDs used by the whole drawing, or by a clipping. */
+export function componentReferenceKeys(doc: ComponentReferences): Set<string> {
+  const keys = new Set<string>();
+  const add = (id: string | undefined, ...types: LibraryComponentType[]): void => {
+    if (id) for (const type of types) keys.add(componentKey(type, id));
+  };
+  for (const table of doc.tables) {
+    add(table.connectorTypeId, "connector");
+    add(table.legacyHousingId, "connector");
+  }
+  for (const segment of doc.segments) for (const id of segment.protection ?? []) add(id, "conduit", "tape");
+  for (const node of doc.nodes) {
+    add(node.junctionProtection?.productId, "fitting");
+    add(node.endProtection?.bootId, "boot");
+    for (const contact of node.endProtection?.contacts ?? []) {
+      add(contact.terminalId, "terminal");
+      add(contact.insulatorId, "insulator");
+      if (contact.heatShrink) add(contact.heatShrink.productId ?? "heat-shrink", "heat-shrink");
+    }
+  }
+  return keys;
 }
 
 /**
  * Collect descriptions at serialization time, leaving the living drawing untouched.
  * References on the drawing still use their original ids and catalogue entries.
  */
-export function savedDocumentComponents(doc: HarnessDoc): DocumentComponent[] {
+function collectDocumentComponents(
+  doc: HarnessDoc,
+  captureLibrary: boolean,
+  previous?: HarnessDoc,
+): DocumentComponent[] {
   const components = new Map(
     (doc.components ?? []).map((component) => [componentKey(component.type, component.id), component]),
   );
-  const addKnown = (id: string | undefined, ...types: LibraryComponentType[]): void => {
-    if (!id) return;
-    const component = componentById(id);
-    if (!component || !types.includes(component.type)) return;
-    const key = componentKey(component.type, id);
-    if (!components.has(key)) components.set(key, { ...component });
+  const previousKeys = previous && componentReferenceKeys(previous);
+  const mayCapture = (key: string): boolean => captureLibrary && !previousKeys?.has(key);
+  const addKnown = (id: string, type: LibraryComponentType): void => {
+    const key = componentKey(type, id);
+    if (!mayCapture(key)) return;
+    const existing = components.get(key);
+    if (existing) {
+      components.set(key, completeArtwork(existing));
+      return;
+    }
+    const component = findComponentChoice(doc, id, type) ?? componentSnapshot(id);
+    if (component?.type === type) components.set(key, component);
   };
 
   for (const snapshot of normalizeConnectorTypes(doc.connectorTypes)) {
     const key = componentKey("connector", snapshot.id);
     const existing = components.get(key);
     if (existing) {
-      components.set(key, mergeConnectorDescription(existing, snapshot));
+      const merged = mergeConnectorDescription(existing, snapshot);
+      components.set(key, mayCapture(key) ? completeArtwork(merged) : merged);
     } else if (
+      mayCapture(key) &&
       sameSnapshot(
         builtInConnectorTypes.find(({ id }) => id === snapshot.id),
         snapshot,
@@ -171,26 +435,9 @@ export function savedDocumentComponents(doc: HarnessDoc): DocumentComponent[] {
     }
   }
 
-  for (const table of doc.tables) {
-    if (table.kind === "table") addKnown(table.connectorTypeId, "connector");
-  }
-  for (const segment of doc.segments) {
-    for (const id of segment.protection ?? []) addKnown(id, "conduit", "tape");
-  }
-  for (const node of doc.nodes) {
-    addKnown(node.junctionProtection?.productId, "fitting");
-    addKnown(node.endProtection?.bootId, "boot");
-    for (const contact of node.endProtection?.contacts ?? []) {
-      addKnown(contact.terminalId, "terminal");
-      addKnown(contact.insulatorId, "insulator");
-      if (contact.heatShrink) {
-        const product = contact.heatShrink.productId;
-        if (!product) addKnown("heat-shrink", "heat-shrink");
-        else if (END_HEAT_SHRINK_CATALOGUE.some(({ id }) => id === product)) {
-          addKnown(product, "heat-shrink");
-        }
-      }
-    }
+  for (const key of componentReferenceKeys(doc)) {
+    const [type, id] = JSON.parse(key) as [LibraryComponentType, string];
+    addKnown(id, type);
   }
 
   if (doc.componentAssignments)
@@ -229,4 +476,27 @@ export function savedDocumentComponents(doc: HarnessDoc): DocumentComponent[] {
   return [...components.values()].sort(
     (a, b) => a.type.localeCompare(b.type, "en") || a.id.localeCompare(b.id, "en"),
   );
+}
+
+/** Commit the snapshots at load and edit boundaries, before the next library update. */
+export function captureDocumentComponents(doc: HarnessDoc, previous?: HarnessDoc): void {
+  const components = collectDocumentComponents(doc, true, previous);
+  if (components.length) {
+    doc.components = components;
+    const typed = new Set(doc.tables.map(({ connectorTypeId }) => connectorTypeId));
+    const types = normalizeConnectorTypes([
+      ...(doc.connectorTypes ?? []),
+      ...documentConnectorTypes(
+        components.filter(({ id }) => typed.has(id)),
+        undefined,
+      ),
+    ]);
+    if (types.length) doc.connectorTypes = types;
+  }
+}
+
+/** Canonical drawings already capture library data on load and assignment. Legacy callers can
+ * still serialize a raw model by resolving its descriptions from the current library. */
+export function savedDocumentComponents(doc: HarnessDoc): DocumentComponent[] {
+  return collectDocumentComponents(doc, doc.componentAssignments !== true);
 }

@@ -12,7 +12,11 @@ import type {
 import { CATALOG_KINDS, catalogWidth, migrateLegacyComponents, syncCatalogs } from "./catalog";
 import { normalizeDefaults } from "./defaults";
 import { normalizeExemptColors } from "./exempt";
-import { documentConnectorTypes, normalizeDocumentComponents } from "./document-components";
+import {
+  captureDocumentComponents,
+  documentConnectorTypes,
+  normalizeDocumentComponents,
+} from "./document-components";
 import { hasConnectorEndMergeConflict, normalizeConnectorEndProtection } from "./connector-end-protection";
 import { seedIds, uid } from "./ids";
 import { T_MAX, T_MIN, alongPolyline, clamp, dist, polylineLength, projectPolyline } from "./geometry";
@@ -276,6 +280,7 @@ export function normalizeDoc(input: unknown, preserveLegacyComponents = false): 
   normalizeConnectors(doc);
   normalizeWiring(doc, raw);
   if (doc.contacts) migrateLegacyComponents(doc);
+  captureDocumentComponents(doc);
   if (!preserveLegacyComponents || doc.componentAssignments) syncCatalogs(doc);
   seedIds(doc.nodes.length + doc.segments.length + doc.inlines.length + doc.tables.length);
   return doc;

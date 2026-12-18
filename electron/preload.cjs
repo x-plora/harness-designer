@@ -58,6 +58,10 @@ if (process.isMainFrame) {
   const print = Object.freeze({
     run: (request) => ipcRenderer.invoke("harness:print:run", request),
   });
+  const libraries = Object.freeze({
+    getSnapshot: () => ipcRenderer.invoke("harness:libraries:snapshot"),
+    onChanged: (callback) => subscribe("harness:libraries:changed", callback),
+  });
   contextBridge.exposeInMainWorld(
     "harnessDesktop",
     Object.freeze({
@@ -69,6 +73,7 @@ if (process.isMainFrame) {
       tabs,
       menus,
       print,
+      libraries,
     }),
   );
 }

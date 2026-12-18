@@ -2,7 +2,19 @@
 
 [Italiano](COMPONENT_LIBRARY.it.md) · [Русский](COMPONENT_LIBRARY.ru.md)
 
-The library in [`libs/x-components/`](../libs/x-components/) holds component descriptions and SVG drawings. The [library manifest](../libs/x-components/library.json) describes the library, and the [schema](../libs/x-components/component.schema.json) defines the component JSON format.
+The source directory [`libs/x-components/`](../libs/x-components/) holds component descriptions and SVG drawings. The [library manifest](../libs/x-components/library.json) describes the library, and the [schema](../libs/x-components/component.schema.json) defines the component JSON format. Libraries are distributed as ZIP archives with the `.hdlib` extension. They can be built, installed and updated independently of the editor.
+
+## Library file
+
+The archive contains `library.json` and the category folders with their component JSON files and SVG views. The manifest contains the following fields.
+
+- `schemaVersion` — library format version, currently `1`.
+- `version` — positive integer identifying the library release. Increase it when publishing an update.
+- `id` — permanent library identifier used as the archive's file name on installation. Use 1–128 ASCII letters, digits, dots, underscores or hyphens, beginning with a letter or digit. Choose a valid Windows file name.
+- `name` — library name.
+- `categories` — list of category folder names.
+
+To create your own library, use the same structure with your own library identifier, name and component descriptions. Assign component identifiers that are unique across libraries.
 
 ## Component folders
 
@@ -45,12 +57,38 @@ For connector housings, `properties.pins` lists contact identifiers and `propert
 
 1. Select the folder and create the component’s JSON file. Assign an identifier that is unique across the library.
 2. Enter the part number, full and short names in all three languages, unit and verified technical characteristics. Leave unknown manufacturer data unspecified.
-3. Add the available SVG files to the same folder and list them under `views` according to their orientation. Keep outlines and labels as vector elements. See the [connector SVG references](CONNECTOR_SVG_REFERENCE.md) for connector drawing examples.
-4. Check the description against the component schema and build the application to include the new component.
+3. Add the available SVG files to the same folder and list them under `views` according to their orientation. Keep outlines and labels as vector elements. Use standalone SVG with local references and presentation attributes. Scripts, external resources and document type declarations are rejected. See the [connector SVG references](CONNECTOR_SVG_REFERENCE.md) for connector drawing examples.
+4. Build and verify the library using the commands below.
+
+## Building and verifying libraries
+
+Launching or packaging the desktop application builds X-Components automatically. To build or update the library alone, install the project’s Node.js dependencies as described in the [build instructions](DEPLOY.md). From the project root, build and verify X-Components.
+
+```bash
+npm run library:build
+npm run library:verify
+```
+
+The builder creates `dist-library/x-components.hdlib`. To build a third-party library and verify its archive, specify the source folder and output path.
+
+```bash
+npm run library:build -- ./my-components ./my-components.hdlib
+npm run library:verify -- ./my-components.hdlib
+```
+
+The verifier also accepts a source directory. It uses the project’s component schema when checking any library. It checks JSON definitions, component identifiers, geometry, SVG references and safety, and archive integrity. Use the resulting `.hdlib` file to install the library according to the [installation instructions](DEPLOY.md#installing-and-updating-libraries).
+
+## Using several libraries
+
+The editor loads the available standard and user libraries together. When it finds the same library identifier in multiple files, the newer valid release takes precedence. If the versions match but their contents differ, replacing the standard release with the user release requires confirmation. Replacing components that share an identifier across different libraries also requires confirmation. The dialog identifies the conflicting libraries, versions and components. The program remembers the decision for those specific file contents and asks again if they change.
+
+The editor detects library additions, updates and removals while running. If an update is invalid, the previous working version remains available in memory. Removed libraries stop supplying catalogue components for new assignments. If the editor starts without available libraries, a warning appears and you can still open and use drawings with their saved components.
 
 ## Components in saved drawings
 
-When the application saves a drawing, the `components` array holds the descriptions of the components used in the drawing in the library JSON format. Existing descriptions are preserved. For a known assigned component without a saved description, the application copies its description from the built-in library. Identifiers without a known description remain in the drawing as references. Each description in a drawing is identified by its type and ID, which preserves older custom components with IDs shared by components of other types. Library IDs are unique across all types.
+When you assign a component, its description and SVG views are copied into the drawing. The `components` array holds those descriptions and the SVG contents in `artwork`, keyed by view role. Existing assignments use their saved data, so a library update or removal does not change the drawing's components. If a library component changes, the current library version and the version already saved in the drawing can coexist. Each version receives a distinct local identifier when needed, with `sourceComponentId` identifying the original component. The component picker indicates which version you are choosing.
+
+For assigned components in older drawings, the editor fills missing data from corresponding available library components while preserving saved descriptions and geometry. If the component is unavailable, the editor retains the existing data and references and uses simplified graphics where SVG views are missing. Drawing descriptions are identified by their type and ID, which preserves older custom components with IDs shared by components of other types. Library component IDs are unique across all types.
 
 The application also opens drawings with the earlier `connectorTypes` array. The next save writes their connector snapshots in the new `components` array, preserving custom names, part numbers, contact identifiers and projection geometry. If both representations are present, a valid description in `components` takes precedence. If the saved connector description contains custom localized names, the application gives them priority when displaying that connector. Saving updates the component descriptions and preserves wiring, assignments and manually entered catalogue data.
 

@@ -1,4 +1,15 @@
-import { libraryComponents } from "./component-library";
+import {
+  isLibraryComponent,
+  libraryComponents,
+  onLibraryComponentsChanged,
+  type LibraryComponent,
+} from "./component-library";
+import {
+  assignedLibraryComponent,
+  captureComponentChoice,
+  documentComponentChoices,
+  documentLibraryComponent,
+} from "./document-components";
 import type { HarnessDoc, Segment } from "./types";
 
 export interface RouteProtectionProduct {
@@ -10,9 +21,10 @@ export interface RouteProtectionProduct {
   outerDiameterMm?: number;
 }
 
-export const ROUTE_PROTECTION_CATALOGUE: readonly RouteProtectionProduct[] = libraryComponents
-  .filter((component) => component.type === "conduit" || component.type === "tape")
-  .map((component) => ({
+function routeProduct(
+  component: Extract<LibraryComponent, { type: "conduit" | "tape" }>,
+): RouteProtectionProduct {
+  return {
     id: component.id,
     partNumber: component.partNumber,
     kind: component.type,
@@ -23,9 +35,45 @@ export const ROUTE_PROTECTION_CATALOGUE: readonly RouteProtectionProduct[] = lib
           outerDiameterMm: component.properties.outerDiameterMm,
         }
       : {}),
-  }));
+  };
+}
 
-const productIds = new Set(ROUTE_PROTECTION_CATALOGUE.map(({ id }) => id));
+function routeCatalogue(): RouteProtectionProduct[] {
+  return libraryComponents
+    .filter((component) => component.type === "conduit" || component.type === "tape")
+    .map(routeProduct);
+}
+
+export let ROUTE_PROTECTION_CATALOGUE: readonly RouteProtectionProduct[] = routeCatalogue();
+onLibraryComponentsChanged(() => {
+  ROUTE_PROTECTION_CATALOGUE = routeCatalogue();
+});
+
+export function routeProtectionProduct(
+  doc: HarnessDoc,
+  id: string,
+  choice = false,
+): RouteProtectionProduct | undefined {
+  const lookup = choice ? documentLibraryComponent : assignedLibraryComponent;
+  const saved = doc.components?.find(
+    (part) => part.id === id && (part.type === "conduit" || part.type === "tape"),
+  );
+  const component =
+    saved?.type === "conduit" || saved?.type === "tape"
+      ? lookup(doc, id, saved.type)
+      : (lookup(doc, id, "conduit") ?? lookup(doc, id, "tape"));
+  return component ? routeProduct(component) : undefined;
+}
+
+/** Choices from this drawing and the current catalog, including distinct library editions. */
+export function routeProtectionChoices(doc: HarnessDoc): RouteProtectionProduct[] {
+  return [...documentComponentChoices(doc, "conduit"), ...documentComponentChoices(doc, "tape")].flatMap(
+    (component) =>
+      isLibraryComponent(component) && (component.type === "conduit" || component.type === "tape")
+        ? [routeProduct(component)]
+        : [],
+  );
+}
 
 export type RouteProtectionSplitChoice = "both" | "a" | "b";
 
@@ -119,9 +167,9 @@ function sameLayers(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
-function knownLayers(layers: readonly string[], existing: Iterable<string>): boolean {
+function knownLayers(doc: HarnessDoc, layers: readonly string[], existing: Iterable<string>): boolean {
   const saved = new Set(existing);
-  return layers.every((id) => productIds.has(id) || saved.has(id));
+  return layers.every((id) => routeProtectionProduct(doc, id, true) !== undefined || saved.has(id));
 }
 
 export interface RouteProtectionMergeGroup {
@@ -257,7 +305,7 @@ export function resolveRouteProtectionMerge(
     retained,
   } of plan.groups) {
     const choice = choices?.get(id);
-    if (!choice || !knownLayers(choice, stacks.flat())) return null;
+    if (!choice || !knownLayers(doc, choice, stacks.flat())) return null;
     for (const segmentId of retained) layers.set(segmentId, choice);
   }
   return { layers, keepBoundary: plan.keepBoundary };
@@ -268,9 +316,13 @@ export function setRouteProtection(doc: HarnessDoc, segmentId: string, layers: r
   const segments = protectedRouteSegments(doc, segmentId);
   if (!segments.length) return false;
   const existing = segments.flatMap(({ protection }) => protection ?? []);
-  if (!knownLayers(layers, existing)) return false;
+  if (!knownLayers(doc, layers, existing)) return false;
 
   let changed = false;
+  for (const id of layers) {
+    const kind = routeProtectionProduct(doc, id, true)?.kind;
+    if (kind && captureComponentChoice(doc, id, kind)) changed = true;
+  }
   for (const segment of segments) {
     if (sameLayers(segment.protection ?? [], layers)) continue;
     if (layers.length) segment.protection = [...layers];

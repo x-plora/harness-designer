@@ -8,7 +8,13 @@ import {
   nameIsFree,
 } from "./catalog";
 import type { LegacyHousingChoice } from "./catalog";
-import { libraryComponents } from "./component-library";
+import {
+  isLibraryComponent,
+  libraryComponents,
+  onLibraryComponentsChanged,
+  type LibraryComponent,
+} from "./component-library";
+import { captureComponentChoice, findComponentChoice, libraryComponentChoices } from "./document-components";
 import {
   cavityTables,
   cell,
@@ -120,30 +126,64 @@ export function normalizeConnectorTypes(raw: unknown): ConnectorTypeDefinition[]
   return [...types.values()];
 }
 
-export const builtInConnectorTypes: readonly ConnectorTypeDefinition[] = libraryComponents
-  .filter((component) => component.type === "connector")
-  .map(({ id, manufacturer, series, partNumber, properties }) => {
-    const type = normalizeType({
-      id,
-      name: properties.catalogName,
-      manufacturer,
-      series,
-      partNumber,
-      pins: properties.pins,
-      wireSide: properties.wireSide,
-      latchSide: properties.latchSide,
-      topSide: properties.topSide,
-    });
-    if (!type) throw new TypeError(`Invalid connector projections: ${id}`);
-    return type;
+function connectorDefinition({
+  id,
+  manufacturer,
+  series,
+  partNumber,
+  properties,
+}: Extract<LibraryComponent, { type: "connector" }>): ConnectorTypeDefinition | undefined {
+  return normalizeType({
+    id,
+    name: properties.catalogName,
+    manufacturer,
+    series,
+    partNumber,
+    pins: properties.pins,
+    wireSide: properties.wireSide,
+    latchSide: properties.latchSide,
+    topSide: properties.topSide,
   });
+}
 
-const builtIn = builtInConnectorTypes;
+function catalogueConnectorTypes(): ConnectorTypeDefinition[] {
+  return libraryComponents
+    .filter((component) => component.type === "connector")
+    .map((component) => {
+      const type = connectorDefinition(component);
+      if (!type) throw new TypeError(`Invalid connector projections: ${component.id}`);
+      return type;
+    });
+}
+
+export let builtInConnectorTypes: readonly ConnectorTypeDefinition[] = catalogueConnectorTypes();
+onLibraryComponentsChanged(() => {
+  builtInConnectorTypes = catalogueConnectorTypes();
+});
 
 export function connectorTypeChoices(doc: HarnessDoc): ConnectorTypeDefinition[] {
   const snapshots = doc.connectorTypes ?? [];
   const saved = new Set(snapshots.map((type) => type.id));
-  return [...snapshots, ...builtIn.filter((type) => !saved.has(type.id))];
+  const current = libraryComponentChoices(doc, "connector").flatMap((component) => {
+    if (!isLibraryComponent(component) || component.type !== "connector" || saved.has(component.id))
+      return [];
+    const definition = connectorDefinition(component);
+    return definition ? [definition] : [];
+  });
+  return [...snapshots, ...current];
+}
+
+/** A direct/custom caller may supply its own geometry under a known ID. Only capture matching library choices. */
+function rememberConnectorDefinition(doc: HarnessDoc, definition: ConnectorTypeDefinition): void {
+  const choice = findComponentChoice(doc, definition.id, "connector");
+  if (
+    isLibraryComponent(choice) &&
+    choice.type === "connector" &&
+    JSON.stringify(connectorDefinition(choice)) === JSON.stringify(definition)
+  ) {
+    captureComponentChoice(doc, definition.id, "connector");
+  }
+  (doc.connectorTypes ??= []).push(definition);
 }
 
 const identifyingFields = ["partNumber", "manufacturer", "series", "cavities"] as const;
@@ -160,7 +200,8 @@ function housingDifferences(row: string[] | undefined, definition: ConnectorType
 function assignedType(doc: HarnessDoc, table: Table): ConnectorTypeDefinition | undefined {
   const id = table.connectorTypeId;
   return id
-    ? (doc.connectorTypes?.find((type) => type.id === id) ?? builtIn.find((type) => type.id === id))
+    ? (doc.connectorTypes?.find((type) => type.id === id) ??
+        (doc.componentAssignments ? undefined : builtInConnectorTypes.find((type) => type.id === id)))
     : undefined;
 }
 
@@ -330,7 +371,7 @@ export function placeTypedConnector(
   const saved = doc.connectorTypes?.find((type) => type.id === definition.id);
   const snapshot = saved ?? normalizeType(definition);
   if (!snapshot) throw new TypeError("Invalid connector type");
-  if (!saved) (doc.connectorTypes ??= []).push(snapshot);
+  if (!saved) rememberConnectorDefinition(doc, snapshot);
 
   const name = nextConnectorName(doc);
 
@@ -730,7 +771,7 @@ export function assignTypedConnector(
     }
   }
 
-  if (!saved) (doc.connectorTypes ??= []).push(snapshot);
+  if (!saved) rememberConnectorDefinition(doc, snapshot);
   table.housing = ensureHousing(doc, t, snapshot, node);
   table.connectorTypeId = snapshot.id;
   delete table.legacyHousingId;

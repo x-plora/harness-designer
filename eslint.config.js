@@ -12,7 +12,16 @@ import prettier from "eslint-config-prettier";
  */
 export default tseslint.config(
   {
-    ignores: ["dist/", "dist-standalone/", "dist-desktop/", "node_modules/", "coverage/", "public/plugins/"],
+    ignores: [
+      "dist/",
+      "dist-standalone/",
+      "dist-desktop/",
+      "dist-library/",
+      "node_modules/",
+      "coverage/",
+      "public/plugins/",
+      "docs/",
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
@@ -49,7 +58,7 @@ export default tseslint.config(
   },
   {
     // Electron main/preload scripts run outside the browser TypeScript program.
-    files: ["electron/**/*.{mjs,cjs}", "scripts/package-desktop.mjs"],
+    files: ["electron/**/*.{mjs,cjs}", "scripts/**/*.mjs", "shared/component-*.mjs"],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: {
       parserOptions: { projectService: false, project: false },

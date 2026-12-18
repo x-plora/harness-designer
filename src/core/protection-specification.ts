@@ -1,14 +1,14 @@
 import {
   activeConnectorEndProtection,
-  END_BOOT_CATALOGUE,
-  END_HEAT_SHRINK_CATALOGUE,
-  END_INSULATOR_CATALOGUE,
-  connectorTerminalChoices,
+  connectorBootProduct,
+  connectorHeatShrinkProduct,
+  connectorInsulatorProduct,
+  connectorTerminalProduct,
 } from "./connector-end-protection";
 import { normalizeProtectionSpecificationSettings } from "./doc";
-import { JUNCTION_FITTING_CATALOGUE, junctionFittingProblems } from "./junction-fittings";
+import { junctionFittingProduct, junctionFittingProblems } from "./junction-fittings";
 import { parseLengthMm } from "./length";
-import { physicalRouteInfoLookup, ROUTE_PROTECTION_CATALOGUE } from "./protection";
+import { physicalRouteInfoLookup, routeProtectionProduct } from "./protection";
 import type { ProtectionRoute } from "./protection";
 import type { HarnessDoc, ProtectionSpecificationSettings, Segment } from "./types";
 
@@ -65,14 +65,6 @@ type AddContribution = (
   missingSegments?: readonly string[],
 ) => void;
 
-const routeProducts = new Map(ROUTE_PROTECTION_CATALOGUE.map((product) => [product.id, product]));
-const fittingProducts = new Map(JUNCTION_FITTING_CATALOGUE.map((product) => [product.id, product]));
-const endProducts = {
-  boot: new Map(END_BOOT_CATALOGUE.map((product) => [product.id, product])),
-  insulator: new Map(END_INSULATOR_CATALOGUE.map((product) => [product.id, product])),
-};
-const heatShrinkProducts = new Map(END_HEAT_SHRINK_CATALOGUE.map((product) => [product.id, product]));
-
 interface LayerRuns {
   id: string;
   first: number;
@@ -122,7 +114,7 @@ function routeContributions(
     if (!route) continue;
     for (const { id } of route.segments) visited.add(id);
     for (const { id, segments } of protectionPieces(route)) {
-      const product = routeProducts.get(id);
+      const product = routeProtectionProduct(doc, id);
       if (!product) {
         add({ kind: "unknown", productId: id, unit: "m" }, null, ["unknownPart"]);
         continue;
@@ -186,7 +178,7 @@ function fittingContributions(doc: HarnessDoc, add: AddContribution): void {
       statuses.push("staleAssignment");
     }
     if (codes?.has("duplicate")) statuses.push("conflictingAssignment");
-    const product = fittingProducts.get(productId);
+    const product = junctionFittingProduct(doc, productId);
     if (!product) {
       add({ kind: "unknown", productId, unit: "piece" }, null, [...statuses, "unknownPart"]);
     } else {
@@ -205,7 +197,7 @@ function fittingContributions(doc: HarnessDoc, add: AddContribution): void {
 }
 
 function assignedEndPart(
-  kind: keyof typeof endProducts | "terminal",
+  kind: "boot" | "insulator" | "terminal",
   id: string | undefined,
   active: boolean,
   conflicting: boolean,
@@ -215,8 +207,10 @@ function assignedEndPart(
   if (!id) return;
   const product =
     kind === "terminal"
-      ? connectorTerminalChoices(doc).find((component) => component.id === id)
-      : endProducts[kind].get(id);
+      ? connectorTerminalProduct(doc, id)
+      : kind === "boot"
+        ? connectorBootProduct(doc, id)
+        : connectorInsulatorProduct(doc, id);
   const statuses: ProtectionSpecificationStatus[] = [];
   if (conflicting) statuses.push("conflictingAssignment");
   if (!product) {
@@ -249,7 +243,7 @@ function endContributions(doc: HarnessDoc, add: AddContribution): void {
       const selected = mode === "terminal" ? 1 : new Set(contact.heatShrink.wireIds).size;
       const live = current?.heatShrink;
       const amount = live?.mode === "terminal" ? 1 : (live?.wireIds.length ?? 0);
-      const material = heatShrinkProductId ? heatShrinkProducts.get(heatShrinkProductId) : undefined;
+      const material = heatShrinkProductId ? connectorHeatShrinkProduct(doc, heatShrinkProductId) : undefined;
       const unknownPart = !!heatShrinkProductId && !material;
       const statuses: ProtectionSpecificationStatus[] = [];
       if (conflicting) statuses.push("conflictingAssignment");

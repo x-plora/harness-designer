@@ -2,7 +2,19 @@
 
 [English](COMPONENT_LIBRARY.md) · [Русский](COMPONENT_LIBRARY.ru.md)
 
-La libreria in [`libs/x-components/`](../libs/x-components/) raccoglie le descrizioni dei componenti e i disegni SVG. Il [manifesto della libreria](../libs/x-components/library.json) descrive la libreria e lo [schema](../libs/x-components/component.schema.json) definisce il formato JSON dei componenti.
+La cartella sorgente [`libs/x-components/`](../libs/x-components/) raccoglie le descrizioni dei componenti e i disegni SVG. Il [manifesto della libreria](../libs/x-components/library.json) descrive la libreria e lo [schema](../libs/x-components/component.schema.json) definisce il formato JSON dei componenti. Le librerie sono distribuite come archivi ZIP con estensione `.hdlib` e possono essere compilate, installate e aggiornate indipendentemente dall’editor.
+
+## File della libreria
+
+L’archivio contiene `library.json` e le cartelle delle categorie con i file JSON dei componenti e le relative viste SVG. Il manifesto contiene i campi seguenti.
+
+- `schemaVersion` — versione del formato della libreria, attualmente `1`.
+- `version` — numero intero positivo che identifica la versione della libreria. Incrementalo quando pubblichi un aggiornamento.
+- `id` — identificatore permanente della libreria, usato come nome dell’archivio al momento dell’installazione. Usa da 1 a 128 lettere ASCII, cifre, punti, trattini bassi o trattini, iniziando con una lettera o una cifra. Scegli un nome file valido in Windows.
+- `name` — nome della libreria.
+- `categories` — elenco dei nomi delle cartelle delle categorie.
+
+Per creare una libreria personalizzata, usa la stessa struttura con un identificatore, un nome e descrizioni dei componenti propri. Assegna ai componenti identificatori univoci anche rispetto alle altre librerie.
 
 ## Cartelle dei componenti
 
@@ -45,12 +57,38 @@ Per i corpi connettore, `properties.pins` elenca le sigle dei contatti e `proper
 
 1. Scegli la cartella e crea il file JSON del componente. Assegna un identificatore univoco in tutta la libreria.
 2. Inserisci il codice articolo, i nomi completi e brevi nelle tre lingue, l’unità di misura e le caratteristiche tecniche verificate. Lascia non specificati i dati del produttore sconosciuti.
-3. Aggiungi nella stessa cartella i file SVG disponibili e indicali in `views` secondo il loro orientamento. Mantieni contorni e sigle come elementi vettoriali. Per esempi di disegni dei connettori, consulta i [riferimenti SVG](CONNECTOR_SVG_REFERENCE.it.md).
-4. Verifica la descrizione rispetto allo schema del componente e compila l’applicazione per includere il nuovo componente.
+3. Aggiungi nella stessa cartella i file SVG disponibili e indicali in `views` secondo il loro orientamento. Mantieni contorni e sigle come elementi vettoriali. Usa SVG autonomi con riferimenti locali e attributi di presentazione. Script, risorse esterne e dichiarazioni del tipo di documento vengono rifiutati. Per esempi di disegni dei connettori, consulta i [riferimenti SVG](CONNECTOR_SVG_REFERENCE.it.md).
+4. Compila e verifica la libreria con i comandi riportati di seguito.
+
+## Compilare e verificare le librerie
+
+L’avvio dell’applicazione desktop o la creazione dei suoi pacchetti compilano automaticamente X-Components. Per compilare o aggiornare solamente la libreria, installa le dipendenze Node.js del progetto come indicato nelle [istruzioni di build](DEPLOY.it.md). Dalla cartella principale del progetto, compila e verifica X-Components.
+
+```bash
+npm run library:build
+npm run library:verify
+```
+
+Lo strumento crea `dist-library/x-components.hdlib`. Per compilare una libreria di terze parti e verificare il suo archivio, specifica la cartella sorgente e il percorso di destinazione.
+
+```bash
+npm run library:build -- ./my-components ./my-components.hdlib
+npm run library:verify -- ./my-components.hdlib
+```
+
+Lo strumento di verifica accetta anche una cartella sorgente. Per verificare qualsiasi libreria usa lo schema dei componenti del progetto. Controlla le definizioni JSON, gli identificatori dei componenti, la geometria, i riferimenti e la sicurezza degli SVG e l’integrità dell’archivio. Usa il file `.hdlib` ottenuto per installare la libreria seguendo le [istruzioni di installazione](DEPLOY.it.md#installare-e-aggiornare-le-librerie).
+
+## Usare più librerie
+
+L’editor carica insieme le librerie standard e quelle dell’utente disponibili. Se trova lo stesso identificatore di libreria in più file, ha precedenza la versione valida più recente. Se le versioni coincidono ma i contenuti differiscono, la sostituzione della versione standard con quella dell’utente richiede conferma. Anche la sostituzione di componenti con lo stesso identificatore in librerie diverse richiede conferma. Il dialogo indica le librerie, le versioni e i componenti in conflitto. L’applicazione ricorda la scelta per quei contenuti specifici e chiede una nuova conferma se cambiano.
+
+L’editor rileva l’aggiunta, l’aggiornamento e la rimozione delle librerie durante l’uso. Se un aggiornamento non è valido, la versione funzionante precedente rimane disponibile in memoria. Le librerie rimosse cessano di fornire componenti del catalogo per nuove assegnazioni. Se l’editor si avvia senza librerie disponibili, compare un avviso e puoi comunque aprire e usare i disegni con i componenti salvati al loro interno.
 
 ## Componenti nei disegni salvati
 
-Quando l’applicazione salva un disegno, l’array `components` contiene le descrizioni dei componenti utilizzati nel disegno, nel formato JSON della libreria. Le descrizioni esistenti vengono conservate. Per un componente assegnato, noto e privo di descrizione salvata, l’applicazione copia la descrizione dalla libreria integrata. Gli identificatori privi di una descrizione nota rimangono nel disegno come riferimenti. In ciascun disegno il tipo e il codice ID distinguono le descrizioni dei componenti e consentono di conservare i vecchi componenti personalizzati che condividono un ID con componenti di un altro tipo. Gli ID della libreria sono univoci per tutti i tipi.
+Quando assegni un componente, la sua descrizione e le relative viste SVG vengono copiate nel disegno. L’array `components` contiene le descrizioni e il contenuto degli SVG in `artwork`, in base al ruolo di ciascuna vista. Le assegnazioni esistenti usano i dati salvati, quindi l’aggiornamento o la rimozione di una libreria non modifica i componenti del disegno. Se un componente cambia nella libreria, la versione attuale e quella già salvata nel disegno possono coesistere. Quando serve, ogni versione riceve un identificatore locale distinto e `sourceComponentId` identifica il componente originale. Il selettore dei componenti indica quale versione stai scegliendo.
+
+Per i componenti assegnati nei disegni precedenti, l’editor completa i dati mancanti con quelli dei componenti corrispondenti disponibili, conservando descrizioni e geometrie salvate. Se il componente non è disponibile, l’editor conserva dati e riferimenti esistenti e usa immagini semplificate dove mancano le viste SVG. In ciascun disegno il tipo e il codice ID distinguono le descrizioni e consentono di conservare i vecchi componenti personalizzati che condividono un ID con componenti di un altro tipo. Gli identificatori dei componenti di una libreria sono univoci per tutti i tipi.
 
 L’applicazione apre anche i disegni con il precedente array `connectorTypes`. Al salvataggio successivo, trasferisce le definizioni dei connettori nel nuovo array `components`, conservando nomi personalizzati, codici articolo, sigle dei contatti e geometria delle proiezioni. Se sono presenti entrambe le rappresentazioni, una descrizione valida in `components` ha la precedenza. I nomi localizzati personalizzati presenti nella descrizione salvata di un connettore hanno la precedenza nella visualizzazione del connettore. Il salvataggio aggiorna le descrizioni dei componenti e conserva i collegamenti elettrici, le assegnazioni e i dati inseriti manualmente nel catalogo.
 

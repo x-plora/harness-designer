@@ -980,6 +980,12 @@ export const it = {
   "cmd.reload": "Ricarica il file dal disco",
   "toast.pluginLoaded": "Plugin «{name}» caricato",
   "toast.pluginFailed": "Plugin «{name}» non caricato: {error}",
+  "library.unavailable":
+    "Nessuna libreria di componenti disponibile. Puoi comunque aprire i disegni e usare i componenti salvati al loro interno.",
+  "library.loadWarning": "Impossibile caricare o aggiornare una libreria di componenti. {detail}",
+  "library.bridgeFailure": "Impossibile contattare il servizio delle librerie di componenti.",
+  "library.choice.savedVersion": "(salvato nel disegno, {id})",
+  "library.choice.currentVersion": "(versione attuale della libreria)",
   "toast.titleTaken": "Un'altra tabella ha già questo nome",
   "toast.titleUnlinked":
     "Questa è la tabella di {name}: il titolo deve iniziare con quel nome. Rinomina il connettore per rinominare entrambi. Se la tabella è di un altro connettore, sceglilo con Collega a un connettore… nel menu del tasto destro della tabella.",

@@ -24,11 +24,20 @@
  */
 
 import { copyConnectorEndProtection } from "./connector-end-protection";
-import { nodeForTable } from "./doc";
+import { cell, nodeForTable, tableColumns } from "./doc";
+import {
+  componentKey,
+  componentReferenceKeys,
+  documentConnectorTypes,
+  savedDocumentComponents,
+  storeComponentSnapshot,
+} from "./document-components";
 import { snapTo } from "./geometry";
 import { uid } from "./ids";
 import { remapJunctionProtection } from "./junction-fittings";
 import type {
+  DocumentComponent,
+  EndContactProtection,
   HNode,
   HarnessDoc,
   Inline,
@@ -37,6 +46,7 @@ import type {
   Segment,
   Selection,
   Table,
+  WireContact,
 } from "./types";
 
 /** A piece of a drawing, on its own. */
@@ -45,6 +55,8 @@ export interface Clipping {
   segments: Segment[];
   inlines: Inline[];
   tables: Table[];
+  components?: DocumentComponent[];
+  contacts?: WireContact[];
 }
 
 export const isEmptyClipping = (clip: Clipping): boolean =>
@@ -88,6 +100,30 @@ export function copySelection(doc: HarnessDoc, selection: readonly Selection[]):
       if (table && table.kind === "table" && once(table.id)) clip.tables.push(structuredCopy(table));
     }
   }
+  const keys = componentReferenceKeys(clip);
+  const components = savedDocumentComponents(doc).filter(({ id, type }) => keys.has(componentKey(type, id)));
+  if (components.length) clip.components = structuredCopy(components);
+  // When the contact table is copied along with its connector, the numbered
+  // assignments have a destination in the clipping. Keep the canonical contact
+  // identities, so identical display names for different part versions are harmless.
+  const contacts = doc.contacts?.filter((contact) =>
+    clip.nodes.some(
+      (node) =>
+        !!contact.cavity &&
+        node.endProtection?.contacts.some((entry) => entry.contactId === contact.id) &&
+        clip.tables.some(
+          (table) =>
+            table.node === node.id &&
+            (contact.nodeId
+              ? contact.nodeId === node.id
+              : contact.tableId
+                ? contact.tableId === table.id
+                : contact.owner === node.name) &&
+            table.rows.some((row) => cell(row, tableColumns(table).cavity) === contact.cavity),
+        ),
+    ),
+  );
+  if (contacts?.length) clip.contacts = structuredCopy(contacts);
   return clip;
 }
 
@@ -115,6 +151,37 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
   const nameOf = new Map<string, string>();
   const made: Selection[] = [];
 
+  const components = new Map(
+    (clip.components ?? []).map((component) => [componentKey(component.type, component.id), component]),
+  );
+  const remappedComponents = new Map<string, string>();
+  const remapComponent = (id: string, ...types: string[]): string => {
+    for (const type of types) {
+      const key = componentKey(type, id);
+      const mapped = remappedComponents.get(key);
+      if (mapped !== undefined) return mapped;
+      const snapshot = components.get(key);
+      if (!snapshot) continue;
+      const localId = storeComponentSnapshot(doc, snapshot);
+      remappedComponents.set(key, localId);
+      if (type === "connector" && !doc.connectorTypes?.some((connector) => connector.id === localId)) {
+        const definition = documentConnectorTypes([{ ...snapshot, id: localId }], undefined)[0];
+        if (definition) (doc.connectorTypes ??= []).push(definition);
+      }
+      return localId;
+    }
+    return id;
+  };
+  const remapContactParts = (contact: EndContactProtection): void => {
+    if (contact.terminalId) contact.terminalId = remapComponent(contact.terminalId, "terminal");
+    if (contact.insulatorId) contact.insulatorId = remapComponent(contact.insulatorId, "insulator");
+    if (contact.heatShrink) {
+      const id = contact.heatShrink.productId ?? "heat-shrink";
+      const mapped = remapComponent(id, "heat-shrink");
+      if (mapped !== id) contact.heatShrink.productId = mapped;
+    }
+  };
+
   // Names already spoken for, tables included: a table titled `C9` is read as
   // C9's pin-outs whether or not a connector of that name has been drawn yet,
   // so handing `C9` to a copy would quietly join the two.
@@ -140,8 +207,11 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
     }
     if (node.endProtection) {
       const endProtection = copyConnectorEndProtection(node.endProtection);
-      if (endProtection) copy.endProtection = endProtection;
-      else delete copy.endProtection;
+      if (endProtection) {
+        if (endProtection.bootId) endProtection.bootId = remapComponent(endProtection.bootId, "boot");
+        for (const contact of endProtection.contacts) remapContactParts(contact);
+        copy.endProtection = endProtection;
+      } else delete copy.endProtection;
     }
     if (node.name.trim()) {
       copy.name = freeName(node.name);
@@ -166,7 +236,7 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
     if (!a || !b) continue;
     const copy: Segment = { ...seg, id: uid("s"), a, b };
     if (seg.points?.length) copy.points = seg.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
-    if (seg.protection) copy.protection = [...seg.protection];
+    if (seg.protection) copy.protection = seg.protection.map((id) => remapComponent(id, "conduit", "tape"));
     idOf.set(seg.id, copy.id);
     if (fittingCopies.size) copiedSegments.set(seg.id, copy.id);
     doc.segments.push(copy);
@@ -174,6 +244,8 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
   }
   for (const [node, fitting] of fittingCopies) {
     node.junctionProtection = remapJunctionProtection(fitting, (id) => copiedSegments.get(id));
+    if (node.junctionProtection)
+      node.junctionProtection.productId = remapComponent(node.junctionProtection.productId, "fitting");
   }
 
   for (const inline of clip.inlines) {
@@ -195,6 +267,8 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
       rows: table.rows.map((row) => [...row]),
     };
     if (table.head) copy.head = [...table.head];
+    if (copy.connectorTypeId) copy.connectorTypeId = remapComponent(copy.connectorTypeId, "connector");
+    if (copy.legacyHousingId) copy.legacyHousingId = remapComponent(copy.legacyHousingId, "connector");
     const owner = table.node ? idOf.get(table.node) : undefined;
     if (owner) {
       copy.node = owner;
@@ -207,7 +281,37 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
       if (nodeForTable(doc, copy)) copy.title = freeName(copy.title ?? "C");
     }
     doc.tables.push(copy);
+    idOf.set(table.id, copy.id);
     made.push({ type: "table", id: copy.id });
+  }
+
+  const contactIds = new Map<string, string>();
+  const usedContactIds = new Set((doc.contacts ?? []).map(({ id }) => id));
+  for (const original of clip.nodes) {
+    const copy = doc.nodes.find(({ id }) => id === idOf.get(original.id));
+    const sourceTable = clip.tables.find((table) => table.node === original.id);
+    const tableId = sourceTable && idOf.get(sourceTable.id);
+    if (!copy || !tableId) continue;
+    for (const assignment of original.endProtection?.contacts ?? []) {
+      const source = clip.contacts?.find(({ id }) => id === assignment.contactId);
+      if (!source?.cavity) continue;
+      const contact = structuredCopy(assignment);
+      // Only a terminal-level shrink belongs to a copied physical contact.
+      // Wire-level shrink still needs the original wire IDs, which are outside the clipping.
+      if (contact.heatShrink?.mode === "wires") delete contact.heatShrink;
+      if (!contact.terminalId && !contact.insulatorId && !contact.heatShrink) continue;
+      let contactId = contactIds.get(source.id);
+      if (!contactId) {
+        do contactId = uid("contact-");
+        while (usedContactIds.has(contactId));
+        usedContactIds.add(contactId);
+        contactIds.set(source.id, contactId);
+        (doc.contacts ??= []).push({ ...source, id: contactId, nodeId: copy.id, tableId, owner: copy.name });
+      }
+      contact.contactId = contactId;
+      remapContactParts(contact);
+      (copy.endProtection ??= { contacts: [] }).contacts.push(contact);
+    }
   }
 
   return made;

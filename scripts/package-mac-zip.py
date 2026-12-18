@@ -60,6 +60,9 @@ def digest(reader):
 
 
 def verify_payload(archive, stage, prefix):
+    docs_prefix = prefix + "dist/docs"
+    if any(name == docs_prefix or name.startswith(docs_prefix + "/") for name in archive.namelist()):
+        raise RuntimeError("Unexpected project documentation in the archived renderer")
     expected = {
         prefix + file.relative_to(stage).as_posix(): file
         for file in stage.rglob("*")
@@ -148,11 +151,12 @@ def verify_links(source, result, bundle):
                 break
 
 
-def package(archive_path, stage, output, product_name, icon):
+def package(archive_path, stage, output, product_name, icon, library):
     # Keep the runtime's executable, helper names and Info.plist intact. Only
     # rename the outer app directory, leaving all relative framework links valid.
     bundle = product_name + ".app"
     prefix = bundle + "/Contents/Resources/app/"
+    library_member = bundle + "/Contents/Resources/" + library.name
     default_app = ORIGINAL_BUNDLE + "/Contents/Resources/default_app.asar"
     icon_data = icon.read_bytes()
     with zipfile.ZipFile(archive_path) as source:
@@ -172,6 +176,12 @@ def package(archive_path, stage, output, product_name, icon):
                 else:
                     stream_copy(source, destination, info, target_name)
             add_payload(destination, stage, prefix)
+            info = zipfile.ZipInfo(library_member)
+            info.create_system = 3
+            info.external_attr = (stat.S_IFREG | 0o644) << 16
+            info.compress_type = zipfile.ZIP_STORED
+            with library.open("rb") as reader, destination.open(info, "w") as writer:
+                shutil.copyfileobj(reader, writer)
 
         with zipfile.ZipFile(output) as result:
             if len(result.namelist()) != len(set(result.namelist())):
@@ -195,13 +205,16 @@ def package(archive_path, stage, output, product_name, icon):
             verify_links(source, result, bundle)
             verify_executables(result, bundle)
             verify_payload(result, stage, prefix)
+            with result.open(library_member) as packed, library.open("rb") as source_file:
+                if digest(packed) != digest(source_file):
+                    raise RuntimeError("The archived component library does not match the verified file")
     print(f"Verified arm64 application ZIP: {output}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 6:
-        raise SystemExit("Usage: package-mac-zip.py runtime.zip stage output.zip product-name icon.icns")
+    if len(sys.argv) != 7:
+        raise SystemExit("Usage: package-mac-zip.py runtime.zip stage output.zip product-name icon.icns library.hdlib")
     package(
         pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]),
-        sys.argv[4], pathlib.Path(sys.argv[5]),
+        sys.argv[4], pathlib.Path(sys.argv[5]), pathlib.Path(sys.argv[6]),
     )

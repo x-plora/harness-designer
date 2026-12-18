@@ -409,6 +409,7 @@ export class SchematicRenderer {
         x: (box.w - connectorProjectionsSize(box.connectorType).w) / 2,
         y: HEAD_H,
         components: this.store.doc.components,
+        componentAssignments: this.store.doc.componentAssignments,
       });
     }
 

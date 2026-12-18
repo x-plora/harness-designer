@@ -2,6 +2,31 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Собрать библиотеку X-Components",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "library:build"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Проверить библиотеку компонентов",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "library:verify", "--", "${input:librarySource}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Установить библиотеку компонентов",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "library:install", "--", "${input:libraryArchive}", "${input:libraryDestination}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
       "label": "Собрать Electron (Windows x64)",
       "type": "shell",
       "command": "npm",
@@ -22,6 +47,25 @@
       },
       "group": "build",
       "problemMatcher": ["$tsc"]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "librarySource",
+      "type": "promptString",
+      "description": "Путь к архиву или каталогу исходников библиотеки",
+      "default": "dist-library/x-components.hdlib"
+    },
+    {
+      "id": "libraryArchive",
+      "type": "promptString",
+      "description": "Путь к архиву библиотеки",
+      "default": "dist-library/x-components.hdlib"
+    },
+    {
+      "id": "libraryDestination",
+      "type": "promptString",
+      "description": "Каталог установки библиотеки"
     }
   ]
 }

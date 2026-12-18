@@ -1,6 +1,12 @@
 import { cell, nodeForTable, ownerName, tableColumns, tableForNode } from "./doc";
-import { componentById, componentName, documentComponentLabel, libraryComponents } from "./component-library";
-import { builtInConnectorTypes } from "./connector-types";
+import { componentName, documentComponentLabel } from "./component-library";
+import {
+  assignedComponentSnapshot,
+  captureComponentChoice,
+  documentComponentChoices,
+  findComponentChoice,
+} from "./document-components";
+import { builtInConnectorTypes, connectorTypeChoices } from "./connector-types";
 import { activeConnectorEndProtection } from "./connector-end-protection";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, HNode, Table } from "./types";
 
@@ -347,9 +353,7 @@ export function housingCavities(doc: HarnessDoc, name: string): number | undefin
   if (doc.componentAssignments) {
     const id = componentUses(doc, "housings").find((use) => same(use.name, name))?.id;
     if (!id) return undefined;
-    const definition =
-      doc.connectorTypes?.find((item) => item.id === id) ??
-      builtInConnectorTypes.find((item) => item.id === id);
+    const definition = doc.connectorTypes?.find((item) => item.id === id);
     return definition?.pins.length ?? legacyHousingChoices(doc).find((item) => item.id === id)?.cavities;
   }
   const housings = catalogOf(doc, "housings");
@@ -449,9 +453,7 @@ export function assignedComponent(
   id: string,
   type: "connector" | "terminal",
 ): DocumentComponent | undefined {
-  const saved = doc.components?.find((item) => item.id === id && item.type === type);
-  const bundled = componentById(id);
-  return saved ?? (bundled?.type === type ? { ...bundled } : undefined);
+  return assignedComponentSnapshot(doc, id, type);
 }
 
 const componentProps = (component: DocumentComponent): Record<string, unknown> =>
@@ -508,12 +510,12 @@ export function componentTerminalSymbol(component: DocumentComponent): string | 
   );
 }
 
-export function componentTerminalName(doc: HarnessDoc, id: string): string {
-  const part = assignedComponent(doc, id, "terminal");
+export function componentTerminalName(doc: HarnessDoc, id: string, choice = false): string {
+  const part = choice ? findComponentChoice(doc, id, "terminal") : assignedComponent(doc, id, "terminal");
   return part
     ? legacyRow(part)?.[0] ||
         textValue(componentProps(part).catalogName) ||
-        documentComponentLabel(doc.components, id, "terminal", "name") ||
+        documentComponentLabel([part], id, "terminal", "name") ||
         componentName(id)
     : id;
 }
@@ -538,7 +540,7 @@ function legacyPart(
   );
   if (existing) return existing.id;
   let id = idBase;
-  for (let suffix = 2; assignedComponent(doc, id, type); suffix++) id = `${idBase}-${suffix}`;
+  for (let suffix = 2; findComponentChoice(doc, id, type); suffix++) id = `${idBase}-${suffix}`;
   const properties: Record<string, unknown> = { catalogName: name, legacyCatalogRow: value };
   if (symbol) properties.symbol = symbol;
   const terminalKind = ({ pin: "male", socket: "female", ring: "ring" } as Record<string, string>)[
@@ -580,16 +582,8 @@ export function addUserComponent(
     return undefined;
   const rows =
     kind === "housings"
-      ? [...builtInConnectorTypes, ...(doc.connectorTypes ?? []), ...legacyHousingChoices(doc)].map(
-          (item) => item.name,
-        )
-      : [
-          ...new Set(
-            [...(doc.components ?? []), ...libraryComponents]
-              .filter(({ type }) => type === "terminal")
-              .map(({ id }) => id),
-          ),
-        ].map((id) => componentTerminalName(doc, id));
+      ? [...connectorTypeChoices(doc), ...legacyHousingChoices(doc)].map((item) => item.name)
+      : documentComponentChoices(doc, "terminal").map(({ id }) => componentTerminalName(doc, id, true));
   if (rows.some((item) => same(item, name))) return undefined;
   const value = catalogFields(kind).map((field) =>
     field === "quantity" || field === "whereUsed" ? "" : (values[field] ?? "").trim(),
@@ -602,25 +596,31 @@ export function addUserComponent(
 function terminalPart(doc: HarnessDoc, name: string, known: Map<string, string> = new Map()): string {
   const id = known.get(name.trim().toLowerCase());
   if (id) return id;
-  const part = assignedComponent(doc, name, "terminal");
-  if (part) return part.id;
+  const part = findComponentChoice(doc, name, "terminal");
+  if (part) {
+    captureComponentChoice(doc, part.id, "terminal");
+    return part.id;
+  }
   if (doc.componentAssignments) {
     const projected = componentUses(doc, "terminations").find((use) => same(use.name, name));
     if (projected) return projected.id;
   }
-  const choices = [
-    ...(doc.components ?? []).filter(({ type }) => type === "terminal"),
-    ...libraryComponents.filter(({ type }) => type === "terminal"),
-  ];
+  const choices = documentComponentChoices(doc, "terminal");
   const matching = new Set(
     choices
       .filter(
         (candidate) =>
-          same(textValue(candidate.partNumber), name) || same(componentTerminalName(doc, candidate.id), name),
+          same(textValue(candidate.partNumber), name) ||
+          same(componentTerminalName(doc, candidate.id, true), name),
       )
       .map(({ id }) => id),
   );
-  return matching.size === 1 ? [...matching][0]! : legacyPart(doc, "terminations", name);
+  if (matching.size === 1) {
+    const id = [...matching][0]!;
+    captureComponentChoice(doc, id, "terminal");
+    return id;
+  }
+  return legacyPart(doc, "terminations", name);
 }
 
 function addMigratedTerminal(node: HNode, contactId: string, terminalId: string): void {
@@ -660,9 +660,9 @@ function rememberCatalogueMetadata(
   symbol?: string,
 ): void {
   const existing = doc.components?.find((part) => part.id === id && part.type === type);
-  const bundled = componentById(id);
+  const bundled = findComponentChoice(doc, id, type);
   const props = {
-    ...(existing ? componentProps(existing) : bundled?.properties),
+    ...(existing ? componentProps(existing) : bundled ? componentProps(bundled) : {}),
     legacyCatalogRow: row.slice(),
     ...(symbol ? { symbol } : {}),
   };
@@ -682,7 +682,7 @@ function rememberConnectorAlias(
   let id = idBase;
   for (
     let suffix = 2;
-    assignedComponent(doc, id, "connector") || doc.connectorTypes?.some((snapshot) => snapshot.id === id);
+    findComponentChoice(doc, id, "connector") || doc.connectorTypes?.some((snapshot) => snapshot.id === id);
     suffix++
   )
     id = `${idBase}-${suffix}`;
@@ -780,14 +780,12 @@ export function migrateLegacyComponents(doc: HarnessDoc): void {
         const maker = cell(row, fieldColumn(kind, "manufacturer"));
         const matches = [
           ...new Set(
-            [...(doc.components ?? []), ...libraryComponents]
-              .filter(
-                (part) => part.type === "terminal" && !!article && same(textValue(part.partNumber), article),
-              )
+            documentComponentChoices(doc, "terminal")
+              .filter((part) => !!article && same(textValue(part.partNumber), article))
               .map(({ id }) => id),
           ),
         ];
-        const matched = matches.length === 1 ? assignedComponent(doc, matches[0]!, "terminal") : undefined;
+        const matched = matches.length === 1 ? findComponentChoice(doc, matches[0]!, "terminal") : undefined;
         if (
           matched &&
           (!maker || same(maker, textValue(matched.manufacturer))) &&
@@ -859,6 +857,7 @@ function reconcileImportedTerminalRows(
   doc: HarnessDoc,
   previous: HarnessDoc,
   changedNodes: ReadonlySet<string>,
+  authoritativeContacts: ReadonlyMap<string, ReadonlySet<string>>,
 ): void {
   const owners = contactOwners(doc);
   for (const table of cavityLike(doc)) {
@@ -881,7 +880,8 @@ function reconcileImportedTerminalRows(
       const contact = doc.contacts?.find(
         (entry) => entry.cavity === cavity && owners.get(entry.id)?.id === node.id,
       );
-      if (contact) addMigratedTerminal(node, cavity ? contact.id : "", terminalPart(doc, name));
+      if (contact && !authoritativeContacts.get(node.id)?.has(cavity ? contact.id : ""))
+        addMigratedTerminal(node, cavity ? contact.id : "", terminalPart(doc, name));
     }
   }
 }
@@ -892,6 +892,7 @@ function reconcileWireTerminals(
   previous?: HarnessDoc,
   names?: Map<string, string>,
   changedNodes: ReadonlySet<string> = new Set(),
+  authoritativeContacts: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ): void {
   const owners = contactOwners(doc);
   const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
@@ -909,7 +910,11 @@ function reconcileWireTerminals(
       const contact = contacts.get(wire[end]);
       const node = contact && owners.get(contact.id);
       if (!contact || !node) continue;
-      if (changedNodes.has(node.id)) continue;
+      if (
+        changedNodes.has(node.id) ||
+        authoritativeContacts.get(node.id)?.has(contact.cavity ? contact.id : "")
+      )
+        continue;
       addMigratedTerminal(node, contact.cavity ? contact.id : "", terminalPart(doc, name, names));
     }
   }
@@ -943,7 +948,7 @@ function componentUses(doc: HarnessDoc, kind: CatalogKind): ComponentUse[] {
       const id = table.legacyHousingId ?? table.connectorTypeId;
       const definition =
         doc.connectorTypes?.find((type) => type.id === id) ??
-        builtInConnectorTypes.find((type) => type.id === id);
+        (doc.componentAssignments ? undefined : builtInConnectorTypes.find((type) => type.id === id));
       const part = assignedComponent(doc, id, "connector");
       note(
         id,
@@ -971,7 +976,7 @@ function componentReportRow(
   const definition =
     kind === "housings"
       ? (doc.connectorTypes?.find((type) => type.id === use.id) ??
-        builtInConnectorTypes.find((type) => type.id === use.id))
+        (doc.componentAssignments ? undefined : builtInConnectorTypes.find((type) => type.id === use.id)))
       : undefined;
   const original = component && legacyRow(component);
   const row = original?.slice() ?? new Array<string>(catalogWidth(kind)).fill("");
@@ -1013,8 +1018,18 @@ function syncComponentCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
         )
         .map(({ id }) => id),
     );
-    reconcileWireTerminals(doc, previous, undefined, changedNodes);
-    reconcileImportedTerminalRows(doc, previous, changedNodes);
+    // A pasted/new node may already carry its exact terminal snapshots. Its projected
+    // table text is not an independent imported assignment for those contacts.
+    const authoritativeContacts = new Map<string, ReadonlySet<string>>();
+    for (const node of doc.nodes) {
+      if (oldNodes.has(node.id)) continue;
+      const contactIds = (node.endProtection?.contacts ?? [])
+        .filter(({ terminalId }) => !!terminalId)
+        .map(({ contactId }) => contactId);
+      if (contactIds.length) authoritativeContacts.set(node.id, new Set(contactIds));
+    }
+    reconcileWireTerminals(doc, previous, undefined, changedNodes, authoritativeContacts);
+    reconcileImportedTerminalRows(doc, previous, changedNodes, authoritativeContacts);
   }
   const houses = componentUses(doc, "housings");
   const terminalUses = componentUses(doc, "terminations");

@@ -1,9 +1,9 @@
 import type { AppContext } from "@/app/context";
-import { componentById, componentName } from "@/core/component-library";
+import { componentChoiceLabel } from "@/core/document-components";
 import { findNode, findSegment, nodeDegree } from "@/core/doc";
 import {
   inferJunctionOutlets,
-  JUNCTION_FITTING_CATALOGUE,
+  junctionFittingChoices,
   junctionRoutes,
   setJunctionProtection,
 } from "@/core/junction-fittings";
@@ -15,10 +15,9 @@ import type {
 } from "@/core/types";
 import { junctionFittingPreview } from "@/render/junction-fittings";
 import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
+import { componentChoiceVersionLabels } from "./component-choice";
 import { openDialog } from "./dialogs";
 import { createSelect, getSelectValue, setSelectValue, type SelectChoice } from "./form-controls";
-
-const products = new Map(JUNCTION_FITTING_CATALOGUE.map((product) => [product.id, product]));
 
 export function canEditJunctionFitting(doc: HarnessDoc, id: string): boolean {
   const node = findNode(doc, id);
@@ -41,6 +40,8 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
     return;
   }
 
+  const versionLabel = componentChoiceVersionLabels(opened, t);
+  const products = new Map(junctionFittingChoices(opened).map((product) => [product.id, product]));
   const routes = junctionRoutes(opened, id);
   const canAssign = node.kind === "junction" && routes.length === 3;
   const neighbor = (segment: ReturnType<typeof findSegment>) =>
@@ -110,8 +111,12 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
         const sizes = product.outlets.map(({ nw }) => nw).join("–");
         productChoices.push({
           value: product.id,
-          label: componentName(product.id, `${product.kind} · NW ${sizes}`),
-          partNumber: componentById(product.id)?.partNumber,
+          label: versionLabel(
+            product.id,
+            "fitting",
+            componentChoiceLabel(opened, product.id, "fitting", "name") ?? `${product.kind} · NW ${sizes}`,
+          ),
+          partNumber: product.partNumber,
         });
       }
       if (initial && !products.has(initial.productId)) {
@@ -146,7 +151,7 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
         outletSelects.clear();
         previews.replaceChildren();
         const product = products.get(productId);
-        const images = junctionFittingPreview(productId);
+        const images = junctionFittingPreview(productId, opened);
         if (images) {
           for (const [src, key] of [
             [images[0], "junctionFitting.frontView"],

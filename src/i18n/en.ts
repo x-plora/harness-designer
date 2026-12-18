@@ -961,6 +961,12 @@ export const en = {
   "cmd.reload": "Reload file from disk",
   "toast.pluginLoaded": "Plugin “{name}” loaded",
   "toast.pluginFailed": "Plugin “{name}” failed to load: {error}",
+  "library.unavailable":
+    "No component libraries are available. You can still open drawings and use their saved components.",
+  "library.loadWarning": "Could not load or update a component library. {detail}",
+  "library.bridgeFailure": "Could not connect to the component library service.",
+  "library.choice.savedVersion": "(saved in drawing, {id})",
+  "library.choice.currentVersion": "(current library version)",
   "toast.titleTaken": "Another table already has that name",
   "toast.titleUnlinked":
     "This is the table of {name}: its title has to start with that name. Rename the connector to rename both. If the table belongs to another connector, pick it with Link to a connector… in the table's right-click menu.",

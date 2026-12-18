@@ -20,7 +20,7 @@ npm run format     # Prettier
 npm run build:renderer # typecheck + internal renderer in dist/
 ```
 
-See [desktop build instructions](docs/DEPLOY.md) for the Windows and macOS packages.
+The `desktop`, `package:win` and `package:mac` commands build the component library automatically. Use `npm run library:build` to build or update it independently of the renderer. See the [component library documentation](docs/COMPONENT_LIBRARY.md) for verification and installation, and the [desktop build instructions](docs/DEPLOY.md) for packaging.
 
 ## Conventions
 
@@ -77,7 +77,7 @@ When you add a document or change its content, update all three versions in the 
 ## Before opening a pull request
 
 ```bash
-npm run typecheck && npm run lint && npm test && npm run test:desktop && npm run build:renderer
+npm run typecheck && npm run lint && npm test && npm run test:desktop && npm run build:renderer && npm run library:build && npm run library:verify
 ```
 
 Keep commits focused: one logical change each, with a message that says why.

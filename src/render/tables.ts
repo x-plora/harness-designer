@@ -134,6 +134,7 @@ export function drawTable(
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
   components?: readonly DocumentComponent[],
+  componentAssignments = false,
 ): void {
   const g = el(
     "g",
@@ -255,7 +256,12 @@ export function drawTable(
 
   const headerX = (W - headerWidth) / 2;
   if (connectorType) {
-    drawConnectorProjections(g, connectorType, t, { x: headerX, y: titleHeight, components });
+    drawConnectorProjections(g, connectorType, t, {
+      x: headerX,
+      y: titleHeight,
+      components,
+      componentAssignments,
+    });
   }
   if (endProtection) {
     drawTableEndProtection(g, endProtection, headerX + projections.w, titleHeight);

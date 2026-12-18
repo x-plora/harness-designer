@@ -1,6 +1,10 @@
 import { componentById, componentName, componentShortName } from "@/core/component-library";
 import { builtInConnectorTypes } from "@/core/connector-types";
-import { documentConnectorLabel } from "@/core/document-components";
+import {
+  canUseLibraryArtwork,
+  documentConnectorLabel,
+  documentConnectorTypes,
+} from "@/core/document-components";
 import {
   CONNECTOR_PROJECTION_MARGIN as MARGIN,
   CONNECTOR_PROJECTIONS_HEIGHT,
@@ -10,17 +14,13 @@ import {
 } from "@/core/schematic";
 import type { ConnectorProjection, ConnectorTypeDefinition, DocumentComponent } from "@/core/types";
 import type { Translate } from "@/i18n";
-import { componentArtwork } from "./component-artwork";
+import { componentArtwork, inlineComponentArtwork } from "./component-artwork";
 import { palette } from "./palette";
-import { el, ellipsize, SVGNS, text } from "./svg";
+import { el, ellipsize, text } from "./svg";
 
 export { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH };
 
 const PANEL_Y = 17;
-
-const bundledTypes = new Map(builtInConnectorTypes.map((type) => [type.id, type]));
-const bundledGeometry = new Map(builtInConnectorTypes.map((type) => [type.id, geometrySignature(type)]));
-const artworkTemplates = new Map<string, Element>();
 
 function geometrySignature({ pins, wireSide, latchSide, topSide }: ConnectorTypeDefinition): string {
   const projection = ({ outlines, contacts }: ConnectorProjection) => [
@@ -37,14 +37,14 @@ function geometrySignature({ pins, wireSide, latchSide, topSide }: ConnectorType
 
 /** A saved custom type can share an ID with a library entry. Preserve its own label. */
 function connectorMatchesLibrary(type: ConnectorTypeDefinition): boolean {
-  const bundled = bundledTypes.get(type.id);
+  const bundled = builtInConnectorTypes.find(({ id }) => id === type.id);
   return (
     !!bundled &&
     type.name === bundled.name &&
     type.manufacturer === bundled.manufacturer &&
     type.series === bundled.series &&
     type.partNumber === bundled.partNumber &&
-    geometrySignature(type) === bundledGeometry.get(type.id)
+    geometrySignature(type) === geometrySignature(bundled)
   );
 }
 
@@ -53,35 +53,30 @@ export function connectorDisplayLabel(
   type: ConnectorTypeDefinition,
   components: readonly DocumentComponent[] | undefined,
   field: "name" | "shortName",
+  componentAssignments = false,
 ): string {
   const saved = documentConnectorLabel(components, type, field);
   if (saved !== undefined) return saved;
   const fallback = field === "name" ? type.name : type.partNumber;
-  if (!connectorMatchesLibrary(type)) return fallback;
+  if (componentAssignments || !connectorMatchesLibrary(type)) return fallback;
   return field === "name" ? componentName(type.id, fallback) : componentShortName(type.id, fallback);
 }
 
-function drawArtwork(parent: SVGElement, source: string, width: number, height: number): void {
-  let template = artworkTemplates.get(source);
-  if (!template) {
-    template = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
-    if (template.namespaceURI !== SVGNS || template.localName !== "svg") {
-      throw new Error("Invalid bundled connector SVG");
-    }
-    // The bundled drawings' IDs are unreferenced and would be repeated on the sheet.
-    template.removeAttribute("id");
-    for (const element of template.querySelectorAll("[id]")) element.removeAttribute("id");
-    artworkTemplates.set(source, template);
-  }
-  const artwork = template.cloneNode(true) as Element;
+function drawArtwork(parent: SVGElement, source: string, width: number, height: number): boolean {
+  const artwork = inlineComponentArtwork(source);
+  if (!artwork) return false;
   artwork.setAttribute("x", String(MARGIN));
   artwork.setAttribute("y", String(PANEL_Y + MARGIN));
   artwork.setAttribute("width", String(width));
   artwork.setAttribute("height", String(height));
   // Keep the viewport when the print stylesheet resizes the outer sheet SVG.
-  artwork.setAttribute("style", `width: ${width}px; height: ${height}px`);
+  artwork.setAttribute(
+    "style",
+    `${artwork.getAttribute("style") ?? ""}; width: ${width}px; height: ${height}px`,
+  );
   artwork.setAttribute("preserveAspectRatio", "xMidYMid meet");
   parent.appendChild(artwork);
+  return true;
 }
 
 /** Draw the same views on the sheet, in the schematic and in the catalogue chooser. */
@@ -89,7 +84,12 @@ export function drawConnectorProjections(
   parent: SVGElement,
   type: ConnectorTypeDefinition,
   t: Translate,
-  options: { x?: number; y?: number; components?: readonly DocumentComponent[] } = {},
+  options: {
+    x?: number;
+    y?: number;
+    components?: readonly DocumentComponent[];
+    componentAssignments?: boolean;
+  } = {},
 ): SVGGElement {
   const { x = 0, y = 0 } = options;
   const group = el("g", { transform: `translate(${x},${y})`, "pointer-events": "none" }, parent);
@@ -98,20 +98,38 @@ export function drawConnectorProjections(
     (component) => component.type === "connector" && component.id === type.id,
   );
   const properties = descriptor?.properties as Record<string, unknown> | undefined;
-  // Aliases migrated from an old catalogue keep the source artwork only when the saved geometry matches.
-  const sourceId = typeof properties?.sourceConnectorId === "string" ? properties.sourceConnectorId : type.id;
-  const entry = componentById(sourceId);
-  const matchesGeometry = geometrySignature(type) === bundledGeometry.get(sourceId);
-  const artwork = matchesGeometry
-    ? {
-        wire: componentArtwork(sourceId, "wireSide"),
-        latch: componentArtwork(sourceId, "latchSide"),
-        top: componentArtwork(sourceId, "topSide"),
-      }
-    : undefined;
+  // Legacy aliases point to their original connector ID. Current version choices use sourceComponentId.
+  const sourceId =
+    descriptor?.sourceComponentId ??
+    (typeof properties?.sourceConnectorId === "string" ? properties.sourceConnectorId : type.id);
+  const builtin = builtInConnectorTypes.find(({ id }) => id === sourceId);
+  const libraryEntry = componentById(sourceId);
+  const entry = descriptor ?? (options.componentAssignments ? undefined : libraryEntry);
+  const saved = descriptor && documentConnectorTypes([descriptor], undefined)[0];
+  const matchesGeometry = saved
+    ? geometrySignature(type) === geometrySignature(saved)
+    : !options.componentAssignments &&
+      builtin !== undefined &&
+      geometrySignature(type) === geometrySignature(builtin);
+  const matchesLibraryGeometry =
+    builtin !== undefined && geometrySignature(type) === geometrySignature(builtin);
+  const projection = (role: string): string | undefined => {
+    if (!matchesGeometry) return undefined;
+    if (descriptor?.artwork !== undefined)
+      return componentArtwork(type.id, role, descriptor, !options.componentAssignments);
+    if (options.componentAssignments || !matchesLibraryGeometry) return undefined;
+    if (descriptor && saved && !canUseLibraryArtwork(descriptor, sourceId)) return undefined;
+    return componentArtwork(sourceId, role);
+  };
+  const artwork = {
+    wire: projection("wireSide"),
+    latch: projection("latchSide"),
+    top: projection("topSide"),
+  };
   const size = connectorProjectionsSize(type);
   const [wireLabel, latchLabel] =
-    entry?.type === "connector" && entry.properties.terminalViews
+    entry?.type === "connector" &&
+    (entry.properties as Record<string, unknown> | undefined)?.terminalViews === true
       ? [t("schematic.connector.terminalsSide"), t("schematic.connector.socketSide")]
       : [
           t("schematic.connector.wireSide"),
@@ -161,11 +179,8 @@ export function drawConnectorProjections(
       },
       view,
     );
-    const source = artwork?.[pane.name];
-    if (source) {
-      drawArtwork(view, source, viewportW, viewportH);
-      continue;
-    }
+    const source = artwork[pane.name];
+    if (source && drawArtwork(view, source, viewportW, viewportH)) continue;
     for (const outline of pane.view.outlines) {
       el(
         "polyline",
@@ -216,7 +231,7 @@ export function drawConnectorProjections(
       );
     }
   }
-  const caption = connectorDisplayLabel(type, options.components, "shortName");
+  const caption = connectorDisplayLabel(type, options.components, "shortName", options.componentAssignments);
   if (caption) {
     text(
       size.w / 2,

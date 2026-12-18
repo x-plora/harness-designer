@@ -1,3 +1,5 @@
+import type { LibraryEntry } from "@/core/component-library";
+
 /** The narrow bridge provided by the desktop preload. Web builds have no bridge. */
 export interface DesktopFileToken {
   token: string;
@@ -121,6 +123,17 @@ export interface DesktopPrintBridge {
   run(request: DesktopPrintRequest): Promise<"done" | "cancelled">;
 }
 
+export interface DesktopLibrarySnapshot {
+  revision: number;
+  components: LibraryEntry[];
+  warnings: string[];
+}
+
+export interface DesktopLibrariesBridge {
+  getSnapshot(): Promise<DesktopLibrarySnapshot>;
+  onChanged(fn: (snapshot: DesktopLibrarySnapshot) => void): () => void;
+}
+
 export interface DesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
@@ -130,6 +143,7 @@ export interface DesktopBridge {
   readonly tabs?: DesktopTabsBridge;
   readonly menus?: DesktopMenusBridge;
   readonly print?: DesktopPrintBridge;
+  readonly libraries?: DesktopLibrariesBridge;
 }
 
 declare global {

@@ -70,7 +70,7 @@ L’editor TypeScript usa Web Awesome Free 3.16 (MIT) per i componenti dell’in
 
 ### Applicazione desktop
 
-Dopo `npm install`, esegui `npm run desktop` per aprire l’app Electron locale. Ogni documento ha una
+Dopo aver installato le dipendenze, esegui `npm run desktop` per compilare la libreria di componenti e il renderer e aprire l’app Electron locale. Ogni documento ha una
 propria scheda. L’app ripristina le schede e i dati di recupero, usa i dialoghi di sistema per i file
 e salva automaticamente nel file collegato. Se il file cambia su disco, la scheda segnala la modifica
 da verificare. Per salvare un documento migrato, usa **Salva con nome…** e scegli una cartella per
@@ -83,6 +83,8 @@ dall’icona dell’applicazione o dal Dock.
 | `npm run package:win`  | Windows 10/11 x64                                |
 | `npm run package:mac`  | macOS su Apple Silicon (arm64)                   |
 | `npm run test:desktop` | Test del processo principale, IPC, file e stampa |
+
+Entrambi i comandi di creazione dei pacchetti compilano automaticamente `dist-library/x-components.hdlib`. I comandi `library:build`, `library:verify` e `library:install` permettono anche di compilare, verificare e installare le librerie indipendentemente dall’editor. Consulta la [documentazione delle librerie di componenti](docs/COMPONENT_LIBRARY.it.md) e le [istruzioni di build](docs/DEPLOY.it.md).
 
 `npm run package:mac` installa automaticamente tutte le dipendenze del progetto, comprese quelle
 di sviluppo, prima di compilare l’app.

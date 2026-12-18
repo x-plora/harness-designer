@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { componentShortName } from "@/core/component-library";
+import { fileURLToPath } from "node:url";
+import { readLibrarySource } from "../shared/component-library.mjs";
+import { componentShortName, setLibraryComponents } from "@/core/component-library";
 import { emptyDoc, splitSegment } from "@/core/doc";
 import type { HarnessDoc, HNode } from "@/core/types";
 import { t } from "@/i18n";
+import { setRouteProtection } from "@/core/protection";
+import { Store } from "@/core/store";
 import { routeProtectionLabels } from "@/render/route-protection";
 
 const node = (id: string, x: number, y: number, kind: HNode["kind"] = "junction"): HNode => ({
@@ -46,6 +50,27 @@ describe("protection labels on the formboard", () => {
     expect(label?.angle).toBeCloseTo(0);
     expect(label?.bounds.y).toBeGreaterThan(100);
     expect(label?.leader).toBeUndefined();
+  });
+
+  it("keeps an unresolved assigned route label until the user confirms an available product", async () => {
+    const { components } = await readLibrarySource(
+      fileURLToPath(new URL("../libs/x-components/", import.meta.url)),
+    );
+    const store = new Store();
+    try {
+      setLibraryComponents([]);
+      store.load(bend());
+      const before = routeProtectionLabels(store.doc, t);
+      expect(before[0]?.caption).toBe("4P907 + tape");
+      setLibraryComponents(components);
+      expect(routeProtectionLabels(store.doc, t)).toEqual(before);
+      store.edit((doc) => void setRouteProtection(doc, "long", ["4P907", "tape"]), "route-protection");
+      expect(routeProtectionLabels(store.doc, t)[0]?.caption).toBe(
+        `${componentShortName("4P907")} + ${componentShortName("tape")}`,
+      );
+    } finally {
+      setLibraryComponents(components);
+    }
   });
 
   it("keeps both protection labels clear at a short T junction", () => {

@@ -1,6 +1,6 @@
 import type { AppContext } from "@/app/context";
-import { componentName } from "@/core/component-library";
-import { END_INSULATOR_CATALOGUE } from "@/core/connector-end-protection";
+import { componentName, documentComponentLabel } from "@/core/component-library";
+import { connectorInsulatorProduct } from "@/core/connector-end-protection";
 import { buildProtectionSpecification } from "@/core/protection-specification";
 import type { HNode, HarnessDoc } from "@/core/types";
 import { csvRows } from "@/core/wirelist";
@@ -63,7 +63,8 @@ export function exportProtectionSpecification(app: AppContext): void {
     if (row.heatShrinkProductId) {
       const name = row.statuses.includes("unknownPart")
         ? t("protectionSpec.kind.unknown")
-        : componentName(row.heatShrinkProductId);
+        : (documentComponentLabel(doc.components, row.heatShrinkProductId, "heat-shrink", "name") ??
+          componentName(row.heatShrinkProductId));
       const scope = t(
         row.productId.endsWith(":terminal") ? "connectorEnd.wholeTerminal" : "connectorEnd.selectedWires",
       );
@@ -75,7 +76,7 @@ export function exportProtectionSpecification(app: AppContext): void {
         ? (row.heatShrinkProductId ?? row.productId)
         : "";
     if (row.kind === "insulator" && !row.partNumber) {
-      reference = END_INSULATOR_CATALOGUE.find(({ id }) => id === row.productId)?.terminalId ?? reference;
+      reference = connectorInsulatorProduct(doc, row.productId)?.terminalId ?? reference;
     }
     const material = reference ? `${kind} (${reference})` : kind;
     const status = row.statuses.length

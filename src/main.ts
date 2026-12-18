@@ -6,6 +6,8 @@ import { desktopBridge, isDesktop } from "./app/desktop";
 import { createDesktopInputLock, startDesktopSession } from "./app/desktop-session";
 import type { AppContext, SidebarSection } from "./app/context";
 import { Store } from "./core/store";
+import { setLibraryComponents } from "./core/component-library";
+import { createLibraryUpdates } from "./ui/library-updates";
 import { normalizeDoc } from "./core/doc";
 import { sampleDoc } from "./core/sample";
 import type { HarnessDoc, Issue, Point, Selection } from "./core/types";
@@ -19,7 +21,7 @@ import { attachSchematicInteraction } from "./ui/schematic";
 import { deleteWiresFlow } from "./ui/wire-actions";
 import { openWireEditor } from "./ui/wire-editor";
 import { initViewMode, onViewModeChange, setViewMode, showsBoard, showsSchematic } from "./ui/viewmode";
-import { closeMenu, closeMenuOnBlur, isNativeMenuOpen, openMenu } from "./ui/menu";
+import { closeMenu, closeMenuOnBlur, isMenuOpen, isNativeMenuOpen, openMenu } from "./ui/menu";
 import { closeColorPicker } from "./ui/colorpicker";
 import { closeCommandPalette } from "./ui/palette";
 import { contextMenuItems, schematicMenuItems } from "./ui/contextmenu";
@@ -27,7 +29,7 @@ import { createCommandRegistry, registerBuiltinCommands } from "./ui/commands";
 import { attachKeyboard } from "./ui/keyboard";
 import { renderTopbar } from "./ui/topbar";
 import { installDesktopMenu } from "./ui/desktop-menu";
-import { createDialogs } from "./ui/dialogs";
+import { createDialogs, isDialogOpen } from "./ui/dialogs";
 import { createToasts } from "./ui/toast";
 import { renderReport } from "./ui/report";
 import { renderPluginsPanel } from "./ui/pluginsPanel";
@@ -573,35 +575,91 @@ function finishStartup(): void {
   });
 }
 
-if (desktopBridge?.files && desktopBridge.tabs) {
-  window.addEventListener("storage", (event) => {
-    if (syncThemeFromStorage(event)) app.refreshUi();
-  });
-  void startDesktopSession({
-    app,
-    file,
-    files: desktopBridge.files,
-    tabs: desktopBridge.tabs,
-    tabId: desktopBridge.tabId,
-    onActivate: () => {
-      closeMenu();
-      syncLocaleFromStorage();
-      if (syncThemeFromStorage()) app.refreshUi();
-      desktopMenu?.refresh();
-      requestAnimationFrame(() => {
-        drawViews();
-        fitViewsIfNeeded();
-      });
-    },
-    beforeClose: () => {
-      closeMenu();
-      closeColorPicker();
-      closeCommandPalette();
-      if (isInlineEditing() && document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    },
-    setInputBlocked: createDesktopInputLock(appHost),
-  }).then(finishStartup);
-} else {
-  store.load(initialDoc(), { reason: "init" });
-  finishStartup();
+// Keep a catalogue choice or active pointer gesture on the library revision it began with.
+const gesturePointers = new Set<number>();
+for (const drawing of [svg, schematicSvg]) {
+  drawing.addEventListener("pointerdown", (event) => gesturePointers.add(event.pointerId), { capture: true });
 }
+for (const eventName of ["pointerup", "pointercancel"] as const) {
+  document.addEventListener(eventName, (event) => gesturePointers.delete(event.pointerId), { capture: true });
+}
+window.addEventListener("blur", () => gesturePointers.clear());
+
+let libraryWarnings = new Set<string>();
+let libraryUnavailable = false;
+let libraryStarted = false;
+const libraryBridgeFailure = (error: unknown): void => {
+  console.error("[harness] failed to load component libraries", error);
+  toast.error(t("library.bridgeFailure"));
+};
+const libraryUpdates =
+  desktopBridge?.libraries &&
+  createLibraryUpdates(
+    desktopBridge.libraries,
+    ({ components, warnings }) => {
+      setLibraryComponents(components);
+      for (const detail of warnings) {
+        if (!libraryWarnings.has(detail)) toast.error(t("library.loadWarning", { detail }));
+      }
+      libraryWarnings = new Set(warnings);
+      if (!components.length && !libraryUnavailable) toast.show(t("library.unavailable"));
+      libraryUnavailable = !components.length;
+      if (!libraryStarted) return;
+      lastIssues = undefined;
+      schematic.invalidate();
+      syncHighlight();
+      app.refreshUi();
+      // Inactive tabs redraw when they next become visible; the model is already current.
+      drawViews();
+    },
+    () => appHost.inert || isMenuOpen() || isDialogOpen() || isInlineEditing() || gesturePointers.size > 0,
+    libraryBridgeFailure,
+  );
+window.addEventListener("pagehide", () => libraryUpdates?.dispose(), { once: true });
+
+async function startup(): Promise<void> {
+  if (libraryUpdates) {
+    appHost.inert = true;
+    try {
+      await libraryUpdates.initialize();
+    } finally {
+      appHost.inert = false;
+    }
+  } else if (isDesktop) {
+    libraryBridgeFailure(new Error("Missing component library bridge"));
+  }
+  if (desktopBridge?.files && desktopBridge.tabs) {
+    window.addEventListener("storage", (event) => {
+      if (syncThemeFromStorage(event)) app.refreshUi();
+    });
+    await startDesktopSession({
+      app,
+      file,
+      files: desktopBridge.files,
+      tabs: desktopBridge.tabs,
+      tabId: desktopBridge.tabId,
+      onActivate: () => {
+        closeMenu();
+        libraryUpdates?.flush();
+        syncLocaleFromStorage();
+        if (syncThemeFromStorage()) app.refreshUi();
+        desktopMenu?.refresh();
+        requestAnimationFrame(() => {
+          drawViews();
+          fitViewsIfNeeded();
+        });
+      },
+      beforeClose: () => {
+        closeMenu();
+        closeColorPicker();
+        closeCommandPalette();
+        if (isInlineEditing() && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      },
+      setInputBlocked: createDesktopInputLock(appHost),
+    });
+  } else store.load(initialDoc(), { reason: "init" });
+  finishStartup();
+  libraryStarted = true;
+  libraryUpdates?.enable();
+}
+void startup();

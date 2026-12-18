@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createFileService, FILE_CHANNEL_PREFIX, FILE_OPERATIONS, sameFileSource } from "./files.mjs";
+import { readLibraryFile } from "../shared/component-library.mjs";
+import { createLibraryService, libraryLocations } from "./library-service.mjs";
 import { createMenuService } from "./menus.mjs";
 import { createPrintService } from "./print.mjs";
 import { APP_SCHEME, APP_URL, serveBundle } from "./protocol.mjs";
@@ -24,6 +26,14 @@ const nativeMessages = {
     startupFailed: "The desktop editor could not open its bundled application.",
     invalidFileOperation: "Invalid file operation.",
     printFailed: "The print operation failed.",
+    libraryConflictTitle: "Component library conflict",
+    libraryConflictMessage: "Replace the conflicting components?",
+    libraryConflictDetail: "Existing assignments in drawings retain their saved definitions and artwork.",
+    libraryConflictReplace: "Replace components",
+    libraryConflictKeep: "Keep current components",
+    libraryReleaseConflictMessage: "Replace the current library with this file?",
+    libraryReleaseConflictReplace: "Replace library",
+    libraryReleaseConflictKeep: "Keep current library",
     labels: {
       aria: "Document tabs",
       new: "New document",
@@ -41,6 +51,15 @@ const nativeMessages = {
     startupFailed: "L'editor desktop non è riuscito ad aprire l'applicazione integrata.",
     invalidFileOperation: "Operazione sul file non valida.",
     printFailed: "Operazione di stampa non riuscita.",
+    libraryConflictTitle: "Conflitto tra librerie di componenti",
+    libraryConflictMessage: "Sostituire i componenti in conflitto?",
+    libraryConflictDetail:
+      "I componenti già assegnati nei disegni conservano le definizioni e le immagini salvate.",
+    libraryConflictReplace: "Sostituisci componenti",
+    libraryConflictKeep: "Mantieni componenti attuali",
+    libraryReleaseConflictMessage: "Sostituire la libreria attuale con questo file?",
+    libraryReleaseConflictReplace: "Sostituisci libreria",
+    libraryReleaseConflictKeep: "Mantieni libreria attuale",
     labels: {
       aria: "Schede dei documenti",
       new: "Nuovo documento",
@@ -58,6 +77,14 @@ const nativeMessages = {
     startupFailed: "Не удалось запустить встроенное приложение.",
     invalidFileOperation: "Недопустимая операция с файлом.",
     printFailed: "Не удалось выполнить печать.",
+    libraryConflictTitle: "Конфликт библиотек компонентов",
+    libraryConflictMessage: "Заменить конфликтующие компоненты?",
+    libraryConflictDetail: "Ранее назначенные компоненты сохранят описания и графику из чертежей.",
+    libraryConflictReplace: "Заменить компоненты",
+    libraryConflictKeep: "Оставить текущие компоненты",
+    libraryReleaseConflictMessage: "Заменить текущую библиотеку этим файлом?",
+    libraryReleaseConflictReplace: "Заменить библиотеку",
+    libraryReleaseConflictKeep: "Оставить текущую библиотеку",
     labels: {
       aria: "Вкладки документов",
       new: "Новый документ",
@@ -74,6 +101,7 @@ let desktop;
 let editorSession;
 let manifestStore;
 let printService;
+let libraryService;
 let selectionQueue = Promise.resolve();
 const fileOwners = new Map();
 
@@ -129,6 +157,46 @@ function select(job) {
   return task;
 }
 
+function confirmLibraryConflict({ kind, incumbent, candidate, componentIds, related }) {
+  return select(async () => {
+    const text = nativeText();
+    const wholeLibrary = kind === "library";
+    const caption = ({ id, version, name, fileName }) => `${name} (${id}, v${version}) — ${fileName}`;
+    const options = {
+      type: "warning",
+      title: text.libraryConflictTitle,
+      message: wholeLibrary ? text.libraryReleaseConflictMessage : text.libraryConflictMessage,
+      detail: [
+        `${caption(incumbent)} → ${caption(candidate)}`,
+        ...related.map(caption),
+        componentIds.join(", "),
+        text.libraryConflictDetail,
+      ].join("\n\n"),
+      buttons: wholeLibrary
+        ? [text.libraryReleaseConflictKeep, text.libraryReleaseConflictReplace]
+        : [text.libraryConflictKeep, text.libraryConflictReplace],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    };
+    const window = desktop?.window;
+    menuService.cancel();
+    const result = await (window && !window.isDestroyed()
+      ? dialog.showMessageBox(window, options)
+      : dialog.showMessageBox(options));
+    return result.response === 1;
+  });
+}
+
+function publishLibraries(snapshot) {
+  for (const tab of fileOwners.values()) {
+    const contents = tab.view.webContents;
+    if (!tab.crashed && !contents.isDestroyed() && editorUrl(contents.getURL())) {
+      contents.send("harness:libraries:changed", snapshot);
+    }
+  }
+}
+
 function ownerWindow(owner) {
   const win = fileOwners.get(owner)?.context.window;
   if (!win || win.isDestroyed()) throw new Error("Editor window is closed");
@@ -177,22 +245,25 @@ function senderFrame(event, contents) {
   }
 }
 
-function trustedTab(event) {
-  const tab = fileOwners.get(event.sender.id);
-  const frame = senderFrame(event, tab?.view.webContents);
-  if (!frame) return null;
+function editorUrl(value) {
   try {
-    const url = new URL(frame.url);
-    return url.protocol === `${APP_SCHEME}:` &&
+    const url = new URL(value);
+    return (
+      url.protocol === `${APP_SCHEME}:` &&
       url.host === "app" &&
       !url.username &&
       !url.password &&
       (url.pathname === "/" || url.pathname === "/index.html")
-      ? tab
-      : null;
+    );
   } catch {
-    return null;
+    return false;
   }
+}
+
+function trustedTab(event) {
+  const tab = fileOwners.get(event.sender.id);
+  const frame = senderFrame(event, tab?.view.webContents);
+  return frame && editorUrl(frame.url) ? tab : null;
 }
 
 function trustedShell(event) {
@@ -664,6 +735,11 @@ ipcMain.handle("harness:tabs:startup", (event) => {
   return tab.pendingToken ? tab.startup : { kind: "restore" };
 });
 
+ipcMain.handle("harness:libraries:snapshot", (event) => {
+  if (!trustedTab(event) || !libraryService) throw new Error("Invalid editor");
+  return libraryService.getSnapshot();
+});
+
 ipcMain.handle("harness:tabs:new", (event, kind) => {
   const tab = trustedTab(event);
   if (tab && tab.context.activeId === tab.id && (kind === "new" || kind === "sample"))
@@ -832,6 +908,8 @@ app.on("before-quit", (event) => {
   }
 });
 
+app.on("will-quit", () => libraryService?.close());
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -860,6 +938,21 @@ if (!app.requestSingleInstanceLock()) {
         showSaveDialog: (...args) => dialog.showSaveDialog(...args),
       });
       menuService.install(undefined);
+      libraryService = createLibraryService({
+        locations: libraryLocations({
+          packaged: app.isPackaged,
+          platform: process.platform,
+          appPath: app.getAppPath(),
+          execPath: process.execPath,
+          resourcesPath: process.resourcesPath,
+          documents: app.getPath("documents"),
+        }),
+        readLibrary: readLibraryFile,
+        decisionFile: path.join(app.getPath("userData"), "library-conflicts.json"),
+        confirmConflict: confirmLibraryConflict,
+        onChanged: publishLibraries,
+      });
+      await libraryService.start();
       manifestStore = createTabsManifestStore(path.join(app.getPath("userData"), "desktop-tabs.json"));
       await createMainWindow();
       app.on("activate", () => {

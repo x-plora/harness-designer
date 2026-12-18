@@ -1,15 +1,16 @@
 import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
-import { componentById, componentName, componentViewPath } from "@/core/component-library";
+import { componentChoiceLabel, findComponentChoice } from "@/core/document-components";
 import {
   activeConnectorEndProtection,
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
   connectorEndTargets,
   connectorTerminalChoices,
-  END_BOOT_CATALOGUE,
-  END_HEAT_SHRINK_CATALOGUE,
-  END_INSULATOR_CATALOGUE,
+  connectorBootChoices,
+  connectorHeatShrinkChoices,
+  connectorInsulatorChoices,
+  connectorInsulatorMatchesTerminal,
   setConnectorEndProtection,
 } from "@/core/connector-end-protection";
 import type { ConnectorEndTarget } from "@/core/connector-end-protection";
@@ -28,6 +29,8 @@ import { connectorEndProtectionPreview } from "@/render/connector-end-protection
 import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
 import { swatch } from "./colorpicker";
 import { createUserComponent } from "./catalog";
+import { componentChoiceVersionLabels, type ChoiceVersionLabel } from "./component-choice";
+import { choiceArtwork } from "@/render/component-artwork";
 import { openDialog } from "./dialogs";
 import {
   createButton,
@@ -37,6 +40,8 @@ import {
   getSelectValue,
   type SelectChoice,
 } from "./form-controls";
+
+type ProtectionType = "terminal" | "boot" | "insulator" | "heat-shrink";
 
 type Part = { id: string; partNumber: string; name?: string };
 
@@ -49,7 +54,10 @@ function selectField(select: WaSelect, text: string): HTMLElement {
 }
 
 function selectPart(
+  doc: HarnessDoc,
+  type: ProtectionType,
   t: Translate,
+  versionLabel: ChoiceVersionLabel,
   catalogue: readonly Part[],
   allowed: readonly Part[],
   value: string | undefined,
@@ -63,33 +71,38 @@ function selectPart(
   for (const id of options) {
     const part = catalogue.find((item) => item.id === id);
     const name = part
-      ? part.name || componentName(id, part.partNumber || id)
+      ? part.name || componentChoiceLabel(doc, id, type, "name") || part.partNumber || id
       : t("connectorEnd.unknown", { id });
-    choices.push({ value: id, label: name, partNumber: part?.partNumber });
+    choices.push({
+      value: id,
+      label: versionLabel(id, type, name),
+      partNumber: part?.partNumber,
+    });
   }
   return createSelect(choices, value ?? "");
 }
 
 function drawPreview(
+  doc: HarnessDoc,
   t: Translate,
   container: HTMLElement,
-  type: "terminal" | "boot" | "insulator" | "heat-shrink",
+  type: ProtectionType,
   id?: string,
 ): void {
   container.replaceChildren();
-  if (type === "heat-shrink" && !END_HEAT_SHRINK_CATALOGUE.some((product) => product.id === id)) return;
-  const images = id && componentById(id)?.type === type && connectorEndProtectionPreview(id);
+  if (!id || !findComponentChoice(doc, id, type)) return;
+  const images = connectorEndProtectionPreview(id, doc, type);
   if (!images) return;
   if (images.length === 1) {
     const figure = document.createElement("figure");
     const image = document.createElement("img");
     image.src = images[0];
-    image.alt = componentName(id);
+    image.alt = componentChoiceLabel(doc, id, type, "name") ?? id;
     figure.append(image);
     container.append(figure);
     return;
   }
-  const opening = !!componentViewPath(id, "opening");
+  const opening = !!choiceArtwork(doc, id, type, "opening");
   for (const [src, key] of [
     [images[0], "connectorEnd.sideView"],
     [images[1], opening ? "connectorEnd.openingView" : "connectorEnd.topView"],
@@ -162,7 +175,11 @@ export async function openConnectorEndProtection(
   }
   const terminalAllowed = canEdit && connectorEndCanAssignTerminal(opened, id);
   const draft = structuredClone(opened);
+  const versionLabel = componentChoiceVersionLabels(draft, t);
   const createdComponents: DocumentComponent[] = [];
+  const boots = connectorBootChoices(draft);
+  const insulators = connectorInsulatorChoices(draft);
+  const heatShrinkTypes = connectorHeatShrinkChoices(draft);
   let terminals = connectorTerminalChoices(draft);
   const byId = new Map(targets.map((target) => [target.contactId, target]));
   const contactIds = new Set([...byId.keys(), ...contacts.keys()]);
@@ -214,9 +231,12 @@ export async function openConnectorEndProtection(
       const form = document.createElement("div");
       form.className = "connector-end";
       const boot = selectPart(
+        draft,
+        "boot",
         t,
-        END_BOOT_CATALOGUE,
-        canEdit ? END_BOOT_CATALOGUE : [],
+        versionLabel,
+        boots,
+        canEdit ? boots : [],
         bootId,
         node.endProtection?.bootId,
       );
@@ -328,7 +348,10 @@ export async function openConnectorEndProtection(
         const entry = contacts.get(contactId) ?? { contactId };
         contacts.set(contactId, entry);
         const terminal = selectPart(
+          draft,
+          "terminal",
           t,
+          versionLabel,
           terminals,
           terminalAllowed ? terminals : [],
           entry.terminalId,
@@ -349,12 +372,16 @@ export async function openConnectorEndProtection(
         const list = document.createElement("div");
 
         const drawInsulator = (): void => {
-          const available = END_INSULATOR_CATALOGUE.filter(
-            ({ terminalId }) => terminalId === entry.terminalId,
+          const available = insulators.filter(
+            ({ id }) =>
+              entry.terminalId && connectorInsulatorMatchesTerminal(draft, id, entry.terminalId, true),
           );
           const insulating = selectPart(
+            draft,
+            "insulator",
             t,
-            END_INSULATOR_CATALOGUE,
+            versionLabel,
+            insulators,
             available,
             entry.insulatorId,
             previous?.insulatorId,
@@ -365,7 +392,7 @@ export async function openConnectorEndProtection(
             const value = getSelectValue(insulating);
             if (value) entry.insulatorId = value;
             else delete entry.insulatorId;
-            drawPreview(t, preview, "insulator", entry.insulatorId);
+            drawPreview(draft, t, preview, "insulator", entry.insulatorId);
             statusUpdate();
           });
           insulatorField.replaceChildren(selectField(insulating, t("connectorEnd.insulator")), preview);
@@ -375,7 +402,7 @@ export async function openConnectorEndProtection(
             note.textContent = t("connectorEnd.noCompatibleInsulator");
             insulatorField.append(note);
           }
-          drawPreview(t, preview, "insulator", entry.insulatorId);
+          drawPreview(draft, t, preview, "insulator", entry.insulatorId);
         };
 
         const drawWires = (): void => {
@@ -388,9 +415,12 @@ export async function openConnectorEndProtection(
           if (!entry.heatShrink) return;
           const legacy = unspecifiedShrink.has(contactId);
           const product = selectPart(
+            draft,
+            "heat-shrink",
             t,
-            END_HEAT_SHRINK_CATALOGUE,
-            END_HEAT_SHRINK_CATALOGUE,
+            versionLabel,
+            heatShrinkTypes,
+            heatShrinkTypes,
             entry.heatShrink.productId,
             entry.heatShrink.productId,
             {
@@ -406,18 +436,18 @@ export async function openConnectorEndProtection(
             const productId = getSelectValue(product);
             if (productId) entry.heatShrink.productId = productId;
             else delete entry.heatShrink.productId;
-            drawPreview(t, preview, "heat-shrink", entry.heatShrink.productId);
+            drawPreview(draft, t, preview, "heat-shrink", entry.heatShrink.productId);
             statusUpdate();
           });
           shrinkTypeField.append(selectField(product, t("connectorEnd.heatShrinkType")), preview);
-          drawPreview(t, preview, "heat-shrink", entry.heatShrink.productId);
+          drawPreview(draft, t, preview, "heat-shrink", entry.heatShrink.productId);
         };
 
         terminal.addEventListener("change", () => {
           const value = getSelectValue(terminal);
           if (value) entry.terminalId = value;
           else delete entry.terminalId;
-          drawPreview(t, terminalPreview, "terminal", entry.terminalId);
+          drawPreview(draft, t, terminalPreview, "terminal", entry.terminalId);
           drawInsulator();
           statusUpdate();
         });
@@ -460,7 +490,7 @@ export async function openConnectorEndProtection(
           shrinkTypeField,
           list,
         );
-        drawPreview(t, terminalPreview, "terminal", entry.terminalId);
+        drawPreview(draft, t, terminalPreview, "terminal", entry.terminalId);
         drawInsulator();
         drawShrinkType();
         drawWires();
@@ -468,7 +498,7 @@ export async function openConnectorEndProtection(
 
       boot.addEventListener("change", () => {
         bootId = getSelectValue(boot) || undefined;
-        drawPreview(t, bootPreview, "boot", bootId);
+        drawPreview(draft, t, bootPreview, "boot", bootId);
         statusUpdate();
       });
       contactSelect.addEventListener("change", () => {
@@ -479,7 +509,7 @@ export async function openConnectorEndProtection(
       if (contactIds.size) form.append(selectField(contactSelect, t("connectorEnd.contact")), contactFields);
       form.append(status);
       body.append(form);
-      drawPreview(t, bootPreview, "boot", bootId);
+      drawPreview(draft, t, bootPreview, "boot", bootId);
       if (contactIds.size) drawContact();
       statusUpdate();
       return boot;

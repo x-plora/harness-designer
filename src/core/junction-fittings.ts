@@ -1,5 +1,16 @@
-import { libraryComponents } from "./component-library";
-import { physicalRouteEndLookup, ROUTE_PROTECTION_CATALOGUE } from "./protection";
+import {
+  isLibraryComponent,
+  libraryComponents,
+  onLibraryComponentsChanged,
+  type LibraryComponent,
+} from "./component-library";
+import {
+  assignedLibraryComponent,
+  captureComponentChoice,
+  documentComponentChoices,
+  documentLibraryComponent,
+} from "./document-components";
+import { physicalRouteEndLookup, routeProtectionProduct } from "./protection";
 import type {
   HarnessDoc,
   HNode,
@@ -18,21 +29,44 @@ export interface JunctionFittingProduct {
   outlets: readonly { id: JunctionOutlet; nw: number }[];
 }
 
-export const JUNCTION_FITTING_CATALOGUE: readonly JunctionFittingProduct[] = libraryComponents
-  .filter((component) => component.type === "fitting")
-  .map(({ id, partNumber, properties: { kind, outlets } }) => ({ id, partNumber, kind, outlets }));
+function fittingProduct({
+  id,
+  partNumber,
+  properties: { kind, outlets },
+}: Extract<LibraryComponent, { type: "fitting" }>): JunctionFittingProduct {
+  return { id, partNumber, kind, outlets };
+}
 
-const products = new Map(JUNCTION_FITTING_CATALOGUE.map((product) => [product.id, product]));
-const conduits = new Map(
-  ROUTE_PROTECTION_CATALOGUE.filter(({ kind }) => kind === "conduit").map(({ id, nominalNw }) => [
-    id,
-    nominalNw,
-  ]),
-);
+function fittingCatalogue(): JunctionFittingProduct[] {
+  return libraryComponents.filter((component) => component.type === "fitting").map(fittingProduct);
+}
 
-function outerConduitNw(segment: Segment): number | undefined {
-  for (const layer of [...(segment.protection ?? [])].reverse())
-    if (conduits.has(layer)) return conduits.get(layer);
+export let JUNCTION_FITTING_CATALOGUE: readonly JunctionFittingProduct[] = fittingCatalogue();
+onLibraryComponentsChanged(() => {
+  JUNCTION_FITTING_CATALOGUE = fittingCatalogue();
+});
+
+export function junctionFittingProduct(
+  doc: HarnessDoc,
+  id: string,
+  choice = false,
+): JunctionFittingProduct | undefined {
+  const lookup = choice ? documentLibraryComponent : assignedLibraryComponent;
+  const component = lookup(doc, id, "fitting");
+  return component ? fittingProduct(component) : undefined;
+}
+
+export function junctionFittingChoices(doc: HarnessDoc): JunctionFittingProduct[] {
+  return documentComponentChoices(doc, "fitting").flatMap((component) =>
+    isLibraryComponent(component) && component.type === "fitting" ? [fittingProduct(component)] : [],
+  );
+}
+
+function outerConduitNw(doc: HarnessDoc, segment: Segment): number | undefined {
+  for (const layer of [...(segment.protection ?? [])].reverse()) {
+    const product = routeProtectionProduct(doc, layer);
+    if (product?.kind === "conduit") return product.nominalNw;
+  }
   return undefined;
 }
 
@@ -51,7 +85,7 @@ export function junctionRoutes(doc: HarnessDoc, nodeId: string): readonly Juncti
     if (segment.a !== nodeId && segment.b !== nodeId) continue;
     const ends = routeEnd(segment.id);
     const endId = segment.a === nodeId ? (ends?.b ?? segment.b) : (ends?.a ?? segment.a);
-    const conduitNw = outerConduitNw(segment);
+    const conduitNw = outerConduitNw(doc, segment);
     result.push({ segmentId: segment.id, endId, ...(conduitNw !== undefined ? { conduitNw } : {}) });
   }
   return result;
@@ -65,7 +99,7 @@ export function inferJunctionOutlets(
   manual: JunctionOutletSegments = {},
 ): JunctionOutletSegments {
   const result = { ...manual };
-  const product = products.get(productId);
+  const product = junctionFittingProduct(doc, productId, true);
   if (!product || !doc.nodes.some(({ id, kind }) => id === nodeId && kind === "junction")) return result;
   const routes = junctionRoutes(doc, nodeId);
   if (routes.length !== OUTLETS.length) return result;
@@ -114,7 +148,7 @@ export function setJunctionProtection(
     delete node.junctionProtection;
     return true;
   }
-  if (node.kind !== "junction" || !products.has(assignment.productId)) return false;
+  if (node.kind !== "junction" || !junctionFittingProduct(doc, assignment.productId, true)) return false;
   const incident = new Set(
     doc.segments.filter(({ a, b }) => a === nodeId || b === nodeId).map(({ id }) => id),
   );
@@ -124,12 +158,13 @@ export function setJunctionProtection(
     if (!OUTLETS.some((id) => id === outlet) || !incident.has(segment) || selected.has(segment)) return false;
     selected.add(segment);
   }
+  const captured = captureComponentChoice(doc, assignment.productId, "fitting");
   const previous = node.junctionProtection;
   if (
     previous?.productId === assignment.productId &&
     OUTLETS.every((id) => previous.outletSegments[id] === assignment.outletSegments[id])
   ) {
-    return false;
+    return captured;
   }
   node.junctionProtection = {
     productId: assignment.productId,
@@ -167,7 +202,7 @@ export function junctionFittingProblems(doc: HarnessDoc): JunctionFittingProblem
     const add = (issue: FittingProblem): void => {
       problems.push({ ...issue, nodeId, part });
     };
-    const product = products.get(part);
+    const product = junctionFittingProduct(doc, part);
     if (node.kind !== "junction" || segments.size !== OUTLETS.length) add({ code: "topology" });
     if (!product) {
       add({ code: "unsupported" });
@@ -185,7 +220,7 @@ export function junctionFittingProblems(doc: HarnessDoc): JunctionFittingProblem
         add({ code: "staleOutlet", outlet });
         continue;
       }
-      const nw = outerConduitNw(segment);
+      const nw = outerConduitNw(doc, segment);
       if (nw === undefined) add({ code: "noConduit", outlet });
       else if (nw !== expected) add({ code: "nwMismatch", outlet, nw, expected });
     }

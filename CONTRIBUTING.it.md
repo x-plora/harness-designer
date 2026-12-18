@@ -18,7 +18,7 @@ npm run format     # Prettier
 npm run build:renderer # verifica dei tipi e renderer interno in dist/
 ```
 
-Per creare i pacchetti Windows e macOS, consulta le [istruzioni di build](docs/DEPLOY.it.md).
+I comandi `desktop`, `package:win` e `package:mac` compilano automaticamente la libreria di componenti. Usa `npm run library:build` per compilarla o aggiornarla indipendentemente dal renderer. Consulta la [documentazione delle librerie di componenti](docs/COMPONENT_LIBRARY.it.md) per la verifica e l’installazione e le [istruzioni di build](docs/DEPLOY.it.md) per la creazione dei pacchetti.
 
 ## Convenzioni
 
@@ -51,7 +51,7 @@ Quando aggiungi un documento o ne modifichi il contenuto, aggiorna tutte e tre l
 ## Prima di aprire una pull request
 
 ```bash
-npm run typecheck && npm run lint && npm test && npm run test:desktop && npm run build:renderer
+npm run typecheck && npm run lint && npm test && npm run test:desktop && npm run build:renderer && npm run library:build && npm run library:verify
 ```
 
 Raggruppa in ogni commit una sola modifica logica e spiegane il motivo nel messaggio.

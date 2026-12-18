@@ -1,46 +1,67 @@
-import { componentById, componentShortName } from "@/core/component-library";
+import { componentById, type LibraryComponentType } from "@/core/component-library";
+import {
+  assignedComponentSnapshot,
+  assignedComponentLabel,
+  findComponentChoice,
+} from "@/core/document-components";
 import { activeConnectorEndProtection } from "@/core/connector-end-protection";
 import { isCavityTable, nodeForTable } from "@/core/doc";
 import type { HarnessDoc, HNode, Rect, Table } from "@/core/types";
 import type { ActiveEndContactProtection } from "@/core/connector-end-protection";
 import type { Translate } from "@/i18n";
-import { artworkUrl, componentArtwork } from "./component-artwork";
+import { artworkUrl, componentArtwork, inlineComponentArtwork } from "./component-artwork";
 import { palette } from "./palette";
-import { el, SVGNS, text, textWidth } from "./svg";
+import { el, text, textWidth } from "./svg";
 
 type ProtectionArtwork = readonly [string] | readonly [string, string];
 
-const previewCache = new Map<string, ProtectionArtwork>();
+type ProtectionType = "terminal" | "boot" | "insulator" | "heat-shrink";
+const protectionTypes: readonly ProtectionType[] = ["terminal", "boot", "insulator", "heat-shrink"];
 
 /** Use the paired projections when available, or a single schematic preview. */
-function protectionArtwork(productId: string): ProtectionArtwork | undefined {
-  const component = componentById(productId);
-  if (!component || !["terminal", "boot", "insulator", "heat-shrink"].includes(component.type))
-    return undefined;
-  const sideImage = componentArtwork(productId, "side");
-  const otherImage = componentArtwork(productId, "opening") ?? componentArtwork(productId, "top");
+function protectionArtwork(
+  productId: string,
+  doc?: HarnessDoc,
+  type?: ProtectionType,
+  choice = false,
+): ProtectionArtwork | undefined {
+  const component =
+    doc && type
+      ? (choice ? findComponentChoice : assignedComponentSnapshot)(doc, productId, type)
+      : undefined;
+  if (doc && type && !component) return undefined;
+  const kind = component?.type ?? componentById(productId)?.type;
+  if (!protectionTypes.some((type) => type === kind)) return undefined;
+  const read = (role: string) =>
+    componentArtwork(productId, role, component, doc?.componentAssignments !== true);
+  const sideImage = read("side");
+  const otherImage = read("opening") ?? read("top");
   if (sideImage && otherImage) return [sideImage, otherImage];
-  const preview = componentArtwork(productId, "preview");
+  const preview = read("preview");
   return preview ? [preview] : undefined;
 }
 
-export function connectorEndProtectionPreview(productId: string): ProtectionArtwork | undefined {
-  const cached = previewCache.get(productId);
-  if (cached) return cached;
-  const artwork = protectionArtwork(productId);
+export function connectorEndProtectionPreview(
+  productId: string,
+  doc?: HarnessDoc,
+  type?: ProtectionType,
+): ProtectionArtwork | undefined {
+  const artwork = protectionArtwork(productId, doc, type, true);
   if (!artwork) return undefined;
-  const preview =
-    artwork.length === 1
-      ? ([artworkUrl(artwork[0])] as const)
-      : ([artworkUrl(artwork[0]), artworkUrl(artwork[1])] as const);
-  previewCache.set(productId, preview);
-  return preview;
+  return artwork.length === 1 ? [artworkUrl(artwork[0])] : [artworkUrl(artwork[0]), artworkUrl(artwork[1])];
 }
+
+const partLabel = (doc: HarnessDoc, id: string, type: LibraryComponentType, fallback = id): string =>
+  assignedComponentLabel(doc, id, type, "shortName") ?? fallback;
 
 const FONT = 11;
 const ROW = 15;
 
-function heatShrinkLabel(heatShrink: ActiveEndContactProtection["heatShrink"], t: Translate): string {
+function heatShrinkLabel(
+  doc: HarnessDoc,
+  heatShrink: ActiveEndContactProtection["heatShrink"],
+  t: Translate,
+): string {
   if (!heatShrink) return "";
   const count = heatShrink.mode === "wires" ? heatShrink.wireIds.length : 0;
   if (heatShrink.mode === "wires" && !count) return "";
@@ -53,7 +74,7 @@ function heatShrinkLabel(heatShrink: ActiveEndContactProtection["heatShrink"], t
             : "connectorEndProtection.sheet.heatShrinkWires",
           { count },
         );
-  return heatShrink.productId ? `${componentShortName(heatShrink.productId)} · ${scope}` : scope;
+  return heatShrink.productId ? `${partLabel(doc, heatShrink.productId, "heat-shrink")} · ${scope}` : scope;
 }
 
 const PADDING = 8;
@@ -106,31 +127,41 @@ export function layoutTableEndProtection(
   const node = nodeForTable(doc, table);
   if (!node?.endProtection) return undefined;
   const { boot, contacts } = activeConnectorEndProtection(doc, node);
-  const products = new Map<string, { title: string; contacts: Set<string> }>();
-  const addProduct = (id: string, title: string, contact = ""): void => {
-    let entry = products.get(id);
+  const products = new Map<
+    string,
+    { id: string; type: ProtectionType; title: string; contacts: Set<string> }
+  >();
+  const addProduct = (id: string, type: ProtectionType, title: string, contact = ""): void => {
+    const key = `${type}:${id}`;
+    let entry = products.get(key);
     if (!entry) {
-      entry = { title, contacts: new Set<string>() };
-      products.set(id, entry);
+      entry = { id, type, title, contacts: new Set<string>() };
+      products.set(key, entry);
     }
     if (contact) entry.contacts.add(contact);
   };
-  if (boot) addProduct(boot.id, componentShortName(boot.id, boot.partNumber));
+  if (boot) addProduct(boot.id, "boot", partLabel(doc, boot.id, "boot", boot.partNumber));
 
   const shrink: ProtectionTableItem[] = [];
   for (const { label, terminal, insulator, heatShrink } of contacts) {
     if (terminal)
-      addProduct(terminal.id, componentShortName(terminal.id, terminal.name ?? terminal.partNumber), label);
+      addProduct(
+        terminal.id,
+        "terminal",
+        partLabel(doc, terminal.id, "terminal", terminal.name ?? terminal.partNumber),
+        label,
+      );
     if (insulator)
       addProduct(
         insulator.id,
-        componentShortName(insulator.id, insulator.partNumber || insulator.terminalId),
+        "insulator",
+        partLabel(doc, insulator.id, "insulator", insulator.partNumber || insulator.terminalId),
         label,
       );
-    const scope = heatShrinkLabel(heatShrink, t);
+    const scope = heatShrinkLabel(doc, heatShrink, t);
     if (scope) {
       const productId = heatShrink?.productId;
-      const artwork = productId ? protectionArtwork(productId) : undefined;
+      const artwork = productId ? protectionArtwork(productId, doc, "heat-shrink") : undefined;
       shrink.push({
         title: [label, scope].filter(Boolean).join(" · "),
         contacts: [],
@@ -142,17 +173,20 @@ export function layoutTableEndProtection(
     }
   }
 
-  const items = Array.from(products, ([productId, { title, contacts }]): ProtectionTableItem => {
-    const artwork = protectionArtwork(productId);
-    const lines = contactLines([...contacts]);
-    return {
-      title,
-      contacts: lines,
-      productId,
-      artwork,
-      h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
-    };
-  });
+  const items = Array.from(
+    products.values(),
+    ({ id: productId, type, title, contacts }): ProtectionTableItem => {
+      const artwork = protectionArtwork(productId, doc, type);
+      const lines = contactLines([...contacts]);
+      return {
+        title,
+        contacts: lines,
+        productId,
+        artwork,
+        h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
+      };
+    },
+  );
   items.push(...shrink);
   if (!items.length) return undefined;
 
@@ -171,34 +205,22 @@ export function layoutTableEndProtection(
   return { w, h, items };
 }
 
-const artworkTemplates = new Map<string, Element>();
-
 /** Embed the local drawings in the sheet so printing and raster export use the same SVG. */
 function drawProtectionArtwork(parent: SVGElement, source: string, x: number, y: number): void {
-  let template = artworkTemplates.get(source);
-  if (!template) {
-    template = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
-    if (template.namespaceURI !== SVGNS || template.localName !== "svg") {
-      throw new Error("Invalid bundled end protection SVG");
-    }
-    // Reference drawings carry only unreferenced IDs. Avoid duplicates on the sheet.
-    template.removeAttribute("id");
-    for (const element of template.querySelectorAll("[id]")) element.removeAttribute("id");
-    artworkTemplates.set(source, template);
-  }
+  const image = inlineComponentArtwork(source);
+  if (!image) return;
   el(
     "rect",
     { x, y, width: VIEW_WIDTH, height: VIEW_HEIGHT, fill: "#fff", stroke: palette().tableLine, rx: 3 },
     parent,
   );
-  const image = template.cloneNode(true) as Element;
   const width = VIEW_WIDTH - 8;
   const height = VIEW_HEIGHT - 8;
   image.setAttribute("x", String(x + 4));
   image.setAttribute("y", String(y + 4));
   image.setAttribute("width", String(width));
   image.setAttribute("height", String(height));
-  image.setAttribute("style", `width: ${width}px; height: ${height}px`);
+  image.setAttribute("style", `${image.getAttribute("style") ?? ""}; width: ${width}px; height: ${height}px`);
   image.setAttribute("preserveAspectRatio", "xMidYMid meet");
   parent.appendChild(image);
 }

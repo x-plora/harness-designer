@@ -1,7 +1,11 @@
+import { DOMParser as XmlParser } from "@xmldom/xmldom";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ConnectorProjection, ConnectorTypeDefinition } from "@/core/types";
 import { t } from "@/i18n";
 import { drawConnectorProjections } from "@/render/connector-projections";
+import { componentSnapshot, setLibraryComponents } from "@/core/component-library";
+import { fileURLToPath } from "node:url";
+import { readLibrarySource } from "../shared/component-library.mjs";
 import { builtInConnectorTypes } from "@/core/connector-types";
 
 class ElementStub {
@@ -69,27 +73,12 @@ it("uses the original bundled SVG for an alias only while its preserved geometry
     createElement: () => ({ getContext: () => null }),
   });
   const parsed: string[] = [];
-  class ArtworkStub extends ElementStub {
-    readonly namespaceURI = "http://www.w3.org/2000/svg";
-    constructor() {
-      super("svg");
-    }
-    removeAttribute(name: string) {
-      this.attributes.delete(name);
-    }
-    querySelectorAll() {
-      return [];
-    }
-    cloneNode() {
-      return new ArtworkStub();
-    }
-  }
   vi.stubGlobal(
     "DOMParser",
     class {
       parseFromString(source: string) {
         parsed.push(source);
-        return { documentElement: new ArtworkStub() };
+        return new XmlParser().parseFromString(source, "image/svg+xml");
       }
     },
   );
@@ -121,4 +110,41 @@ it("uses the original bundled SVG for an alias only while its preserved geometry
     true,
   );
   expect(fallback.every((view) => view.children.every(({ localName }) => localName !== "svg"))).toBe(true);
+});
+
+it("does not replace assigned simplified projections when a compatible library arrives", async () => {
+  vi.stubGlobal("document", {
+    createElementNS: (_namespace: string, tag: string) => new ElementStub(tag),
+    createElement: () => ({ getContext: () => null }),
+  });
+  vi.stubGlobal("DOMParser", XmlParser);
+  const original = builtInConnectorTypes.find(({ id }) => id === "delphi-15300027")!;
+  const current = componentSnapshot(original.id)!;
+  const { components } = await readLibrarySource(
+    fileURLToPath(new URL("../libs/x-components/", import.meta.url)),
+  );
+  // The drawing was opened without the library; its existing geometry survived without SVGs.
+  const saved = structuredClone(current);
+  delete saved.artwork;
+  const draw = (component: typeof saved) => {
+    const root = new ElementStub("svg");
+    const group = drawConnectorProjections(root as unknown as SVGElement, original, t, {
+      components: [component],
+      componentAssignments: true,
+    }) as unknown as ElementStub;
+    return group.children
+      .filter((child) => child.attributes.has("data-connector-view"))
+      .map((view) => view.children.map(({ localName }) => localName));
+  };
+  try {
+    setLibraryComponents([]);
+    const before = draw(saved);
+    expect(before.every((elements) => elements.includes("polyline") && !elements.includes("svg"))).toBe(true);
+    setLibraryComponents(components);
+    expect(draw(saved)).toEqual(before);
+    // The chooser can render the newly available version when explicitly selected.
+    expect(draw(current).every((elements) => elements.includes("svg"))).toBe(true);
+  } finally {
+    setLibraryComponents(components);
+  }
 });

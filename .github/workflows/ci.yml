@@ -28,3 +28,5 @@ jobs:
       - run: npm run test:desktop
 
       - run: npm run build:renderer
+      - run: npm run library:build
+      - run: npm run library:verify
