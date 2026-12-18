@@ -372,7 +372,7 @@ export function openWireImport(app: AppContext): void {
   function showPanel(): void {
     openPanel({
       id: "wire-import",
-      title: t("wire.import.title"),
+      title: () => t("wire.import.title"),
       dock: "top-right",
       width: Math.min(510, window.innerWidth - 20),
       render,

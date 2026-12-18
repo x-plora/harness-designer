@@ -55,7 +55,7 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 | `types.ts`     | Il modello dati: `HarnessDoc`, `HNode`, `Segment`, `Inline`, `Table`, `DocMeta`, `Selection`, `Issue`, `WireRow` e `DOC_VERSION`                                                                                                                        |
 | `ids.ts`       | `uid(prefisso)` genera identificativi univoci; `seedIds(n)` riparte oltre il massimo trovato in un documento aperto                                                                                                                                     |
 | `geometry.ts`  | Passo della griglia, `clamp`/`snapTo`, distanze, punto lungo un segmento, proiezione parametrica, angoli sempre leggibili, unione di riquadri                                                                                                           |
-| `colors.ts`    | Dai nomi colore italiani e inglesi (e dai `#hex`) ai campioni a fasce dei fili bicolore; i plugin registrano nomi nuovi                                                                                                                                 |
+| `colors.ts`    | Dai nomi colore italiani, inglesi e russi (e dai `#hex`) ai campioni a fasce dei fili bicolore; i plugin registrano nomi nuovi                                                                                                                          |
 | `doc.ts`       | Costruzione, **normalizzazione** e interrogazione del documento: creazione di nodi e rami, divisione di un ramo, rinomina propagata alle tabelle, riconoscimento delle colonne e delle tabelle cavità, eliminazione con le sue conseguenze              |
 | `catalog.ts`   | Le tabelle degli **alloggiamenti** e dei **terminali**: chi usa cosa, rinomina ed eliminazione che portano con sé le tabelle cavità, e `syncCatalogs`, che dopo ogni modifica riscrive quantità e «dove si usa» e sceglie il simbolo di ogni connettore |
 | `store.ts`     | Lo `Store`: unico punto di modifica, cronologia annulla/ripristina, selezione, vista, strumento attivo, eventi                                                                                                                                          |
@@ -119,6 +119,7 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 | `index.ts` | `t()` con interpolazione `{nome}`, lingua attiva memorizzata, notifica del cambio lingua, dizionari aggiunti dai plugin |
 | `it.ts`    | Dizionario italiano: è il riferimento, tutte le chiavi nascono qui                                                      |
 | `en.ts`    | Dizionario inglese                                                                                                      |
+| `ru.ts`    | Dizionario russo                                                                                                        |
 
 ### Il resto
 
@@ -233,7 +234,7 @@ Le scorciatoie vanno confrontate **con i modificatori**: guardando solo `key ===
 
 ### Testi solo attraverso `t()`
 
-Nessuna stringa rivolta all'utente compare nel codice: c'è sempre una chiave. Il cambio di lingua funziona a caldo, un test confronta i dizionari e segnala le chiavi mancanti, e un plugin può aggiungere una lingua senza toccare il programma. Le chiavi nuove nascono in `it.ts`, che fa da riferimento.
+Nessuna stringa rivolta all'utente compare nel codice: c'è sempre una chiave. Il cambio di lingua funziona a caldo, un test confronta i dizionari e segnala le chiavi mancanti, e un plugin può aggiungere una lingua senza toccare il programma. Definire le chiavi nuove in tutti e tre i dizionari inclusi. Al primo avvio, le build web seguono le preferenze linguistiche del browser nell’ordine indicato, mentre l’app desktop segue quelle del sistema operativo. Una scelta manuale salvata ha la precedenza. Per le lingue non supportate e i testi mancanti si usa l’inglese.
 
 ### Contributi dei plugin revocabili
 
@@ -249,7 +250,7 @@ La distribuzione web contiene file statici senza librerie a runtime. `base: "./"
 
 | Voglio aggiungere…                           | Tocco…                                                                                                       |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Una nuova azione (con scorciatoia e ricerca) | Un comando in `ui/commands.ts` + la chiave `cmd.*` in `i18n/it.ts` e `en.ts`                                 |
+| Una nuova azione (con scorciatoia e ricerca) | Un comando in `ui/commands.ts` + la chiave `cmd.*` in `i18n/it.ts`, `en.ts` e `ru.ts`                        |
 | Una voce del menù contestuale                | `ui/contextmenu.ts` (o, da plugin, `menu.contribute`)                                                        |
 | Un controllo nella verifica                  | Una `ValidationRule` in `core/validate.ts` (o, da plugin, `validation.addRule`)                              |
 | Un formato di esportazione                   | Un `Exporter` in `io/exporters.ts` (o, da plugin, `exporters.register`)                                      |

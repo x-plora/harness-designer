@@ -598,7 +598,7 @@ export interface TableColumns {
 }
 
 /**
- * Recognizes columns from their headers, in Italian and in English.
+ * Recognizes columns from their headers, in Italian, English and Russian.
  *
  * “PIN” is ambiguous: many drawings use it as a synonym for the cavity itself,
  * others for the target pin next to a “Dest” column. The rule: if a Cavity
@@ -611,14 +611,17 @@ export function tableColumns(t: Table): TableColumns {
 
   (t.head ?? []).forEach((h, i) => {
     const s = String(h).toLowerCase().trim();
-    if (idx.cavity === undefined && /(cavit|cavity|via\b|terminal)/.test(s)) idx.cavity = i;
-    if (/\bpin\b|^pin/.test(s) && !/(pn|part)/.test(s)) pins.push(i);
-    if (idx.dest === undefined && /(verso|dest|to\b|goes to)/.test(s)) idx.dest = i;
-    if (idx.color === undefined && /^(colore|color|colour)$/.test(s)) idx.color = i;
-    if (idx.section === undefined && /(sezione|section|gauge|awg|mm²|mm2)/.test(s)) idx.section = i;
-    if (idx.func === undefined && /(funzione|function|circuito|circuit|signal)/.test(s)) idx.func = i;
-    if (idx.termination === undefined && /^(terminazione|termination)$/.test(s)) idx.termination = i;
-    if (idx.type === undefined && /^(wire[ -]?type|tipo( di)? filo)$/.test(s)) idx.type = i;
+    if (idx.cavity === undefined && (/(cavit|cavity|via\b|terminal)/.test(s) || s === "контакт"))
+      idx.cavity = i;
+    if ((/\bpin\b|^pin/.test(s) && !/(pn|part)/.test(s)) || s === "пин") pins.push(i);
+    if (idx.dest === undefined && (/(verso|dest|to\b|goes to)/.test(s) || s === "куда")) idx.dest = i;
+    if (idx.color === undefined && /^(colore|color|colour|цвет)$/.test(s)) idx.color = i;
+    if (idx.section === undefined && /(sezione|section|gauge|awg|mm²|mm2|сечение|мм²|мм2|кв\.?\s*мм)/.test(s))
+      idx.section = i;
+    if (idx.func === undefined && /(funzione|function|circuito|circuit|signal|функция)/.test(s)) idx.func = i;
+    if (idx.termination === undefined && /^(terminazione|termination|оконцевание)$/.test(s))
+      idx.termination = i;
+    if (idx.type === undefined && /^(wire[ -]?type|tipo( di)? filo|тип провода)$/.test(s)) idx.type = i;
   });
 
   if (idx.cavity === undefined) {

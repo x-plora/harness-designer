@@ -67,7 +67,7 @@ interface RestoredSnapshot {
   revision?: string;
 }
 
-const JSON_TYPES = [{ description: "Harness drawing", accept: { "application/json": [".json"] } }];
+const jsonTypes = (description: string) => [{ description, accept: { "application/json": [".json"] } }];
 
 /** How often the file is looked at, besides whenever the window gets focus back. */
 const WATCH_MS = 2000;
@@ -138,6 +138,7 @@ export class DiskFile {
     private readonly platform: FilePlatform = typeof window === "undefined"
       ? {}
       : (window as unknown as FilePlatform),
+    private readonly jsonTypeDescription: () => string = () => "Harness drawing",
   ) {}
 
   /**
@@ -200,7 +201,7 @@ export class DiskFile {
     const revision = this.revision;
     let handles: FileHandleLike[];
     try {
-      handles = await w.showOpenFilePicker({ types: JSON_TYPES, multiple: false });
+      handles = await w.showOpenFilePicker({ types: jsonTypes(this.jsonTypeDescription()), multiple: false });
     } catch (err) {
       if (isCancel(err)) return null;
       throw err;
@@ -225,7 +226,7 @@ export class DiskFile {
     const revision = this.revision;
     let handle: FileHandleLike;
     try {
-      handle = await w.showSaveFilePicker({ suggestedName, types: JSON_TYPES });
+      handle = await w.showSaveFilePicker({ suggestedName, types: jsonTypes(this.jsonTypeDescription()) });
     } catch (err) {
       if (isCancel(err)) return false;
       throw err;

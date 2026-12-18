@@ -3,6 +3,7 @@ import { normalizeDoc } from "@/core/doc";
 import { cavityTable, wireListHeadings } from "@/core/factories";
 import {
   awgArea,
+  columnUnit,
   nearestSize,
   parseSize,
   previewUnitChange,
@@ -16,6 +17,7 @@ import {
   wouldChangeUnit,
 } from "@/core/wiresize";
 import type { HarnessDoc, Table } from "@/core/types";
+import { ru } from "@/i18n/ru";
 
 const table = (id: string, head: string[], rows: string[][]): Table => ({
   id,
@@ -83,6 +85,16 @@ describe("parseSize", () => {
     expect(parseSize("1.5mm2", "awg")).toMatchObject({ unit: "mm2" });
     expect(parseSize("16 AWG", "mm2")).toMatchObject({ unit: "awg", figure: "16" });
     expect(parseSize("AWG 16", "mm2")).toMatchObject({ unit: "awg", figure: "16" });
+  });
+
+  it.each(["мм²", "мм2", "кв. мм"])("reads Russian metric notation %s even in an AWG drawing", (unit) => {
+    expect(parseSize(`0,5 ${unit}`, "awg")).toEqual({ figure: "0.5", unit: "mm2", area: 0.5 });
+    expect(columnUnit(`Сечение (${unit})`, "awg")).toBe("mm2");
+    const doc = docWith(table("t", ["Контакт", "Куда", "Цвет", unit], [["1", "B.1", "Красный", "0,5"]]));
+    expect(wireUnitOf(doc)).toBe("mm2");
+    expect(setWireUnit(doc, "awg")).toEqual({ converted: 1, skipped: 0 });
+    expect(doc.tables[0]?.head?.[3]).toBe("AWG");
+    expect(doc.tables[0]?.rows[0]?.[3]).toBe("20");
   });
 
   it("gives the number back with a point for a decimal comma", () => {
@@ -161,6 +173,20 @@ describe("setWireUnit", () => {
     expect(sections(doc, 1)).toEqual(["16"]);
     expect(doc.tables[2]?.rows[0]?.[5]).toBe("16");
     expect(doc.tables[2]?.head?.[5]).toBe("AWG");
+  });
+
+  it("converts Russian generated cavity and wire-list tables without modifying unrelated tables", () => {
+    const russian = (key: string) => ru[key as keyof typeof ru] ?? key;
+    const cavity = cavityTable(russian, 0, 0, "C1");
+    cavity.rows[0]![2] = "0,5 мм²";
+    const wires = table("w", wireListHeadings(russian), [["1", "A.1", "B.1", "", "Чёрный", "1,5", "100"]]);
+    const custom = table("x", ["Артикул контакта", "Откуда", "Сечение"], [["23456", "Stock", "1,5"]]);
+    const doc = docWith(cavity, wires, custom);
+    setWireUnit(doc, "awg");
+    expect(doc.tables[0]?.rows[0]?.[2]).toBe("20");
+    expect(doc.tables[1]?.rows[0]?.[5]).toBe("16");
+    expect(doc.tables[1]?.head?.[5]).toBe("AWG");
+    expect(doc.tables[2]).toMatchObject({ head: custom.head, rows: custom.rows });
   });
 
   it("leaves the tables that have no section alone", () => {

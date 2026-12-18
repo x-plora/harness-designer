@@ -16,13 +16,24 @@ import { setTip } from "@/ui/tooltip";
  */
 
 /** Colour name in the interface language: this is the text written into the cell. */
-export const wireColorName = (c: WireColor): string => (getLocale() === "en" ? c.en : c.it);
+export function wireColorName(c: WireColor): string {
+  const locale = getLocale();
+  if (locale === "ru") return c.ru;
+  return locale === "en" ? c.en : c.it;
+}
 
 /** Readable label with the code, for the button and the tooltips. */
 export const wireColorLabel = (c: WireColor): string => `${wireColorName(c)} · ${c.code}`;
 
 /** Splits a written value into base and tracer, where they can be recognized. */
 export function splitWireColor(value: string): { base?: WireColor; trace?: WireColor; free: boolean } {
+  const bands = colorsOf(value);
+  if (bands && bands.length <= 2) {
+    const [base, trace] = bands.map(wireColorOf);
+    if (base && (bands.length === 1 || trace)) {
+      return { base, ...(trace ? { trace } : {}), free: false };
+    }
+  }
   const parts = value
     .split(/[,/+]/)
     .map((s) => s.trim())

@@ -55,7 +55,7 @@ The persistent desktop session shares language, theme and built-in plugin prefer
 | `types.ts`     | The data model, including `HarnessDoc`, `HNode`, `Segment`, `Inline`, `Table`, `DocMeta`, `Selection`, `Issue`, `WireRow` and `DOC_VERSION`                                                                                          |
 | `ids.ts`       | `uid(prefix)` generates unique identifiers. `seedIds(n)` starts beyond the highest identifier found in an opened document                                                                                                            |
 | `geometry.ts`  | Grid spacing, `clamp`/`snapTo`, distances, points along segments, parametric projection, angles that keep text readable and union of bounding boxes                                                                                  |
-| `colors.ts`    | Converts Italian and English colour names and `#hex` values into wire colour swatches, including bands for two-colour wires. Plugins can register new names                                                                          |
+| `colors.ts`    | Converts Italian, English and Russian colour names and `#hex` values into wire colour swatches, including bands for two-colour wires. Plugins can register new names                                                                 |
 | `doc.ts`       | Document construction, **normalisation** and queries. Creates nodes and branches, splits branches, propagates renames to tables, recognises columns and cavity tables, and handles deletions and their effects                       |
 | `catalog.ts`   | **Housing** and **termination** tables, usage lookups, and renames and deletions that update cavity tables. `syncCatalogs` updates quantities and usage after each edit and chooses each connector's symbol                          |
 | `store.ts`     | The `Store` handles edits, undo and redo history, selection, the view, the active tool and events                                                                                                                                    |
@@ -119,6 +119,7 @@ The persistent desktop session shares language, theme and built-in plugin prefer
 | `index.ts` | `t()` with `{name}` interpolation, persistence and notifications for the active language, and plugin dictionaries |
 | `it.ts`    | Italian dictionary, where all keys are first defined                                                              |
 | `en.ts`    | English dictionary                                                                                                |
+| `ru.ts`    | Russian dictionary                                                                                                |
 
 ### Other files
 
@@ -231,7 +232,7 @@ Check modifiers when matching shortcuts. Testing only `key === "f"` would trigge
 
 ### User-facing text goes through `t()`
 
-Each user-facing string has a translation key. The language can change at runtime, a test reports missing dictionary keys and plugins can add a language without changing the app. New keys are defined first in `it.ts`, the reference dictionary.
+Each user-facing string has a translation key. The language can change at runtime, a test reports missing dictionary keys and plugins can add a language without changing the app. Define new keys in all three built-in dictionaries. On first use, the web builds use the browser’s ordered language preferences and the desktop app uses the system’s ordered language preferences. A saved manual choice takes precedence. English is the fallback for unsupported languages and missing strings.
 
 ### Revocable plugin contributions
 
@@ -247,7 +248,7 @@ The web distribution ships without runtime libraries. The build's `base: "./"` l
 
 | To add                                       | Change                                                                                                       |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| An action with a shortcut and palette search | A command in `ui/commands.ts` and a `cmd.*` key in `i18n/it.ts` and `en.ts`                                  |
+| An action with a shortcut and palette search | A command in `ui/commands.ts` and a `cmd.*` key in `i18n/it.ts`, `en.ts` and `ru.ts`                         |
 | A context-menu entry                         | `ui/contextmenu.ts` or `menu.contribute` from a plugin                                                       |
 | A consistency check                          | A `ValidationRule` in `core/validate.ts` or `validation.addRule` from a plugin                               |
 | An export format                             | An `Exporter` in `io/exporters.ts` or `exporters.register` from a plugin                                     |

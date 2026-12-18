@@ -1,4 +1,4 @@
-import { wireColorKey } from "./colors";
+import { russianWireColorOf, wireColorKey } from "./colors";
 import { createPhysicalWire, updatePhysicalWire } from "./wire-edit";
 import type { WireFields } from "./wire-edit";
 import { parseCsv } from "./wirelist";
@@ -63,18 +63,18 @@ const headings: Record<WireImportField, RegExp> = {
   from: /^(from|source|start|da|origine|откуда|начало|(?:узел|точка|контакт|разъем) [aа])$/,
   to: /^(to|dest(?:ination)?|target|end|a|verso|destinazione|куда|конец|(?:узел|точка|контакт|разъем) [bбв])$/,
   label:
-    /^(wire label|wire marking|label|marking|sigla filo|marcatura|маркировка|метка|номер провода|провод)$/,
+    /^(wire label|wire marking|label|marking|sigla filo|marcatura|маркировка(?: провода)?|метка|номер провода|провод)$/,
   color: /^(color|colour|colore|цвет)$/,
   section: /^(section|cross section|size|gauge|awg|sezione|сечение)(?: \(.+\))?$/,
   combined: /^(colou?r (?:and|&) (?:section|size)|colore e sezione|цвет (?:и|&) сечение)(?: \(.+\))?$/,
   func: /^(function|signal|description|funzione|funzione filo|назначение|сигнал|функция|описание)$/,
   type: /^(wire type|type|tipo(?: filo)?|тип(?: провода)?)$/,
-  route: /^(route|path|percorso|путь|маршрут)$/,
+  route: /^(route|path|percorso|путь|маршрут|трасса)$/,
   fromTermination:
-    /^(from termination|source termination|terminal a|terminale a|(?:клемма|наконечник) [aа])$/,
+    /^(from termination|source termination|terminal a|terminale a|(?:клемма|наконечник) [aа]|оконцевание начала)$/,
   toTermination:
-    /^(to termination|destination termination|terminal b|terminale b|(?:клемма|наконечник) [bбв])$/,
-  key: /^(key|id|wire id|import key|source id|chiave|identificativo|идентификатор|ключ|id провода|no\.?|№)$/,
+    /^(to termination|destination termination|terminal b|terminale b|(?:клемма|наконечник) [bбв]|оконцевание конца)$/,
+  key: /^(key|id|wire id|import key|source id|chiave|identificativo|идентификатор|ключ(?: импорта)?|id провода|no\.?|№)$/,
 };
 
 export function guessWireImportColumns(header: readonly string[]): WireImportColumns {
@@ -88,36 +88,19 @@ export function guessWireImportColumns(header: readonly string[]): WireImportCol
   return columns;
 }
 
-const russianColors: Record<string, string> = {
-  бел: "WH",
-  бежев: "BEI",
-  бирюзов: "TQ",
-  голуб: "LBU",
-  желт: "YE",
-  зелен: "GN",
-  коричнев: "BN",
-  красн: "RD",
-  оранжев: "OG",
-  прозрачн: "CL",
-  розов: "PK",
-  сер: "GY",
-  син: "BU",
-  фиолетов: "VT",
-  черн: "BK",
-};
-
 function importColor(value: string): string | null {
-  if (!value || wireColorKey(value)) return value;
+  if (!value) return value;
+  let includesRussianName = false;
   const mapped = value
-    .toLowerCase()
-    .replace(/ё/g, "е")
     .split(/[/,+\-–—]/)
     .map((part) => {
-      const color = part.trim();
-      const stem = color.replace(/(?:ый|ой|ий|ая|яя|ое|ее|ые|ие|о|е)$/u, "");
-      return russianColors[stem] ?? color;
+      const russian = russianWireColorOf(part);
+      if (russian) includesRussianName = true;
+      return russian?.code ?? part.trim();
     })
     .join("/");
+  // Keep the historical IEC normalization for imported Russian colour names.
+  if (!includesRussianName && wireColorKey(value)) return value;
   return wireColorKey(mapped) ? mapped.toUpperCase() : null;
 }
 
@@ -178,7 +161,7 @@ const importFields = [
   "toTermination",
 ] as const;
 const combinedPattern =
-  /^(.+?)\s+((?:awg\s+)?(?:\d+[.,]\d+|\d\/0|\d+)(?:\s*(?:mm\s*[²2]|мм\s*[²2]|awg|ga|gauge|sq\s*mm))?)$/iu;
+  /^(.+?)\s+((?:awg\s+)?(?:\d+[.,]\d+|\d\/0|\d+)(?:\s*(?:mm\s*[²2]|мм\s*[²2]|awg|ga|gauge|sq\s*mm|кв\.?\s*мм))?)$/iu;
 const pair = (from: string, to: string): string => JSON.stringify([from, to].sort());
 
 function field(
@@ -265,12 +248,12 @@ export function previewWireImport(
     const sectionText = sec || (parts?.[2] ?? sec);
     const color = colorText === undefined ? (old?.color ?? "") : importColor(colorText);
     if (color === null) return { line, status: "invalid", reason: "invalid-color" };
-    const metric = sectionText?.replace(/мм/giu, "mm");
-    if (metric && !parseSize(metric, "mm2")) return { line, status: "invalid", reason: "invalid-section" };
+    if (sectionText && !parseSize(sectionText, "mm2"))
+      return { line, status: "invalid", reason: "invalid-section" };
     const section =
-      metric === undefined
+      sectionText === undefined
         ? (old?.section ?? "")
-        : sizeForCell(metric, "mm2", doc.wireUnit ? unitLabel(doc.wireUnit) : undefined);
+        : sizeForCell(sectionText, "mm2", doc.wireUnit ? unitLabel(doc.wireUnit) : undefined);
 
     const fields: WireFields = {
       from: from.id,

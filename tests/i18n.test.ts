@@ -1,47 +1,65 @@
-import { afterAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { it } from "@/i18n/it";
-import { addMessages, getLocale, locales, missingKeys, registerLocale, setLocale, t } from "@/i18n";
+import {
+  addMessages,
+  BUILTIN_LOCALES,
+  getLocale,
+  locales,
+  missingKeys,
+  registerLocale,
+  setLocale,
+  t,
+} from "@/i18n";
 import { it as messagesIt } from "@/i18n/it";
 import { en as messagesEn } from "@/i18n/en";
+import { ru as messagesRu } from "@/i18n/ru";
 
 /**
  * The keys are captured when the module loads, so the tests that add messages,
  * for fallback or plugins, cannot skew the comparison between dictionaries.
  */
-const missingInEnglish = missingKeys("en");
+const missingBuiltins = Object.fromEntries(BUILTIN_LOCALES.map((locale) => [locale, missingKeys(locale)]));
+const dictionaries = { it: messagesIt, en: messagesEn, ru: messagesRu };
+const translations = [messagesEn, messagesRu] as const;
 
+beforeAll(() => setLocale("it"));
 afterAll(() => {
-  setLocale("it");
+  setLocale("en");
 });
 
 describe("dictionary coverage", () => {
-  test("no Italian key is missing from English", () => {
-    expect(missingInEnglish).toEqual([]);
+  test("no Italian key is missing from a built-in language", () => {
+    for (const locale of BUILTIN_LOCALES) expect(missingBuiltins[locale]).toEqual([]);
   });
 
-  test("no English key exists beyond the Italian ones", () => {
-    const extra = Object.keys(messagesEn).filter((k) => !(k in messagesIt));
-    expect(extra).toEqual([]);
+  test("no built-in key exists beyond the Italian ones", () => {
+    for (const dictionary of translations) {
+      const extra = Object.keys(dictionary).filter((key) => !(key in messagesIt));
+      expect(extra).toEqual([]);
+    }
   });
 
   test("no message is empty", () => {
-    const vuote = [...Object.entries(messagesIt), ...Object.entries(messagesEn)]
+    const vuote = Object.values(dictionaries)
+      .flatMap((dictionary) => Object.entries(dictionary))
       .filter(([, value]) => String(value).trim() === "")
       .map(([key]) => key);
     expect(vuote).toEqual([]);
   });
 
-  test("parameter placeholders match across the two languages", () => {
+  test("parameter placeholders and markup match in each built-in language", () => {
     const placeholders = (s: string): string[] => (s.match(/\{\w+\}/g) ?? []).sort();
-    const diverse: string[] = [];
-    for (const [key, valueIt] of Object.entries(messagesIt)) {
-      const valueEn = (messagesEn as Record<string, string>)[key];
-      if (valueEn === undefined) continue;
-      const a = placeholders(valueIt);
-      const b = placeholders(valueEn);
-      if (a.join(",") !== b.join(",")) diverse.push(key);
+    const tags = (s: string): string[] => (s.match(/<\/?[A-Za-z][^>]*>/g) ?? []).sort();
+    for (const dictionary of translations) {
+      const diverse: string[] = [];
+      for (const [key, valueIt] of Object.entries(messagesIt)) {
+        const translated = (dictionary as Record<string, string>)[key];
+        if (translated === undefined) continue;
+        if (placeholders(valueIt).join(",") !== placeholders(translated).join(",")) diverse.push(key);
+        if (tags(valueIt).join(",") !== tags(translated).join(",")) diverse.push(key);
+      }
+      expect(diverse).toEqual([]);
     }
-    expect(diverse).toEqual([]);
   });
 
   test("missingKeys answers for every declared locale", () => {

@@ -149,6 +149,15 @@ I comandi `npm run package:win` e `npm run package:mac` creano i pacchetti local
 
 L'archivio macOS arm64 è stato creato su Windows conservando i permessi Unix e i collegamenti simbolici di Electron. L'avvio su macOS 27 e Windows 11, la selezione manuale nelle finestre di sistema e la stampa su una stampante fisica richiedono ancora verifiche negli ambienti corrispondenti.
 
+## Rilevamento automatico della lingua e interfaccia russa
+
+- [x] All'avvio usare l'ordine delle lingue preferite del browser o del sistema desktop, con l'inglese come lingua predefinita. Conservare la scelta esplicita dell'utente tra le sessioni e le schede desktop (`src/i18n/index.ts`, `src/main.ts`, `src/app/desktop.ts`, main e preload di Electron).
+- [x] Aggiungere il dizionario russo completo per l'editor, i menu, le finestre di dialogo e i plugin integrati, incluse le descrizioni e le etichette native dell'applicazione (`src/i18n/`, `src/ui/`, `src/plugins/`, `public/plugins/`, `electron/`).
+- [x] Supportare i nomi russi dei colori dei fili e le intestazioni delle tabelle per modifica, verifica, importazione e conversione delle unità. Mantenere la compatibilità con i disegni esistenti in italiano e inglese (`src/core/`).
+- [x] Verificare la copertura dei dizionari, le sostituzioni, la scelta della lingua e la compatibilità dei documenti con test automatici. Verificare l'interfaccia nel browser e su Windows desktop, e ricompilare i pacchetti web, standalone e desktop.
+
+Superati 947 test Vitest e 37 test nativi Electron. In Chrome sono stati verificati il rilevamento automatico, l'inglese come lingua predefinita, la persistenza della scelta, le tabelle russe e i fili bicolore nelle versioni web e standalone. Su Windows 10 l'editor Electron impacchettato ha selezionato il russo dalle preferenze di sistema e ha mantenuto la scelta manuale tra due schede e dopo il riavvio. Lo ZIP macOS arm64 è stato ricompilato e verificato durante la preparazione del pacchetto. Il suo avvio nativo richiede ancora macOS.
+
 ## Documentazione di produzione
 
 - **Materiali e rilascio.** Estendere i cataloghi esistenti e aggiungere i dati sulle protezioni dei rami, la distinta materiali, la distinta di crimpatura, la marcatura e la mappa di continuità. Contare ogni contatto fisico una sola volta e ogni filo collegato separatamente. Usare `PluginAPI` per rapporti e formati specializzati dove offre le funzioni necessarie. [API dei plugin](PLUGINS.it.md)

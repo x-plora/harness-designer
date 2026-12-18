@@ -3,8 +3,9 @@ import type { ToastApi } from "@/app/context";
 import { Store } from "@/core/store";
 import { DOC_VERSION } from "@/core/types";
 import type { Translate } from "@/i18n";
-import type { FileHandleLike } from "@/io/diskfile";
-import { createFileSession } from "@/io/filesession";
+import { DiskFileError } from "@/io/diskfile";
+import type { DiskFileProblem, FileHandleLike } from "@/io/diskfile";
+import { createFileSession, describeFileError } from "@/io/filesession";
 import type { FileSession } from "@/io/filesession";
 
 /**
@@ -62,7 +63,37 @@ const legacyDrawing = (title: string): string =>
 
 const t = ((key: string) => key) as Translate;
 
-function setup(options: { permission?: PermissionState } = {}) {
+describe("localized file errors", () => {
+  it("maps all native failure codes without exposing the original message", () => {
+    const cases: Record<DiskFileProblem, string> = {
+      permission: "file.error.permission",
+      "no-file": "file.error.noFile",
+      "migrated-save-as": "file.error.migratedSaveAs",
+      "folder-unavailable": "file.error.folderUnavailable",
+      stale: "file.error.stale",
+      "not-found": "file.error.notFound",
+      exists: "file.error.exists",
+      invalid: "file.error.invalid",
+      io: "file.error.io",
+    };
+    for (const [problem, key] of Object.entries(cases)) {
+      expect(describeFileError(new DiskFileError(problem as DiskFileProblem, "English diagnostic"), t)).toBe(
+        key,
+      );
+    }
+  });
+
+  it("localizes JSON syntax and browser errors using their type or standard name", () => {
+    expect(describeFileError(new SyntaxError("Unexpected token"), t)).toBe("file.error.invalidJson");
+    expect(describeFileError(new DOMException("Raw text", "NotAllowedError"), t)).toBe(
+      "file.error.permission",
+    );
+    expect(describeFileError(new DOMException("Raw text", "NotFoundError"), t)).toBe("file.error.notFound");
+    expect(describeFileError(new Error("disk full"), t)).toBe("file.error.io");
+  });
+});
+
+function setup(options: { permission?: PermissionState; translate?: Translate } = {}) {
   vi.useFakeTimers();
   const file = memoryFile(drawing("mine"));
   if (options.permission) file.state.permission = options.permission;
@@ -78,6 +109,7 @@ function setup(options: { permission?: PermissionState } = {}) {
     return Promise.resolve(created.handle);
   });
   const showDirectoryPicker = vi.fn(() => Promise.resolve({ getFileHandle }));
+  const showOpenFilePicker = vi.fn(() => Promise.resolve([pickers.open]));
   const showSaveFilePicker = vi.fn(() => Promise.resolve(pickers.save));
   const documentHandlers = new Map<string, () => void>();
 
@@ -88,7 +120,7 @@ function setup(options: { permission?: PermissionState } = {}) {
     clearInterval: (id?: ReturnType<typeof setInterval>) => clearInterval(id),
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
-    showOpenFilePicker: () => Promise.resolve([pickers.open]),
+    showOpenFilePicker,
     showSaveFilePicker,
     showDirectoryPicker,
   });
@@ -110,7 +142,7 @@ function setup(options: { permission?: PermissionState } = {}) {
     store,
     toast,
     dialogs,
-    t,
+    t: options.translate ?? t,
     openWithoutLink: vi.fn(),
   });
   store.setPersister(() => session.queueAutosave());
@@ -122,6 +154,7 @@ function setup(options: { permission?: PermissionState } = {}) {
     folder,
     getFileHandle,
     showDirectoryPicker,
+    showOpenFilePicker,
     showSaveFilePicker,
     store,
     session,
@@ -143,6 +176,25 @@ function setup(options: { permission?: PermissionState } = {}) {
 }
 
 type Setup = ReturnType<typeof setup>;
+
+describe("localized file picker filters", () => {
+  it("uses the current translated description for both opening and saving a drawing", async () => {
+    let description = "Чертёж жгута";
+    const s = setup({ translate: (key) => (key === "file.jsonType" ? description : key) });
+    await s.session.open();
+    expect(s.showOpenFilePicker).toHaveBeenCalledWith({
+      types: [{ description, accept: { "application/json": [".json"] } }],
+      multiple: false,
+    });
+
+    description = "Disegno cablaggio";
+    await s.session.saveAs();
+    expect(s.showSaveFilePicker).toHaveBeenCalledWith(
+      expect.objectContaining({ types: [{ description, accept: { "application/json": [".json"] } }] }),
+    );
+    expect(s.second.title()).toBe("mine");
+  });
+});
 
 /** Opens the file and lets whatever that raised settle. */
 async function opened(): Promise<Setup> {

@@ -18,9 +18,9 @@ import type { DialogsApi, FileApi, ToastApi } from "@/app/context";
 import type { DesktopFileCheckpoint } from "@/app/desktop";
 import { Store } from "@/core/store";
 import { DOC_VERSION } from "@/core/types";
-import type { Translate } from "@/i18n";
+import type { MessageKey, Translate } from "@/i18n";
 import { DiskFile, DiskFileError } from "./diskfile";
-import type { FileHandleLike, FilePlatform } from "./diskfile";
+import type { DiskFileProblem, FileHandleLike, FilePlatform } from "./diskfile";
 import { documentFileName, saveDocToFile, serializeDoc } from "./file";
 import { ReloadGuard } from "./reloadguard";
 import { createWriteQueue } from "./writequeue";
@@ -60,9 +60,42 @@ const isLegacy = (parsed: unknown): boolean => {
   return typeof version !== "number" || version < DOC_VERSION;
 };
 
+const FILE_ERROR_KEYS: Record<DiskFileProblem, MessageKey> = {
+  permission: "file.error.permission",
+  "no-file": "file.error.noFile",
+  "migrated-save-as": "file.error.migratedSaveAs",
+  "folder-unavailable": "file.error.folderUnavailable",
+  stale: "file.error.stale",
+  "not-found": "file.error.notFound",
+  exists: "file.error.exists",
+  invalid: "file.error.invalid",
+  io: "file.error.io",
+};
+
+/** Localize file failures by their stable code rather than the browser or main-process message. */
+export function describeFileError(err: unknown, t: Translate): string {
+  if (err instanceof DiskFileError) return t(FILE_ERROR_KEYS[err.problem] ?? "file.error.io");
+  if (err instanceof SyntaxError) return t("file.error.invalidJson");
+  if (err instanceof DOMException) {
+    switch (err.name) {
+      case "NotAllowedError":
+      case "SecurityError":
+      case "NoModificationAllowedError":
+        return t("file.error.permission");
+      case "NotFoundError":
+        return t("file.error.notFound");
+      case "InvalidModificationError":
+      case "InvalidStateError":
+      case "TypeMismatchError":
+        return t("file.error.invalid");
+    }
+  }
+  return t("file.error.io");
+}
+
 export function createFileSession(options: FileSessionOptions): FileSession {
   const { store, toast, dialogs, t } = options;
-  const disk = new DiskFile(options.platform);
+  const disk = new DiskFile(options.platform, () => t("file.jsonType"));
   const guard = new ReloadGuard();
   const queue = createWriteQueue();
   // what the file is asked at any other moment waits behind the writes
@@ -148,33 +181,18 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     else guard.clear();
   };
 
-  const complain = (title: string, err: unknown): Promise<void> =>
-    dialogs.alert({
+  const complain = (title: string, err: unknown): Promise<void> => {
+    console.error("[harness] failed to read drawing", err);
+    return dialogs.alert({
       title,
-      body: t("dialog.invalidFile", { error: err instanceof Error ? err.message : String(err) }),
+      body: t("dialog.invalidFile", { error: describeFileError(err, t) }),
     });
-
-  /** What went wrong, in the person's language where it is a case we know. */
-  const describe = (err: unknown): string => {
-    if (err instanceof DiskFileError) {
-      switch (err.problem) {
-        case "permission":
-          return t("file.error.permission");
-        case "no-file":
-          return t("file.error.noFile");
-        case "migrated-save-as":
-          return t("file.error.migratedSaveAs");
-        case "folder-unavailable":
-          return t("file.error.folderUnavailable");
-      }
-    }
-    return err instanceof Error ? err.message : String(err);
   };
 
   /** A Save the person asked for did not happen: the file is not up to date, and they must know. */
   const reportSaveFailure = (err: unknown): void => {
     console.error("[harness] save to file failed", err);
-    toast.error(t("toast.saveFailed", { error: describe(err) }));
+    toast.error(t("toast.saveFailed", { error: describeFileError(err, t) }));
   };
 
   const openWith = async (

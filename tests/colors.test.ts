@@ -4,10 +4,12 @@ import {
   colorOf,
   colorsOf,
   isLightColor,
+  isGroundColor,
   isVeryDark,
   knownColorNames,
   luminance,
   registerColorName,
+  wireColorKey,
 } from "@/core/colors";
 
 describe("colorOf", () => {
@@ -24,6 +26,15 @@ describe("colorOf", () => {
     expect(colorOf("black")).toBe(colorOf("nero"));
     expect(colorOf("yellow")).toBe(colorOf("giallo"));
     expect(colorOf("grey")).toBe(colorOf("gray"));
+  });
+
+  it("recognizes Russian names and both spellings of ё", () => {
+    expect(colorOf("ЧЁРНЫЙ")).toBe(colorOf("black"));
+    expect(colorOf("  черный  ")).toBe(colorOf("BK"));
+    expect(colorOf("желтый")).toBe(colorOf("жёлтый"));
+    expect(colorOf("зелёный")).toBe(colorOf("зеленый"));
+    expect(colorOf("голубой")).toBe(colorOf("lightblue"));
+    expect(isGroundColor("черный")).toBe(true);
   });
 
   it("ignores spaces and case", () => {
@@ -62,6 +73,16 @@ describe("colorsOf", () => {
 
   it("mixes names and #hex", () => {
     expect(colorsOf("rosso/#0f0")).toEqual(["#c62828", "#0f0"]);
+  });
+
+  it("resolves Russian compound adjectives and mixed-language bands in their written order", () => {
+    expect(colorsOf("жёлто-голубой")).toEqual(colorsOf("YE/LBU"));
+    expect(colorsOf("бело–чёрный")).toEqual(colorsOf("white/black"));
+    expect(wireColorKey("белый/giallo")).toBe(wireColorKey("WS/GE"));
+    expect(wireColorKey("бело-жёлтый")).not.toBe(wireColorKey("жёлто-белый"));
+    expect(colorsOf("бело-медный")).toBeNull();
+    expect(colorsOf("бело-чёрный/rosso/blue/green")).toBeNull();
+    expect(isGroundColor("чёрно-белый")).toBe(false);
   });
 
   it("rejects the value if even one part is not a colour", () => {
@@ -128,8 +149,14 @@ describe("palette and names agree", () => {
     for (const c of WIRE_PALETTE) {
       expect(colorOf(c.it), `Italian name of ${c.key}`).toBe(c.hex);
       expect(colorOf(c.en), `English name of ${c.key}`).toBe(c.hex);
+      expect(colorOf(c.ru), `Russian name of ${c.key}`).toBe(c.hex);
       expect(colorOf(c.code), `code of ${c.key}`).toBe(c.hex);
     }
+  });
+
+  it("suggests the localized palette names", () => {
+    expect(knownColorNames()).toContain("чёрный");
+    expect(knownColorNames()).toContain("голубой");
   });
 
   it("resolves turquoise, which used to be missing from the names", () => {

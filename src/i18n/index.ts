@@ -1,5 +1,6 @@
 import { it } from "./it";
 import { en } from "./en";
+import { ru } from "./ru";
 
 /** Reference dictionary: Italian defines the set of keys. */
 export type MessageKey = keyof typeof it;
@@ -9,8 +10,8 @@ export type Params = Record<string, string | number>;
 /** Translation function handed to rules, commands and plugins. */
 export type Translate = (key: MessageKey | (string & {}), params?: Params) => string;
 
-/** The two languages that ship with the application. Plugins can add more. */
-export const BUILTIN_LOCALES = ["it", "en"] as const;
+/** The languages that ship with the application. Plugins can add more. */
+export const BUILTIN_LOCALES = ["it", "en", "ru"] as const;
 
 /**
  * A language code. The built-in ones are listed so they autocomplete, but the
@@ -18,8 +19,16 @@ export const BUILTIN_LOCALES = ["it", "en"] as const;
  */
 export type Locale = (typeof BUILTIN_LOCALES)[number] | (string & {});
 
-const bundles: Record<string, Messages> = { it: { ...it }, en: { ...en } };
-const names: Record<string, string> = { it: "Italiano", en: "English" };
+const bundles = new Map<string, Messages>([
+  ["it", { ...it }],
+  ["en", { ...en }],
+  ["ru", { ...ru }],
+]);
+const names = new Map<string, string>([
+  ["it", "Italiano"],
+  ["en", "English"],
+  ["ru", "Русский"],
+]);
 
 /**
  * Every language currently available, in registration order. Read it rather
@@ -27,14 +36,15 @@ const names: Record<string, string> = { it: "Italiano", en: "English" };
  * rebuilt from this.
  */
 export function locales(): Locale[] {
-  return Object.keys(bundles);
+  return [...bundles.keys()];
 }
 
 export function localeName(locale: Locale): string {
-  return names[locale] ?? locale;
+  return names.get(exactLocale(locale) ?? locale) ?? locale;
 }
 
-let current: Locale = "it";
+let current: Locale = "en";
+let volatileChoice: Locale | null = null;
 const listeners = new Set<(locale: Locale) => void>();
 
 const STORAGE_KEY = "harness.locale";
@@ -48,13 +58,51 @@ const savedLocale = (): string | null => {
   }
 };
 
-/** Initial locale: saved preference, then browser language, then Italian. */
+function exactLocale(tag: string): Locale | undefined {
+  const key = tag.toLowerCase();
+  return locales().find((locale) => locale.toLowerCase() === key);
+}
+
+/** Match a language tag by whole subtags, preferring its most specific available parent. */
+function matchingLocale(tag: string): Locale | undefined {
+  const exact = exactLocale(tag);
+  if (exact) return exact;
+  try {
+    Intl.getCanonicalLocales(tag);
+  } catch {
+    return undefined;
+  }
+  const parts = tag.split("-");
+  while (parts.length > 1) {
+    parts.pop();
+    // RFC 4647 lookup also removes a trailing extension singleton.
+    if (parts.at(-1)?.length === 1) parts.pop();
+    const parent = exactLocale(parts.join("-"));
+    if (parent) return parent;
+  }
+  return undefined;
+}
+
+function preferredLanguages(): readonly string[] {
+  if (typeof window !== "undefined" && window.harnessDesktop?.isDesktop) {
+    const native = window.harnessDesktop.preferredSystemLanguages;
+    if (native) return native;
+  }
+  if (typeof navigator === "undefined") return [];
+  return navigator.languages?.length ? navigator.languages : [navigator.language];
+}
+
+/** Initial locale: explicit preference, ordered system languages, then English. */
 export function detectLocale(): Locale {
-  const saved = savedLocale();
-  if (saved && saved in bundles) return saved;
-  const nav = typeof navigator !== "undefined" ? navigator.language.toLowerCase() : "it";
-  const match = locales().find((l) => nav.startsWith(l));
-  return match ?? "it";
+  const saved = volatileChoice ?? savedLocale();
+  const chosen = saved && matchingLocale(saved);
+  if (chosen) return chosen;
+  for (const language of preferredLanguages()) {
+    if (typeof language !== "string") continue;
+    const match = matchingLocale(language);
+    if (match) return match;
+  }
+  return "en";
 }
 
 export function getLocale(): Locale {
@@ -62,26 +110,40 @@ export function getLocale(): Locale {
 }
 
 export function setLocale(locale: Locale): void {
-  if (!(locale in bundles) || locale === current) return;
+  const chosen = exactLocale(locale);
+  if (!chosen) return;
   try {
-    localStorage.setItem(STORAGE_KEY, locale);
+    localStorage.setItem(STORAGE_KEY, chosen);
+    volatileChoice = null;
   } catch {
     /* preference cannot be stored: it still holds for this session */
+    volatileChoice = chosen;
   }
-  applyLocale(locale);
+  applyLocale(chosen);
 }
 
 function applyLocale(locale: Locale): void {
+  const changed = locale !== current;
   current = locale;
   if (typeof document !== "undefined") document.documentElement.lang = locale;
-  for (const fn of listeners) fn(locale);
+  if (changed) notifyListeners();
 }
 
-/** Refresh a desktop view from the shared locale without another storage write. */
+function notifyListeners(): void {
+  for (const fn of listeners) fn(current);
+}
+
+/** Apply the explicit or automatic locale without writing a preference. */
 export function syncLocaleFromStorage(event?: StorageEvent): void {
   if (event && event.key !== STORAGE_KEY && event.key !== null) return;
-  const locale = detectLocale();
-  if (locale !== current) applyLocale(locale);
+  if (event) {
+    try {
+      if (event.storageArea === localStorage) volatileChoice = null;
+    } catch {
+      /* No shared storage is available to supersede the session choice. */
+    }
+  }
+  applyLocale(detectLocale());
 }
 
 export function onLocaleChange(fn: (locale: Locale) => void): () => void {
@@ -95,16 +157,15 @@ export function onLocaleChange(fn: (locale: Locale) => void): () => void {
  * `name` is what the language menu shows, and it is written in that language:
  * somebody looking for their own tongue is not reading the current one.
  *
- * Plugins load after startup, so a language registered here may be the one the
- * user had chosen before: if the saved preference matches, it is applied now
- * rather than leaving them on the fallback until they pick it again.
+ * Plugins load after startup. A newly available language may be one the user
+ * explicitly chose before or one of their preferred system languages.
  */
 export function registerLocale(locale: Locale, name: string, messages: Messages): void {
-  const known = locale in bundles;
-  bundles[locale] = { ...(bundles[locale] ?? {}), ...messages };
-  names[locale] = name;
-  if (!known && savedLocale() === locale) setLocale(locale);
-  else for (const fn of listeners) fn(current);
+  const known = exactLocale(locale);
+  const key = known ?? locale;
+  bundles.set(key, { ...bundles.get(key), ...messages });
+  names.set(key, name);
+  localeRegistered(known !== undefined);
 }
 
 /**
@@ -115,8 +176,16 @@ export function registerLocale(locale: Locale, name: string, messages: Messages)
  * strings before the language they belong to would otherwise fail silently.
  */
 export function addMessages(locale: Locale, messages: Messages): void {
-  bundles[locale] = { ...(bundles[locale] ?? {}), ...messages };
-  for (const fn of listeners) fn(current);
+  const known = exactLocale(locale);
+  const key = known ?? locale;
+  bundles.set(key, { ...bundles.get(key), ...messages });
+  localeRegistered(known !== undefined);
+}
+
+function localeRegistered(known: boolean): void {
+  const locale = known ? current : detectLocale();
+  if (locale !== current) applyLocale(locale);
+  else notifyListeners();
 }
 
 const interpolate = (template: string, params?: Params): string =>
@@ -130,7 +199,7 @@ const interpolate = (template: string, params?: Params): string =>
  * message must never make information vanish from the interface.
  */
 export const t: Translate = (key, params) => {
-  const message = bundles[current]?.[key] ?? bundles["it"]?.[key];
+  const message = getMessage(current, key) ?? getMessage("it", key);
   if (message === undefined) {
     if (import.meta.env?.DEV) console.warn(`[i18n] missing key: ${key}`);
     return String(key);
@@ -138,8 +207,12 @@ export const t: Translate = (key, params) => {
   return interpolate(message, params);
 };
 
+function getMessage(locale: Locale, key: string): string | undefined {
+  const bundle = bundles.get(locale);
+  return bundle && Object.hasOwn(bundle, key) ? bundle[key] : undefined;
+}
+
 /** Keys missing from a locale, used by the tests. */
 export function missingKeys(locale: Locale): string[] {
-  const bundle = bundles[locale] ?? {};
-  return Object.keys(bundles["it"] ?? {}).filter((k) => bundle[k] === undefined);
+  return Object.keys(bundles.get("it") ?? {}).filter((key) => getMessage(locale, key) === undefined);
 }

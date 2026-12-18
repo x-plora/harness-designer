@@ -1,5 +1,5 @@
 /**
- * Wire colours. Names are recognized in Italian and in English, and plugins can
+ * Wire colours. Names are recognized in Italian, English and Russian, and plugins can
  * add more (for instance DIN 47002 codes: SW, RT, GE…).
  */
 const BASE_COLORS: Record<string, string> = {
@@ -43,7 +43,7 @@ const BASE_COLORS: Record<string, string> = {
 /**
  * Standard wiring colour palette: IEC 60757 codes (the first) and DIN 47002
  * (the second, used by European components). This is the list behind the colour
- * picker; `it` and `en` are the texts actually written into the cell, and both
+ * picker; localized names are the texts actually written into the cell, and all
  * are recognized by `colorOf`.
  */
 export interface WireColor {
@@ -56,29 +56,41 @@ export interface WireColor {
   din?: string;
   it: string;
   en: string;
+  ru: string;
 }
 
 export const WIRE_PALETTE: readonly WireColor[] = [
-  { key: "black", hex: "#111111", code: "BK", din: "SW", it: "nero", en: "black" },
-  { key: "brown", hex: "#7a4b22", code: "BN", din: "BR", it: "marrone", en: "brown" },
-  { key: "red", hex: "#c62828", code: "RD", din: "RT", it: "rosso", en: "red" },
-  { key: "orange", hex: "#e88a1a", code: "OG", din: "OR", it: "arancio", en: "orange" },
-  { key: "yellow", hex: "#e6c700", code: "YE", din: "GE", it: "giallo", en: "yellow" },
-  { key: "green", hex: "#2e9e3f", code: "GN", it: "verde", en: "green" },
-  { key: "blue", hex: "#1d4fd7", code: "BU", din: "BL", it: "blu", en: "blue" },
-  { key: "lightblue", hex: "#4a9fe0", code: "LBU", din: "HBL", it: "azzurro", en: "lightblue" },
-  { key: "violet", hex: "#7b1fa2", code: "VT", din: "VI", it: "viola", en: "violet" },
-  { key: "grey", hex: "#9e9e9e", code: "GY", din: "GR", it: "grigio", en: "grey" },
-  { key: "white", hex: "#ffffff", code: "WH", din: "WS", it: "bianco", en: "white" },
-  { key: "pink", hex: "#e57fb3", code: "PK", din: "RS", it: "rosa", en: "pink" },
-  { key: "turquoise", hex: "#12a4a4", code: "TQ", it: "turchese", en: "turquoise" },
-  { key: "beige", hex: "#e6d3b3", code: "BEI", it: "beige", en: "beige" },
-  { key: "gold", hex: "#c9a227", code: "GD", it: "oro", en: "gold" },
-  { key: "silver", hex: "#c0c4c8", code: "SR", it: "argento", en: "silver" },
-  { key: "clear", hex: "#e8ecf0", code: "CL", it: "trasparente", en: "clear" },
+  { key: "black", hex: "#111111", code: "BK", din: "SW", it: "nero", en: "black", ru: "чёрный" },
+  { key: "brown", hex: "#7a4b22", code: "BN", din: "BR", it: "marrone", en: "brown", ru: "коричневый" },
+  { key: "red", hex: "#c62828", code: "RD", din: "RT", it: "rosso", en: "red", ru: "красный" },
+  { key: "orange", hex: "#e88a1a", code: "OG", din: "OR", it: "arancio", en: "orange", ru: "оранжевый" },
+  { key: "yellow", hex: "#e6c700", code: "YE", din: "GE", it: "giallo", en: "yellow", ru: "жёлтый" },
+  { key: "green", hex: "#2e9e3f", code: "GN", it: "verde", en: "green", ru: "зелёный" },
+  { key: "blue", hex: "#1d4fd7", code: "BU", din: "BL", it: "blu", en: "blue", ru: "синий" },
+  {
+    key: "lightblue",
+    hex: "#4a9fe0",
+    code: "LBU",
+    din: "HBL",
+    it: "azzurro",
+    en: "lightblue",
+    ru: "голубой",
+  },
+  { key: "violet", hex: "#7b1fa2", code: "VT", din: "VI", it: "viola", en: "violet", ru: "фиолетовый" },
+  { key: "grey", hex: "#9e9e9e", code: "GY", din: "GR", it: "grigio", en: "grey", ru: "серый" },
+  { key: "white", hex: "#ffffff", code: "WH", din: "WS", it: "bianco", en: "white", ru: "белый" },
+  { key: "pink", hex: "#e57fb3", code: "PK", din: "RS", it: "rosa", en: "pink", ru: "розовый" },
+  { key: "turquoise", hex: "#12a4a4", code: "TQ", it: "turchese", en: "turquoise", ru: "бирюзовый" },
+  { key: "beige", hex: "#e6d3b3", code: "BEI", it: "beige", en: "beige", ru: "бежевый" },
+  { key: "gold", hex: "#c9a227", code: "GD", it: "oro", en: "gold", ru: "золотой" },
+  { key: "silver", hex: "#c0c4c8", code: "SR", it: "argento", en: "silver", ru: "серебристый" },
+  { key: "clear", hex: "#e8ecf0", code: "CL", it: "trasparente", en: "clear", ru: "прозрачный" },
 ];
 
 const custom = new Map<string, string>();
+const russianStem = (value: string): string =>
+  value.replace(/ё/g, "е").replace(/(?:ый|ой|ий|ая|яя|ое|ее|ые|ие|о|е)$/u, "");
+const russianColors = new Map<string, WireColor>();
 
 // standard codes are recognized just like full names: "ws/ge" means "white/yellow"
 const CODES: Record<string, string> = {};
@@ -91,6 +103,15 @@ for (const c of WIRE_PALETTE) {
   // apart, which is exactly how turquoise ended up unrecognized.
   BASE_COLORS[c.it] ??= c.hex;
   BASE_COLORS[c.en] ??= c.hex;
+  BASE_COLORS[c.ru] = c.hex;
+  BASE_COLORS[c.ru.replace(/ё/g, "е")] = c.hex;
+  russianColors.set(russianStem(c.ru), c);
+}
+
+/** A Russian palette name, including the short forms used in two-colour descriptions. */
+export function russianWireColorOf(value: string): WireColor | undefined {
+  const text = value.trim().toLowerCase();
+  return custom.has(text) ? undefined : russianColors.get(russianStem(text));
 }
 
 /** Palette entry matching a written value, when it can be recognized. */
@@ -136,7 +157,7 @@ export function colorOf(value: unknown): string | null {
   const t = String(value).trim().toLowerCase();
   if (!t) return null;
   if (HEX_RE.test(t)) return t;
-  return custom.get(t) ?? BASE_COLORS[t] ?? CODES[t] ?? null;
+  return custom.get(t) ?? BASE_COLORS[t] ?? CODES[t] ?? russianWireColorOf(t)?.hex ?? null;
 }
 
 /**
@@ -154,10 +175,18 @@ export function colorsOf(value: unknown): string[] | null {
   const out: string[] = [];
   for (const p of parts) {
     const c = colorOf(p);
-    if (!c) return null;
-    out.push(c);
+    if (c) {
+      out.push(c);
+      continue;
+    }
+    // Russian compound adjectives use hyphens, e.g. жёлто-голубой.
+    // Resolve only actual Russian palette names so hyphenated custom values retain their meaning.
+    const bands = p.split(/[-–—]/).map(russianWireColorOf);
+    if (bands.length < 2 || bands.some((band) => !band)) return null;
+    out.push(...bands.map((band) => band!.hex));
+    if (out.length > 4) return null;
   }
-  return out;
+  return out.length <= 4 ? out : null;
 }
 
 /** Perceived luminance of a colour, from 0 (black) to 1 (white); grey for an unknown name. */

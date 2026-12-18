@@ -570,6 +570,34 @@ describe("columns and names", () => {
     expect(tableColumns({ id: "x", x: 0, y: 0, kind: "table", rows: [] })).toEqual({});
   });
 
+  it("recognizes Russian headings while leaving part numbers, origins and notes as custom columns", () => {
+    expect(
+      tableColumns({
+        id: "x",
+        x: 0,
+        y: 0,
+        kind: "table",
+        head: [
+          "Артикул контакта",
+          "Контакт",
+          "Откуда",
+          "Куда",
+          "Пин",
+          "Цвет",
+          "Сечение (мм²)",
+          "Тип провода",
+          "Оконцевание",
+          "Функция",
+          "Примечания",
+        ],
+        rows: [],
+      }),
+    ).toEqual({ cavity: 1, dest: 3, destPin: 4, color: 5, section: 6, type: 7, termination: 8, func: 9 });
+    expect(
+      tableColumns({ id: "x", x: 0, y: 0, kind: "table", head: ["Пин", "Куда", "Сечение (AWG)"], rows: [] }),
+    ).toEqual({ cavity: 0, dest: 1, section: 2 });
+  });
+
   it("cavityTables drops tables with no cavity, destination or owner", () => {
     const doc = normalizeDoc({
       nodes: [{ id: "c1", x: 0, y: 0, kind: "connector", name: "C1" }],

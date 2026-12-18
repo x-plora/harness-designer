@@ -15,21 +15,90 @@ protocol.registerSchemesAsPrivileged([
 const TAB_HEIGHT = 40;
 const shellPath = fileURLToPath(new URL("./tabs.html", import.meta.url));
 const shellUrl = pathToFileURL(shellPath).href;
-const jsonFilters = [{ name: "Harness drawing", extensions: ["json"] }];
-const labels = {
-  aria: "Drawings",
-  new: "New drawing",
-  close: "Close drawing",
-  dirty: "Unsaved changes",
-  stale: "File changed on disk",
-  protectedSource: "Protected source",
+const nativeMessages = {
+  en: {
+    drawing: "Harness drawing",
+    file: "File",
+    quit: "Quit",
+    openFailed: "The selected drawing could not be opened.",
+    startupFailed: "The desktop editor could not open its bundled application.",
+    invalidFileOperation: "Invalid file operation.",
+    printFailed: "The print operation failed.",
+    labels: {
+      aria: "Document tabs",
+      new: "New document",
+      close: "Close {name}",
+      dirty: "Unsaved changes",
+      stale: "File changed on disk",
+      protectedSource: "Protected original file",
+    },
+  },
+  it: {
+    drawing: "Disegno cablaggio",
+    file: "File",
+    quit: "Esci",
+    openFailed: "Impossibile aprire il disegno selezionato.",
+    startupFailed: "L'editor desktop non è riuscito ad aprire l'applicazione integrata.",
+    invalidFileOperation: "Operazione sul file non valida.",
+    printFailed: "Operazione di stampa non riuscita.",
+    labels: {
+      aria: "Schede dei documenti",
+      new: "Nuovo documento",
+      close: "Chiudi {name}",
+      dirty: "Modifiche da salvare",
+      stale: "File modificato su disco",
+      protectedSource: "File originale protetto",
+    },
+  },
+  ru: {
+    drawing: "Чертёж жгута",
+    file: "Файл",
+    quit: "Выход",
+    openFailed: "Не удалось открыть выбранный чертёж.",
+    startupFailed: "Не удалось запустить встроенное приложение.",
+    invalidFileOperation: "Недопустимая операция с файлом.",
+    printFailed: "Не удалось выполнить печать.",
+    labels: {
+      aria: "Вкладки документов",
+      new: "Новый документ",
+      close: "Закрыть {name}",
+      dirty: "Несохранённые изменения",
+      stale: "Файл изменился на диске",
+      protectedSource: "Защищённый исходный файл",
+    },
+  },
 };
+const labelKeys = Object.keys(nativeMessages.en.labels);
+let preferredSystemLanguages = [];
 let desktop;
 let editorSession;
 let manifestStore;
 let printService;
 let selectionQueue = Promise.resolve();
 const fileOwners = new Map();
+
+function nativeLanguage(tag) {
+  try {
+    const language = Intl.getCanonicalLocales(tag)[0]?.split("-")[0];
+    return Object.hasOwn(nativeMessages, language) ? language : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function nativeLocale(context = desktop) {
+  const selected = context?.tabs.get(context.activeId)?.state.locale;
+  if (selected) return nativeLanguage(selected) ?? "en";
+  return preferredSystemLanguages.map(nativeLanguage).find(Boolean) ?? "en";
+}
+
+function nativeText() {
+  return nativeMessages[nativeLocale()];
+}
+
+function jsonFilters() {
+  return [{ name: nativeText().drawing, extensions: ["json"] }];
+}
 
 function isActiveTab(tab) {
   return (
@@ -43,10 +112,16 @@ function isActiveTab(tab) {
   );
 }
 
-const menuService = createMenuService(Menu, isActiveTab, process.platform, (tab) => {
-  const context = tab?.context ?? desktop;
-  if (context && !context.window.isDestroyed()) resize(context);
-});
+const menuService = createMenuService(
+  Menu,
+  isActiveTab,
+  process.platform,
+  (tab) => {
+    const context = tab?.context ?? desktop;
+    if (context && !context.window.isDestroyed()) resize(context);
+  },
+  () => ({ file: nativeText().file, quit: nativeText().quit }),
+);
 
 function select(job) {
   const task = selectionQueue.then(job);
@@ -61,7 +136,7 @@ function ownerWindow(owner) {
 }
 
 async function pickOpenPath(win) {
-  const result = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: jsonFilters });
+  const result = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: jsonFilters() });
   return result.canceled ? null : (result.filePaths[0] ?? null);
 }
 
@@ -72,7 +147,7 @@ const fileService = createFileService({
   async pickSave(owner, name) {
     const result = await dialog.showSaveDialog(ownerWindow(owner), {
       defaultPath: name,
-      filters: jsonFilters,
+      filters: jsonFilters(),
       properties: ["showOverwriteConfirmation"],
     });
     return result.canceled ? null : result.filePath || null;
@@ -155,15 +230,16 @@ function createView(preload, additionalArguments = []) {
 }
 
 function initialState(name, source) {
+  const locale = nativeLocale();
   return {
     title: name || "Harness Designer",
     attached: !!source,
     dirty: false,
     stale: false,
     requiresNewCopy: source?.protected === true,
-    locale: "en",
+    locale,
     theme: "dark",
-    labels,
+    labels: nativeMessages[locale].labels,
   };
 }
 
@@ -176,7 +252,7 @@ function cleanState(value) {
     (value.theme !== "light" && value.theme !== "dark") ||
     !flags.every((key) => typeof value[key] === "boolean") ||
     !value.labels ||
-    !Object.keys(labels).every((key) => typeof value.labels[key] === "string")
+    !labelKeys.every((key) => typeof value.labels[key] === "string")
   )
     return null;
   return {
@@ -184,7 +260,7 @@ function cleanState(value) {
     locale: value.locale,
     theme: value.theme,
     ...Object.fromEntries(flags.map((key) => [key, value[key]])),
-    labels: Object.fromEntries(Object.keys(labels).map((key) => [key, value.labels[key]])),
+    labels: Object.fromEntries(labelKeys.map((key) => [key, value.labels[key]])),
   };
 }
 
@@ -282,7 +358,10 @@ function queue(context, job) {
 async function addTab(context, descriptor, prepared, restoring = false) {
   if (!validTabId(descriptor.id) || context.tabs.has(descriptor.id)) throw new Error("Invalid tab identity");
   const id = descriptor.id;
-  const view = createView("./preload.cjs", [`--harness-tab-id=${id}`]);
+  const view = createView("./preload.cjs", [
+    `--harness-tab-id=${id}`,
+    `--harness-system-languages=${encodeURIComponent(JSON.stringify(preferredSystemLanguages))}`,
+  ]);
   const contents = view.webContents;
   const owner = contents.id;
   const tab = {
@@ -391,7 +470,7 @@ async function openTab(context) {
         await dialog.showMessageBox(context.window, {
           type: "error",
           title: "Harness Designer",
-          message: "The selected drawing could not be opened.",
+          message: nativeText().openFailed,
           buttons: ["OK"],
         });
       }
@@ -542,7 +621,7 @@ for (const operation of FILE_OPERATIONS) {
   ipcMain.handle(FILE_CHANNEL_PREFIX + operation, async (event, ...args) => {
     const tab = trustedTab(event);
     const picker = ["pickOpen", "pickSave", "pickFolder"].includes(operation);
-    const invalid = { ok: false, code: "invalid", message: "Invalid file operation." };
+    const invalid = { ok: false, code: "invalid", message: nativeText().invalidFileOperation };
     if (!tab) return invalid;
     const mayPick = () =>
       !tab.closeRequest?.answered && (tab.context.activeId === tab.id || !!tab.closeRequest);
@@ -600,10 +679,12 @@ ipcMain.handle("harness:tabs:update-state", (event, value) => {
   const tab = trustedTab(event);
   const state = cleanState(value);
   if (!tab || !state) return;
+  const localeChanged = tab.state.locale !== state.locale;
   tab.state = state;
   tab.crashed = false;
   tab.resolveReady(true);
   tab.ready = Promise.resolve(true);
+  if (localeChanged && isActiveTab(tab)) menuService.install(tab);
   pushState(tab.context);
 });
 
@@ -638,7 +719,7 @@ ipcMain.handle("harness:print:run", async (event, request) => {
       isActiveTab(tab) ? printService.run(tab.context.window, request) : "cancelled",
     );
   } catch {
-    throw new Error("The print operation failed.");
+    throw new Error(nativeText().printFailed);
   }
 });
 
@@ -728,7 +809,7 @@ async function createMainWindow() {
 
 function reportStartupFailure(error) {
   console.error("[harness desktop] startup failed", error);
-  dialog.showErrorBox("Harness Designer", "The desktop editor could not open its bundled application.");
+  dialog.showErrorBox("Harness Designer", nativeText().startupFailed);
   if (desktop && !desktop.window.isDestroyed()) {
     desktop.allowClose = true;
     desktop.window.destroy();
@@ -760,6 +841,11 @@ if (!app.requestSingleInstanceLock()) {
   void app
     .whenReady()
     .then(async () => {
+      try {
+        preferredSystemLanguages = app.getPreferredSystemLanguages();
+      } catch {
+        preferredSystemLanguages = [];
+      }
       const root = path.join(app.getAppPath(), "dist");
       const index = await serveBundle(root, { method: "HEAD", url: APP_URL });
       if (!index.ok) throw new Error("Missing desktop bundle");

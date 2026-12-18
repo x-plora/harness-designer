@@ -19,7 +19,7 @@ const drawing = (title: string, version = DOC_VERSION): string =>
 const t = ((key: string) => key) as Translate;
 
 /** A mock main process with opaque tokens and compare-and-swap revisions. */
-function setup(initial = drawing("source"), openInTab?: () => Promise<void>) {
+function setup(initial = drawing("source"), openInTab?: () => Promise<void>, translate = t) {
   vi.useFakeTimers();
   vi.stubGlobal("window", {
     setTimeout,
@@ -108,7 +108,7 @@ function setup(initial = drawing("source"), openInTab?: () => Promise<void>) {
     store,
     toast,
     dialogs,
-    t,
+    t: translate,
     openWithoutLink: vi.fn(),
     openInTab,
     platform: createDesktopFilePlatform(bridge),
@@ -139,6 +139,38 @@ afterEach(() => {
 });
 
 describe("native file session", () => {
+  it("opens a localized error dialog for a native failure and keeps the original diagnostic in the console", async () => {
+    const translate: Translate = (key, params) => [key, params?.error].filter(Boolean).join(":");
+    const s = setup(drawing("source"), undefined, translate);
+    const diagnostic = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    s.bridge.pickOpen.mockResolvedValue({
+      ok: false,
+      code: "not-found",
+      message: "Native English diagnostic",
+    });
+    await s.session.open();
+    expect(s.dialogs.alert).toHaveBeenCalledWith({
+      title: "topbar.open",
+      body: "dialog.invalidFile:file.error.notFound",
+    });
+    expect(diagnostic).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ problem: "not-found", message: "Native English diagnostic" }),
+    );
+  });
+
+  it("shows a localized JSON error for a malformed native file", async () => {
+    const translate: Translate = (key, params) => [key, params?.error].filter(Boolean).join(":");
+    const s = setup("{", undefined, translate);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await s.session.open();
+    expect(s.dialogs.alert).toHaveBeenCalledWith({
+      title: "topbar.open",
+      body: "dialog.invalidFile:file.error.invalidJson",
+    });
+    expect(s.session.attached).toBe(false);
+  });
+
   it("opens a supplied capability and serializes autosave through the native bridge", async () => {
     const s = setup();
     const token = s.grant("source.json");

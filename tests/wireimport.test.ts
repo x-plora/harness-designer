@@ -8,6 +8,7 @@ import {
 } from "@/core/wire-import";
 import { parseCsv } from "@/core/wirelist";
 import type { HarnessDoc, WireContact } from "@/core/types";
+import { ru } from "@/i18n/ru";
 
 const contacts: WireContact[] = [
   { id: "c1", owner: "E1", cavity: "1" },
@@ -92,6 +93,51 @@ describe("wire import preview and apply", () => {
       },
     });
     expect(doc.wires).toEqual([]);
+  });
+
+  it("imports all localized field headings and keeps normalized Russian colours on repeat import", () => {
+    const store = document();
+    const headings = [
+      ru["wire.import.field.from"],
+      ru["wire.import.field.to"],
+      ru["wire.import.field.label"],
+      ru["wire.import.field.color"],
+      ru["wire.import.field.section"],
+      ru["wire.import.field.func"],
+      ru["wire.import.field.type"],
+      ru["wire.import.field.route"],
+      ru["wire.import.field.fromTermination"],
+      ru["wire.import.field.toTermination"],
+      ru["wire.import.field.key"],
+    ];
+    expect(guessWireImportColumns(headings)).toEqual({
+      from: 0,
+      to: 1,
+      label: 2,
+      color: 3,
+      section: 4,
+      func: 5,
+      type: 6,
+      route: 7,
+      fromTermination: 8,
+      toTermination: 9,
+      key: 10,
+    });
+    const input =
+      headings.join(";") + "\nE1.1;E28;W41;белый/жёлтый;0,5 кв. мм;Сигнал;GXL;1 - 28;Гнездо;Клемма;41";
+    const preview = plan(store.doc, input);
+    expect(preview[0]).toMatchObject({
+      status: "add",
+      fields: {
+        label: "W41",
+        color: "WH/YE",
+        section: "0.5 mm²",
+        fromTermination: "Гнездо",
+        toTermination: "Клемма",
+      },
+    });
+    store.edit((doc) => void applyWireImport(doc, preview));
+    expect(plan(store.doc, input)[0]?.status).toBe("same");
   });
 
   it("leaves a route end with multiple existing positions unresolved", () => {

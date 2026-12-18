@@ -45,6 +45,20 @@ const MESSAGES = {
     "plugin.metraggi.toast.empty": "No branch has a readable length",
     "plugin.metraggi.issue.noLength": "Branch {branch}: missing or unreadable length",
   },
+  ru: {
+    "plugin.metraggi.command": "Отчёт по длинам и защитному покрытию",
+    "plugin.metraggi.table.title": "Длины по защитному покрытию",
+    "plugin.metraggi.head.covering": "Защитное покрытие",
+    "plugin.metraggi.head.branches": "Ветви",
+    "plugin.metraggi.head.mm": "Длина (мм)",
+    "plugin.metraggi.head.m": "Длина (м)",
+    "plugin.metraggi.covering.none": "Без покрытия",
+    "plugin.metraggi.row.total": "Итого",
+    "plugin.metraggi.row.unmeasured": "Ветви без указанной длины",
+    "plugin.metraggi.toast.done": "Длины обновлены: ветвей — {branches}, общая длина — {meters} м",
+    "plugin.metraggi.toast.empty": "Нет ветвей с распознаваемой длиной",
+    "plugin.metraggi.issue.noLength": "Ветвь {branch}: длина не указана или не распознана",
+  },
 };
 
 /* ============================ lunghezze ============================ */
@@ -53,23 +67,48 @@ const MESSAGES = {
 const UNITS = {
   "": 1, // valore nudo: il disegno è quotato in millimetri
   mm: 1,
+  мм: 1,
+  миллиметр: 1,
+  миллиметра: 1,
+  миллиметры: 1,
+  миллиметров: 1,
   millimetro: 1,
   millimetri: 1,
   millimeter: 1,
   millimeters: 1,
   cm: 10,
+  см: 10,
+  сантиметр: 10,
+  сантиметра: 10,
+  сантиметры: 10,
+  сантиметров: 10,
   centimetro: 10,
   centimetri: 10,
   centimeter: 10,
   centimeters: 10,
   dm: 100,
+  дм: 100,
+  дециметр: 100,
+  дециметра: 100,
+  дециметры: 100,
+  дециметров: 100,
   m: 1000,
+  м: 1000,
+  метр: 1000,
+  метра: 1000,
+  метры: 1000,
+  метров: 1000,
   metro: 1000,
   metri: 1000,
   meter: 1000,
   meters: 1000,
   mt: 1000,
   km: 1000000,
+  км: 1000000,
+  километр: 1000000,
+  километра: 1000000,
+  километры: 1000000,
+  километров: 1000000,
   in: 25.4,
   inch: 25.4,
   inches: 25.4,
@@ -97,7 +136,7 @@ function parseLengthMm(value) {
   if (typeof value !== "string") return null;
   const raw = value.trim().toLowerCase().replace(/\s+/g, " ");
   if (!raw) return null;
-  const m = /^([0-9]+(?:[.,][0-9]+)?)\s*([a-z"'µ]*)\.?$/.exec(raw);
+  const m = /^([0-9]+(?:[.,][0-9]+)?)\s*([a-zа-яё"'µ]*)\.?$/.exec(raw);
   if (!m) return null;
   const amount = Number(m[1].replace(",", "."));
   if (!Number.isFinite(amount) || amount <= 0) return null;
@@ -114,14 +153,19 @@ function parseLengthMm(value) {
  */
 const COVERING_RE =
   /(?:^|[\s.\-_/])(cor|corrugat\w*|guain\w*|sleev\w*|nastr\w*|tape|tub\w*|conduit|calz\w*|braid|termo\w*|shrink|spiral\w*)\b/i;
+// JavaScript's word boundary is ASCII-based; Cyrillic labels need their own boundary.
+const RUSSIAN_COVERING_RE =
+  /(?:^|[\s.\-_/])(?:гофр[а-яё]*|рукав[а-яё]*|оболочк[а-яё]*|чех(?:ол|л[а-яё]*)|изолент[а-яё]*|лент[а-яё]*|труб[а-яё]*|опл[её]тк[а-яё]*|термоусад[а-яё]*|спирал[а-яё]*)(?![a-zа-яё0-9_])/i;
 
 function coveringOf(doc, segment, t) {
   // the label is kept as written, since symbols like "ø" do not survive a case
   // change; uniqueness is judged case-insensitively
   const byKey = new Map();
   for (const i of doc.inlines) {
-    if (i.seg !== segment.id || !COVERING_RE.test(String(i.text))) continue;
-    const label = String(i.text).trim().replace(/\s+/g, " ");
+    if (i.seg !== segment.id) continue;
+    const text = String(i.text);
+    if (!COVERING_RE.test(text) && !RUSSIAN_COVERING_RE.test(text)) continue;
+    const label = text.trim().replace(/\s+/g, " ");
     const key = label.toLowerCase();
     if (!byKey.has(key)) byKey.set(key, label);
   }
@@ -205,6 +249,7 @@ export default {
 
     api.i18n.add("it", MESSAGES.it);
     api.i18n.add("en", MESSAGES.en);
+    api.i18n.add("ru", MESSAGES.ru);
 
     api.commands.register({
       id: "metraggi.report",

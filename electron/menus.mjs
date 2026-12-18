@@ -192,24 +192,35 @@ function nativeEntries(entries, platform, choose) {
   });
 }
 
-export function applicationMenuTemplate(snapshot, platform, choose) {
+export function applicationMenuTemplate(snapshot, platform, choose, nativeLabels = { file: "File" }) {
   const groups = (snapshot?.groups ?? []).map(({ label, items }) => ({
     label: menuLabel(label, platform),
     submenu: nativeEntries(items, platform, choose),
   }));
   if (platform === "darwin") return [{ role: "appMenu" }, ...groups];
-  if (!groups.length) groups.push({ label: "File", submenu: [] });
+  if (!groups.length) groups.push({ label: menuLabel(nativeLabels.file, platform), submenu: [] });
   if (groups[0].submenu.length) groups[0].submenu.push({ type: "separator" });
-  groups[0].submenu.push({ role: "quit" });
+  groups[0].submenu.push({
+    role: "quit",
+    ...(nativeLabels.quit ? { label: menuLabel(nativeLabels.quit, platform) } : {}),
+  });
   return groups;
 }
 
 /** Keep native menu actions scoped to the currently displayed editor and epoch. */
-export function createMenuService(Menu, isActive, platform = process.platform, onInstalled = () => {}) {
+export function createMenuService(
+  Menu,
+  isActive,
+  platform = process.platform,
+  onInstalled = () => {},
+  nativeLabels = () => ({ file: "File" }),
+) {
   let currentPopup;
   let installed;
   let installedTab;
   let installedOnce = false;
+  let installedFallback;
+  let installedQuit;
   let pendingInstall;
   let installScheduled = false;
 
@@ -249,16 +260,32 @@ export function createMenuService(Menu, isActive, platform = process.platform, o
   function installNow(tab) {
     const target = tab && isActive(tab) ? tab : undefined;
     const snapshot = target?.menuSnapshot;
-    if (installedOnce && installedTab === target && installed === snapshot) return;
-    const template = applicationMenuTemplate(snapshot, platform, (id, accelerator) => {
-      if (!target || !isActive(target) || target.menuSnapshot !== snapshot) return;
-      target.view.webContents.send("harness:menus:action", { epoch: snapshot.epoch, id, accelerator });
-    });
+    const labels = platform !== "darwin" ? nativeLabels() : { file: "File" };
+    const fallback = !snapshot?.groups.length ? labels.file : undefined;
+    if (
+      installedOnce &&
+      installedTab === target &&
+      installed === snapshot &&
+      installedFallback === fallback &&
+      installedQuit === labels.quit
+    )
+      return;
+    const template = applicationMenuTemplate(
+      snapshot,
+      platform,
+      (id, accelerator) => {
+        if (!target || !isActive(target) || target.menuSnapshot !== snapshot) return;
+        target.view.webContents.send("harness:menus:action", { epoch: snapshot.epoch, id, accelerator });
+      },
+      labels,
+    );
     try {
       Menu.setApplicationMenu(Menu.buildFromTemplate(template));
       installedOnce = true;
       installedTab = target;
       installed = snapshot;
+      installedFallback = fallback;
+      installedQuit = labels.quit;
       onInstalled(target);
     } catch (error) {
       console.error("[harness desktop] application menu could not be installed", error);

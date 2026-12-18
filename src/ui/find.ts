@@ -337,7 +337,7 @@ export function openFind(app: AppContext, mode: FindMode): void {
   state.mode = mode;
   openPanel({
     id: PANEL_ID,
-    title: app.t(mode === "replace" ? "find.title" : "find.titleFind"),
+    title: () => app.t(mode === "replace" ? "find.title" : "find.titleFind"),
     width: 330,
     dock: "top-right",
     render: (body) => renderFind(app, body),

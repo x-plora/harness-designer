@@ -18,6 +18,8 @@ interface OpenPanel {
   root: HTMLElement;
   body: HTMLElement;
   title: HTMLElement;
+  close: HTMLButtonElement;
+  titleText: PanelOptions["title"];
   onClose: (() => void) | undefined;
 }
 
@@ -32,7 +34,8 @@ export function initPanels(container: HTMLElement): void {
 
 export interface PanelOptions {
   id: string;
-  title: string;
+  /** A dynamic title is evaluated again when the interface language changes. */
+  title: string | (() => string);
   /** fills the body; called again on every refresh */
   render: (body: HTMLElement) => void;
   /** preferred width in pixels */
@@ -70,6 +73,7 @@ export function refreshPanels(): void {
     if (!render) continue;
     panel.body.replaceChildren();
     try {
+      refreshPanelLabels(panel);
       render(panel.body);
     } catch (err) {
       console.error(`[harness] panel "${id}" threw`, err);
@@ -79,6 +83,15 @@ export function refreshPanels(): void {
 
 const renderers = new Map<string, (body: HTMLElement) => void>();
 
+function refreshPanelLabels(panel: OpenPanel): void {
+  const title = typeof panel.titleText === "function" ? panel.titleText() : panel.titleText;
+  panel.title.textContent = title;
+  panel.root.setAttribute("aria-label", title);
+  const closeLabel = t("panel.close");
+  panel.close.setAttribute("aria-label", closeLabel);
+  panel.close.dataset["tip"] = closeLabel;
+}
+
 /** Opens a panel, or brings it to the front and refreshes it if already open. */
 export function openPanel(options: PanelOptions): void {
   if (!host) return;
@@ -87,7 +100,8 @@ export function openPanel(options: PanelOptions): void {
   const existing = panels.get(options.id);
   if (existing) {
     existing.onClose = options.onClose;
-    existing.title.textContent = options.title;
+    existing.titleText = options.title;
+    refreshPanelLabels(existing);
     existing.body.replaceChildren();
     options.render(existing.body);
     host.appendChild(existing.root); // in primo piano
@@ -97,7 +111,6 @@ export function openPanel(options: PanelOptions): void {
   const root = document.createElement("section");
   root.className = "panel";
   root.setAttribute("role", "dialog");
-  root.setAttribute("aria-label", options.title);
   if (options.width) root.style.width = `${options.width}px`;
 
   const header = document.createElement("header");
@@ -105,25 +118,24 @@ export function openPanel(options: PanelOptions): void {
 
   const title = document.createElement("h2");
   title.className = "panel__title";
-  title.textContent = options.title;
 
   const close = document.createElement("button");
   close.type = "button";
   close.className = "panel__close";
   close.appendChild(icon("close", 13));
-  close.setAttribute("aria-label", t("panel.close"));
-  close.dataset["tip"] = t("panel.close");
   close.addEventListener("click", () => closePanel(options.id));
 
   header.append(title, close);
 
   const body = document.createElement("div");
   body.className = "panel__body";
+  const panel: OpenPanel = { root, body, title, close, titleText: options.title, onClose: options.onClose };
+  refreshPanelLabels(panel);
   options.render(body);
 
   root.append(header, body);
   host.appendChild(root);
-  panels.set(options.id, { root, body, title, onClose: options.onClose });
+  panels.set(options.id, panel);
 
   // position: the one chosen before, otherwise the centre of the screen, with
   // a small offset if another panel is already sitting there

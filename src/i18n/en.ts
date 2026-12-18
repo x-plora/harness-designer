@@ -99,7 +99,7 @@ export const en = {
   "guide.plugins.api.symbols":
     "<code>symbols.registerConnector</code>: termination symbols you draw yourself.",
   "guide.plugins.api.colors": "<code>colors.registerName</code>: extra colour names or codes.",
-  "guide.plugins.api.i18n": "<code>i18n.add</code>: your strings, in Italian and English.",
+  "guide.plugins.api.i18n": "<code>i18n.add</code>: your strings in the languages your plugin supports.",
   "guide.plugins.api.ui":
     "<code>ui.toast · confirm · prompt · sidebarSection</code>: messages, questions and your own panel section.",
   "guide.plugins.api.events": "<code>events.on(doc | selection | load)</code>: to react to what happens.",
@@ -753,6 +753,12 @@ export const en = {
   "plugins.disabled": "disabled",
   "plugins.failed": "failed",
   "plugins.builtin": "built-in",
+  "plugins.builtin.metraggi.name": "Branch lengths",
+  "plugins.builtin.metraggi.description":
+    "Branch length report grouped by covering, plus a check for branches without length.",
+  "plugins.builtin.connettoreTondo.name": "Round connector (DIN)",
+  "plugins.builtin.connettoreTondo.description":
+    "Round connector symbol for the housing table and DIN 47002 colour codes.",
   "plugins.author": "by {author}",
   "plugins.contributes": "Adds: {list}",
   "plugins.trustWarning":
@@ -903,7 +909,14 @@ export const en = {
   "toast.reloaded": "Reloaded {name} (Ctrl+Z undoes it)",
   "toast.fileChanged":
     "The file changed on disk. Autosave is paused: Reload to take the changes, or Save to overwrite them.",
-  "file.error.permission": "permission to write to the file was not given",
+  "file.jsonType": "Harness drawing",
+  "file.error.permission": "permission to access the file was not given",
+  "file.error.stale": "the file changed during the operation",
+  "file.error.notFound": "the file no longer exists",
+  "file.error.exists": "a file with that name already exists",
+  "file.error.invalid": "the file operation is invalid",
+  "file.error.io": "the file operation failed",
+  "file.error.invalidJson": "the file does not contain valid JSON",
   "file.error.noFile": "no file is linked to this drawing",
   "file.error.migratedSaveAs": "This file uses an older format. Choose Save as… to save a new copy.",
   "file.error.folderUnavailable": "This browser cannot open a folder picker to save the copy.",

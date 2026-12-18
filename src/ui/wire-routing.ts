@@ -331,7 +331,7 @@ function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof
     show: () => {
       openPanel({
         id: PANEL,
-        title: t("wire.route.title"),
+        title: () => t("wire.route.title"),
         width: 580,
         render: (host) => {
           host.append(content);

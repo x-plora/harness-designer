@@ -125,6 +125,7 @@ export interface DesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
   readonly tabId: string;
+  readonly preferredSystemLanguages?: readonly string[];
   readonly files?: DesktopFileBridge;
   readonly tabs?: DesktopTabsBridge;
   readonly menus?: DesktopMenusBridge;

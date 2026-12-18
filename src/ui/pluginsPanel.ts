@@ -8,6 +8,7 @@
  */
 import type { AppContext, PluginRecord } from "@/app/context";
 import { isDesktop } from "@/app/desktop";
+import { pluginDisplayMetadata } from "@/plugins/host";
 
 /** Documentation for plugin authors, shipped with the project. */
 
@@ -78,7 +79,7 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
   async function remove(record: PluginRecord): Promise<void> {
     const ok = await app.dialogs.confirm({
       title: t("plugins.remove"),
-      body: t("plugins.remove.body", { name: record.name }),
+      body: t("plugins.remove.body", { name: pluginDisplayMetadata(record, t).name }),
       confirmLabel: t("plugins.remove"),
       danger: true,
     });
@@ -111,12 +112,13 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
 
   function card(record: PluginRecord): HTMLElement {
     const box = make("div", "plugin");
+    const { name, description } = pluginDisplayMetadata(record, t);
 
     const head = make("div", "plugin__head");
-    head.append(make("span", "plugin__name", record.name), statusChip(record));
+    head.append(make("span", "plugin__name", name), statusChip(record));
     box.append(head, make("div", "plugin__meta", metaLine(record)));
 
-    if (record.description) box.append(make("div", "plugin__meta", record.description));
+    if (description) box.append(make("div", "plugin__meta", description));
     if (record.contributions.length > 0) {
       const list = record.contributions.map((key) => t(key)).join(", ");
       box.append(make("div", "plugin__meta", t("plugins.contributes", { list })));
@@ -127,7 +129,7 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
     const enabled = record.status !== "disabled";
     const toggleBtn = make("button", "btn btn--small", t(enabled ? "plugins.disable" : "plugins.enable"));
     toggleBtn.type = "button";
-    toggleBtn.setAttribute("aria-label", `${toggleBtn.textContent} · ${record.name}`);
+    toggleBtn.setAttribute("aria-label", `${toggleBtn.textContent} · ${name}`);
     toggleBtn.addEventListener("click", () => void toggle(record));
     actions.append(toggleBtn);
 
@@ -135,7 +137,7 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
     if (record.source.kind !== "builtin") {
       const removeBtn = make("button", "btn btn--small btn--danger", t("plugins.remove"));
       removeBtn.type = "button";
-      removeBtn.setAttribute("aria-label", `${t("plugins.remove")} · ${record.name}`);
+      removeBtn.setAttribute("aria-label", `${t("plugins.remove")} · ${name}`);
       removeBtn.addEventListener("click", () => void remove(record));
       actions.append(removeBtn);
     }

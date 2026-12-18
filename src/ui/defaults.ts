@@ -139,7 +139,7 @@ function render(app: AppContext, body: HTMLElement): void {
 export function openDefaults(app: AppContext): void {
   openPanel({
     id: PANEL_ID,
-    title: app.t("defaults.title"),
+    title: () => app.t("defaults.title"),
     width: 340,
     render: (body) => render(app, body),
   });

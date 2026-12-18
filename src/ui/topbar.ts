@@ -304,6 +304,7 @@ export function languageMenuItems(app: AppContext): CheckedMenuAction[] {
 }
 
 function markedChoices(items: CheckedMenuAction[]): MenuItem[] {
+  if (desktopBridge?.menus) return items;
   return items.map((item) => ({ ...item, label: (item.checked ? "● " : "○ ") + item.label }));
 }
 

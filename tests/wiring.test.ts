@@ -32,6 +32,34 @@ function sharedContact(): HarnessDoc {
 }
 
 describe("legacy wiring migration", () => {
+  it("keeps a Russian wire marking and matches Russian and standard colour names across tables", () => {
+    const a = table("A", [["1", "B.1", "Сигнал", "бело-жёлтый", "0,5", "GXL", "Первое", "W9"]]);
+    a.head = [
+      "Контакт",
+      "Куда",
+      "Функция",
+      "Цвет",
+      "Сечение (мм²)",
+      "Тип провода",
+      "Примечания",
+      "Маркировка провода",
+    ];
+    const b = table("B", [["1", "A.1", "Сигнал", "WS/GE", "0.5", "GXL", "Second", "W9"]]);
+    b.head = [...head, "Маркировка"];
+    const doc = fixture([a, b]);
+    syncWiringFromTables(doc);
+    expect(doc.wires).toHaveLength(1);
+    expect(doc.wires?.[0]).toMatchObject({
+      label: "W9",
+      color: "бело-жёлтый",
+      sources: [
+        { tableId: "t-A", row: 0 },
+        { tableId: "t-B", row: 0 },
+      ],
+    });
+    expect(buildWireList(doc)).toHaveLength(1);
+  });
+
   it("keeps the original rows and layout and makes one shared contact for two physical wires", () => {
     const doc = sharedContact();
     expect(doc.wires).toBeUndefined();

@@ -102,7 +102,7 @@ export const it = {
   "guide.plugins.api.symbols":
     "<code>symbols.registerConnector</code>: simboli di terminale disegnati da te.",
   "guide.plugins.api.colors": "<code>colors.registerName</code>: nomi o sigle di colore aggiuntivi.",
-  "guide.plugins.api.i18n": "<code>i18n.add</code>: le tue stringhe, in italiano e in inglese.",
+  "guide.plugins.api.i18n": "<code>i18n.add</code>: le tue stringhe nelle lingue supportate dal plugin.",
   "guide.plugins.api.ui":
     "<code>ui.toast · confirm · prompt · sidebarSection</code>: messaggi, domande e una sezione tua nel pannello.",
   "guide.plugins.api.events": "<code>events.on(doc | selection | load)</code>: per reagire a ciò che accade.",
@@ -766,6 +766,12 @@ export const it = {
   "plugins.disabled": "disattivato",
   "plugins.failed": "errore",
   "plugins.builtin": "di serie",
+  "plugins.builtin.metraggi.name": "Metraggi",
+  "plugins.builtin.metraggi.description":
+    "Metraggio dei rami raggruppato per copertura, con verifica dei rami privi di lunghezza.",
+  "plugins.builtin.connettoreTondo.name": "Connettore tondo (DIN)",
+  "plugins.builtin.connettoreTondo.description":
+    "Simbolo di connettore circolare per la tabella degli alloggiamenti e sigle colore DIN 47002.",
   "plugins.author": "di {author}",
   "plugins.contributes": "Aggiunge: {list}",
   "plugins.trustWarning":
@@ -921,7 +927,14 @@ export const it = {
   "toast.reloaded": "Ricaricato {name} (Ctrl+Z annulla)",
   "toast.fileChanged":
     "Il file è cambiato sul disco. Il salvataggio automatico è in pausa: Ricarica per caricare le modifiche, oppure Salva per sovrascriverle.",
-  "file.error.permission": "il permesso di scrivere sul file non è stato dato",
+  "file.jsonType": "Disegno cablaggio",
+  "file.error.permission": "il permesso di accedere al file non è stato dato",
+  "file.error.stale": "il file è cambiato durante l'operazione",
+  "file.error.notFound": "il file non esiste più",
+  "file.error.exists": "esiste già un file con questo nome",
+  "file.error.invalid": "operazione sul file non valida",
+  "file.error.io": "operazione sul file non riuscita",
+  "file.error.invalidJson": "il file non contiene JSON valido",
   "file.error.noFile": "nessun file è collegato a questo disegno",
   "file.error.migratedSaveAs":
     "Questo file usa un formato precedente. Scegli «Salva con nome…» per salvare una nuova copia.",

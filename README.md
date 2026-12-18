@@ -36,7 +36,7 @@ every branch it runs through lit along the harness._
 | **Consistency check**       | Mismatched cross-references, missing cavities, one-way links and disagreeing wire properties, each clickable                                                               |
 | **Two-ends rule**           | The optional colour-convention warning is off by default. Turn it on in the Check panel. Wires that share a colour can belong to independent circuits.                     |
 | **Wire list**               | Generated from the tables, mirrored pairs collapsed, cut lengths summed, exportable as CSV                                                                                 |
-| **Bilingual**               | Italian and English, switchable at runtime, colour names included                                                                                                          |
+| **Languages**               | English, Italian and Russian; follows the preferred system or browser language until you choose a language manually. The choice is saved. English is the fallback.         |
 | **Plugins**                 | Commands, validation rules, exporters, connector symbols and colour names, without recompiling                                                                             |
 | **Command palette**         | `Ctrl+K` for every action and its shortcut                                                                                                                                 |
 | **Light and dark**          | The sheet stays light in both, because that is what gets printed                                                                                                           |

@@ -8,15 +8,7 @@ import { Store } from "./core/store";
 import { normalizeDoc } from "./core/doc";
 import { sampleDoc } from "./core/sample";
 import type { HarnessDoc, Issue, Point, Selection } from "./core/types";
-import {
-  detectLocale,
-  getLocale,
-  locales,
-  onLocaleChange,
-  setLocale,
-  syncLocaleFromStorage,
-  t,
-} from "./i18n";
+import { getLocale, locales, onLocaleChange, syncLocaleFromStorage, t } from "./i18n";
 import { Renderer } from "./render/renderer";
 import { SchematicRenderer } from "./render/schematic";
 import { attachInteraction } from "./ui/interaction";
@@ -40,7 +32,7 @@ import { builtinExporters } from "./io/exporters";
 import { DOC_KEY, adoptAutosaveFrom, safeGet, safeSet } from "./io/storage";
 import { announceDocSaved, watchOtherTabs } from "./io/tabs";
 import { readDocFile } from "./io/file";
-import { createFileSession } from "./io/filesession";
+import { createFileSession, describeFileError } from "./io/filesession";
 import { createDesktopFilePlatform } from "./io/desktop-files";
 import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanels } from "./ui/panel";
 import { closeInlineEditor, initInlineEdit, isInlineEditing } from "./ui/inline-edit";
@@ -81,7 +73,7 @@ const csvInput = need<HTMLInputElement>("#csvInput");
 
 /* ---------------- state and services ---------------- */
 
-setLocale(detectLocale());
+syncLocaleFromStorage();
 document.documentElement.lang = getLocale();
 initTheme();
 setDrawingTheme(resolvedTheme());
@@ -158,7 +150,7 @@ const app: AppContext = {
     lastIssues = issues;
     openPanel({
       id: PANEL.report,
-      title: t("validate.title"),
+      title: () => t("validate.title"),
       width: 330,
       render: (body) => renderReport(app, body, lastIssues),
     });
@@ -173,7 +165,7 @@ const app: AppContext = {
   showPlugins(): void {
     openPanel({
       id: PANEL.plugins,
-      title: t("plugins.title"),
+      title: () => t("plugins.title"),
       width: 340,
       render: (body) => {
         renderPluginsPanel(app, body);
@@ -196,7 +188,7 @@ const app: AppContext = {
   showGuide(): void {
     openPanel({
       id: PANEL.guide,
-      title: t("props.quickGuide"),
+      title: () => t("props.quickGuide"),
       width: 360,
       render: (body) => renderGuide(app, body),
     });
@@ -204,7 +196,7 @@ const app: AppContext = {
   showPluginGuide(): void {
     openPanel({
       id: PANEL.pluginGuide,
-      title: t("plugins.docsLink"),
+      title: () => t("plugins.docsLink"),
       width: 460,
       render: (body) => renderPluginGuide(app, body),
     });
@@ -406,10 +398,10 @@ store.on("tool", ({ tool }) => {
 });
 
 onLocaleChange(() => {
+  lastIssues = undefined;
   app.refreshUi();
-  // the schematic writes the words it is given, so a change of language is a
-  // change to what is drawn on it
-  schematic.requestRedraw();
+  // Both drawing views display localized labels.
+  drawViews();
 });
 // the sheet follows the theme: light paper by day, dark sheet by night
 onThemeChange(() => {
@@ -494,9 +486,10 @@ fileInput.addEventListener("change", () => {
       toast.show(t("toast.opened"));
     })
     .catch((err: unknown) => {
+      console.error(err);
       void dialogs.alert({
         title: t("topbar.open"),
-        body: t("dialog.invalidFile", { error: err instanceof Error ? err.message : String(err) }),
+        body: t("dialog.invalidFile", { error: describeFileError(err, t) }),
       });
     });
 });
@@ -512,6 +505,7 @@ window.addEventListener("wheel", () => closeInlineEditor(), { passive: true });
 
 /* ---------------- multiple tabs ---------------- */
 
+window.addEventListener("storage", syncLocaleFromStorage);
 if (!isDesktop) watchOtherTabs(() => toast.show(t("toast.otherTab")));
 
 /* ---------------- startup ---------------- */
@@ -556,7 +550,6 @@ function finishStartup(): void {
 
 if (desktopBridge?.files && desktopBridge.tabs) {
   window.addEventListener("storage", (event) => {
-    syncLocaleFromStorage(event);
     if (syncThemeFromStorage(event)) app.refreshUi();
   });
   void startDesktopSession({

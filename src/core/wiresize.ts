@@ -97,7 +97,12 @@ const AUGHT = /^(\d)\/0$/;
  * whichever of the two it was typed with.
  */
 export function parseSize(text: string, fallback: WireUnit): ParsedSize | null {
-  const s = text.trim().toLowerCase().replace(/\s+/g, " ");
+  const s = text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/кв\.?\s*мм/g, "sq mm")
+    .replace(/мм/g, "mm");
   const m =
     /^(?<n>\d+(?:[.,]\d+)?|\d\/0)(?: ?(?<u>mm ?[²2]|sq ?mm|awg|ga|gauge))?$/.exec(s) ??
     /^(?<u>awg|ga|gauge) ?(?<n>\d+|\d\/0)$/.exec(s);
@@ -146,7 +151,7 @@ export function wireUnitOf(doc: HarnessDoc): WireUnit {
 function headingUnit(heading: string | undefined): WireUnit | undefined {
   const h = (heading ?? "").toLowerCase();
   if (/awg|gauge/.test(h)) return "awg";
-  if (/mm/.test(h)) return "mm2";
+  if (/mm|мм/.test(h)) return "mm2";
   return undefined;
 }
 
@@ -217,8 +222,8 @@ export function sameSize(a: string, aUnit: WireUnit, b: string, bUnit: WireUnit)
   return (sa.unit ?? aUnit) === (sb.unit ?? bUnit) && sa.area === sb.area;
 }
 
-/** The headings of a wire list, in the two languages the application is written in. */
-const WIRE_LIST_HEADS = [/^(from|da)$/i, /^(to|a)$/i, /^(length|lunghezza)$/i];
+/** The headings of a wire list, in the built-in languages. */
+const WIRE_LIST_HEADS = [/^(from|da|откуда)$/i, /^(to|a|куда)$/i, /^(length|lunghezza|длина)$/i];
 
 /**
  * The tables whose Section column is a wire size: the cavity tables and the

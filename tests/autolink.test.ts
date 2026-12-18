@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { autoLinkAll, autoLinkRow, rowHasDestination } from "@/core/autolink";
 import { findTable, normalizeDoc, resolveDest, tableColumns, writeDest } from "@/core/doc";
+import { cavityTable } from "@/core/factories";
 import type { HarnessDoc, Table } from "@/core/types";
+import { ru } from "@/i18n/ru";
+import { en } from "@/i18n/en";
 
 /**
  * Fixture document with two connectors and their tables in the shape the
@@ -136,6 +139,42 @@ describe("recognizing the Dest + PIN columns", () => {
 });
 
 describe("mutual linking", () => {
+  it("links a generated Russian cavity table to an English one", () => {
+    const russian = (key: string) => ru[key as keyof typeof ru] ?? key;
+    const english = (key: string) => en[key as keyof typeof en] ?? key;
+    const source = cavityTable(russian, 0, 0, "C1", "mm2");
+    const target = cavityTable(english, 100, 0, "C3", "mm2");
+    source.node = "n1";
+    target.node = "n3";
+    source.rows[0] = ["1", "бело-жёлтый", "0,5", "GXL", "G155", "C3", "2", "Примечание"];
+    const doc = normalizeDoc({
+      nodes: [
+        { id: "n1", x: 0, y: 0, kind: "connector", name: "C1" },
+        { id: "n3", x: 100, y: 0, kind: "connector", name: "C3" },
+      ],
+      tables: [source, target],
+    });
+    expect(tableColumns(source)).toEqual({
+      cavity: 0,
+      color: 1,
+      section: 2,
+      type: 3,
+      termination: 4,
+      dest: 5,
+      destPin: 6,
+    });
+    expect(autoLinkRow(doc, source.id, 0)).toMatchObject({ status: "linked", to: "C3.2" });
+    expect(cellsOf(doc, target.id, "2")?.slice(0, 7)).toEqual([
+      "2",
+      "бело-жёлтый",
+      "0.5",
+      "GXL",
+      "",
+      "C1",
+      "1",
+    ]);
+  });
+
   it("fills the matching cavity in the target connector", () => {
     const doc = build();
     const result = autoLinkRow(doc, "t1", 0);

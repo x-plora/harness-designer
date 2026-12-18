@@ -16,6 +16,17 @@ if (process.isMainFrame) {
   ) {
     throw new Error("Missing editor tab identity");
   }
+  const languagePrefix = "--harness-system-languages=";
+  const argument = process.argv
+    .find((value) => value.startsWith(languagePrefix))
+    ?.slice(languagePrefix.length);
+  let preferredSystemLanguages = [];
+  try {
+    const parsed = JSON.parse(decodeURIComponent(argument ?? "[]"));
+    if (Array.isArray(parsed)) preferredSystemLanguages = parsed.filter((value) => typeof value === "string");
+  } catch {
+    /* No system language list is available. The editor will fall back to English. */
+  }
   const files = Object.freeze({
     pickOpen: () => ipcRenderer.invoke("harness:files:pickOpen"),
     pickSave: (name) => ipcRenderer.invoke("harness:files:pickSave", name),
@@ -49,6 +60,15 @@ if (process.isMainFrame) {
   });
   contextBridge.exposeInMainWorld(
     "harnessDesktop",
-    Object.freeze({ isDesktop: true, platform: process.platform, tabId, files, tabs, menus, print }),
+    Object.freeze({
+      isDesktop: true,
+      platform: process.platform,
+      tabId,
+      preferredSystemLanguages: Object.freeze(preferredSystemLanguages),
+      files,
+      tabs,
+      menus,
+      print,
+    }),
   );
 }

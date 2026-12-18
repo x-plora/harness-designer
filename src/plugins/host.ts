@@ -17,6 +17,7 @@ import type { AppContext, Exporter, PluginHostApi, PluginRecord, PluginSource } 
 import { registerColorName } from "@/core/colors";
 import { registerRule } from "@/core/validate";
 import { addMessages, registerLocale } from "@/i18n";
+import type { Translate } from "@/i18n";
 import { safeGet, safeRemove, safeSet } from "@/io/storage";
 import { registerConnectorSymbol } from "@/render/connectors";
 import { BUNDLED_SOURCES } from "./bundled";
@@ -197,6 +198,32 @@ function isPlugin(value: unknown): value is HarnessPlugin {
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
+}
+
+/** Localized metadata for the two shipped plugins, also before activation. */
+export function pluginDisplayMetadata(
+  record: PluginRecord,
+  t: Translate,
+): Pick<PluginRecord, "name" | "description"> {
+  if (record.source.kind === "builtin") {
+    const filename = record.source.value.split("/").pop();
+    const key =
+      filename === "metraggi.js"
+        ? "metraggi"
+        : filename === "connettore-tondo.js"
+          ? "connettoreTondo"
+          : undefined;
+    if (key) {
+      return {
+        name: t(`plugins.builtin.${key}.name`),
+        description: t(`plugins.builtin.${key}.description`),
+      };
+    }
+  }
+  return {
+    name: record.name,
+    ...(record.description !== undefined ? { description: record.description } : {}),
+  };
 }
 
 /* ---------------- host ---------------- */
@@ -549,7 +576,12 @@ export function createPluginHost(opts: {
   function fail(entry: Entry, message: string): void {
     entry.record.status = "failed";
     entry.record.error = message;
-    app()?.toast.error(translate("toast.pluginFailed", { name: entry.record.name, error: message }));
+    app()?.toast.error(
+      translate("toast.pluginFailed", {
+        name: pluginDisplayMetadata(entry.record, translate).name,
+        error: message,
+      }),
+    );
   }
 
   /**
@@ -755,7 +787,9 @@ export function createPluginHost(opts: {
     entries.set(entry.record.id, entry);
     await activate(entry);
     if (entry.record.status === "enabled") {
-      app()?.toast.show(translate("toast.pluginLoaded", { name: entry.record.name }));
+      app()?.toast.show(
+        translate("toast.pluginLoaded", { name: pluginDisplayMetadata(entry.record, translate).name }),
+      );
     }
     persist();
     refreshUi();

@@ -23,6 +23,9 @@ const MESSAGES = {
   en: {
     "plugin.connettore-tondo.style": "Round connector (DIN)",
   },
+  ru: {
+    "plugin.connettore-tondo.style": "Круглый разъём (DIN)",
+  },
 };
 
 /**
@@ -101,6 +104,7 @@ export default {
   activate(api) {
     api.i18n.add("it", MESSAGES.it);
     api.i18n.add("en", MESSAGES.en);
+    api.i18n.add("ru", MESSAGES.ru);
 
     api.symbols.registerConnector({
       id: STYLE_ID,

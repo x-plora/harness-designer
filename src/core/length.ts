@@ -17,23 +17,48 @@ export function setUnconfirmedLength(segment: Segment, length: string): void {
 const UNITS: Record<string, number> = {
   "": 1, // a bare number: the drawing is dimensioned in millimetres
   mm: 1,
+  мм: 1,
+  миллиметр: 1,
+  миллиметра: 1,
+  миллиметры: 1,
+  миллиметров: 1,
   millimetro: 1,
   millimetri: 1,
   millimeter: 1,
   millimeters: 1,
   cm: 10,
+  см: 10,
+  сантиметр: 10,
+  сантиметра: 10,
+  сантиметры: 10,
+  сантиметров: 10,
   centimetro: 10,
   centimetri: 10,
   centimeter: 10,
   centimeters: 10,
   dm: 100,
+  дм: 100,
+  дециметр: 100,
+  дециметра: 100,
+  дециметры: 100,
+  дециметров: 100,
   m: 1000,
+  м: 1000,
+  метр: 1000,
+  метра: 1000,
+  метры: 1000,
+  метров: 1000,
   metro: 1000,
   metri: 1000,
   meter: 1000,
   meters: 1000,
   mt: 1000,
   km: 1_000_000,
+  км: 1_000_000,
+  километр: 1_000_000,
+  километра: 1_000_000,
+  километры: 1_000_000,
+  километров: 1_000_000,
   in: 25.4,
   inch: 25.4,
   inches: 25.4,
@@ -60,7 +85,7 @@ export function parseLengthMm(value: string | undefined): number | null {
   if (typeof value !== "string") return null;
   const raw = value.trim().toLowerCase().replace(/\s+/g, " ");
   if (!raw) return null;
-  const m = /^([0-9]+(?:[.,][0-9]+)?)\s*([a-z"'µ]*)\.?$/.exec(raw);
+  const m = /^([0-9]+(?:[.,][0-9]+)?)\s*([a-zа-яё"'µ]*)\.?$/.exec(raw);
   if (!m?.[1]) return null;
   const amount = Number(m[1].replace(",", "."));
   if (!Number.isFinite(amount) || amount <= 0) return null;

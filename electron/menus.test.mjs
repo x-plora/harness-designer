@@ -93,7 +93,7 @@ test("popup anchors include the tab strip and renderer zoom and stay inside the 
   assert.equal(popupPoint(request(), bounds, NaN), null);
 });
 
-function fixture() {
+function fixture(nativeLabels) {
   const built = [];
   const installed = [];
   const resized = [];
@@ -136,6 +136,7 @@ function fixture() {
     (tab) => tab === active,
     "win32",
     (tab) => resized.push(tab?.id),
+    nativeLabels,
   );
   return {
     service,
@@ -251,4 +252,27 @@ test("a replacement popup and editor switch keep pending installations scoped", 
   assert.deepEqual(resized, ["a", "b"]);
   installed.at(-1).template[0].submenu[2].click({}, null, {});
   assert.equal(events.at(-1).action.epoch, "b new");
+});
+
+test("native fallback and Quit labels follow the active locale without changing renderer-provided menu names", () => {
+  let nativeLabels = { file: "File", quit: "Quit" };
+  const { service, installed, a } = fixture(() => nativeLabels);
+  service.install(undefined);
+  assert.deepEqual(installed.at(-1).template, [
+    { label: "File", submenu: [{ role: "quit", label: "Quit" }] },
+  ]);
+  nativeLabels = { file: "Файл", quit: "Выход" };
+  service.install(undefined);
+  assert.deepEqual(installed.at(-1).template, [
+    { label: "Файл", submenu: [{ role: "quit", label: "Выход" }] },
+  ]);
+  service.setSnapshot(a, snapshot("unchanged renderer menu"));
+  nativeLabels = { file: "File", quit: "Esci" };
+  service.install(a);
+  assert.equal(installed.at(-1).template[0].label, "File && tools");
+  assert.deepEqual(installed.at(-1).template[0].submenu.at(-1), { role: "quit", label: "Esci" });
+  assert.deepEqual(
+    applicationMenuTemplate(undefined, "darwin", () => {}, nativeLabels),
+    [{ role: "appMenu" }],
+  );
 });

@@ -20,7 +20,9 @@ const pairKey = (from: string, to: string): string => JSON.stringify([from, to].
 const contactKey = (owner: string, cavity: string): string => JSON.stringify([owner, cavity]);
 const sourceKey = (source: WireSource): string => JSON.stringify([source.tableId, source.row]);
 const labelColumn = (head?: string[]): number | undefined =>
-  head?.findIndex((heading) => /^(wire(?:[ -](?:label|marking|id))?|filo|sigla filo)$/i.test(heading.trim()));
+  head?.findIndex((heading) =>
+    /^(wire(?:[ -](?:label|marking|id))?|filo|sigla filo|маркировка(?: провода)?)$/i.test(heading.trim()),
+  );
 
 export const contactLabel = (contact: WireContact): string =>
   contact.cavity ? `${contact.owner}.${contact.cavity}` : contact.owner;

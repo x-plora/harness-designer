@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeDoc } from "@/core/doc";
+import { notesTable } from "@/core/factories";
 import { sampleDoc } from "@/core/sample";
 import { allRules, registerRule, validateDoc } from "@/core/validate";
 import type { ValidationRule } from "@/core/validate";
 import type { HarnessDoc, Issue } from "@/core/types";
 import type { Translate } from "@/i18n";
+import { ru } from "@/i18n/ru";
 
 /** Fake translation returning the key, so the tests talk about rules and not about wording. */
 const t: Translate = (key) => String(key);
@@ -73,6 +75,23 @@ describe("sample document", () => {
 });
 
 describe("cross-references between tables", () => {
+  it("compares mixed-language colours and Russian metric notation without a false mismatch", () => {
+    const doc = docWith(
+      ["A", "B"],
+      [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          head: ["Контакт", "Куда", "Пин", "Цвет", "Сечение (мм²)"],
+          rows: [["1", "B", "1", "бело-жёлтый", "0,5"]],
+        },
+        { id: "tb", node: "b", title: "B", rows: [["1", "A.1", "WS/GE", "0.5 mm²"]] },
+      ],
+    );
+    expect(validateDoc(doc, t).filter((issue) => issue.rule === "cross-references")).toEqual([]);
+  });
+
   it.each([false, true])("matches both wires on a shared cavity (reverse rows: %s)", (reverse) => {
     const shared = [
       ["1", "C", "1", "nero", "2.5"],
@@ -410,6 +429,28 @@ describe("note references", () => {
 
   it("reports nothing when every note exists", () => {
     expect(validateDoc(withNotes("[1, 2]"), t)).toEqual([]);
+  });
+
+  it("checks references against a generated Russian notes table", () => {
+    const russian: Translate = (key) => ru[key as keyof typeof ru] ?? key;
+    const notes = notesTable(russian, 0, 0);
+    expect(notes.title).toBe("Примечания");
+    const doc = normalizeDoc({
+      nodes: [
+        { id: "a", x: 0, y: 0, kind: "connector", name: "A", refs: "[1, 2]" },
+        { id: "b", x: 100, y: 0, kind: "connector", name: "B", refs: "[3]" },
+      ],
+      segments: [{ id: "s1", a: "a", b: "b", len: "300 mm", refs: "[4]" }],
+      tables: [notes],
+    });
+    expect(
+      validateDoc(doc, t)
+        .filter((issue) => issue.rule === "note-references")
+        .map(({ target }) => target),
+    ).toEqual([
+      { type: "node", id: "b" },
+      { type: "segment", id: "s1" },
+    ]);
   });
 
   it("checks the branch references too", () => {

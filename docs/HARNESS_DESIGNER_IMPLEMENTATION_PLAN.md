@@ -149,6 +149,15 @@ The `npm run package:win` and `npm run package:mac` commands create local packag
 
 The macOS arm64 archive was built on Windows with Electron's Unix permissions and symbolic links preserved. Launching on macOS 27 and Windows 11, manual native dialog selection and physical printer output still require checks in the corresponding environments.
 
+## Automatic language detection and Russian interface
+
+- [x] Use the browser or desktop system's ordered language preferences at startup, with English as the fallback. Preserve the user's explicit language choice across sessions and desktop tabs (`src/i18n/index.ts`, `src/main.ts`, `src/app/desktop.ts`, Electron main and preload).
+- [x] Add a complete Russian dictionary for the editor, menus, dialogs and built-in plugins, including their descriptions and app-owned native labels (`src/i18n/`, `src/ui/`, `src/plugins/`, `public/plugins/`, `electron/`).
+- [x] Support Russian wire colour names and table headings in editing, validation, import and unit conversion. Preserve compatibility with existing Italian and English drawings (`src/core/`).
+- [x] Check dictionary coverage and substitutions, language selection and document compatibility in automated tests. Verify the browser and Windows desktop interface, and rebuild the web, standalone and desktop packages.
+
+Verification passed with 947 Vitest tests and 37 native Electron tests. Chrome verified automatic selection, English fallback, preference persistence, Russian tables and two-colour wires in both the web and standalone builds. On Windows 10, the packaged Electron editor selected Russian from the system preferences and retained manual choices across two tabs and restarts. The macOS arm64 ZIP was rebuilt and verified during packaging. Its native launch still requires macOS.
+
 ## Production documentation
 
 - **Materials and release.** Extend the existing catalogues and add branch protection details, a bill of materials, a crimp schedule, marking, and a continuity map. Count each physical contact once and each attached wire separately. Use `PluginAPI` for specialised reports and formats where it provides the required features. [Plugin API](PLUGINS.md)

@@ -458,7 +458,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     show: () => {
       openPanel({
         id: PANEL,
-        title: t("wire.editor.title"),
+        title: () => t("wire.editor.title"),
         width: 720,
         render: (host) => {
           host.append(content);
