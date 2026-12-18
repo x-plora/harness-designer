@@ -9,14 +9,20 @@
  */
 import type { ChooseOptions, ConfirmOptions, DialogsApi, PromptOptions } from "@/app/context";
 import type { Translate } from "@/i18n";
-import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
+import type WaInput from "@awesome.me/webawesome/dist/components/input/input.js";
+import { createButton, createInput, focusWhenReady, textValue } from "./form-controls";
+import { deepActiveElement, isActivationEvent, isComposingKey } from "./focus";
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
   "wa-button:not([disabled])",
-  "input:not([disabled])",
+  "input:not([disabled]):not([type=hidden])",
   "select:not([disabled])",
   "textarea:not([disabled])",
+  "wa-input:not([disabled])",
+  "wa-select:not([disabled])",
+  "wa-textarea:not([disabled])",
+  "wa-checkbox:not([disabled])",
   "a[href]",
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
@@ -29,9 +35,7 @@ export interface DialogConfig<T> {
   confirmLabel: string;
   /** Optional form validity, reevaluated on input and change. */
   canConfirm?(): boolean;
-  /** Use Web Awesome actions in the simple confirmation and notice dialogs. */
-  webAwesomeActions?: boolean;
-  /** Keep the title and actions visible while a long body scrolls. */
+  /** Retained for callers with long bodies. The WA dialog always scrolls its body as needed. */
   scrollBody?: boolean;
   /** absent means a notice-only window, with the confirm button on its own */
   cancelLabel?: string;
@@ -48,37 +52,8 @@ export interface DialogConfig<T> {
   cancelValue(): T;
 }
 
-const isWaButton = (target: EventTarget | null): target is WaButton =>
-  target instanceof HTMLElement && target.localName === "wa-button";
-
-function focusableInside(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => !el.hasAttribute("hidden") && (isWaButton(el) ? !el.disabled : el.tabIndex >= 0),
-  );
-}
-
-function actionButton(
-  label: string,
-  style: "plain" | "primary" | "danger",
-  webAwesome: boolean | undefined,
-): HTMLButtonElement | WaButton {
-  if (webAwesome) {
-    const button = document.createElement("wa-button");
-    button.type = "button";
-    button.size = "s";
-    button.variant = style === "primary" ? "brand" : style === "danger" ? "danger" : "neutral";
-    button.appearance = style === "primary" ? "accent" : "plain";
-    button.textContent = label;
-    return button;
-  }
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = style === "plain" ? "btn" : `btn btn--${style}`;
-  button.textContent = label;
-  return button;
-}
-
 let openDialogs = 0;
+const closingDialogs = new Set<Promise<void>>();
 
 /**
  * True while a modal window is open. The keyboard shortcuts consult it: with
@@ -87,72 +62,84 @@ let openDialogs = 0;
  */
 export const isDialogOpen = (): boolean => openDialogs > 0;
 
+/** A desktop close must let an accepted action finish hiding and apply its
+ * result before flushing the document. An open, uncommitted form never waits. */
+export async function waitForClosingDialogs(): Promise<void> {
+  while (closingDialogs.size) {
+    await Promise.all([...closingDialogs]);
+    // Let promise continuations (including a second modal in a multi-step
+    // operation) run before the desktop rescans the input lock.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+}
+
 export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
-  return new Promise<T>((resolve) => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  return new Promise<T>((resolve, reject) => {
+    const previous = deepActiveElement();
     const seq = ++idSeed;
-    openDialogs++;
+    const dialog = document.createElement("wa-dialog");
+    dialog.className = "app-dialog";
+    dialog.label = config.title;
+    dialog.withFooter = true;
+    dialog.withLabel = true;
 
-    const backdrop = document.createElement("div");
-    backdrop.className = "backdrop";
-
-    const dialog = document.createElement("div");
-    dialog.className = config.scrollBody ? "dialog dialog--scroll-body" : "dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-labelledby", `dialog-title-${seq}`);
-
-    const title = document.createElement("h3");
+    const title = document.createElement("span");
     title.className = "dialog__title";
-    title.id = `dialog-title-${seq}`;
+    title.slot = "label";
     title.textContent = config.title;
 
     const body = document.createElement("div");
     body.className = "dialog__body";
     body.id = `dialog-body-${seq}`;
-    const initialFocus = config.fillBody(body, submit);
-    // The body describes the window only when it is prose: if it holds a
-    // field, that field's label is already the useful part and repeating it is
-    // just noise.
-    if (!initialFocus && (body.textContent ?? "").trim() !== "") {
-      dialog.setAttribute("aria-describedby", body.id);
-    }
 
     const actions = document.createElement("div");
     actions.className = "dialog__actions";
+    actions.slot = "footer";
 
-    let closed = false;
+    let result: { value: T } | undefined;
+    let settled = false;
+    let finishClosing: (() => void) | undefined;
+    const closed = new Promise<void>((done) => {
+      finishClosing = done;
+    });
+    const blocked = (): boolean => dialog.inert || dialog.dialog?.inert === true;
+
+    const accept = (value: T): void => {
+      result = { value };
+      closingDialogs.add(closed);
+    };
     const close = (value: T): void => {
-      if (closed) return;
-      closed = true;
-      openDialogs = Math.max(0, openDialogs - 1);
-      backdrop.remove();
-      if (previous && previous.isConnected) previous.focus();
-      resolve(value);
+      if (result || settled || blocked()) return;
+      accept(value);
+      dialog.open = false;
+    };
+    const cancel = (): void => {
+      if (!result && !settled && !blocked()) close(config.cancelValue());
     };
 
     function submit(): void {
-      if (config.canConfirm?.() === false) return;
+      if (result || settled || blocked() || config.canConfirm?.() === false) return;
       close(config.confirmValue());
     }
 
+    const initialFocus = config.fillBody(body, submit);
+
     if (config.cancelLabel !== undefined) {
-      const cancelButton = actionButton(config.cancelLabel, "plain", config.webAwesomeActions);
-      cancelButton.addEventListener("click", () => close(config.cancelValue()));
+      const cancelButton = createButton(config.cancelLabel, { variant: "neutral", appearance: "plain" });
+      cancelButton.addEventListener("click", cancel);
       actions.append(cancelButton);
     }
 
     for (const alternative of config.extra ?? []) {
-      const button = actionButton(alternative.label, "plain", config.webAwesomeActions);
+      const button = createButton(alternative.label, { variant: "neutral", appearance: "plain" });
       button.addEventListener("click", () => close(alternative.value));
       actions.append(button);
     }
 
-    const confirmButton = actionButton(
-      config.confirmLabel,
-      config.danger ? "danger" : "primary",
-      config.webAwesomeActions,
-    );
+    const confirmButton = createButton(config.confirmLabel, {
+      variant: config.danger ? "danger" : "brand",
+      appearance: config.danger ? "plain" : "accent",
+    });
     confirmButton.addEventListener("click", submit);
     if (config.canConfirm) {
       const updateConfirm = (): void => {
@@ -164,75 +151,130 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     }
     actions.append(confirmButton);
 
+    // WA's native dialog owns the focus trap and Escape. Its select options
+    // may use a document-level keyboard listener, so their events can bubble.
     dialog.addEventListener("keydown", (ev: KeyboardEvent) => {
-      // The focused control can handle the key; global drawing shortcuts cannot.
-      ev.stopPropagation();
-      if (ev.key === "Escape") {
+      if (blocked() || result) {
+        ev.stopPropagation();
         ev.preventDefault();
-        close(config.cancelValue());
         return;
       }
-      if (ev.key === "Enter" && !ev.altKey && !ev.ctrlKey && !ev.metaKey) {
-        // On a button Enter already activates it, so intercepting would confirm
-        // even when focus is on cancel.
-        const target = ev.target;
-        if (
-          target instanceof HTMLButtonElement ||
-          target instanceof HTMLTextAreaElement ||
-          isWaButton(target)
-        )
-          return;
+      if (isComposingKey(ev) || ev.defaultPrevented) {
+        if (ev.key === "Escape" || isComposingKey(ev)) ev.stopPropagation();
+        return;
+      }
+      if (
+        ev.key === "Enter" &&
+        !ev.altKey &&
+        !ev.ctrlKey &&
+        !ev.metaKey &&
+        !isActivationEvent(ev) &&
+        ev.composedPath().some((target) => target instanceof HTMLInputElement)
+      ) {
         ev.preventDefault();
+        ev.stopPropagation();
         submit();
-        return;
-      }
-      if (ev.key === "Tab") {
-        const items = focusableInside(dialog);
-        if (items.length === 0) {
-          ev.preventDefault();
-          return;
-        }
-        const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        const at = active ? items.indexOf(active) : -1;
-        const last = items.length - 1;
-        const index =
-          at < 0 ? (ev.shiftKey ? last : 0) : (at + (ev.shiftKey ? -1 : 1) + items.length) % items.length;
-        ev.preventDefault();
-        items[index]?.focus();
       }
     });
 
-    // Click-outside close, but only when press and release both land on the
-    // backdrop; otherwise a drag started in the field would close it.
-    let pressedOnBackdrop = false;
-    backdrop.addEventListener("pointerdown", (ev: PointerEvent) => {
-      pressedOnBackdrop = ev.target === backdrop;
+    dialog.addEventListener("wa-hide", (event) => {
+      // Select menus and other WA controls emit events with the same names.
+      if (event.target !== dialog || result) return;
+      if (blocked()) {
+        event.preventDefault();
+        return;
+      }
+      accept(config.cancelValue());
     });
-    backdrop.addEventListener("pointerup", (ev: PointerEvent) => {
-      const outside = pressedOnBackdrop && ev.target === backdrop;
-      pressedOnBackdrop = false;
-      if (outside) close(config.cancelValue());
+
+    const remove = (): void => {
+      settled = true;
+      openDialogs--;
+      dialog.remove();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+    const finish = (): void => {
+      closingDialogs.delete(closed);
+      finishClosing?.();
+    };
+    dialog.addEventListener("wa-after-hide", (event) => {
+      if (event.target !== dialog || settled) return;
+      const value = result ? result.value : config.cancelValue();
+      remove();
+      resolve(value);
+      finish();
     });
 
     dialog.append(title, body, actions);
-    backdrop.append(dialog);
-    document.body.append(backdrop);
+    const firstEnabled = (): HTMLElement | undefined =>
+      Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
+        (element) =>
+          !element.closest("[hidden]") &&
+          !element.hasAttribute("disabled") &&
+          (element.tabIndex >= 0 || element.localName.startsWith("wa-")),
+      );
+    const toFocus = initialFocus ?? (confirmButton.disabled ? firstEnabled() : confirmButton);
+    toFocus?.setAttribute("autofocus", "");
+    openDialogs++;
+    document.body.append(dialog);
 
-    const toFocus = initialFocus ?? (confirmButton.disabled ? focusableInside(dialog)[0] : confirmButton);
-    if (!toFocus) return;
-    const focusInitial = (): void => {
-      if (closed) return;
-      toFocus.focus();
-      if (toFocus instanceof HTMLInputElement) toFocus.select();
-      // A window opened from a pointer press, a double click on the sheet, has
-      // focus taken straight back by the browser when the press finishes.
-      window.setTimeout(() => {
-        if (!closed && !dialog.contains(document.activeElement)) toFocus.focus();
-      }, 0);
-    };
-    // WA's real, focusable button is created in the first shadow DOM update.
-    if (isWaButton(toFocus)) void toFocus.updateComplete.then(focusInitial);
-    else focusInitial();
+    void (async () => {
+      // Mount closed so WA runs its normal show lifecycle after the first render.
+      await dialog.updateComplete;
+      const native = dialog.dialog;
+      if (!initialFocus && (body.textContent ?? "").trim()) {
+        native.ariaDescribedByElements = [body];
+      }
+
+      // Preserve the original pointer gesture: both press and release must be
+      // outside the panel. WA's built-in light-dismiss acts on press alone.
+      let pointer: number | null = null;
+      const outside = (ev: PointerEvent): boolean => {
+        if (ev.target !== native) return false;
+        const bounds = native.getBoundingClientRect();
+        return (
+          ev.clientX < bounds.left ||
+          ev.clientX > bounds.right ||
+          ev.clientY < bounds.top ||
+          ev.clientY > bounds.bottom
+        );
+      };
+      native.addEventListener(
+        "pointerdown",
+        (ev) => {
+          pointer = outside(ev) ? ev.pointerId : null;
+          if (pointer !== null) {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
+      native.addEventListener(
+        "pointerup",
+        (ev) => {
+          if (pointer === ev.pointerId && outside(ev)) cancel();
+          pointer = null;
+        },
+        true,
+      );
+      native.addEventListener("pointercancel", () => {
+        pointer = null;
+      });
+
+      dialog.open = true;
+      await dialog.updateComplete;
+      if (!toFocus || result || blocked()) return;
+      await focusWhenReady(toFocus);
+      if (toFocus instanceof HTMLInputElement || toFocus.localName === "wa-input") {
+        (toFocus as HTMLInputElement | WaInput).select();
+      }
+    })().catch((err: unknown) => {
+      if (settled) return;
+      remove();
+      reject(err instanceof Error ? err : new Error(String(err)));
+      finish();
+    });
   });
 }
 
@@ -259,7 +301,6 @@ export function createDialogs(t: Translate): DialogsApi {
         confirmLabel: options.confirmLabel ?? t("dialog.confirm"),
         cancelLabel: options.cancelLabel ?? t("dialog.cancel"),
         danger: options.danger === true,
-        webAwesomeActions: true,
         fillBody: (body) => {
           body.textContent = options.body;
           return null;
@@ -290,32 +331,23 @@ export function createDialogs(t: Translate): DialogsApi {
     },
 
     prompt(options: PromptOptions): Promise<string | null> {
-      let input: HTMLInputElement | null = null;
+      let input: WaInput | null = null;
       return openDialog<string | null>({
         title: options.title,
         confirmLabel: t("dialog.ok"),
         cancelLabel: t("dialog.cancel"),
         fillBody: (body) => {
-          const seq = ++idSeed;
-          const field = document.createElement("div");
-          field.className = "field";
-          const label = document.createElement("label");
-          label.className = "field__label";
-          label.htmlFor = `dialog-input-${seq}`;
-          label.textContent = options.label;
-          const control = document.createElement("input");
-          control.type = "text";
-          control.id = `dialog-input-${seq}`;
-          control.value = options.value ?? "";
-          control.autocomplete = "off";
-          if (options.placeholder !== undefined) control.placeholder = options.placeholder;
-          field.append(label, control);
-          body.append(field);
-          input = control;
-          return control;
+          input = createInput({
+            label: options.label,
+            value: options.value ?? "",
+            autocomplete: "off",
+            ...(options.placeholder !== undefined && { placeholder: options.placeholder }),
+          });
+          body.append(input);
+          return input;
         },
         // The value is not trimmed: spaces can be deliberate in a label.
-        confirmValue: () => (input ? input.value : null),
+        confirmValue: () => (input ? textValue(input) : null),
         cancelValue: () => null,
       });
     },
@@ -324,7 +356,6 @@ export function createDialogs(t: Translate): DialogsApi {
       return openDialog<void>({
         title: options.title,
         confirmLabel: t("dialog.ok"),
-        webAwesomeActions: true,
         fillBody: (body) => {
           body.textContent = options.body;
           return null;

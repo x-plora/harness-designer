@@ -105,8 +105,14 @@ describe("desktop application menu", () => {
     const save = vi.fn();
     app.commands.register({ id: "doc.save", titleKey: "cmd.save", shortcut: "Ctrl+S", run: save });
     class Field extends EventTarget {
-      tagName = "INPUT";
+      tagName: string;
       isContentEditable = false;
+      shadowRoot?: { activeElement: Field };
+
+      constructor(tagName = "INPUT") {
+        super();
+        this.tagName = tagName;
+      }
     }
     const page = Object.assign(new EventTarget(), { activeElement: null as Field | null });
     vi.stubGlobal("HTMLElement", Field);
@@ -150,6 +156,11 @@ describe("desktop application menu", () => {
     click(current);
     blocked = false;
     page.activeElement = new Field();
+    click(current, true);
+    page.activeElement = new Field("WA-SELECT");
+    click(current, true);
+    page.activeElement = new Field("CUSTOM-FIELD");
+    page.activeElement.shadowRoot = { activeElement: new Field() };
     click(current, true);
     expect(save).not.toHaveBeenCalled();
     page.activeElement = null;

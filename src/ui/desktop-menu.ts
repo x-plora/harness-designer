@@ -7,7 +7,7 @@ import {
 } from "@/app/desktop";
 import { onClipboardChange } from "@/ui/clipboard";
 import { isDialogOpen } from "@/ui/dialogs";
-import { isTypingTarget } from "@/ui/keyboard";
+import { isTypingTarget } from "@/ui/focus";
 import type { MenuItem } from "@/ui/menu";
 import {
   commandMenuItem,

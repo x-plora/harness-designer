@@ -19,6 +19,7 @@ import { Store } from "@/core/store";
 import type { FileSession } from "@/io/filesession";
 import { DOC_KEY } from "@/io/storage";
 import { attachKeyboard } from "@/ui/keyboard";
+import * as dialogLifecycle from "@/ui/dialogs";
 
 const clean: DesktopFileCheckpoint = { attached: false, dirty: false, stale: false, requiresNewCopy: false };
 
@@ -79,6 +80,9 @@ function fixture(startup: DesktopTabStartup) {
   let closeAborted: ((requestId: string) => void) | undefined;
   let acknowledge: ((result: CloseResult) => void) | undefined;
   let inputBlocked = false;
+  const blockInput = vi.fn<(blocked: boolean, rescan?: boolean) => void>((blocked) => {
+    inputBlocked = blocked;
+  });
   const file: FileSession = {
     get attached() {
       return checkpoint.attached;
@@ -159,9 +163,7 @@ function fixture(startup: DesktopTabStartup) {
       tabId: "test",
       onActivate: () => {},
       beforeClose: () => {},
-      setInputBlocked: (blocked) => {
-        inputBlocked = blocked;
-      },
+      setInputBlocked: blockInput,
     });
   const request = (reason: DesktopCloseRequest["reason"], requestId: string) =>
     prepareClose?.({ requestId, reason });
@@ -181,6 +183,7 @@ function fixture(startup: DesktopTabStartup) {
     request,
     abort: (requestId: string) => closeAborted?.(requestId),
     isBlocked: () => inputBlocked,
+    blockInput,
     setCheckpoint(value: DesktopFileCheckpoint) {
       checkpoint = value;
       fileChange();
@@ -321,7 +324,7 @@ describe("desktop editor tab lifecycle", () => {
         }),
     );
     request("window", "aborted");
-    await Promise.resolve();
+    await vi.waitFor(() => expect(file.flush).toHaveBeenCalledOnce());
     expect(isBlocked()).toBe(true);
     abort("aborted");
     expect(isBlocked()).toBe(false);
@@ -345,9 +348,7 @@ describe("desktop editor tab lifecycle", () => {
         }),
     );
     request("tab", "confirm");
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(dialogs.choose).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(dialogs.choose).toHaveBeenCalledOnce());
     abort("confirm");
     expect(isBlocked()).toBe(false);
     choose?.("save");
@@ -371,6 +372,35 @@ describe("desktop editor tab lifecycle", () => {
       });
     } finally {
       logger.mockRestore();
+    }
+  });
+
+  it("settles a closing editor before flushing recovery and rescans follow-up dialogs", async () => {
+    storage.set(DOC_KEY, encodeDesktopRecovery(emptyDoc(), clean));
+    const { start, close, store, file, blockInput } = fixture({ kind: "restore" });
+    await start();
+    let settle!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const waiting = vi.spyOn(dialogLifecycle, "waitForClosingDialogs").mockImplementationOnce(async () => {
+      await pending;
+      store.edit((doc) => {
+        doc.meta.title = "Accepted before desktop close";
+      }, "test-dialog");
+    });
+    try {
+      const closing = close("window");
+      await Promise.resolve();
+      expect(blockInput).toHaveBeenLastCalledWith(true);
+      expect(file.flush).not.toHaveBeenCalled();
+      settle();
+      expect(await closing).toEqual({ requestId: "close", ready: true });
+      expect(blockInput).toHaveBeenLastCalledWith(true, true);
+      expect(file.flush).toHaveBeenCalledOnce();
+      expect(recovered()?.doc).toMatchObject({ meta: { title: "Accepted before desktop close" } });
+    } finally {
+      waiting.mockRestore();
     }
   });
 });
@@ -420,6 +450,86 @@ it("keeps existing dialogs inert while leaving subsequent close confirmations us
     expect(previous.focus).toHaveBeenCalledOnce();
     expect(alreadyInert.inert).toBe(true);
     expect(confirmation.inert).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("locks native top-layer dialogs, restores their prior inert state and rescans only on request", () => {
+  class Element {
+    inert = false;
+    isConnected = true;
+    focus = vi.fn();
+    shadowRoot?: { activeElement: Element };
+    dialog?: Element;
+    constructor(readonly localName = "div") {}
+  }
+  const host = new Element();
+  const previous = new Element("wa-dialog");
+  const inner = new Element("dialog");
+  const field = new Element("input");
+  previous.dialog = inner;
+  previous.shadowRoot = { activeElement: field };
+  inner.inert = true;
+  const existing = [previous];
+  vi.stubGlobal("HTMLElement", Element);
+  vi.stubGlobal("document", { activeElement: previous, querySelectorAll: () => existing });
+  try {
+    const lock = createDesktopInputLock(host as unknown as HTMLElement);
+    lock(true);
+    expect(previous.inert).toBe(true);
+    const followup = new Element("wa-dialog");
+    followup.dialog = new Element("dialog");
+    existing.push(followup);
+    lock(true, true);
+    expect(followup.inert).toBe(true);
+    expect(followup.dialog.inert).toBe(true);
+    const confirmation = new Element("wa-dialog");
+    confirmation.dialog = new Element("dialog");
+    existing.push(confirmation);
+    lock(true);
+    expect(confirmation.inert).toBe(false);
+    expect(confirmation.dialog.inert).toBe(false);
+    lock(false);
+    expect(host.inert).toBe(false);
+    expect(previous.inert).toBe(false);
+    expect(inner.inert).toBe(true);
+    expect(followup.dialog.inert).toBe(false);
+    expect(followup.inert).toBe(false);
+    expect(field.focus).toHaveBeenCalledOnce();
+    expect(previous.focus).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("also locks a native dialog rendered just after its host was locked", async () => {
+  class Element {
+    inert = false;
+    isConnected = true;
+    focus = vi.fn();
+    dialog?: Element;
+    updateComplete?: Promise<boolean>;
+    constructor(readonly localName = "div") {}
+  }
+  const host = new Element();
+  const modal = new Element("wa-dialog");
+  let rendered!: (value: boolean) => void;
+  modal.updateComplete = new Promise((resolve) => {
+    rendered = resolve;
+  });
+  vi.stubGlobal("HTMLElement", Element);
+  vi.stubGlobal("document", { activeElement: null, querySelectorAll: () => [modal] });
+  try {
+    const lock = createDesktopInputLock(host as unknown as HTMLElement);
+    lock(true);
+    expect(modal.inert).toBe(true);
+    modal.dialog = new Element("dialog");
+    rendered(true);
+    await modal.updateComplete;
+    expect(modal.dialog.inert).toBe(true);
+    lock(false);
+    expect(modal.dialog.inert).toBe(false);
   } finally {
     vi.unstubAllGlobals();
   }

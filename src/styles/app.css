@@ -401,6 +401,7 @@ body {
 .btn:focus-visible,
 .field input:focus-visible,
 .field select:focus-visible,
+.field textarea:focus-visible,
 .switch:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -635,7 +636,11 @@ body {
 }
 
 .field {
+  min-width: 0;
   margin-bottom: 10px;
+}
+label.field {
+  display: block;
 }
 .field__label {
   display: block;
@@ -1082,6 +1087,11 @@ body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  margin-block: 6px 12px;
+}
+.junction-fitting__previews:empty,
+.connector-end__previews:empty {
+  margin: 0;
 }
 .junction-fitting__previews figure,
 .connector-end__previews figure {

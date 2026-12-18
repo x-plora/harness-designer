@@ -23,6 +23,8 @@ import { setWireColor } from "@/core/wirecolor";
 import { t } from "@/i18n";
 import type { SchematicRenderer } from "@/render/schematic";
 import { openColorPicker } from "./colorpicker";
+import { isDialogOpen } from "./dialogs";
+import { isComposingKey, isTypingEvent } from "./focus";
 import { openMenu } from "./menu";
 import { settleSchematicDrop } from "./separate";
 import type { MenuItem } from "./menu";
@@ -491,6 +493,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   // sheet's own Delete has nothing to act on while one is picked; this does,
   // but only while the schematic is on screen and nobody is typing
   const onKeyDown = (ev: KeyboardEvent): void => {
+    if (isDialogOpen() || isComposingKey(ev) || isTypingEvent(ev)) return;
     if (ev.key === "Escape" && wireDrag) {
       cancelGestures();
       return;
@@ -499,11 +502,6 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     const id = schematic.focusedWire;
     if (!id || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (svg.getBoundingClientRect().width === 0) return;
-    const field =
-      ev.target instanceof HTMLElement
-        ? ev.target.closest("input, textarea, select, [contenteditable]")
-        : null;
-    if (field) return;
     const wire = schematic.model().wires.find((w) => w.id === id);
     if (!wire) return;
     ev.preventDefault();

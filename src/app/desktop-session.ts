@@ -13,7 +13,10 @@ import { desktopFileHandle } from "@/io/desktop-files";
 import type { FileSession } from "@/io/filesession";
 import { DOC_KEY, safeGet, safeSet } from "@/io/storage";
 import { startingCatalogs } from "@/ui/catalog";
+import { waitForClosingDialogs } from "@/ui/dialogs";
+import { deepActiveElement } from "@/ui/focus";
 import { onThemeChange, resolvedTheme } from "@/ui/theme";
+import type WaDialog from "@awesome.me/webawesome/dist/components/dialog/dialog.js";
 
 interface Recovery {
   doc: unknown;
@@ -76,17 +79,36 @@ export function encodeDesktopRecovery(doc: HarnessDoc, checkpoint: DesktopFileCh
 }
 
 /** Close confirmations may open after locking; only dialogs already open belong to the lock. */
-export function createDesktopInputLock(host: HTMLElement): (blocked: boolean) => void {
+export function createDesktopInputLock(host: HTMLElement): (blocked: boolean, rescan?: boolean) => void {
   const dialogs = new Map<HTMLElement, boolean>();
   let previousFocus: HTMLElement | null = null;
-  return (blocked) => {
-    if (host.inert === blocked) return;
+  const lock = (element: HTMLElement): void => {
+    if (!dialogs.has(element)) dialogs.set(element, element.inert);
+    element.inert = true;
+  };
+  return (blocked, rescan = false) => {
+    if (host.inert === blocked && !(blocked && rescan)) return;
     if (blocked) {
-      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      host.inert = true;
-      for (const backdrop of document.querySelectorAll<HTMLElement>(".backdrop")) {
-        dialogs.set(backdrop, backdrop.inert);
-        backdrop.inert = true;
+      if (!host.inert) {
+        previousFocus = deepActiveElement();
+        host.inert = true;
+      }
+      for (const modal of document.querySelectorAll<HTMLElement>(".backdrop, wa-dialog")) {
+        lock(modal);
+        if (modal.localName !== "wa-dialog") continue;
+        // A modal opened with showModal() escapes the inert flag on ancestors
+        // (including the web component host). Lock the native dialog itself.
+        const dialog = modal as WaDialog;
+        if (dialog.dialog) {
+          lock(dialog.dialog);
+        } else {
+          // A newly mounted WA host may still be rendering its shadow root.
+          void dialog.updateComplete
+            .then(() => {
+              if (dialogs.has(dialog) && dialog.dialog) lock(dialog.dialog);
+            })
+            .catch((err: unknown) => console.error("[harness desktop] failed to lock dialog", err));
+        }
       }
     } else {
       host.inert = false;
@@ -189,7 +211,7 @@ interface DesktopSessionOptions {
   tabId: string;
   onActivate(): void;
   beforeClose(): void;
-  setInputBlocked(blocked: boolean): void;
+  setInputBlocked(blocked: boolean, rescan?: boolean): void;
 }
 
 /** Installs tab-specific recovery after the document and its optional file binding are restored. */
@@ -327,6 +349,14 @@ export async function startDesktopSession({
         beforeClose();
         if (!current()) return;
         updateInput();
+        // A confirm action can already have been chosen when the native tab
+        // close arrives. Settle that result and its application edits before
+        // flushing recovery, even if the dialog is still animating away.
+        await waitForClosingDialogs();
+        if (!current()) return;
+        // A settled choice may open a follow-up editor. It belongs to this
+        // lock too, unlike the close confirmation created just below.
+        setInputBlocked(true, true);
         await file.flush();
         if (!current()) return;
         if (request.reason === "window") {

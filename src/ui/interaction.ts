@@ -29,6 +29,8 @@ import { onLocaleChange } from "@/i18n";
 import type { Translate } from "@/i18n";
 import { notePointer } from "./pointer";
 import { settleSheetDrop } from "./separate";
+import { isDialogOpen } from "./dialogs";
+import { deepActiveElement, isComposingKey, isTypingEvent } from "./focus";
 
 /** Node snap radius, in screen pixels, converted through the zoom. */
 const SNAP_RADIUS_PX = 14;
@@ -271,8 +273,8 @@ export function attachInteraction(opts: {
     }
 
     // an edit in progress is closed before acting on the sheet
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active !== document.body) active.blur();
+    const active = deepActiveElement();
+    if (active && active !== document.body) active.blur();
 
     // The double click is recognized here rather than through the browser's
     // `dblclick`: the sheet is redrawn between the two clicks, so `dblclick`
@@ -537,6 +539,7 @@ export function attachInteraction(opts: {
 
   const onKeyDown = (ev: KeyboardEvent): void => {
     if (ev.key !== "Escape" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.defaultPrevented || isDialogOpen() || isComposingKey(ev) || isTypingEvent(ev)) return;
     if (store.tool === "branch") store.setTool("select");
   };
 

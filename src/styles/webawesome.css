@@ -20,11 +20,97 @@
   --wa-color-neutral-on-quiet: var(--txt);
   --wa-color-danger-fill-quiet: var(--danger-bg);
   --wa-color-danger-on-quiet: var(--red);
+  --wa-form-control-background-color: var(--surface-2);
+  --wa-form-control-border-color: var(--border);
+  --wa-form-control-activated-color: var(--accent);
+  --wa-form-control-label-color: var(--txt-dim);
+  --wa-form-control-value-color: var(--txt);
+  --wa-form-control-placeholder-color: var(--txt-faint);
 }
 
-/* Dialog actions have the same compact spacing as the existing buttons. */
-.dialog__actions wa-button {
+/* Keep the existing size and palettes around WA's native modal. The body
+ * scrolls independently so the title, close control and actions stay visible. */
+.app-dialog {
+  --width: 560px;
+  --spacing: 18px;
+  --backdrop-color: #05050899;
+  --backdrop-filter: blur(3px);
+  --show-duration: 0ms;
+  --hide-duration: 0ms;
+  --wa-color-surface-raised: var(--surface);
+  --wa-panel-border-radius: var(--radius-xl);
+}
+.app-dialog::part(dialog) {
+  max-width: calc(100vw - clamp(16px, 6vw, 48px));
+  max-height: calc(100dvh - clamp(16px, 6vw, 48px));
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+}
+.app-dialog::part(header) {
+  align-items: center;
+  padding: 14px 14px 0 var(--spacing);
+}
+.app-dialog::part(title) {
+  margin: 0;
+  font-size: 15px;
+}
+.app-dialog .dialog__title {
+  margin: 0;
+}
+.app-dialog::part(body) {
+  min-height: 0;
+  padding: var(--spacing);
+  overscroll-behavior: contain;
+}
+.app-dialog .dialog__body {
+  margin-bottom: 0;
+  min-width: 0;
+}
+.app-dialog .dialog__body > p:first-child {
+  margin-top: 0;
+}
+.app-dialog .dialog__body > .picker__list + div > svg {
+  display: block;
+  max-width: 100%;
+  margin-top: 10px;
+}
+.app-dialog .dialog__actions {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Compact controls share the existing field spacing and focus colour. */
+.app-dialog :is(wa-input, wa-textarea, wa-select),
+.field > :is(wa-input, wa-textarea, wa-select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  --wa-font-size-s: 12.5px;
+  --wa-form-control-height: 32px;
+  --wa-form-control-padding-inline: 9px;
+}
+.app-dialog .dialog__actions wa-button,
+.app-dialog::part(close-button) {
   --wa-font-size-s: 12.5px;
   --wa-form-control-height: 30px;
   --wa-form-control-padding-inline: 11px;
+}
+.app-dialog .dialog__actions wa-button {
+  min-width: 0;
+  max-width: 100%;
+}
+.app-dialog .dialog__actions wa-button::part(button) {
+  min-height: 30px;
+  height: auto;
+  padding-block: 5px;
+  white-space: normal;
+}
+
+@media (max-width: 480px) {
+  .app-dialog {
+    --spacing: 14px;
+  }
+  .app-dialog .dialog__actions wa-button {
+    flex: 1 1 0;
+  }
 }

@@ -7,14 +7,9 @@
 import type { AppContext } from "@/app/context";
 import { closeMenu, isMenuOpen, isNativeMenuOpen } from "@/ui/menu";
 import { isDialogOpen } from "@/ui/dialogs";
+import { isComposingKey, isTypingEvent } from "@/ui/focus";
 
-/** While typing in a field the keyboard belongs to the field, not the sheet. */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "OPTION") return true;
-  return target.isContentEditable;
-}
+export { isTypingTarget } from "@/ui/focus";
 
 export function attachKeyboard(app: AppContext, inputBlocked: () => boolean = () => false): () => void {
   const onKeyDown = (ev: KeyboardEvent): void => {
@@ -31,7 +26,7 @@ export function attachKeyboard(app: AppContext, inputBlocked: () => boolean = ()
       ev.stopImmediatePropagation();
       return;
     }
-    if (ev.defaultPrevented || isTypingTarget(ev.target)) return;
+    if (ev.defaultPrevented || isComposingKey(ev) || isTypingEvent(ev)) return;
     // a modal dialog owns the keyboard: it handles Esc and Enter itself
     if (isDialogOpen()) return;
 
