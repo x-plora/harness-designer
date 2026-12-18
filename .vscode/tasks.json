@@ -39,7 +39,23 @@
         "cwd": "${workspaceFolder}"
       },
       "group": "build",
-      "problemMatcher": ["$tsc"]
+      "presentation": { "revealProblems": "onProblem" },
+      "problemMatcher": [
+        "$tsc",
+        {
+          "owner": "electron-packaging",
+          "source": "Electron",
+          "severity": "error",
+          "fileLocation": ["relative", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^(?:\\x1b\\[[0-9;]*m)*(scripts/package-desktop\\.mjs):(\\d+):(\\d+): error: (.+?)(?:\\x1b\\[[0-9;]*m)*$",
+            "file": 1,
+            "line": 2,
+            "column": 3,
+            "message": 4
+          }
+        }
+      ]
     },
     {
       "label": "Собрать Electron (macOS arm64)",
@@ -50,7 +66,23 @@
         "cwd": "${workspaceFolder}"
       },
       "group": "build",
-      "problemMatcher": ["$tsc"]
+      "presentation": { "revealProblems": "onProblem" },
+      "problemMatcher": [
+        "$tsc",
+        {
+          "owner": "electron-packaging",
+          "source": "Electron",
+          "severity": "error",
+          "fileLocation": ["relative", "${workspaceFolder}"],
+          "pattern": {
+            "regexp": "^(?:\\x1b\\[[0-9;]*m)*(scripts/package-desktop\\.mjs):(\\d+):(\\d+): error: (.+?)(?:\\x1b\\[[0-9;]*m)*$",
+            "file": 1,
+            "line": 2,
+            "column": 3,
+            "message": 4
+          }
+        }
+      ]
     }
   ]
 }

@@ -19,34 +19,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { downloadArtifact } from "@electron/get";
-import { packager } from "@electron/packager";
-
-const project = await realpath(fileURLToPath(new URL("../", import.meta.url)));
-const pkg = JSON.parse(await readFile(path.join(project, "package.json"), "utf8"));
-const [platform, arch] = process.argv.slice(2);
-if (
-  process.argv.length !== 4 ||
-  (!(platform === "win32" && arch === "x64") && !(platform === "darwin" && arch === "arm64"))
-) {
-  throw new Error("Usage: node scripts/package-desktop.mjs win32 x64 | darwin arm64");
-}
-
-const electronVersion = pkg.devDependencies.electron;
-const name = pkg.productName;
-if (!name || name === "." || name === ".." || /[\\/]/.test(name)) {
-  throw new Error("Invalid product name for a desktop package");
-}
-const basename = `${name}-${platform}-${arch}`;
-const zipName = `electron-v${electronVersion}-${platform}-${arch}.zip`;
-const output = path.join(project, "dist-desktop");
-const icon = path.join(
-  project,
-  "icon",
-  platform === "win32" ? "HarnessDesigner.ico" : "macOS/HarnessDesigner.icns",
-);
-const iconInfo = await stat(icon);
-if (!iconInfo.isFile() || !iconInfo.size) throw new Error(`Missing desktop icon: ${icon}`);
+import { setTimeout as delay } from "node:timers/promises";
 
 function assertWithin(parent, target) {
   const relative = path.relative(parent, target);
@@ -76,7 +49,7 @@ async function hashFile(file) {
 }
 
 /** Stage just the built editor, Electron runtime modules and shared print template. */
-async function stageApp(stage) {
+async function stageApp(stage, project, pkg) {
   const { name, productName, version, type, main } = pkg;
   await mkdir(stage);
   await writeFile(
@@ -115,7 +88,8 @@ async function stageApp(stage) {
 }
 
 /** Verify the downloaded runtime against Electron's bundled official release checksums. */
-async function getRuntime(work) {
+async function getRuntime(work, { project, zipName, electronVersion, platform, arch }) {
+  const { downloadArtifact } = await import("@electron/get");
   const checksums = JSON.parse(
     await readFile(path.join(project, "node_modules", "electron", "checksums.json"), "utf8"),
   );
@@ -218,7 +192,7 @@ async function verifyMacLinks(bundle, directory = bundle) {
   return count;
 }
 
-async function verifyNativePackage(stage, artifact) {
+async function verifyNativePackage(stage, artifact, platform, name) {
   if (platform === "win32") {
     await verifyWindowsExecutable(path.join(artifact, `${name}.exe`));
     await verifyPayload(stage, path.join(artifact, "resources", "app"));
@@ -251,7 +225,7 @@ function run(command, args) {
   });
 }
 
-async function packageMacZip(stage, archive, work) {
+async function packageMacZip(stage, archive, work, { project, basename, name, icon }) {
   const artifact = path.join(work, `${basename}.zip`);
   const script = path.join(project, "scripts", "package-mac-zip.py");
   const args = [script, archive, stage, artifact, name, icon];
@@ -265,77 +239,218 @@ async function packageMacZip(stage, archive, work) {
   return artifact;
 }
 
+const renameDelays = [100, 250, 500];
+
+const isRenameLock = (error, hostPlatform) =>
+  error?.code === "EBUSY" || (hostPlatform === "win32" && error?.code === "EPERM");
+
+async function renameWithRetry(from, to, { renamePath, pause, hostPlatform }) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await renamePath(from, to);
+      return;
+    } catch (error) {
+      if (!isRenameLock(error, hostPlatform) || attempt >= renameDelays.length) throw error;
+      await pause(renameDelays[attempt]);
+    }
+  }
+}
+
+class LockedPreviousArtifactError extends Error {
+  constructor(destination, cause) {
+    super(`Previous desktop package is locked (${cause.code}): ${destination}`, { cause });
+  }
+}
+
 /** Leave any previous verified artifact in place until the new package is ready. */
-async function publish(artifact, work) {
-  assertWithin(work, await realpath(artifact));
-  const destination = path.join(output, path.basename(artifact));
+async function publishAt(artifact, work, destination, directory, io) {
   const backup = path.join(work, "previous-artifact");
+  if (await exists(backup)) throw new Error(`Unexpected packaging backup: ${backup}`);
   const previous = await exists(destination);
   if (previous) {
     if (previous.isSymbolicLink() || (await realpath(destination)) !== destination) {
       throw new Error(`Refusing to replace a redirected artifact: ${destination}`);
     }
-    await rename(destination, backup);
+    if (directory ? !previous.isDirectory() : !previous.isFile()) {
+      throw new Error(`Refusing to replace an unexpected artifact type: ${destination}`);
+    }
+    try {
+      await renameWithRetry(destination, backup, io);
+    } catch (error) {
+      // Only a lock preventing the old package from being moved can justify
+      // publishing the new package elsewhere.
+      if (previous.isDirectory() && isRenameLock(error, io.hostPlatform)) {
+        throw new LockedPreviousArtifactError(destination, error);
+      }
+      throw error;
+    }
   }
   try {
-    await rename(artifact, destination);
-  } catch (err) {
-    if (previous) await rename(backup, destination);
-    throw err;
+    await renameWithRetry(artifact, destination, io);
+  } catch (error) {
+    if (previous) {
+      try {
+        await renameWithRetry(backup, destination, io);
+      } catch (restoreError) {
+        throw new Error(
+          `Could not install desktop package (${error.message}) or restore the previous package (${restoreError.message}); previous artifact preserved at ${backup}`,
+          { cause: restoreError },
+        );
+      }
+    }
+    throw error;
   }
-  process.stdout.write(`Verified desktop package: ${destination}\n`);
 }
 
-await mkdir(output, { recursive: true });
-await checkedDirectory(output, project);
-const work = await mkdtemp(path.join(output, ".package-"));
-let published = false;
-try {
+/** Publish an already verified artifact; the optional I/O hooks exercise lock
+ * and rollback scenarios using real temporary directories without packaging. */
+export async function publishDesktopArtifact({
+  artifact,
+  work,
+  output,
+  platform,
+  renamePath = rename,
+  pause = delay,
+  hostPlatform = process.platform,
+}) {
   await checkedDirectory(work, output);
-  const stage = path.join(work, "app");
-  await stageApp(stage);
-  const archive = await getRuntime(work);
-  const bundles = await packager({
-    dir: stage,
-    out: path.join(work, "bundles"),
-    tmpdir: path.join(work, "packager"),
-    electronZipDir: path.dirname(archive),
-    platform,
-    arch,
-    electronVersion,
-    appVersion: pkg.version,
-    name,
-    icon,
-    asar: false,
-    prune: false,
-  });
-  let artifact;
-  if (bundles.length === 1) {
-    artifact = bundles[0];
-    if (path.basename(artifact) !== basename) throw new Error(`Unexpected package: ${artifact}`);
-    assertWithin(work, await realpath(artifact));
-    try {
-      await verifyNativePackage(stage, artifact);
-    } catch (err) {
-      if (!(err instanceof MacMetadataError) || platform !== "darwin" || process.platform !== "win32")
-        throw err;
-      console.warn("Windows could not preserve macOS filesystem metadata; creating the verified ZIP");
-      artifact = await packageMacZip(stage, archive, work);
-    }
-  } else if (!bundles.length && platform === "darwin" && process.platform === "win32") {
-    // Packager skips the macOS target on Windows hosts without symlink privileges.
-    // Repack the verified archive without extracting its POSIX metadata onto Windows.
-    artifact = await packageMacZip(stage, archive, work);
-  } else {
-    throw new Error("Electron Packager did not produce the requested target");
+  const resolved = await realpath(artifact);
+  assertWithin(work, resolved);
+  const info = await lstat(artifact);
+  if (resolved !== artifact || info.isSymbolicLink()) {
+    throw new Error(`Refusing to publish a redirected artifact: ${artifact}`);
   }
-  await publish(artifact, work);
-  published = true;
-} finally {
-  await checkedDirectory(work, output);
-  if (!published && (await exists(path.join(work, "previous-artifact")))) {
-    console.error(`Previous artifact preserved at ${path.join(work, "previous-artifact")}`);
-  } else {
-    await rm(work, { recursive: true, force: true });
+  const directory = info.isDirectory();
+  if (!directory && !(platform === "darwin" && info.isFile() && path.extname(artifact) === ".zip")) {
+    throw new Error(`Unexpected packaging artifact type: ${artifact}`);
+  }
+  const primary = path.join(output, path.basename(artifact));
+  const io = { renamePath, pause, hostPlatform };
+  try {
+    await publishAt(artifact, work, primary, directory, io);
+    return { destination: primary, fallback: false };
+  } catch (error) {
+    if (platform !== "win32" || !(error instanceof LockedPreviousArtifactError)) throw error;
+    const updated = path.join(output, "updated");
+    await mkdir(updated, { recursive: true });
+    await checkedDirectory(updated, output);
+    const destination = path.join(updated, path.basename(artifact));
+    try {
+      await publishAt(artifact, work, destination, directory, io);
+    } catch (updatedError) {
+      if (updatedError instanceof LockedPreviousArtifactError) {
+        throw new Error(`${error.message}; ${updatedError.message}`, { cause: updatedError });
+      }
+      throw updatedError;
+    }
+    return { destination, fallback: true };
+  }
+}
+
+async function packageDesktop(args) {
+  const [platform, arch] = args;
+  if (
+    args.length !== 2 ||
+    (!(platform === "win32" && arch === "x64") && !(platform === "darwin" && arch === "arm64"))
+  ) {
+    throw new Error("Usage: node scripts/package-desktop.mjs win32 x64 | darwin arm64");
+  }
+  const project = await realpath(fileURLToPath(new URL("../", import.meta.url)));
+  const pkg = JSON.parse(await readFile(path.join(project, "package.json"), "utf8"));
+  const electronVersion = pkg.devDependencies.electron;
+  const name = pkg.productName;
+  if (!name || name === "." || name === ".." || /[\\/]/.test(name)) {
+    throw new Error("Invalid product name for a desktop package");
+  }
+  const basename = `${name}-${platform}-${arch}`;
+  const zipName = `electron-v${electronVersion}-${platform}-${arch}.zip`;
+  const output = path.join(project, "dist-desktop");
+  const icon = path.join(
+    project,
+    "icon",
+    platform === "win32" ? "HarnessDesigner.ico" : "macOS/HarnessDesigner.icns",
+  );
+  const iconInfo = await stat(icon);
+  if (!iconInfo.isFile() || !iconInfo.size) throw new Error(`Missing desktop icon: ${icon}`);
+  const { packager } = await import("@electron/packager");
+  const packageOptions = { project, basename, name, icon };
+
+  await mkdir(output, { recursive: true });
+  await checkedDirectory(output, project);
+  const work = await mkdtemp(path.join(output, ".package-"));
+  let published;
+  try {
+    await checkedDirectory(work, output);
+    const stage = path.join(work, "app");
+    await stageApp(stage, project, pkg);
+    const archive = await getRuntime(work, { project, zipName, electronVersion, platform, arch });
+    const bundles = await packager({
+      dir: stage,
+      out: path.join(work, "bundles"),
+      tmpdir: path.join(work, "packager"),
+      electronZipDir: path.dirname(archive),
+      platform,
+      arch,
+      electronVersion,
+      appVersion: pkg.version,
+      name,
+      icon,
+      asar: false,
+      prune: false,
+    });
+    let artifact;
+    if (bundles.length === 1) {
+      artifact = bundles[0];
+      if (path.basename(artifact) !== basename) throw new Error(`Unexpected package: ${artifact}`);
+      assertWithin(work, await realpath(artifact));
+      try {
+        await verifyNativePackage(stage, artifact, platform, name);
+      } catch (err) {
+        if (!(err instanceof MacMetadataError) || platform !== "darwin" || process.platform !== "win32")
+          throw err;
+        console.warn("Windows could not preserve macOS filesystem metadata; creating the verified ZIP");
+        artifact = await packageMacZip(stage, archive, work, packageOptions);
+      }
+    } else if (!bundles.length && platform === "darwin" && process.platform === "win32") {
+      // Packager skips the macOS target on Windows hosts without symlink privileges.
+      // Repack the verified archive without extracting its POSIX metadata onto Windows.
+      artifact = await packageMacZip(stage, archive, work, packageOptions);
+    } else {
+      throw new Error("Electron Packager did not produce the requested target");
+    }
+    published = await publishDesktopArtifact({ artifact, work, output, platform });
+  } finally {
+    await checkedDirectory(work, output);
+    if (published || !(await exists(path.join(work, "previous-artifact")))) {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+  if (published.fallback) {
+    console.warn(
+      `Previous desktop package is locked: ${path.join(output, basename)}; the new package is in the updated directory.`,
+    );
+  }
+  process.stdout.write(`Verified desktop package: ${published.destination}\n`);
+  if (platform === "win32") {
+    process.stdout.write(`Executable: ${path.join(published.destination, `${name}.exe`)}\n`);
+  }
+}
+
+function reportPackagingError(error) {
+  const message = (error instanceof Error ? error.message : String(error)).replace(
+    /[\r\n\u2028\u2029]+/g,
+    " ",
+  );
+  const diagnostic = `scripts/package-desktop.mjs:1:1: error: ${message}`;
+  const color = process.stderr.isTTY && process.env.NO_COLOR === undefined && process.stderr.hasColors?.();
+  process.stderr.write(color ? `\u001b[31m${diagnostic}\u001b[0m\n` : `${diagnostic}\n`);
+  process.exitCode = 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await packageDesktop(process.argv.slice(2));
+  } catch (error) {
+    reportPackagingError(error);
   }
 }

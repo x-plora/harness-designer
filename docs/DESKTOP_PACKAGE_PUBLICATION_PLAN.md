@@ -1,0 +1,15 @@
+# Desktop package publication and error reporting
+
+[Italiano](DESKTOP_PACKAGE_PUBLICATION_PLAN.it.md) · [Русский](DESKTOP_PACKAGE_PUBLICATION_PLAN.ru.md)
+
+## Agreed changes
+
+- [x] Retry replacing the previous Windows package when its directory is locked. If it remains locked, publish the verified package in `dist-desktop/updated/`.
+- [x] Report the actual path to the new executable after successful packaging.
+- [x] Highlight packaging errors in red in the terminal and report them through VS Code tasks.
+
+## Implementation and verification
+
+- Update `scripts/package-desktop.mjs` and `.vscode/tasks.json`. Retain package content verification and restoration of the previous package if replacement fails.
+- [x] Check normal publication, a locked primary directory, both directories being unavailable, and restoration after a replacement failure. Verify diagnostics and exit codes.
+- [x] Run automated checks, Windows packaging and update the code graph. Create a local commit.
