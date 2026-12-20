@@ -107,6 +107,7 @@ function statusText(app: AppContext): string {
 }
 
 function replaceCurrent(app: AppContext): void {
+  if (app.store.readOnly) return;
   const hit = state.hits[state.index];
   if (!hit) return;
   const was = JSON.stringify(hit);
@@ -127,6 +128,7 @@ function replaceCurrent(app: AppContext): void {
 }
 
 function replaceEverywhere(app: AppContext): void {
+  if (app.store.readOnly) return;
   if (!state.hits.length) return;
   let result: ReplaceResult = { changed: 0, held: 0 };
   const changed = app.store.edit((doc) => {
@@ -235,6 +237,7 @@ function renderFind(
     const replace = matchesShortcutKey("h", ev);
     if (!replace && !matchesShortcutKey("f", ev)) return;
     ev.preventDefault();
+    if (replace && app.store.readOnly) return;
     openFind(app, replace ? "replace" : "find");
   };
 
@@ -273,7 +276,7 @@ function renderFind(
   findRow.className = "find__row";
   findRow.append(query, arrows);
   body.appendChild(findRow);
-  if (state.mode === "replace") body.appendChild(replacement);
+  if (state.mode === "replace" && !app.store.readOnly) body.appendChild(replacement);
 
   const options = document.createElement("div");
   options.className = "find__options";
@@ -306,7 +309,7 @@ function renderFind(
     replaceEverywhere(app);
     refreshStatus();
   });
-  if (state.mode === "replace") {
+  if (state.mode === "replace" && !app.store.readOnly) {
     buttons.append(replaceOne, replaceAllButton);
     body.appendChild(buttons);
   }
@@ -329,6 +332,11 @@ function renderFind(
   return {
     query,
     refresh: () => {
+      if (app.store.readOnly) {
+        state.mode = "find";
+        replacement.remove();
+        buttons.remove();
+      }
       query.label = t("find.find");
       replacement.label = t("find.replace");
       matchCase.textContent = t("find.matchCase");
@@ -345,12 +353,12 @@ function renderFind(
 
 /** Opens the panel in the given mode, with the search as it was left. */
 export function openFind(app: AppContext, mode: FindMode): void {
-  state.mode = mode;
+  state.mode = app.store.readOnly ? "find" : mode;
   search(app);
   let mounted: ReturnType<typeof renderFind> | undefined;
   openPanel({
     id: PANEL_ID,
-    title: () => app.t(mode === "replace" ? "find.title" : "find.titleFind"),
+    title: () => app.t(state.mode === "replace" && !app.store.readOnly ? "find.title" : "find.titleFind"),
     width: 330,
     dock: "top-right",
     render: (body) => {

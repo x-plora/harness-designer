@@ -99,9 +99,16 @@ async function stageApp(stage, project, pkg) {
     filter: (source) => !source.endsWith(".test.mjs"),
   });
   await mkdir(path.join(stage, "shared"));
-  for (const file of ["print-document.mjs", "component-library.mjs", "component-svg.mjs"]) {
+  for (const file of [
+    "print-document.mjs",
+    "component-library.mjs",
+    "component-svg.mjs",
+    "production-export.mjs",
+    "revision-checksum.mjs",
+  ]) {
     await copyFile(path.join(project, "shared", file), path.join(stage, "shared", file));
   }
+  await cp(path.join(project, "dist-native"), path.join(stage, "dist-native"), { recursive: true });
   const schema = "libs/x-components/component.schema.json";
   await mkdir(path.join(stage, path.dirname(schema)), { recursive: true });
   await copyFile(path.join(project, schema), path.join(stage, schema));
@@ -120,11 +127,16 @@ async function stageApp(stage, project, pkg) {
     "electron/files.mjs",
     "electron/menus.mjs",
     "electron/print.mjs",
+    "electron/production.mjs",
+    "electron/revision-path.mjs",
     "electron/protocol.mjs",
     "electron/tabs-state.mjs",
     "shared/print-document.mjs",
     "shared/component-library.mjs",
     "shared/component-svg.mjs",
+    "shared/production-export.mjs",
+    "shared/revision-checksum.mjs",
+    "dist-native/production-native.mjs",
     schema,
   ];
   for (const relative of required) {

@@ -62,6 +62,12 @@ if (process.isMainFrame) {
     getSnapshot: () => ipcRenderer.invoke("harness:libraries:snapshot"),
     onChanged: (callback) => subscribe("harness:libraries:changed", callback),
   });
+  const production = Object.freeze({
+    exportReport: (request) => ipcRenderer.invoke("harness:production:export", request),
+    browse: (projectId) => ipcRenderer.invoke("harness:production:browse", projectId),
+    publish: (request) => ipcRenderer.invoke("harness:production:publish", request),
+    openRevision: (token) => ipcRenderer.invoke("harness:production:open", token),
+  });
   contextBridge.exposeInMainWorld(
     "harnessDesktop",
     Object.freeze({
@@ -74,6 +80,7 @@ if (process.isMainFrame) {
       menus,
       print,
       libraries,
+      production,
     }),
   );
 }

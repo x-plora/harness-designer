@@ -29,7 +29,9 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
 
   const checkbox = createCheckbox(t("validate.wireEndsWarning"), app.store.doc.wireEndsWarning === true);
   checkbox.className = "exempt__toggle";
+  checkbox.disabled = app.store.readOnly;
   checkbox.addEventListener("change", () => {
+    if (app.store.readOnly) return;
     const hadFocus = document.activeElement === checkbox;
     app.store.edit((doc) => {
       if (checkbox.checked) doc.wireEndsWarning = true;
@@ -61,6 +63,7 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
   for (const color of colors) {
     const chip = createButton(`${color} ×`, { appearance: "outlined", variant: "neutral" });
     chip.className = "exempt__chip";
+    chip.disabled = app.store.readOnly;
     const label = t("validate.exempt.remove", { color });
     chip.title = label;
     chip.setAttribute("aria-label", label);
@@ -72,13 +75,17 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
     sample.slot = "start";
     sample.setAttribute("aria-hidden", "true");
     chip.append(sample);
-    chip.addEventListener("click", () => exempt(app, color, false));
+    chip.addEventListener("click", () => {
+      if (!app.store.readOnly) exempt(app, color, false);
+    });
     list.append(chip);
   }
-  const add = smallButton(t("validate.exempt.add"), () =>
-    openColorPicker({ anchor: add, value: "", onPick: (color) => color && exempt(app, color, true) }),
-  );
-  list.append(add);
+  if (!app.store.readOnly) {
+    const add = smallButton(t("validate.exempt.add"), () =>
+      openColorPicker({ anchor: add, value: "", onPick: (color) => color && exempt(app, color, true) }),
+    );
+    list.append(add);
+  }
   box.append(list);
 }
 

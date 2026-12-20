@@ -304,11 +304,12 @@ export function documentConnectorLabel(
   components: readonly DocumentComponent[] | undefined,
   definition: ConnectorTypeDefinition,
   field: "name" | "shortName",
+  locale?: string,
 ): string | undefined {
   const component = components?.find(({ id, type }) => id === definition.id && type === "connector");
   const normalized = normalizeConnectorTypes([definition])[0];
   if (!component || !normalized || !sameSnapshot(connectorSnapshot(component), normalized)) return undefined;
-  return documentComponentLabel(components, definition.id, "connector", field);
+  return documentComponentLabel(components, definition.id, "connector", field, locale);
 }
 
 function describeConnector(snapshot: ConnectorTypeDefinition) {
@@ -365,11 +366,29 @@ function mergeConnectorDescription(
   return merged;
 }
 
-type ComponentReferences = Pick<HarnessDoc, "nodes" | "segments" | "tables">;
+type ComponentReferences = Pick<HarnessDoc, "nodes" | "segments" | "tables" | "production">;
+
+function productionReferenceKeys(doc: ComponentReferences): Set<string> {
+  const keys = new Set<string>();
+  const add = (id: string, type: string): void => {
+    keys.add(componentKey(type, id));
+  };
+  for (const id of Object.values(doc.production?.wireMaterials ?? {})) add(id, "wire");
+  for (const material of doc.production?.extraMaterials ?? [])
+    add(material.componentId, material.componentType);
+  for (const assembly of Object.values(doc.production?.assemblies ?? {})) {
+    if (assembly.secondaryLock?.mode === "part") add(assembly.secondaryLock.componentId, "accessory");
+    for (const cavity of Object.values(assembly.cavities ?? {})) {
+      if (cavity.seal?.mode === "part") add(cavity.seal.componentId, "accessory");
+      if (cavity.vacant?.mode === "plug") add(cavity.vacant.componentId, "accessory");
+    }
+  }
+  return keys;
+}
 
 /** Assignment IDs used by the whole drawing, or by a clipping. */
 export function componentReferenceKeys(doc: ComponentReferences): Set<string> {
-  const keys = new Set<string>();
+  const keys = productionReferenceKeys(doc);
   const add = (id: string | undefined, ...types: LibraryComponentType[]): void => {
     if (id) for (const type of types) keys.add(componentKey(type, id));
   };
@@ -403,6 +422,7 @@ function collectDocumentComponents(
     (doc.components ?? []).map((component) => [componentKey(component.type, component.id), component]),
   );
   const previousKeys = previous && componentReferenceKeys(previous);
+  const productionKeys = productionReferenceKeys(doc);
   const mayCapture = (key: string): boolean => captureLibrary && !previousKeys?.has(key);
   const addKnown = (id: string, type: LibraryComponentType): void => {
     const key = componentKey(type, id);
@@ -436,6 +456,10 @@ function collectDocumentComponents(
   }
 
   for (const key of componentReferenceKeys(doc)) {
+    // Production choices in a canonical saved drawing must resolve to their own
+    // snapshots. Capture explicit new edits, but don't substitute a newer library
+    // version for a missing production snapshot during reload.
+    if (doc.componentAssignments && !previous && productionKeys.has(key)) continue;
     const [type, id] = JSON.parse(key) as [LibraryComponentType, string];
     addKnown(id, type);
   }

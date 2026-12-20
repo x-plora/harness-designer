@@ -13,6 +13,7 @@ import {
   commandMenuItem,
   fileMenuItems,
   insertMenuItems,
+  productionMenuItems,
   languageMenuItems,
   themeMenuItems,
   unitMenuItems,
@@ -81,6 +82,10 @@ export function buildDesktopMenu(app: AppContext): ApplicationMenu {
         separator,
         item("app.palette"),
       ],
+    },
+    {
+      label: t("production.title"),
+      items: productionMenuItems(app),
     },
     {
       label: t("desktop.menu.settings"),

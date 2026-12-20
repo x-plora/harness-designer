@@ -25,6 +25,8 @@ import type { Translate } from "@/i18n";
 export interface ValidationContext {
   doc: HarnessDoc;
   t: Translate;
+  /** Production release requires consistent engineering declarations. */
+  production?: boolean;
   /** cavity tables already recognized, so every rule does not redo the work */
   tables: CavityTable[];
   /** cavity tables indexed by connector name */
@@ -197,7 +199,7 @@ const duplicateCavities: ValidationRule = {
  */
 const crossReferences: ValidationRule = {
   id: "cross-references",
-  run({ doc, t, tables, byOwner, jointed }) {
+  run({ doc, t, tables, byOwner, jointed, production }) {
     const issues: Issue[] = [];
     const unit = wireUnitOf(doc);
     const sourceWires = new Map(
@@ -270,7 +272,7 @@ const crossReferences: ValidationRule = {
         if (!back) {
           issues.push({
             rule: "cross-references",
-            severity: "warning",
+            severity: production ? "error" : "warning",
             message: t("validate.oneWay", { from, dest }),
             target: { type: "table", id: target.table.id },
             rows: [targetIndex],
@@ -323,7 +325,7 @@ const crossReferences: ValidationRule = {
           if (here.color && there.color && !same(here.color, there.color)) {
             issues.push({
               rule: "cross-references",
-              severity: "warning",
+              severity: production ? "error" : "warning",
               message: t("validate.colorMismatch", { from, dest, a: here.color, b: there.color }),
               target: { type: "table", id: table.id },
               rows: [index],
@@ -332,7 +334,7 @@ const crossReferences: ValidationRule = {
           if (here.section && there.section && !sameSection(here.section, there.section)) {
             issues.push({
               rule: "cross-references",
-              severity: "warning",
+              severity: production ? "error" : "warning",
               // each with its unit, so two columns headed differently read alike
               message: t("validate.sectionMismatch", {
                 from,
@@ -347,7 +349,7 @@ const crossReferences: ValidationRule = {
           if (hereType && thereType && !same(hereType, thereType)) {
             issues.push({
               rule: "cross-references",
-              severity: "warning",
+              severity: production ? "error" : "warning",
               message: t("validate.typeMismatch", { from, dest, a: hereType, b: thereType }),
               target: { type: "table", id: table.id },
               rows: [index],
@@ -790,7 +792,7 @@ export function allRules(): ValidationRule[] {
 }
 
 /** Runs every rule. A faulty rule must never stop the others. */
-export function validateDoc(doc: HarnessDoc, t: Translate): Issue[] {
+export function validateDoc(doc: HarnessDoc, t: Translate, production = false): Issue[] {
   const tables = cavityTables(doc);
   const byOwner = new Map<string, CavityTable>();
   for (const ct of tables) if (!byOwner.has(ct.owner)) byOwner.set(ct.owner, ct);
@@ -800,7 +802,7 @@ export function validateDoc(doc: HarnessDoc, t: Translate): Issue[] {
     if (route.jointed) jointed.add([route.wire.from, route.wire.to].sort().join("|"));
   }
   const byTable = new Map(tables.map((ct) => [ct.table.id, ct]));
-  const ctx: ValidationContext = { doc, t, tables, byOwner, byTable, jointed };
+  const ctx: ValidationContext = { doc, t, tables, byOwner, byTable, jointed, production };
 
   const issues: Issue[] = [];
   for (const rule of allRules()) {

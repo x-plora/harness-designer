@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createFileService, sameFileSource } from "./files.mjs";
+import { assertWritableRevisionPath, assertWritableRevisionPathSync } from "./revision-path.mjs";
 
 const original = '{"version":2,"title":"A"}';
 const external = '{"version":2,"title":"B"}';
@@ -93,6 +94,145 @@ test("a first Save cannot overwrite a file that appeared after selection", async
   await fails(call("write", handle.token, edited, latest.revision), "stale");
   await fails(call("write", handle.token, edited, "missing"), "stale");
   assert.equal(await fs.readFile(chosen.save, "utf8"), external);
+});
+
+test("approved snapshots remain protected after restart, including Save As and forced write", async (t) => {
+  const { directory, chosen, call, service } = await fixture(t);
+  chosen.open = chosen.save = path.join(directory, "approved.json");
+  const approved = JSON.stringify({ version: 2, revisionInfo: { projectId: "a", release: { id: "A" } } });
+  await fs.writeFile(chosen.open, approved);
+  // A fresh broker has no in-memory protectedPaths or protectedIdentities.
+  await fails(call("pickSave", "approved.json"), "permission");
+  const opened = await value(call("pickOpen"));
+  const before = await value(call("read", opened.token));
+  await value(call("bind", opened.token, before.revision));
+  assert.equal(service.boundState("a").protected, true);
+  await fails(call("write", opened.token, edited, before.revision), "permission");
+  assert.equal(await fs.readFile(chosen.open, "utf8"), approved);
+});
+
+test("approved package path and externally replaced targets are protected even with stale capabilities", async (t) => {
+  const { directory, chosen, call } = await fixture(t);
+  const packageDir = path.join(directory, "revisions", "Rev-B");
+  await fs.mkdir(packageDir, { recursive: true });
+  chosen.save = path.join(packageDir, "harness.json");
+  await fs.writeFile(chosen.save, "corrupted revision JSON");
+  await fails(call("pickSave", "harness.json"), "permission");
+  chosen.open = chosen.save;
+  await fails(call("pickOpen"), "invalid");
+  await fs.writeFile(chosen.open, original);
+  await fails(call("pickOpen"), "invalid");
+  assert.equal(await fs.readFile(chosen.save, "utf8"), original);
+
+  chosen.open = path.join(directory, "draft.json");
+  await fs.writeFile(chosen.open, original);
+  const opened = await value(call("pickOpen"));
+  const before = await value(call("read", opened.token));
+  const approved = JSON.stringify({ revisionInfo: { release: null } });
+  await fs.writeFile(chosen.open, approved);
+  await fails(call("write", opened.token, edited, before.revision), "permission");
+  const current = await value(call("read", opened.token));
+  await fails(call("write", opened.token, edited, current.revision), "permission");
+  assert.equal(await fs.readFile(chosen.open, "utf8"), approved);
+});
+
+test("every revision artifact and future child path is protected from native file saves", async (t) => {
+  const { directory, chosen, call } = await fixture(t);
+  const revisions = path.join(directory, "revisions");
+  const release = path.join(revisions, "Rev-");
+  const nested = path.join(release, "reports");
+  await fs.mkdir(nested, { recursive: true });
+  const artifact = path.join(nested, "BOM.csv");
+  await fs.writeFile(artifact, "approved report");
+
+  chosen.save = artifact;
+  await fails(call("pickSave", "BOM.csv"), "permission");
+  chosen.save = path.join(nested, "new.pdf");
+  await fails(call("pickSave", "new.pdf"), "permission");
+  await assert.rejects(fs.stat(chosen.save), { code: "ENOENT" });
+  chosen.folder = nested;
+  await fails(call("pickFolder"), "permission");
+  chosen.folder = revisions;
+  const folder = await value(call("pickFolder"));
+  await fails(call("child", folder.token, "Rev-new", true), "permission");
+  await assert.rejects(fs.stat(path.join(revisions, "Rev-new")), { code: "ENOENT" });
+  assert.equal(await fs.readFile(artifact, "utf8"), "approved report");
+});
+
+test("revision path guards check lexical and resolved ancestors through junctions and links", async (t) => {
+  const { directory, chosen, call } = await fixture(t);
+  const release = path.join(directory, "revisions", "Rev-B");
+  const external = path.join(directory, "external");
+  await fs.mkdir(release, { recursive: true });
+  await fs.mkdir(external);
+  const artifact = path.join(release, "BOM.xlsx");
+  await fs.writeFile(artifact, "approved");
+  const outsideFile = path.join(external, "draft.json");
+  await fs.writeFile(outsideFile, original);
+
+  const type = process.platform === "win32" ? "junction" : "dir";
+  const alias = path.join(directory, "alias");
+  await fs.symlink(release, alias, type);
+  await fs.symlink(external, path.join(release, "out"), type);
+
+  for (const target of [
+    artifact,
+    path.join(alias, "BOM.xlsx"),
+    path.join(alias, "missing.svg"),
+    path.join(release, "out", "draft.json"),
+    path.join(alias, "out", "draft.json"),
+  ]) {
+    await assert.rejects(assertWritableRevisionPath(target), { code: "EACCES" });
+    assert.throws(() => assertWritableRevisionPathSync(target), { code: "EACCES" });
+    chosen.save = target;
+    await fails(call("pickSave", "drawing.json"), "permission");
+  }
+  chosen.open = path.join(alias, "out", "draft.json");
+  const handle = await value(call("pickOpen"));
+  const snapshot = await value(call("read", handle.token));
+  await fails(call("write", handle.token, edited, snapshot.revision), "permission");
+  assert.equal(await fs.readFile(outsideFile, "utf8"), original);
+  assert.equal(await fs.readFile(artifact, "utf8"), "approved");
+  await assertWritableRevisionPath(path.join(external, "new.json"));
+  assert.doesNotThrow(() => assertWritableRevisionPathSync(path.join(external, "new.json")));
+});
+
+test("direct-write guards reject multiply linked files, while atomic replacement leaves the release inode intact", async (t) => {
+  const { directory, chosen, call } = await fixture(t);
+  const release = path.join(directory, "revisions", "Rev-A");
+  await fs.mkdir(release, { recursive: true });
+  const artifact = path.join(release, "BOM.csv");
+  await fs.writeFile(artifact, "approved");
+  const alias = path.join(directory, "other.csv");
+  await fs.link(artifact, alias);
+  await assert.rejects(assertWritableRevisionPath(alias, { rejectHardLinks: true }), { code: "EACCES" });
+  assert.throws(() => assertWritableRevisionPathSync(alias, { rejectHardLinks: true }), { code: "EACCES" });
+  chosen.save = alias;
+  const handle = await value(call("pickSave", "other.csv"));
+  const before = await value(call("read", handle.token));
+  await value(call("write", handle.token, edited, before.revision));
+  assert.equal(await fs.readFile(alias, "utf8"), edited);
+  assert.equal(await fs.readFile(artifact, "utf8"), "approved");
+});
+
+test("Chromium download destinations cannot overwrite copies of approved JSON outside a release directory", async (t) => {
+  const { directory } = await fixture(t);
+  const approved = path.join(directory, "approved-copy.JSON");
+  const draft = path.join(directory, "draft.json");
+  const csv = path.join(directory, "report.csv");
+  const released = JSON.stringify({ version: 2, revisionInfo: { release: { id: "A" } } });
+  await fs.writeFile(approved, released);
+  await fs.writeFile(draft, original);
+  await fs.writeFile(csv, "report");
+  assert.throws(() => assertWritableRevisionPathSync(approved, { rejectHardLinks: true }), {
+    code: "EACCES",
+  });
+  assert.doesNotThrow(() => assertWritableRevisionPathSync(draft, { rejectHardLinks: true }));
+  assert.doesNotThrow(() => assertWritableRevisionPathSync(csv, { rejectHardLinks: true }));
+  assert.doesNotThrow(() =>
+    assertWritableRevisionPathSync(path.join(directory, "new.svg"), { rejectHardLinks: true }),
+  );
+  assert.equal(await fs.readFile(approved, "utf8"), released);
 });
 
 test("same-size and same-mtime changes invalidate revisions without accepting a watcher's read", async (t) => {

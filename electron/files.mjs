@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import * as nodeFs from "node:fs/promises";
 import path from "node:path";
+import { hasRevisionRelease } from "../shared/revision-checksum.mjs";
+import { assertWritableRevisionPath, isRevisionArtifactPath, RevisionPathError } from "./revision-path.mjs";
 
 const ARG_COUNTS = {
   pickOpen: [0],
@@ -114,6 +116,33 @@ function isLegacyDrawing(text) {
   } catch {
     return false;
   }
+}
+
+function isReleasePackagePath(entry) {
+  // The committed package remains immutable if its JSON was corrupted or its
+  // approval marker was removed. Copied snapshots are recognized by metadata.
+  const directory = path.dirname(entry.path);
+  return (
+    path.basename(entry.path).toLowerCase() === "harness.json" &&
+    /^rev-/i.test(path.basename(directory)) &&
+    path.basename(path.dirname(directory)).toLowerCase() === "revisions"
+  );
+}
+
+function hasReleaseMarker(text) {
+  try {
+    return hasRevisionRelease(JSON.parse(text));
+  } catch {
+    return false;
+  }
+}
+
+function isReleasedDrawing(entry, text) {
+  return isRevisionArtifactPath(entry.path) || hasReleaseMarker(text);
+}
+
+function checkReadableRevision(entry, text) {
+  if (isReleasePackagePath(entry) && !hasReleaseMarker(text)) throw new FileFailure("invalid");
 }
 
 /**
@@ -229,6 +258,9 @@ export function createFileService(pickers, fs = nodeFs) {
   function observe(entry, result) {
     const revision = result.snapshot.revision;
     entry.identity = result.identity;
+    if (result.snapshot.revision !== MISSING_REVISION && isReleasedDrawing(entry, result.snapshot.text)) {
+      protectEntry(entry);
+    }
     entry.lastObserved = revision;
     entry.observed.add(revision);
     // Recent observed snapshots may be accepted explicitly even if a watcher
@@ -240,6 +272,13 @@ export function createFileService(pickers, fs = nodeFs) {
 
   async function pickedFile(selected, save) {
     if (typeof selected !== "string" || !path.isAbsolute(selected)) throw new FileFailure("invalid");
+    let protectedSelection = false;
+    try {
+      await assertWritableRevisionPath(selected, { fs });
+    } catch (error) {
+      if (save || !(error instanceof RevisionPathError)) throw error;
+      protectedSelection = true;
+    }
     let file;
     try {
       file = await fs.realpath(selected);
@@ -259,8 +298,14 @@ export function createFileService(pickers, fs = nodeFs) {
     }
     const entry = fileEntry(file, await canonicalFolder(path.dirname(file)));
     const snapshot = observe(entry, await snapshotAt(entry));
-    if (save) entry.firstRevision = snapshot.revision;
-    else if (isLegacyDrawing(snapshot.text)) protectEntry(entry);
+    if (protectedSelection) protectEntry(entry);
+    if (save) {
+      if (isProtected(entry) && isReleasedDrawing(entry, snapshot.text)) throw new FileFailure("permission");
+      entry.firstRevision = snapshot.revision;
+    } else {
+      checkReadableRevision(entry, snapshot.text);
+      if (isLegacyDrawing(snapshot.text)) protectEntry(entry);
+    }
     return entry;
   }
 
@@ -293,6 +338,9 @@ export function createFileService(pickers, fs = nodeFs) {
   }
 
   function checkWrite(entry, current, expectedRevision) {
+    if (current.snapshot.revision !== MISSING_REVISION && isReleasedDrawing(entry, current.snapshot.text)) {
+      protectEntry({ ...entry, identity: current.identity });
+    }
     if (isProtected(entry, current.identity)) throw new FileFailure("permission");
     if (
       current.snapshot.revision !== expectedRevision ||
@@ -303,6 +351,7 @@ export function createFileService(pickers, fs = nodeFs) {
   }
 
   async function writeFile(entry, text, expectedRevision) {
+    await assertWritableRevisionPath(entry.path, { fs });
     const previous = await snapshotAt(entry);
     checkWrite(entry, previous, expectedRevision);
     if (expectedRevision !== MISSING_REVISION) await fs.access(entry.path, constants.W_OK);
@@ -320,6 +369,7 @@ export function createFileService(pickers, fs = nodeFs) {
 
       // A file can change during the write to the temporary copy. Check
       // immediately before committing it to the selected directory entry.
+      await assertWritableRevisionPath(entry.path, { fs });
       const current = await snapshotAt(entry);
       checkWrite(entry, current, expectedRevision);
       if (expectedRevision === MISSING_REVISION) {
@@ -332,6 +382,7 @@ export function createFileService(pickers, fs = nodeFs) {
           if (!["ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV"].includes(error?.code)) throw error;
           // Some removable filesystems do not support hard links. Exclusive
           // creation is still required; an existing file must stay untouched.
+          await assertWritableRevisionPath(entry.path, { fs });
           checkWrite(entry, await snapshotAt(entry), expectedRevision);
           try {
             await fs.copyFile(temp, entry.path, constants.COPYFILE_EXCL);
@@ -382,7 +433,9 @@ export function createFileService(pickers, fs = nodeFs) {
     },
     async pickFolder(owner, state) {
       const selected = await pickers.pickFolder(owner);
-      return selected === null ? null : grant(owner, state, await canonicalFolder(selected));
+      if (selected === null) return null;
+      await assertWritableRevisionPath(selected, { fs });
+      return grant(owner, state, await canonicalFolder(selected));
     },
     async child(owner, state, token, name, create) {
       const folder = requireToken(state, token, "folder");
@@ -392,6 +445,7 @@ export function createFileService(pickers, fs = nodeFs) {
       const entry = fileEntry(file, folder);
       let createdIdentity;
       if (create) {
+        await assertWritableRevisionPath(file, { fs });
         const handle = await fs.open(file, "wx", 0o600);
         try {
           createdIdentity = identity(await handle.stat({ bigint: true }));
@@ -413,7 +467,9 @@ export function createFileService(pickers, fs = nodeFs) {
     },
     async read(_owner, state, token) {
       const entry = requireToken(state, token, "file");
-      return observe(entry, await snapshotAt(entry));
+      const snapshot = observe(entry, await snapshotAt(entry));
+      if (snapshot.revision !== MISSING_REVISION) checkReadableRevision(entry, snapshot.text);
+      return snapshot;
     },
     async write(_owner, state, token, text, expectedRevision) {
       const entry = requireToken(state, token, "file");

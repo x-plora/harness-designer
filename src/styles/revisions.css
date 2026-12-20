@@ -1,0 +1,20 @@
+.app-dialog:has(.revisions-browser) {
+  --width: 760px;
+}
+.revisions__list {
+  overflow-x: auto;
+}
+.revisions__list .dialog__compare {
+  margin-top: 0;
+}
+.revisions__selectors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.revisions__warnings {
+  padding-inline-start: 20px;
+  color: var(--red-text);
+  overflow-wrap: anywhere;
+}

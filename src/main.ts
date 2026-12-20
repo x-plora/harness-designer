@@ -1,4 +1,7 @@
 import "./styles/app.css";
+import "./styles/production.css";
+import "./styles/production-settings.css";
+import "./styles/revisions.css";
 import "./ui/webawesome";
 
 import { APP_VERSION } from "./app/version";
@@ -9,6 +12,7 @@ import { Store } from "./core/store";
 import { setLibraryComponents } from "./core/component-library";
 import { createLibraryUpdates } from "./ui/library-updates";
 import { normalizeDoc } from "./core/doc";
+import { hasRevisionRelease, verifyRevisionSnapshot } from "./core/production-revision";
 import { sampleDoc } from "./core/sample";
 import { validateDoc } from "./core/validate";
 import type { HarnessDoc, Issue, Point, Selection } from "./core/types";
@@ -39,7 +43,7 @@ import { createPluginHost } from "./plugins/host";
 import { builtinExporters } from "./io/exporters";
 import { DOC_KEY, adoptAutosaveFrom, safeGet, safeSet } from "./io/storage";
 import { announceDocSaved, watchOtherTabs } from "./io/tabs";
-import { readDocFile } from "./io/file";
+import { readDocFile, serializeDoc } from "./io/file";
 import { createFileSession, describeFileError } from "./io/filesession";
 import { createDesktopFilePlatform } from "./io/desktop-files";
 import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanel, refreshPanels } from "./ui/panel";
@@ -277,7 +281,7 @@ if (!desktopBridge?.tabs) {
     file.queueAutosave();
     window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
-      const result = safeSet(DOC_KEY, JSON.stringify(doc));
+      const result = safeSet(DOC_KEY, hasRevisionRelease(doc) ? serializeDoc(doc) : JSON.stringify(doc));
       // the other tabs share the same storage, so they have to be told the
       // latest autosave is no longer theirs
       if (result === "ok" && !isDesktop) announceDocSaved();
@@ -380,6 +384,7 @@ store.on("doc", (event) => {
   }
 });
 store.on("load", ({ reason }) => {
+  closeMenu();
   closeInlineEditor();
   schematic.invalidate();
   schematic.focusedWire = null;
@@ -514,6 +519,7 @@ fileInput.addEventListener("change", () => {
   if (!picked) return;
   readDocFile(picked)
     .then((parsed) => {
+      if (hasRevisionRelease(parsed)) verifyRevisionSnapshot(parsed);
       // this route cannot give back a file to write to: nothing stays linked
       file.detach();
       // normalizeDoc takes any structure, so an incomplete document can no
@@ -553,7 +559,8 @@ function initialDoc(): unknown {
   const saved = safeGet(DOC_KEY);
   if (saved) {
     try {
-      return normalizeDoc(JSON.parse(saved), true);
+      const parsed: unknown = JSON.parse(saved);
+      return hasRevisionRelease(parsed) ? parsed : normalizeDoc(parsed, true);
     } catch {
       // unreadable autosave: start from the sample rather than stall
     }
@@ -666,7 +673,13 @@ async function startup(): Promise<void> {
       },
       setInputBlocked: createDesktopInputLock(appHost),
     });
-  } else store.load(initialDoc(), { reason: "init" });
+  } else {
+    try {
+      store.load(initialDoc(), { reason: "init" });
+    } catch (error) {
+      toast.error(describeFileError(error, t));
+    }
+  }
   finishStartup();
   libraryStarted = true;
   libraryUpdates?.enable();

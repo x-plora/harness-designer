@@ -1,4 +1,5 @@
 dist/
+dist-native/
 dist-standalone/
 dist-desktop/
 node_modules/

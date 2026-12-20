@@ -4,6 +4,7 @@ import { findNode, findTable, tableColumns } from "@/core/doc";
 import { connectorTerminalChoices } from "@/core/connector-end-protection";
 import { connectorCatalogueChoices } from "@/core/connector-types";
 import { buildSchematic } from "@/core/schematic";
+import { prepareReleaseSnapshot } from "@/core/production-revision";
 import { Store } from "@/core/store";
 import { t } from "@/i18n";
 import { deleteCatalogFlow, startingCatalogs } from "@/ui/catalog";
@@ -88,6 +89,38 @@ function componentFixture() {
 
 describe("unified component menus", () => {
   beforeEach(() => vi.mocked(openDialog).mockReset());
+
+  it("keeps only selection, copying and navigation in the menus of an approved drawing", async () => {
+    const { app, store } = appFor({
+      nodes: [{ id: "c1", kind: "connector", name: "C1", x: 0, y: 0 }],
+      tables: [
+        { id: "cavities", kind: "table", title: "C1", node: "c1", head: ["Cavity", "To"], rows: [["1", ""]] },
+      ],
+    });
+    const release = await prepareReleaseSnapshot(store.doc, "B", "Engineer", "en");
+    store.load(release.doc);
+    const world = { x: 0, y: 0 };
+    const node = { type: "node", id: "c1" } as const;
+    const table = { type: "table", id: "cavities" } as const;
+    store.select(node);
+    const nodeMenu = contextMenuItems(app, node, world);
+    expect(labels(nodeMenu)).toEqual([t("menu.selectLinkedTable"), t("menu.copy")]);
+    const selectTable = nodeMenu.find(
+      (item) => "label" in item && item.label === t("menu.selectLinkedTable"),
+    );
+    if (selectTable && "run" in selectTable) selectTable.run();
+    expect(store.selection).toEqual(table);
+    expect(labels(contextMenuItems(app, table, world, { row: 0, col: 0 }))).toEqual([
+      t("menu.selectLinkedNode"),
+      t("menu.copy"),
+    ]);
+    expect(labels(contextMenuItems(app, null, world))).toEqual([t("menu.fitView"), t("cmd.guide")]);
+    expect(
+      labels(schematicMenuItems(app, { kind: "box", name: "C1", nodeId: "c1", hasTable: true })),
+    ).toEqual([t("menu.zoomToFit")]);
+    expect(editOnSheet(app, { selection: table, row: 0, col: 0 })).toBe(false);
+    expect(openDialog).not.toHaveBeenCalled();
+  });
 
   it("offers the same two assignments for both views and a linked cavity table", () => {
     const { app, store } = componentFixture();

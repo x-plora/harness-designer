@@ -88,6 +88,25 @@ export function contextMenuItems(
   cell?: MenuCell,
   bendIndex?: number,
 ): MenuItem[] {
+  if (app.store.readOnly) {
+    const items: MenuItem[] = [{ header: app.t("file.error.revisionReadOnly") }];
+    if (target?.type === "node") {
+      const linked = tableForNode(app.doc, target.id);
+      if (linked) items.push(selectLinked(app, "table", linked.id));
+    } else if (target?.type === "table") {
+      const table = findTable(app.doc, target.id);
+      const linked = table && nodeForTable(app.doc, table);
+      if (linked) items.push(selectLinked(app, "node", linked.id));
+    }
+    if (!target) {
+      items.push(
+        { label: app.t("menu.fitView"), shortcut: "F", run: () => app.renderer.fitView() },
+        { label: app.t("cmd.guide"), shortcut: "F1", run: () => app.showGuide() },
+      );
+    }
+    items.push(...clipboardItems(app, target, world));
+    return items;
+  }
   const items = target ? itemsForTarget(app, target, world, cell, bendIndex) : backgroundItems(app, world);
   // Copying and pasting are about the pointer, not about what was clicked, so
   // they belong to every menu and always at the end of it, in one place the eye
@@ -114,10 +133,18 @@ function clipboardItems(app: AppContext, target: Selection | null, world: Point)
       run: () => app.commands.run("edit.copy"),
     });
   }
-  if (heldClipping()) {
+  if (!app.store.readOnly && heldClipping()) {
     items.push({ label: t("menu.pasteHere"), shortcut: "Ctrl+V", run: () => pasteHeldAt(app, world) });
   }
   return items;
+}
+
+/** Reveals a connector or its linked table without changing the document. */
+function selectLinked(app: AppContext, type: "node" | "table", id: string): MenuItem {
+  return {
+    label: app.t(type === "table" ? "menu.selectLinkedTable" : "menu.selectLinkedNode"),
+    run: () => app.store.select({ type, id }),
+  };
 }
 
 /** If the element is gone, the document having changed under the menu, fall back to the sheet. */
@@ -154,6 +181,13 @@ function itemsForTarget(
  */
 export function schematicMenuItems(app: AppContext, target: SchematicMenuTarget): MenuItem[] {
   const t = app.t;
+  if (app.store.readOnly) {
+    return [
+      { header: t("file.error.revisionReadOnly") },
+      ...(target.kind === "box" ? [{ header: target.name }] : []),
+      { label: t("menu.zoomToFit"), shortcut: "F", run: () => app.schematic.fitView() },
+    ];
+  }
   if (target.kind === "background") {
     return [
       { label: t("menu.zoomToFit"), shortcut: "F", run: () => app.schematic.fitView() },
@@ -291,10 +325,7 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
       });
       const linked = tableForNode(app.doc, id);
       if (linked) {
-        items.push({
-          label: t("menu.selectLinkedTable"),
-          run: () => app.store.select({ type: "table", id: linked.id }),
-        });
+        items.push(selectLinked(app, "table", linked.id));
       } else {
         items.push({ label: t("menu.createCavityTable"), run: () => createCavityTable(app, id) });
       }
@@ -879,10 +910,7 @@ function tableItems(app: AppContext, id: string, row?: number, col?: number): Me
       run: () => (cavity ? openWireImport(app, { tableId: id }) : void importCsvFlow(app, id)),
     });
     if (linked) {
-      items.push({
-        label: t("menu.selectLinkedNode"),
-        run: () => app.store.select({ type: "node", id: linked.id }),
-      });
+      items.push(selectLinked(app, "node", linked.id));
     }
     items.push({ label: t("menu.linkToConnector"), run: () => linkTableMenu(app, id) });
     const tracking = isAutoLinkEnabled(table);

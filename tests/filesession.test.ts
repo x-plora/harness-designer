@@ -6,6 +6,7 @@ import { setLibraryComponents } from "@/core/component-library";
 import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
 import { emptyDoc } from "@/core/doc";
 import { Store } from "@/core/store";
+import { draftFromRevision, prepareReleaseSnapshot } from "@/core/production-revision";
 import { DOC_VERSION, type HarnessDoc } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { DiskFileError } from "@/io/diskfile";
@@ -198,6 +199,94 @@ describe("localized file picker filters", () => {
       expect.objectContaining({ types: [{ description, accept: { "application/json": [".json"] } }] }),
     );
     expect(s.second.title()).toBe("mine");
+  });
+});
+
+describe("approved revision files", () => {
+  it("opens the signed revision without saving it, blocks editing and both Save commands", async () => {
+    const s = setup();
+    await s.session.open();
+    const release = await prepareReleaseSnapshot(s.store.doc, "B", "Engineer", "en");
+    s.file.outside(release.text);
+    await s.session.reload();
+    expect(s.store.readOnly).toBe(true);
+    expect(s.session.autosaving).toBe(false);
+    expect(s.session.captureCheckpoint().dirty).toBe(false);
+    s.edit("cannot change");
+    await s.pass();
+    await s.session.save();
+    await s.session.saveAs();
+    expect(s.toast.error).toHaveBeenCalledWith("file.error.revisionReadOnly");
+    expect(s.file.state.writes).toBe(0);
+    expect(s.file.state.text).toBe(release.text);
+    expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(s.showDirectoryPicker).not.toHaveBeenCalled();
+    // The newly numbered draft is detached. Its browser Save As creates an exclusive new file.
+    const draft = draftFromRevision(s.store.doc, "C");
+    s.session.detach();
+    s.store.load(draft);
+    s.pickers.save = s.file.handle;
+    await s.session.saveAs();
+    expect(s.store.readOnly).toBe(false);
+    expect(s.session.attached).toBe(true);
+    expect(s.file.state.text).toBe(release.text);
+    expect(s.file.state.writes).toBe(0);
+    expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(s.showDirectoryPicker).toHaveBeenCalledOnce();
+    const copy = [...s.folder.values()][0]!;
+    expect((JSON.parse(copy.state.text) as HarnessDoc).revisionInfo).toEqual({
+      projectId: release.doc.revisionInfo!.projectId,
+      parentId: "B",
+    });
+  });
+
+  it("keeps a detached revision draft and reports failure if safe browser folder selection is unavailable", async () => {
+    const s = setup();
+    await s.session.open();
+    const release = await prepareReleaseSnapshot(s.store.doc, "B", "Engineer", "en");
+    s.file.outside(release.text);
+    await s.session.reload();
+    const draft = draftFromRevision(s.store.doc, "C");
+    s.session.detach();
+    s.store.load(draft);
+    Object.defineProperty(window, "showDirectoryPicker", { value: undefined });
+    await s.session.saveAs();
+    expect(s.toast.error).toHaveBeenCalledWith("toast.saveFailed");
+    expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(s.session.attached).toBe(false);
+    expect(s.store.doc.meta.revision).toBe("C");
+    expect(s.file.state.text).toBe(release.text);
+  });
+
+  it("keeps the approved drawing when Reload reads a checksum mismatch", async () => {
+    const s = setup();
+    await s.session.open();
+    const release = await prepareReleaseSnapshot(s.store.doc, "B", "Engineer", "en");
+    s.file.outside(release.text);
+    await s.session.reload();
+    const tampered = structuredClone(release.doc);
+    tampered.meta.title = "tampered";
+    s.file.outside(JSON.stringify(tampered));
+    await s.session.reload();
+    expect(s.dialogs.alert).toHaveBeenCalledWith(expect.objectContaining({ body: "dialog.invalidFile" }));
+    expect(s.store.doc.meta.title).toBe("mine");
+    expect(s.store.readOnly).toBe(true);
+    expect(s.session.stale).toBe(true);
+    await s.session.save();
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("refuses an explicit browser overwrite when a draft target became an approved snapshot", async () => {
+    const s = setup();
+    await s.session.open();
+    const release = await prepareReleaseSnapshot(s.store.doc, "B", "Engineer", "en");
+    s.edit("local draft edit");
+    s.file.outside(release.text);
+    await s.session.save();
+    expect(s.dialogs.confirm).toHaveBeenCalled();
+    expect(s.toast.error).toHaveBeenCalledWith("toast.saveFailed");
+    expect(s.file.state.text).toBe(release.text);
+    expect(s.file.state.writes).toBe(0);
   });
 });
 

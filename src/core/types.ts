@@ -4,6 +4,8 @@
  * stay serializable with `JSON.stringify`.
  */
 
+import type { ProductionSettings, RevisionInfo } from "./production-types";
+
 /** Format version. Documents without the field are accepted as they are. */
 export const DOC_VERSION = 2;
 
@@ -282,6 +284,10 @@ export interface HarnessDoc {
   /** Connector geometry adapter, rebuilt from components when loading a new-format drawing. */
   connectorTypes?: ConnectorTypeDefinition[];
   protectionSpecification?: ProtectionSpecificationSettings;
+  /** Document-local production preparation, linked by stable wire/contact/node IDs. */
+  production?: ProductionSettings;
+  /** Optional lineage and approval metadata for separately saved revisions. */
+  revisionInfo?: RevisionInfo;
   /** Canonical wiring in v2. Absent on table-only drawings before migration. */
   contacts?: WireContact[];
   wires?: PhysicalWire[];

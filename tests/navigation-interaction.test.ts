@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeDoc } from "@/core/doc";
+import { prepareReleaseSnapshot } from "@/core/production-revision";
 import { Store } from "@/core/store";
 import type { Point } from "@/core/types";
 import { t } from "@/i18n";
@@ -93,10 +94,16 @@ describe("navigation while interacting with the drawing", () => {
   let store: Store;
   let board: Renderer;
   let schematic: SchematicRenderer;
+  const onEdit = vi.fn();
+  const onEditWire = vi.fn();
+  const onDeleteWires = vi.fn(() => Promise.resolve(true));
   const svg = (element: ElementStub) => element as unknown as SVGSVGElement;
 
   beforeEach(() => {
     vi.useFakeTimers();
+    onEdit.mockClear();
+    onEditWire.mockClear();
+    onDeleteWires.mockClear();
     vi.stubGlobal("Element", ElementStub);
     vi.stubGlobal("HTMLElement", ElementStub);
     vi.stubGlobal("window", new EventTarget());
@@ -126,8 +133,16 @@ describe("navigation while interacting with the drawing", () => {
         svg: svg(boardSvg),
         t,
         onContextMenu: vi.fn(),
+        onEdit,
       }),
-      attachSchematicInteraction({ store, schematic, svg: svg(schematicSvg), onFocusChange: vi.fn() }),
+      attachSchematicInteraction({
+        store,
+        schematic,
+        svg: svg(schematicSvg),
+        onFocusChange: vi.fn(),
+        onEditWire,
+        onDeleteWires,
+      }),
     );
   });
 
@@ -249,5 +264,77 @@ describe("navigation while interacting with the drawing", () => {
     vi.advanceTimersByTime(200);
     expect(store.view).toEqual({ x: 0, y: 0, k: 1 });
     expect(store.historyPosition).toBe(0);
+  });
+
+  it("keeps approved sheet selections and navigation without starting edits", async () => {
+    const release = await prepareReleaseSnapshot(store.doc, "B", "Engineer", "en");
+    store.load(release.doc);
+    const snapshot = structuredClone(store.doc);
+    const beginLive = vi.spyOn(store, "beginLive");
+    const node = new ElementStub({ "data-ent": "node", "data-id": "a" }, boardSvg);
+    pointer(boardSvg, "pointerdown", { x: 100, y: 120 }, node);
+    pointer(boardSvg, "pointermove", { x: 140, y: 160 });
+    pointer(boardSvg, "pointerup", { x: 140, y: 160 });
+    expect(store.selection).toEqual({ type: "node", id: "a" });
+    expect(beginLive).not.toHaveBeenCalled();
+    pointer(boardSvg, "dblclick", { x: 100, y: 120 }, node);
+    expect(onEdit).not.toHaveBeenCalled();
+    pointer(boardSvg, "pointerdown", { x: 60, y: 60 }, boardSvg, 1);
+    pointer(boardSvg, "pointermove", { x: 85, y: 90 });
+    pointer(boardSvg, "pointerup", { x: 85, y: 90 }, boardSvg, 1);
+    expect(store.view).toEqual({ x: 25, y: 30, k: 1 });
+    expect(wheel(boardSvg, { x: 85, y: 90 }, 3, 5).defaultPrevented).toBe(true);
+    expect(store.view).toEqual({ x: 22, y: 25, k: 1 });
+    expect(store.doc).toEqual(snapshot);
+    expect(store.historyPosition).toBe(0);
+  });
+
+  it("keeps schematic focus and camera navigation but prevents approved box and wire drags", async () => {
+    store.load({
+      nodes: [
+        { id: "a", kind: "connector", name: "A", x: 100, y: 120 },
+        { id: "b", kind: "connector", name: "B", x: 200, y: 120 },
+      ],
+      tables: [
+        { id: "ta", kind: "table", node: "a", title: "A", head: ["Cavity", "To"], rows: [["1", "B.1"]] },
+        { id: "tb", kind: "table", node: "b", title: "B", head: ["Cavity", "To"], rows: [["1", "A.1"]] },
+      ],
+    });
+    const release = await prepareReleaseSnapshot(store.doc, "A", "Engineer", "en");
+    store.load(release.doc);
+    setViewMode("schematic");
+    const snapshot = structuredClone(store.doc);
+    const beginLive = vi.spyOn(store, "beginLive");
+    const box = schematic.model().byName.get("A")!;
+    const boxTarget = new ElementStub({ "data-sch": "box", "data-id": box.id }, schematicSvg);
+    const start = { x: box.x + 10, y: box.y + 10 };
+    const moved = { x: start.x + 100, y: start.y + 60 };
+    pointer(schematicSvg, "pointerdown", start, boxTarget);
+    pointer(schematicSvg, "pointermove", moved);
+    pointer(schematicSvg, "pointerup", moved);
+    expect(store.selection).toEqual({ type: "node", id: "a" });
+    expect(beginLive).not.toHaveBeenCalled();
+    const port = new ElementStub(
+      { "data-sch": "port", "data-id": box.id, "data-pin": "0", "data-x": "0" },
+      boxTarget,
+    );
+    pointer(schematicSvg, "pointerdown", start, port);
+    pointer(schematicSvg, "pointermove", moved);
+    pointer(schematicSvg, "pointerup", moved);
+    expect(schematic.ghost).toBeNull();
+    const wire = schematic.model().wires[0]!;
+    const wireTarget = new ElementStub({ "data-sch": "wire", "data-id": wire.id }, schematicSvg);
+    pointer(schematicSvg, "pointerdown", start, wireTarget);
+    pointer(schematicSvg, "pointerup", start, wireTarget);
+    expect(schematic.focusedWire).toBe(wire.id);
+    pointer(schematicSvg, "pointerdown", start, wireTarget);
+    pointer(schematicSvg, "pointerup", start, wireTarget);
+    expect(onEditWire).not.toHaveBeenCalled();
+    expect(schematic.focusedWire).toBe(wire.id);
+    window.dispatchEvent(Object.assign(new Event("keydown"), { key: "Delete" }));
+    expect(onDeleteWires).not.toHaveBeenCalled();
+    expect(wheel(schematicSvg, start, 8, 4).defaultPrevented).toBe(true);
+    expect(schematic.pan().x).toBeLessThan(0);
+    expect(store.doc).toEqual(snapshot);
   });
 });

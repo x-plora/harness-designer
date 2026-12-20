@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -277,4 +277,58 @@ test("a failed or invalid PDF does not open a picker", async () => {
     /Invalid generated PDF/,
   );
   assert.ok(!invalid.calls.includes("picker"));
+});
+
+test("structured production PDF uses the isolated print session without a save picker", async () => {
+  const { calls, owner, service, views } = fixture();
+  const data = {
+    title: "Harness <A>",
+    partNumber: "PN1",
+    revision: "A",
+    locale: "en",
+    status: "draft",
+    issues: [],
+    reports: [
+      {
+        id: "bom",
+        title: "Bill of materials",
+        issues: [],
+        tables: [
+          {
+            id: "materials",
+            title: "Materials",
+            columns: [{ id: "name", label: "Name" }],
+            rows: [["<script>alert(1)</script>"]],
+          },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(await service.renderProductionPdf(owner, { data, reportId: "bom" }), pdf);
+  assert.deepEqual(calls, ["mount", "load", "pdf", "detach", "close"]);
+  const { preferences, webContents: contents } = views[0];
+  assert.equal(preferences.javascript, false);
+  assert.equal(preferences.sandbox, true);
+  assert.equal(contents.options.preferCSSPageSize, true);
+  assert.ok(contents.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  assert.ok(!contents.html.includes("<script>"));
+  assert.ok(contents.response.headers.get("Content-Security-Policy").includes("script-src 'none'"));
+});
+
+test("native drawing PDF export refuses to write inside an approved revision or its alias", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "harness-print-protected-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const revision = path.join(directory, "revisions", "Rev-A");
+  await mkdir(revision, { recursive: true });
+  const original = path.join(revision, "drawing.pdf");
+  await writeFile(original, "approved");
+  const alias = path.join(directory, "alias");
+  await symlink(revision, alias, "junction");
+  const { state, owner, service } = fixture();
+  for (const filePath of [original, path.join(revision, "new.pdf"), path.join(alias, "drawing.pdf")]) {
+    state.destination = { canceled: false, filePath };
+    await assert.rejects(service.run(owner, { ...request, mode: "pdf" }), { code: "EACCES" });
+  }
+  assert.equal(await readFile(original, "utf8"), "approved");
+  assert.deepEqual(await readdir(revision), ["drawing.pdf"]);
 });

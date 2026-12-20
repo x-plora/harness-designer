@@ -3,11 +3,13 @@
  * picked, and a generic blob download (used by the exporters
  * esportatori SVG/PNG/CSV).
  *
- * Nothing is validated here: `readDocFile` returns the raw object and cleaning
- * it up is the job of `normalizeDoc`, the one barrier of the data model.
+ * Drafts are normalized by the model. Approved snapshots are checked before
+ * any normalization can alter their signed payload.
  */
 import { savedDocumentComponents } from "@/core/document-components";
+import { verifyRevisionSnapshot } from "@/core/production-revision";
 import type { HarnessDoc } from "@/core/types";
+import { hasRevisionRelease } from "../../shared/revision-checksum.mjs";
 
 /** Characters forbidden in Windows file names; Unix systems forbid fewer. */
 const FORBIDDEN = '\\/:*?"<>|';
@@ -83,6 +85,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
 export function serializeDoc(doc: HarnessDoc): string {
   const drawing = { ...doc };
   delete drawing.connectorTypes;
+  if (hasRevisionRelease(doc)) return JSON.stringify(drawing, null, 1);
   // Keep the new section last to make serialization stable after reopening.
   delete drawing.components;
   return JSON.stringify({ ...drawing, components: savedDocumentComponents(doc) }, null, 1);
@@ -90,6 +93,7 @@ export function serializeDoc(doc: HarnessDoc): string {
 
 /** Saves the document as a `.json` download. */
 export function saveDocToFile(doc: HarnessDoc): void {
+  if (hasRevisionRelease(doc)) throw new Error("Approved revision is read-only");
   const blob = new Blob([serializeDoc(doc)], { type: "application/json;charset=utf-8" });
   downloadBlob(blob, documentFileName(doc, "json"));
 }
@@ -107,7 +111,9 @@ export function readDocFile(file: File): Promise<unknown> {
     reader.onload = () => {
       const text = typeof reader.result === "string" ? reader.result : "";
       try {
-        resolve(JSON.parse(text));
+        const parsed: unknown = JSON.parse(text);
+        verifyRevisionSnapshot(parsed);
+        resolve(parsed);
       } catch (err) {
         reject(err instanceof Error ? err : new Error(`invalid JSON: ${file.name}`));
       }

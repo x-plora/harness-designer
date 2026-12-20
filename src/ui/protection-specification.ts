@@ -25,6 +25,10 @@ function sameSettings(
 
 export async function openProtectionSpecification(app: AppContext): Promise<void> {
   const { t, store } = app;
+  if (store.readOnly) {
+    exportProtectionSpecification(app);
+    return;
+  }
   const opened = app.doc;
   const initial = { ...opened.protectionSpecification };
   const allowance = amountField(t("protectionSpec.conduitAllowance"), initial.conduitAllowanceMm);

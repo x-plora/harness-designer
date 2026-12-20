@@ -370,7 +370,7 @@ export class Renderer implements RendererApi {
     // the four ways to point a connector, offered only on the one selected and
     // never in an export: it is a control, not part of the drawing
     const picked = this.store.selection;
-    if (!exporting && picked?.type === "node") {
+    if (!exporting && !this.store.readOnly && picked?.type === "node") {
       const node = findNode(doc, picked.id);
       if (node?.kind === "connector") this.drawFacingPicker(node, gConnectors);
     }
@@ -509,7 +509,7 @@ export class Renderer implements RendererApi {
 
     // the bends are handles only while the branch is selected: shown always they
     // would speckle the drawing with dots that mean nothing to whoever reads it
-    if (this.store.isSelected({ type: "segment", id: seg.id })) {
+    if (!this.store.readOnly && this.store.isSelected({ type: "segment", id: seg.id })) {
       (seg.points ?? []).forEach((p, i) => {
         el(
           "circle",
@@ -601,7 +601,7 @@ export class Renderer implements RendererApi {
           "stroke-width": 1.4,
           "data-ent": "node",
           "data-id": node.id,
-          style: "cursor:move",
+          style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
         },
         parent,
       );
@@ -615,7 +615,7 @@ export class Renderer implements RendererApi {
         fill: "transparent",
         "data-ent": "node",
         "data-id": node.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );
@@ -787,7 +787,7 @@ export class Renderer implements RendererApi {
         transform: `translate(${node.x},${node.y})`,
         "data-ent": "node",
         "data-id": node.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );
@@ -819,7 +819,7 @@ export class Renderer implements RendererApi {
         "text-anchor": "middle",
         "data-ent": "node",
         "data-id": node.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );
@@ -863,7 +863,7 @@ export class Renderer implements RendererApi {
         transform: `translate(${x},${y}) rotate(${deg})`,
         "data-ent": "inline",
         "data-id": inline.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );

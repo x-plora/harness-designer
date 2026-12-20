@@ -738,6 +738,10 @@ label.field {
   opacity: 0.95;
 }
 
+svg.is-readonly [data-ent="table"] {
+  cursor: pointer !important;
+}
+
 /* ---------------- menus ---------------- */
 
 .menu {

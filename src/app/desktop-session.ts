@@ -6,10 +6,12 @@ import type {
   DesktopTabsBridge,
 } from "./desktop";
 import { emptyDoc } from "@/core/doc";
+import { hasRevisionRelease, RevisionIntegrityError } from "@/core/production-revision";
 import { sampleDoc } from "@/core/sample";
 import type { HarnessDoc } from "@/core/types";
 import { getLocale, onLocaleChange } from "@/i18n";
 import { desktopFileHandle } from "@/io/desktop-files";
+import { serializeDoc } from "@/io/file";
 import type { FileSession } from "@/io/filesession";
 import { DOC_KEY, safeGet, safeSet } from "@/io/storage";
 import { startingCatalogs } from "@/ui/catalog";
@@ -75,7 +77,8 @@ export function decodeDesktopRecovery(raw: string): Recovery | null {
 }
 
 export function encodeDesktopRecovery(doc: HarnessDoc, checkpoint: DesktopFileCheckpoint): string {
-  return JSON.stringify({ recoveryVersion: 1, doc, checkpoint });
+  const drawing: unknown = hasRevisionRelease(doc) ? JSON.parse(serializeDoc(doc)) : doc;
+  return JSON.stringify({ recoveryVersion: 1, doc: drawing, checkpoint });
 }
 
 /** Close confirmations may open after locking; only dialogs already open belong to the lock. */
@@ -299,13 +302,24 @@ export async function startDesktopSession({
   const initialized = loadTab(app, file, files, tabs, tabId)
     .catch((err: unknown) => {
       console.error("[harness desktop] failed to restore tab", err);
-      toast.error(t("desktop.tabs.restoreFailed", { name: t("desktop.tabs.untitled") }));
+      toast.error(
+        err instanceof RevisionIntegrityError
+          ? t("file.error.revisionIntegrity")
+          : t("desktop.tabs.restoreFailed", { name: t("desktop.tabs.untitled") }),
+      );
       const raw = safeGet(DOC_KEY);
       const recovery = raw === null ? null : decodeDesktopRecovery(raw);
       if (recovery) {
         if (file.attached) file.detach();
-        store.load(recovery.doc, { reason: "restore" });
-        file.restoreUnlinkedDirty(true);
+        try {
+          store.load(recovery.doc, { reason: "restore" });
+          file.restoreUnlinkedDirty(!store.readOnly);
+        } catch (error) {
+          if (!(error instanceof RevisionIntegrityError)) throw error;
+          toast.error(t("file.error.revisionIntegrity"));
+          store.load(emptyDrawing(app), { reason: "init" });
+          return true; // do not overwrite the unreadable recovery entry
+        }
       } else {
         store.load(emptyDrawing(app), { reason: "init" });
       }

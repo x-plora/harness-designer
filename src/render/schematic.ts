@@ -430,7 +430,7 @@ export class SchematicRenderer {
         transform: `translate(${box.x},${box.y})`,
         "data-sch": "box",
         "data-id": box.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );
@@ -564,7 +564,7 @@ export class SchematicRenderer {
           "data-sch": "end",
           "data-wire": end.wire,
           "data-end": end.end,
-          style: "cursor:grab",
+          style: this.store.readOnly ? "cursor:pointer" : "cursor:grab",
         },
         g,
       );
@@ -581,6 +581,7 @@ export class SchematicRenderer {
     y: number,
     occupied: boolean,
   ): void {
+    if (this.store.readOnly) return;
     const port = {
       "data-sch": "port",
       "data-id": box.id,

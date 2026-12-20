@@ -7,6 +7,9 @@ import { readLibraryFile } from "../shared/component-library.mjs";
 import { createLibraryService, libraryLocations } from "./library-service.mjs";
 import { createMenuService } from "./menus.mjs";
 import { createPrintService } from "./print.mjs";
+import { createProductionService } from "./production.mjs";
+import { assertWritableRevisionPathSync } from "./revision-path.mjs";
+import { buildTrustedReleaseReports } from "../dist-native/production-native.mjs";
 import { APP_SCHEME, APP_URL, serveBundle } from "./protocol.mjs";
 import { createTabsManifestStore, validTabId } from "./tabs-state.mjs";
 
@@ -26,6 +29,7 @@ const nativeMessages = {
     startupFailed: "The desktop editor could not open its bundled application.",
     invalidFileOperation: "Invalid file operation.",
     printFailed: "The print operation failed.",
+    revisionWriteProtected: "This file belongs to an approved revision and is protected from writing.",
     libraryConflictTitle: "Component library conflict",
     libraryConflictMessage: "Replace the conflicting components?",
     libraryConflictDetail: "Existing assignments in drawings retain their saved definitions and artwork.",
@@ -51,6 +55,7 @@ const nativeMessages = {
     startupFailed: "L'editor desktop non è riuscito ad aprire l'applicazione integrata.",
     invalidFileOperation: "Operazione sul file non valida.",
     printFailed: "Operazione di stampa non riuscita.",
+    revisionWriteProtected: "Questo file appartiene a una revisione approvata ed è protetto da scrittura.",
     libraryConflictTitle: "Conflitto tra librerie di componenti",
     libraryConflictMessage: "Sostituire i componenti in conflitto?",
     libraryConflictDetail:
@@ -77,6 +82,7 @@ const nativeMessages = {
     startupFailed: "Не удалось запустить встроенное приложение.",
     invalidFileOperation: "Недопустимая операция с файлом.",
     printFailed: "Не удалось выполнить печать.",
+    revisionWriteProtected: "Этот файл относится к утверждённой ревизии и защищён от записи.",
     libraryConflictTitle: "Конфликт библиотек компонентов",
     libraryConflictMessage: "Заменить конфликтующие компоненты?",
     libraryConflictDetail: "Ранее назначенные компоненты сохранят описания и графику из чертежей.",
@@ -102,6 +108,7 @@ let editorSession;
 let manifestStore;
 let printService;
 let libraryService;
+let productionService;
 let selectionQueue = Promise.resolve();
 const fileOwners = new Map();
 
@@ -269,6 +276,34 @@ function trustedTab(event) {
 function trustedShell(event) {
   const frame = senderFrame(event, desktop?.shell.webContents);
   return frame?.url === shellUrl ? desktop : null;
+}
+
+/** Ordinary drawing exports use Chromium downloads; protect release files here too. */
+function saveEditorDownload(event, item, contents, frame) {
+  const tab = fileOwners.get(contents?.id);
+  if (
+    !isActiveTab(tab) ||
+    !editorUrl(contents.getURL()) ||
+    (frame && (frame !== contents.mainFrame || !editorUrl(frame.url)))
+  ) {
+    event.preventDefault();
+    return;
+  }
+  const target = dialog.showSaveDialogSync(tab.context.window, {
+    defaultPath: path.join(app.getPath("downloads"), path.basename(item.getFilename())),
+    properties: ["showOverwriteConfirmation"],
+  });
+  if (!target) {
+    event.preventDefault();
+    return;
+  }
+  try {
+    assertWritableRevisionPathSync(target, { rejectHardLinks: true });
+    item.setSavePath(target);
+  } catch (error) {
+    event.preventDefault();
+    dialog.showErrorBox(nativeText().revisionWriteProtected, error.message);
+  }
 }
 
 function protectContents(contents, print = false) {
@@ -475,6 +510,7 @@ async function addTab(context, descriptor, prepared, restoring = false) {
       if (context.tabs.has(id)) tab.crashed = true;
       fileOwners.delete(owner);
       fileService.revokeOwner(owner);
+      productionService?.revokeOwner(owner);
       tab.resolveReady(false);
       answerClose(tab, false);
       tab.closeRequest = undefined;
@@ -508,6 +544,7 @@ async function addTab(context, descriptor, prepared, restoring = false) {
     context.tabs.delete(id);
     fileOwners.delete(owner);
     fileService.revokeOwner(owner);
+    productionService?.revokeOwner(owner);
     if (!context.window.isDestroyed()) context.window.contentView.removeChildView(view);
     if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false });
     throw error;
@@ -527,14 +564,7 @@ async function openTab(context) {
     try {
       const selected = await pickOpenPath(context.window);
       if (selected === null || context.closing || context.window.isDestroyed()) return;
-      const prepared = await fileService.prepareOpen(selected);
-      const existing = await findSource(context, await fileService.describeEntry(prepared));
-      if (existing) activate(context, existing.id, true);
-      else {
-        const tab = await addTab(context, { id: randomUUID(), kind: "open" }, prepared);
-        activate(context, tab.id, true);
-      }
-      await persist(context);
+      await openDrawingPath(context, selected);
     } catch (error) {
       console.error("[harness desktop] file could not be opened", error);
       if (!context.window.isDestroyed()) {
@@ -547,6 +577,19 @@ async function openTab(context) {
       }
     }
   });
+}
+
+/** A selected drawing or a trusted, scoped revision capability uses the same tab workflow. */
+async function openDrawingPath(context, selected) {
+  if (context.closing || context.window.isDestroyed()) throw new Error(nativeText().openFailed);
+  const prepared = await fileService.prepareOpen(selected);
+  const existing = await findSource(context, await fileService.describeEntry(prepared));
+  if (existing) activate(context, existing.id, true);
+  else {
+    const tab = await addTab(context, { id: randomUUID(), kind: "open" }, prepared);
+    activate(context, tab.id, true);
+  }
+  await persist(context);
 }
 
 function waitAtMost(promise, milliseconds) {
@@ -799,6 +842,37 @@ ipcMain.handle("harness:print:run", async (event, request) => {
   }
 });
 
+for (const [channel, operation] of [
+  ["export", "exportReport"],
+  ["browse", "browse"],
+  ["publish", "publish"],
+  ["open", "openRevision"],
+]) {
+  ipcMain.handle(`harness:production:${channel}`, async (event, request) => {
+    const tab = trustedTab(event);
+    const invalid = { ok: false, code: "invalid", message: nativeText().invalidFileOperation };
+    if (!isActiveTab(tab) || !productionService) return invalid;
+    menuService.cancel(tab);
+    return select(async () => {
+      if (!isActiveTab(tab) || tab.context.closing) return invalid;
+      try {
+        if (operation === "openRevision") {
+          const revisionPath = await productionService.revisionPath(tab.owner, request);
+          await openDrawingPath(tab.context, revisionPath);
+          return { ok: true, value: null };
+        }
+        const value = await productionService[operation](tab.owner, tab.context.window, request);
+        return { ok: true, value };
+      } catch (error) {
+        const code = ["stale", "not-found", "exists", "permission", "invalid"].includes(error?.code)
+          ? error.code
+          : "io";
+        return { ok: false, code, message: error instanceof Error ? error.message : String(error) };
+      }
+    });
+  });
+}
+
 ipcMain.handle("harness:tabs-shell:get-state", (event) => {
   const context = trustedShell(event);
   if (!context) throw new Error("Invalid tab shell");
@@ -932,10 +1006,20 @@ if (!app.requestSingleInstanceLock()) {
       editorSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
       editorSession.setDevicePermissionHandler(() => false);
       editorSession.protocol.handle(APP_SCHEME, (request) => serveBundle(root, request));
+      editorSession.on("will-download", saveEditorDownload);
       printService = createPrintService({
         printSession: session.fromPartition("harness-print", { cache: false }),
         createView: (webPreferences) => new WebContentsView({ webPreferences }),
         showSaveDialog: (...args) => dialog.showSaveDialog(...args),
+      });
+      productionService = createProductionService({
+        pickFolder: async (window) => {
+          const result = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
+          return result.canceled ? null : (result.filePaths[0] ?? null);
+        },
+        showSaveDialog: (...args) => dialog.showSaveDialog(...args),
+        renderPdf: (window, request) => printService.renderProductionPdf(window, request),
+        buildTrustedReleaseReports,
       });
       menuService.install(undefined);
       libraryService = createLibraryService({

@@ -68,6 +68,7 @@ export function editTargetFrom(element: Element | null): EditTarget | null {
 
 /** Opens the editor suited to the given element. Returns false if it cannot be edited here. */
 export function editOnSheet(app: AppContext, target: EditTarget): boolean {
+  if (app.store.readOnly) return false;
   const { selection } = target;
   app.store.select(selection);
 
@@ -116,6 +117,7 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
 /* ---------------- tables ---------------- */
 
 function editTable(app: AppContext, id: string, row?: number, col?: number): boolean {
+  if (app.store.readOnly) return false;
   const doc = app.store.doc;
   const table = findTable(doc, id);
   if (!table) return false;
@@ -400,6 +402,7 @@ function titleFieldAt(app: AppContext, table: Table, point: Point): number {
 }
 
 function editTitleBlock(app: AppContext, table: Table, index: number): boolean {
+  if (app.store.readOnly) return false;
   const meta = app.store.doc.meta;
   const layout = titleBlockLayout(meta, app.t);
   const field = TITLE_FIELDS[Math.max(0, Math.min(TITLE_FIELDS.length - 1, index))] ?? "title";

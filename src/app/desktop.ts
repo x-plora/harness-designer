@@ -1,4 +1,5 @@
 import type { LibraryEntry } from "@/core/component-library";
+import type { ProductionReportSet } from "@/core/production-types";
 
 /** The narrow bridge provided by the desktop preload. Web builds have no bridge. */
 export interface DesktopFileToken {
@@ -134,6 +135,26 @@ export interface DesktopLibrariesBridge {
   onChanged(fn: (snapshot: DesktopLibrarySnapshot) => void): () => void;
 }
 
+export interface DesktopProductionBridge {
+  exportReport(request: {
+    data: ProductionReportSet;
+    format: "csv" | "xlsx" | "pdf" | "svg";
+    reportId?: string;
+  }): Promise<DesktopFileResult<"done" | "cancelled">>;
+  browse(projectId?: string): Promise<
+    DesktopFileResult<{
+      projectToken: string;
+      entries: { token: string; name: string; text: string }[];
+    } | null>
+  >;
+  publish(request: {
+    projectToken: string;
+    snapshotText: string;
+    data: ProductionReportSet;
+  }): Promise<DesktopFileResult<{ directory: string; warning?: string } | null>>;
+  openRevision(token: string): Promise<DesktopFileResult<null>>;
+}
+
 export interface DesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
@@ -144,6 +165,7 @@ export interface DesktopBridge {
   readonly menus?: DesktopMenusBridge;
   readonly print?: DesktopPrintBridge;
   readonly libraries?: DesktopLibrariesBridge;
+  readonly production?: DesktopProductionBridge;
 }
 
 declare global {
