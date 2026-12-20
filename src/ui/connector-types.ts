@@ -14,7 +14,13 @@ import { findNode, isTerminalNode, renameNode, tableForNode } from "@/core/doc";
 import { GRID, snapTo } from "@/core/geometry";
 import { linkCavityTable } from "@/core/rewire";
 import { freeSpot } from "@/core/overlap";
-import { buildSchematic, connectorProjectionsSize } from "@/core/schematic";
+import {
+  buildSchematic,
+  CONNECTOR_PROJECTION_MARGIN,
+  CONNECTOR_PROJECTIONS_HEIGHT,
+  connectorProjectionPanel,
+  connectorProjectionsSize,
+} from "@/core/schematic";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, Point, WireUnit } from "@/core/types";
 import { nearestSize, parseSize, sizeForCell, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { componentChoiceLabel, findComponentChoice } from "@/core/document-components";
@@ -29,9 +35,15 @@ import { viewCenter } from "./insert";
 import { settleNewTable } from "./separate";
 import { setViewMode, showsSchematic } from "./viewmode";
 
+const thirdPanel = connectorProjectionPanel(2);
+const PREVIEW_WIDTH = thirdPanel.x + thirdPanel.w + CONNECTOR_PROJECTION_MARGIN;
+
 function previewSvg(app: AppContext): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("width", "100%");
+  svg.classList.add("connector-type-preview");
+  svg.setAttribute("width", String(PREVIEW_WIDTH));
+  svg.setAttribute("height", String(CONNECTOR_PROJECTIONS_HEIGHT));
+  svg.setAttribute("viewBox", `0 0 ${PREVIEW_WIDTH} ${CONNECTOR_PROJECTIONS_HEIGHT}`);
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", app.t("connectorTypes.preview"));
   return svg;
@@ -45,9 +57,11 @@ function drawPreview(
   componentAssignments = false,
 ): void {
   const size = connectorProjectionsSize(type);
-  svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
-  svg.setAttribute("height", String(size.h));
-  drawConnectorProjections(svg, type, t, { components, componentAssignments });
+  drawConnectorProjections(svg, type, t, {
+    x: (PREVIEW_WIDTH - size.w) / 2,
+    components,
+    componentAssignments,
+  });
 }
 
 async function chooseType(
@@ -132,7 +146,7 @@ async function chooseType(
         list.replaceChildren();
         svg.replaceChildren();
         const type = visible[selected]?.type;
-        preview.hidden = !type || type === "none" || "legacy" in type;
+        svg.setAttribute("aria-hidden", String(!type || type === "none" || "legacy" in type));
         if (!type) {
           const empty = document.createElement("div");
           empty.className = "picker__empty";

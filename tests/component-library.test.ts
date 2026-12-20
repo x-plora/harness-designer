@@ -4,6 +4,7 @@ import {
   componentName,
   componentShortName,
   componentViewPath,
+  isLibraryComponent,
   libraryComponents,
 } from "@/core/component-library";
 import {
@@ -18,6 +19,7 @@ import {
 import { addUserComponent, catalogOf, fieldColumn } from "@/core/catalog";
 import {
   activeConnectorEndProtection,
+  connectorHeatShrinkChoices,
   connectorTerminalChoices,
   setConnectorEndProtection,
 } from "@/core/connector-end-protection";
@@ -82,6 +84,88 @@ describe("X-Components library", () => {
     expect(componentViewPath("НШВИ 2,5-8", "preview")).toBe("terminals/NSHVI.svg");
     expect(componentName("unlisted", "manual")).toBe("manual");
     expect(componentShortName("unlisted")).toBe("unlisted");
+  });
+
+  it("places the five-contact Ф57.830.065 relay socket and preserves the three views and terminal metadata", () => {
+    const doc = emptyDoc();
+    const id = "f57-830-065";
+    const pins = ["30", "85", "86", "87", "87a"];
+    const properties = {
+      pins,
+      terminalViews: true,
+      thirdView: "side",
+      gender: "female",
+      terminalWidthMm: 6.3,
+      terminalSelection: { kind: "female", widthMm: 6.3 },
+      okpCode: "45 7373 9078",
+    };
+    const descriptor = componentById(id)!;
+    expect(descriptor).toMatchObject({ partNumber: "Ф57.830.065", properties });
+    expect(componentViewPath(id, "wireSide")).toBe("connectors/F57-830-065_rear.svg");
+    expect(componentViewPath(id, "latchSide")).toBe("connectors/F57-830-065_front.svg");
+    expect(componentViewPath(id, "topSide")).toBe("connectors/F57-830-065_side.svg");
+
+    expect(
+      isLibraryComponent({ ...descriptor, properties: { ...descriptor.properties, topSide: undefined } }),
+    ).toBe(false);
+    expect(
+      isLibraryComponent({
+        ...descriptor,
+        properties: { ...descriptor.properties, terminalSelection: { kind: "male", widthMm: 6.3 } },
+      }),
+    ).toBe(false);
+
+    const definition = connectorTypeChoices(doc).find((type) => type.id === id)!;
+    expect(definition.pins).toEqual(pins);
+    expect(definition.wireSide.contacts.map(({ label }) => label)).toEqual(pins);
+    expect(definition.latchSide.contacts.map(({ label }) => label)).toEqual(pins);
+    expect(definition.topSide?.contacts).toEqual([]);
+    expect(definition.latchSide.contacts.find(({ label }) => label === "85")!.x).toBeLessThan(
+      definition.latchSide.contacts.find(({ label }) => label === "86")!.x,
+    );
+    expect(definition.wireSide.contacts.find(({ label }) => label === "85")!.x).toBeGreaterThan(
+      definition.wireSide.contacts.find(({ label }) => label === "86")!.x,
+    );
+
+    const { table } = placeTypedConnector(doc, t, definition, { x: 0, y: 0 }, { x: 0, y: 0 });
+    expect(table.rows.map((row) => row[tableColumns(table).cavity!])).toEqual(pins);
+    const saved = JSON.parse(serializeDoc(doc)) as HarnessDoc;
+    const savedPart = saved.components?.find((component) => component.id === id);
+    expect(savedPart).toMatchObject({ properties });
+    for (const role of ["wireSide", "latchSide", "topSide"])
+      expect(savedPart?.artwork?.[role]).toContain("<svg");
+    const reopened = normalizeDoc(saved);
+    expect(reopened.connectorTypes?.find((type) => type.id === id)).toEqual(definition);
+  });
+
+  it("makes the five new heat-shrink sizes available for end protection", () => {
+    const choices = connectorHeatShrinkChoices(emptyDoc()).map(({ id }) => id);
+    for (const [id, adhesiveLined, expandedDiameterMm, recoveredDiameterMm, shrinkRatio, color] of [
+      ["heat-shrink-adhesive-black-4-1", true, 4, 1, 4, "black"],
+      ["heat-shrink-adhesive-black-6-1p5", true, 6, 1.5, 4, "black"],
+      ["heat-shrink-adhesive-black-24-6", true, 24, 6, 4, "black"],
+      ["heat-shrink-unlined-green-3-1p5", false, 3, 1.5, 2, "green"],
+      ["heat-shrink-unlined-green-4-2", false, 4, 2, 2, "green"],
+    ] as const) {
+      expect(choices).toContain(id);
+      expect(componentById(id)).toMatchObject({
+        type: "heat-shrink",
+        unit: "piece",
+        properties: {
+          adhesiveLined,
+          expandedDiameterMm,
+          recoveredDiameterMm,
+          shrinkRatio,
+          color,
+          orderMultipleM: 1,
+        },
+      });
+      expect(componentViewPath(id, "preview")).toBe(
+        adhesiveLined
+          ? "protections/Heat_shrink_adhesive_lined_heated.svg"
+          : "protections/Heat_shrink_unlined_heated.svg",
+      );
+    }
   });
 
   it("converts legacy connector and protection assignments to one saved component section", () => {
@@ -348,7 +432,8 @@ describe("X-Components library", () => {
       ],
     });
     expect(store.doc.nodes[0]?.endProtection).toBeUndefined();
-    expect(store.doc.tables[0]?.rows[0]?.[2]).toBe("Old clamp");
+    const table = store.doc.tables[0]!;
+    expect(table.rows[0]?.[tableColumns(table).termination!]).toBe("Old clamp");
     expect(
       store.edit((doc) => {
         const table = doc.tables[0]!;
@@ -361,7 +446,12 @@ describe("X-Components library", () => {
     ]);
     expect(
       store.edit((doc) => {
-        doc.tables[0]!.rows.push(["2", "", "CSV contact"]);
+        const table = doc.tables[0]!;
+        const columns = tableColumns(table);
+        const row = Array<string>(table.head!.length).fill("");
+        row[columns.cavity!] = "2";
+        row[columns.termination!] = "CSV contact";
+        table.rows.push(row);
       }),
     ).toBe(true);
     expect(activeConnectorEndProtection(store.doc, store.doc.nodes[0]!).contacts).toMatchObject([

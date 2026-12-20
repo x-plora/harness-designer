@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="386" height="307" viewBox="0 0 386 307">
+<svg xmlns="http://www.w3.org/2000/svg" width="430" height="427" viewBox="-22 -58 430 427">
 <g stroke="#20252a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="#eff2f4">
 <path d="M66 20H320V174H267Q238 174 238 206V287H148V206Q148 174 119 174H66Z" fill="#fff"/>
 <path d="M78 20V10H308V20M78 20H308M148 206Q148 167 193 167Q238 167 238 206" />
@@ -30,5 +30,21 @@
 <rect x="101" y="128" width="116" height="22" rx="4" fill="#dce2e6"/>
 <path d="M121 82H247V110H121Z" fill="white"/>
 <path d="M230 82V110" fill="none" stroke-width="1.9"/>
-</g></svg>
+</g>
+<defs>
+<marker id="outlet-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 10 10">
+<path d="M0 0L10 5 0 10Z" fill="#1d4e89"/>
+</marker>
+</defs>
+<g fill="none" stroke="#1d4e89" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#outlet-arrow)">
+<path d="M75 -15H-8V97H10"/>
+<path d="M311 -15H394V97H376"/>
+<path d="M193 323V297"/>
+</g>
+<g fill="#1d4e89" font-family="Arial, sans-serif" font-size="34" font-weight="600" text-anchor="middle">
+<text x="75" y="-24">A · NW 10</text>
+<text x="193" y="355">B · NW 4.5</text>
+<text x="311" y="-24">C · NW 10</text>
+</g>
+</svg>
 

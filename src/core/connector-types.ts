@@ -12,9 +12,15 @@ import {
   isLibraryComponent,
   libraryComponents,
   onLibraryComponentsChanged,
+  type ConnectorTerminalSelection,
   type LibraryComponent,
 } from "./component-library";
-import { captureComponentChoice, findComponentChoice, libraryComponentChoices } from "./document-components";
+import {
+  assignedLibraryComponent,
+  captureComponentChoice,
+  findComponentChoice,
+  libraryComponentChoices,
+} from "./document-components";
 import {
   cavityTables,
   cell,
@@ -203,6 +209,19 @@ function assignedType(doc: HarnessDoc, table: Table): ConnectorTypeDefinition | 
     ? (doc.connectorTypes?.find((type) => type.id === id) ??
         (doc.componentAssignments ? undefined : builtInConnectorTypes.find((type) => type.id === id)))
     : undefined;
+}
+
+/** Use compatibility metadata only from the actual assigned housing version. */
+export function connectorTerminalSelection(
+  doc: HarnessDoc,
+  table: Table,
+): ConnectorTerminalSelection | undefined {
+  if (!table.connectorTypeId) return undefined;
+  const component = assignedLibraryComponent(doc, table.connectorTypeId, "connector");
+  if (!component?.properties.terminalSelection) return undefined;
+  const type = assignedType(doc, table);
+  if (!type || JSON.stringify(connectorDefinition(component)) !== JSON.stringify(type)) return undefined;
+  return component.properties.terminalSelection;
 }
 
 export interface ConnectorTypeConflict {

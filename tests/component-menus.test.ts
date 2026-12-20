@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "@/app/context";
-import { findNode, findTable } from "@/core/doc";
+import { findNode, findTable, tableColumns } from "@/core/doc";
 import { connectorTerminalChoices } from "@/core/connector-end-protection";
 import { connectorCatalogueChoices } from "@/core/connector-types";
 import { buildSchematic } from "@/core/schematic";
@@ -90,12 +90,13 @@ describe("unified component menus", () => {
   beforeEach(() => vi.mocked(openDialog).mockReset());
 
   it("offers the same two assignments for both views and a linked cavity table", () => {
-    const { app } = componentFixture();
+    const { app, store } = componentFixture();
     const point = { x: 0, y: 0 };
+    const termination = tableColumns(findTable(store.doc, "cavities")!).termination!;
     const menus = [
       contextMenuItems(app, { type: "node", id: "c1" }, point),
       schematicMenuItems(app, { kind: "box", name: "C1", nodeId: "c1", hasTable: true }),
-      contextMenuItems(app, { type: "table", id: "cavities" }, point, { row: 0, col: 2 }),
+      contextMenuItems(app, { type: "table", id: "cavities" }, point, { row: 0, col: termination }),
     ] as const;
     for (const items of menus) {
       const actions = labels(items);

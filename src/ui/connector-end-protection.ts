@@ -5,6 +5,8 @@ import {
   activeConnectorEndProtection,
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
+  connectorEndCanCreateTerminal,
+  connectorEndTerminalChoices,
   connectorEndTargets,
   connectorTerminalChoices,
   connectorBootChoices,
@@ -173,7 +175,6 @@ export async function openConnectorEndProtection(
   for (const [contactId, entry] of contacts) {
     if (entry.heatShrink?.mode === "wires") historicalWires.set(contactId, [...entry.heatShrink.wireIds]);
   }
-  const terminalAllowed = canEdit && connectorEndCanAssignTerminal(opened, id);
   const draft = structuredClone(opened);
   const versionLabel = componentChoiceVersionLabels(draft, t);
   const createdComponents: DocumentComponent[] = [];
@@ -353,7 +354,7 @@ export async function openConnectorEndProtection(
           t,
           versionLabel,
           terminals,
-          terminalAllowed ? terminals : [],
+          canEdit ? connectorEndTerminalChoices(draft, id) : [],
           entry.terminalId,
           previous?.terminalId,
         );
@@ -467,7 +468,7 @@ export async function openConnectorEndProtection(
           statusUpdate();
         });
         contactFields.append(selectField(terminal, t("connectorEnd.terminal")));
-        if (terminalAllowed) {
+        if (canEdit && connectorEndCanCreateTerminal(draft, id)) {
           const add = createButton(t("catalog.new"), { variant: "neutral", appearance: "outlined" });
           const addTerminal = async (): Promise<void> => {
             const component = await createUserComponent(app, draft, "terminations");

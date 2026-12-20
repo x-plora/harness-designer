@@ -26,6 +26,7 @@ interface OpenPanel {
   resize?: HTMLButtonElement;
   titleText: PanelOptions["title"];
   refresh: PanelOptions["refresh"];
+  preserveScroll?: boolean;
   onClose: (() => void) | undefined;
 }
 
@@ -55,6 +56,8 @@ export interface PanelOptions {
   width?: number;
   /** allow the user to resize this panel for the current session */
   resizable?: boolean;
+  /** Keep the section of a long report the user has scrolled to when it refreshes. */
+  preserveScroll?: boolean;
   /** called once when the panel is closed, by whatever means */
   onClose?: () => void;
   /**
@@ -83,20 +86,25 @@ export function closeAllPanels(): void {
 
 /** Redraws the contents of the open panels: language change, document edit. */
 export function refreshPanels(): void {
-  for (const [id, panel] of panels) {
-    const render = renderers.get(id);
-    if (!render) continue;
-    try {
-      refreshPanelLabels(panel);
-      if (panel.refresh) panel.refresh(panel.body);
-      else {
-        panel.body.replaceChildren();
-        render(panel.body);
-      }
-      requestAnimationFrame(() => keepOnScreen(id, panel.root));
-    } catch (err) {
-      console.error(`[harness] panel "${id}" threw`, err);
+  for (const id of panels.keys()) refreshPanel(id);
+}
+
+export function refreshPanel(id: string): void {
+  const panel = panels.get(id);
+  const render = renderers.get(id);
+  if (!panel || !render) return;
+  const scroll = panel.body.scrollTop;
+  try {
+    refreshPanelLabels(panel);
+    if (panel.refresh) panel.refresh(panel.body);
+    else {
+      panel.body.replaceChildren();
+      render(panel.body);
     }
+    if (panel.preserveScroll) panel.body.scrollTop = scroll;
+    requestAnimationFrame(() => keepOnScreen(id, panel.root));
+  } catch (err) {
+    console.error(`[harness] panel "${id}" threw`, err);
   }
 }
 
@@ -126,9 +134,12 @@ export function openPanel(options: PanelOptions): void {
     existing.onClose = options.onClose;
     existing.titleText = options.title;
     existing.refresh = options.refresh;
+    existing.preserveScroll = options.preserveScroll;
     refreshPanelLabels(existing);
+    const scroll = existing.body.scrollTop;
     existing.body.replaceChildren();
     options.render(existing.body);
+    if (existing.preserveScroll) existing.body.scrollTop = scroll;
     if (host.lastElementChild !== existing.root) host.appendChild(existing.root); // in primo piano
     requestAnimationFrame(() => keepOnScreen(options.id, existing.root));
     return;
@@ -161,6 +172,8 @@ export function openPanel(options: PanelOptions): void {
   let resize: HTMLButtonElement | undefined;
   if (options.resizable) {
     root.classList.add("panel--resizable");
+    const fromLeft = options.dock === "top-right";
+    if (fromLeft) root.classList.add("panel--resize-left");
     const footer = document.createElement("div");
     footer.className = "panel__resize-bar";
     resize = document.createElement("button");
@@ -170,7 +183,7 @@ export function openPanel(options: PanelOptions): void {
     root.append(footer);
     const savedSize = sizes.get(options.id);
     if (savedSize) applySize(root, savedSize);
-    makeResizable(options.id, root, resize);
+    makeResizable(options.id, root, resize, fromLeft);
   }
   const panel: OpenPanel = {
     root,
@@ -181,6 +194,7 @@ export function openPanel(options: PanelOptions): void {
     ...(resize ? { resize } : {}),
     titleText: options.title,
     refresh: options.refresh,
+    preserveScroll: options.preserveScroll,
     onClose: options.onClose,
   };
   refreshPanelLabels(panel);
@@ -245,11 +259,17 @@ function applySize(root: HTMLElement, size: { width: number; height: number }): 
   root.style.height = `${fitSize(size.height, 200, window.innerHeight - 2 * PANEL_MARGIN)}px`;
 }
 
-function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement): void {
+function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement, fromLeft: boolean): void {
   const resizeTo = (width: number, height: number): void => {
     const box = root.getBoundingClientRect();
     const nextWidth =
-      width === box.width ? box.width : fitSize(width, 320, window.innerWidth - box.left - PANEL_MARGIN);
+      width === box.width
+        ? box.width
+        : fitSize(
+            width,
+            320,
+            fromLeft ? box.right - PANEL_MARGIN : window.innerWidth - box.left - PANEL_MARGIN,
+          );
     const nextHeight =
       height === box.height ? box.height : fitSize(height, 200, window.innerHeight - box.top - PANEL_MARGIN);
     const widthChanged = nextWidth !== box.width;
@@ -265,7 +285,9 @@ function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement)
     };
     sizes.set(id, size);
     applySize(root, size);
-    place(root, box.left, box.top);
+    place(root, fromLeft ? box.right - root.getBoundingClientRect().width : box.left, box.top);
+    if (fromLeft)
+      positions.set(id, { x: Number.parseFloat(root.style.left), y: Number.parseFloat(root.style.top) });
   };
 
   handle.addEventListener("pointerdown", (event) => {
@@ -275,7 +297,10 @@ function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement)
     handle.setPointerCapture(event.pointerId);
     const move = (e: PointerEvent): void => {
       if (e.pointerId !== event.pointerId) return;
-      resizeTo(box.width + e.clientX - event.clientX, box.height + e.clientY - event.clientY);
+      resizeTo(
+        box.width + (fromLeft ? -1 : 1) * (e.clientX - event.clientX),
+        box.height + e.clientY - event.clientY,
+      );
     };
     const stop = (e: PointerEvent): void => {
       if (e.pointerId !== event.pointerId) return;
@@ -295,7 +320,7 @@ function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement)
     ev.preventDefault();
     ev.stopPropagation();
     const box = root.getBoundingClientRect();
-    resizeTo(box.width + dx, box.height + dy);
+    resizeTo(box.width + (fromLeft ? -dx : dx), box.height + dy);
   });
 }
 

@@ -4,8 +4,8 @@ import {
   assignedComponentLabel,
   findComponentChoice,
 } from "@/core/document-components";
-import { activeConnectorEndProtection } from "@/core/connector-end-protection";
-import { isCavityTable, nodeForTable } from "@/core/doc";
+import { activeConnectorEndProtection, connectorEndTargets } from "@/core/connector-end-protection";
+import { cell, isCavityTable, nodeForTable, tableColumns } from "@/core/doc";
 import type { HarnessDoc, HNode, Rect, Table } from "@/core/types";
 import type { ActiveEndContactProtection } from "@/core/connector-end-protection";
 import type { Translate } from "@/i18n";
@@ -98,6 +98,8 @@ export interface ConnectorEndProtectionTableLayout {
   w: number;
   h: number;
   items: readonly ProtectionTableItem[];
+  /** Derived display text: the stored termination designation stays intact. */
+  terminations?: ReadonlyMap<number, string>;
 }
 
 /** Groups the same product once while keeping every contact number visible. */
@@ -115,6 +117,65 @@ function contactLines(labels: readonly string[]): string[] {
   }
   if (line) lines.push(line);
   return lines;
+}
+
+function terminationLabels(
+  doc: HarnessDoc,
+  table: Table,
+  node: HNode,
+  contacts: readonly ActiveEndContactProtection[],
+  t: Translate,
+): ReadonlyMap<number, string> {
+  const { cavity, termination } = tableColumns(table);
+  const labels = new Map<number, string>();
+  if (termination === undefined || !contacts.length) return labels;
+
+  // Only a uniquely declared source row identifies an individual wire.
+  const rowWires = new Map<number, string | undefined>();
+  for (const wire of doc.wires ?? []) {
+    for (const source of wire.sources ?? []) {
+      if (source.tableId !== table.id) continue;
+      if (rowWires.has(source.row) && rowWires.get(source.row) !== wire.id)
+        rowWires.set(source.row, undefined);
+      else rowWires.set(source.row, wire.id);
+    }
+  }
+  const bareWires = new Set(
+    contacts.some(({ label }) => !label)
+      ? connectorEndTargets(doc, node.id)
+          .find(({ contactId }) => !contactId)
+          ?.wires.map(({ id }) => id)
+      : [],
+  );
+  table.rows.forEach((row, index) => {
+    const label = cell(row, cavity);
+    const wireId = rowWires.get(index);
+    if (!label && (!wireId || !bareWires.has(wireId))) return;
+    const matching = contacts.filter((contact) => contact.label === label);
+    if (matching.length !== 1) return;
+    const { terminal, insulator, heatShrink } = matching[0]!;
+    const stored = row[termination] ?? "";
+    const designation = stored.trim() ? stored : (terminal?.name ?? terminal?.id ?? "");
+    const parts = [designation];
+    if (insulator)
+      parts.push(partLabel(doc, insulator.id, "insulator", insulator.partNumber || insulator.terminalId));
+    if (
+      heatShrink &&
+      (heatShrink.mode === "terminal" || (wireId !== undefined && heatShrink.wireIds.includes(wireId)))
+    ) {
+      parts.push(
+        partLabel(
+          doc,
+          heatShrink.productId ?? "heat-shrink",
+          "heat-shrink",
+          heatShrink.productId ?? t("connectorEnd.heatShrink"),
+        ),
+      );
+    }
+    const display = parts.filter(Boolean).join(" + ");
+    if (display && display !== stored) labels.set(index, display);
+  });
+  return labels;
 }
 
 /** Derives the table header from the currently applicable parts and contacts. */
@@ -142,7 +203,7 @@ export function layoutTableEndProtection(
   };
   if (boot) addProduct(boot.id, "boot", partLabel(doc, boot.id, "boot", boot.partNumber));
 
-  const shrink: ProtectionTableItem[] = [];
+  const shrink = new Map<string, { title: string; productId?: string; contacts: Set<string> }>();
   for (const { label, terminal, insulator, heatShrink } of contacts) {
     if (terminal)
       addProduct(
@@ -159,17 +220,18 @@ export function layoutTableEndProtection(
         label,
       );
     const scope = heatShrinkLabel(doc, heatShrink, t);
-    if (scope) {
-      const productId = heatShrink?.productId;
-      const artwork = productId ? protectionArtwork(productId, doc, "heat-shrink") : undefined;
-      shrink.push({
-        title: [label, scope].filter(Boolean).join(" · "),
-        contacts: [],
-        productId,
-        artwork,
-        heatShrink: true,
-        h: ROW + 2 * CARD_PADDING + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
-      });
+    if (heatShrink && scope) {
+      const { productId, mode } = heatShrink;
+      const count = mode === "wires" ? heatShrink.wireIds.length : 0;
+      // The title describes the scope at each contact. Keep groups with
+      // different wire counts apart even when their material is identical.
+      const key = JSON.stringify([productId, mode, count]);
+      let group = shrink.get(key);
+      if (!group) {
+        group = { title: scope, productId, contacts: new Set() };
+        shrink.set(key, group);
+      }
+      group.contacts.add(label);
     }
   }
 
@@ -187,7 +249,20 @@ export function layoutTableEndProtection(
       };
     },
   );
-  items.push(...shrink);
+  for (const { title, productId, contacts } of shrink.values()) {
+    const labels = [...contacts];
+    const lines =
+      labels.length > 1 ? contactLines(labels.map((label) => label || t("connectorEnd.bare"))) : [];
+    const artwork = productId ? protectionArtwork(productId, doc, "heat-shrink") : undefined;
+    items.push({
+      title: lines.length ? title : [labels[0], title].filter(Boolean).join(" · "),
+      contacts: lines,
+      productId,
+      artwork,
+      heatShrink: true,
+      h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
+    });
+  }
   if (!items.length) return undefined;
 
   const w =
@@ -202,7 +277,8 @@ export function layoutTableEndProtection(
     ) +
     2 * (CARD_PADDING + PADDING);
   const h = items.reduce((height, item) => height + item.h, 0) + (items.length - 1) * CARD_GAP + 2 * PADDING;
-  return { w, h, items };
+  const terminations = terminationLabels(doc, table, node, contacts, t);
+  return { w, h, items, ...(terminations.size ? { terminations } : {}) };
 }
 
 /** Embed the local drawings in the sheet so printing and raster export use the same SVG. */

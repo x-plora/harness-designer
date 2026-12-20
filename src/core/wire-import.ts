@@ -1,4 +1,5 @@
 import { russianWireColorOf, wireColorKey } from "./colors";
+import { notesColumn } from "./cavity-table";
 import { connectorTypeForTable } from "./connector-types";
 import {
   cell,
@@ -441,7 +442,10 @@ function tableCells(
   hasWire: boolean,
 ): ImportedCell[] {
   const existing = projectedColumns(table);
-  const imported = projectedColumns({ ...table, head: [...header] });
+  const sourceTable = { ...table, head: [...header] };
+  const imported = projectedColumns(sourceTable);
+  const sourceNotes = notesColumn(sourceTable);
+  const targetNotes = notesColumn(table);
   const projected = new Set<WireImportField>([
     "label",
     "color",
@@ -456,7 +460,8 @@ function tableCells(
     if (!sourceHeading.trim() || (field && excluded.has(field))) return [];
     if (!hasWire && field === "toPin" && existing.toPin === undefined && !row[index]?.trim()) return [];
     const projectedField = field && imported[field] === index;
-    const heading = (projectedField ? table.head?.[existing[field] ?? -1] : undefined) ?? sourceHeading;
+    const target = projectedField ? existing[field] : index === sourceNotes ? targetNotes : undefined;
+    const heading = table.head?.[target ?? -1] ?? sourceHeading;
     // Only the columns read by projectWiringToTables can rely on populated
     // projections. Mapped custom headers (e.g. Description, Type) keep their
     // own cells as well as importing the corresponding wire attributes.

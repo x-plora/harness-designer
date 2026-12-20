@@ -198,11 +198,11 @@ describe("canonical wiring identity", () => {
     old.to = newTarget!.id;
     const store = new Store();
     store.load(JSON.parse(JSON.stringify(doc)));
-    expect(store.doc.tables[0]?.rows[0]?.[1]).toBe("C.1");
-    expect(store.doc.tables[1]?.rows[0]?.[1]).toBe("");
-    expect(store.doc.tables[1]?.rows[0]?.[6]).toBe("old target note");
+    expect(store.doc.tables[0]?.rows[0]?.slice(5, 7)).toEqual(["C", "1"]);
+    expect(store.doc.tables[1]?.rows[0]?.slice(5, 7)).toEqual(["", ""]);
+    expect(store.doc.tables[1]?.rows[0]?.[8]).toBe("old target note");
     store.edit((edited) => {
-      edited.tables[0]!.rows[0]![6] = "edited source note";
+      edited.tables[0]!.rows[0]![8] = "edited source note";
     });
     expect(store.doc.wires?.[0]).toMatchObject({ id: old.id, to: newTarget?.id });
     expect(buildWireList(store.doc).map((wire) => wire.to)).toEqual(["C.1"]);

@@ -28,6 +28,8 @@ export interface RendererApi {
   highlight: { nodes: ReadonlySet<string>; segments: ReadonlySet<string> } | null;
   /** cells Find matched, marked on the tables; null when nothing is being searched for */
   found: FoundMarks | null;
+  /** Exact rows selected from the open consistency report, independent of Find. */
+  reportRows: { tableId: string; rows: ReadonlySet<number> } | null;
   /** redraw deferred to the next frame: safe to call on every event */
   requestRedraw(): void;
   /** refresh the transient hover, highlight and branch-preview layer */
@@ -38,10 +40,12 @@ export interface RendererApi {
   contentBBox(): Rect;
   /** box of one element, in document coordinates */
   entityBBox(selection: Selection): Rect | null;
+  /** Bounding rectangle of the requested table body rows, in document coordinates. */
+  tableRowsBBox(tableId: string, rows: readonly number[]): Rect | null;
   selectionBBox(): Rect | null;
   fitView(): void;
-  /** brings the given box to the centre of the view, leaving zoom alone */
-  centerOn(rect: Rect): void;
+  /** Centres the box, optionally avoiding an overlapping floating panel in window coordinates. */
+  centerOn(rect: Rect, avoid?: Rect, fallback?: Rect): void;
   zoomBy(factor: number, pivotScreen?: Point): void;
   screenToWorld(ev: { clientX: number; clientY: number }): Point;
   /** the reverse conversion, to place the in-place editor over an element */

@@ -3,6 +3,11 @@ import type { DocumentComponent, JunctionOutlet } from "./types";
 
 type LocalizedText = Record<"ru" | "en" | "it", string>;
 
+export interface ConnectorTerminalSelection {
+  kind: "female";
+  widthMm: number;
+}
+
 interface ComponentProperties {
   connector: {
     catalogName: string;
@@ -11,6 +16,10 @@ interface ComponentProperties {
     latchSide: unknown;
     topSide?: unknown;
     terminalViews?: boolean;
+    thirdView?: "side";
+    terminalSelection?: ConnectorTerminalSelection;
+    terminalWidthMm?: number;
+    okpCode?: string;
   };
   terminal: { kind: "male" | "female" | "ring" | "ferrule" };
   conduit: { nominalNw: number; innerDiameterMm: number; outerDiameterMm: number };
@@ -64,7 +73,14 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
         record(props.wireSide) &&
         record(props.latchSide) &&
         (props.topSide === undefined || record(props.topSide)) &&
-        (props.terminalViews === undefined || typeof props.terminalViews === "boolean")
+        (props.terminalViews === undefined || typeof props.terminalViews === "boolean") &&
+        (props.thirdView === undefined || (props.thirdView === "side" && record(props.topSide))) &&
+        (props.terminalSelection === undefined ||
+          (record(props.terminalSelection) &&
+            props.terminalSelection.kind === "female" &&
+            positive(props.terminalSelection.widthMm))) &&
+        (props.terminalWidthMm === undefined || positive(props.terminalWidthMm)) &&
+        (props.okpCode === undefined || nonempty(props.okpCode))
       );
     case "terminal":
       return ["male", "female", "ring", "ferrule"].some((kind) => props.kind === kind);

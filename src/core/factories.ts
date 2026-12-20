@@ -1,5 +1,6 @@
 import { addEntry } from "./catalog";
 import type { CatalogKind } from "./catalog";
+import { cavityHeadings } from "./cavity-table";
 import { uid } from "./ids";
 import type { HNode, Table, WireUnit } from "./types";
 import { sectionHeading } from "./wiresize";
@@ -8,28 +9,15 @@ import type { Translate } from "@/i18n";
 /** Generic cavity table, not yet tied to a connector. */
 /** `unit` is the drawing's wire size unit, if it has one: the Section column is headed with it. */
 export function cavityTable(t: Translate, x: number, y: number, title?: string, unit?: WireUnit): Table {
+  const head = cavityHeadings(unit);
   return {
     id: uid("t"),
     x,
     y,
     kind: "table",
     title: title ?? t("table.title.connector"),
-    // "Dest" and "PIN" kept apart: this is the shape automatic mutual linking
-    // works on, filling in the far end of the wire by itself
-    head: [
-      t("table.head.cavity"),
-      t("table.head.color"),
-      sectionHeading(unit, t("table.head.section")),
-      t("table.head.type"),
-      t("table.head.termination"),
-      t("table.head.dest"),
-      t("table.head.pin"),
-      t("table.head.notes"),
-    ],
-    rows: [
-      ["1", "", "", "", "", "", ""],
-      ["2", "", "", "", "", "", ""],
-    ],
+    head,
+    rows: ["1", "2"].map((cavity) => [cavity, ...Array<string>(head.length - 1).fill("")]),
   };
 }
 

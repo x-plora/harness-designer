@@ -1,4 +1,4 @@
-import { tableColumns } from "./doc";
+import { isCavityTable, tableColumns } from "./doc";
 import type { HarnessDoc } from "./types";
 
 /**
@@ -18,7 +18,7 @@ export function addTypeColumn(doc: HarnessDoc, heading: string): string[] {
     if (cols.cavity === undefined || cols.type !== undefined) continue;
 
     const at = (cols.section ?? cols.color ?? cols.cavity) + 1;
-    table.head.splice(at, 0, heading);
+    table.head.splice(at, 0, isCavityTable(table) ? "wire-type" : heading);
     for (const row of table.rows) {
       while (row.length < at) row.push("");
       row.splice(at, 0, "");

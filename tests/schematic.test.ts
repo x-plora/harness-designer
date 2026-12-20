@@ -8,11 +8,16 @@ import {
   CONNECTOR_PROJECTIONS_WIDTH,
   connectorProjectionsSize,
   HEAD_H,
+  PIN_H,
   portOffset,
   schematicHighlight,
   targetAt,
+  targetLabel,
 } from "@/core/schematic";
+import { connectEnds, moveWireEnd } from "@/core/rewire";
+import { Store } from "@/core/store";
 import type { HarnessDoc, Point } from "@/core/types";
+import { schematicDropTarget, schematicEndAt } from "@/render/schematic";
 
 const HEAD = ["Cavità", "Verso", "Funzione", "Colore", "Sezione"];
 
@@ -369,7 +374,98 @@ describe("wires", () => {
       ["w2", 1, 0],
     ]);
     expect(model.wires[0]?.points[0]).not.toEqual(model.wires[1]?.points[0]);
+    expect(Math.abs(model.wires[0]!.points[0]!.y - model.wires[1]!.points[0]!.y)).toBe(9);
     expect([...boardHighlight(model, "w2").segments]).toEqual(["s1", "s2"]);
+  });
+
+  it.each([3, 5])("selects and moves each end at adjacent cavities with %i wires apiece", (count) => {
+    const source = new Store();
+    source.load(
+      tHarness(
+        {
+          a: [["1"], ["2"]],
+          b: [["1"], ["2"]],
+          c: [["1"]],
+        },
+        { schematic: { A: { x: 0, y: 0 }, B: { x: 400, y: 0 }, C: { x: 800, y: 0 } } },
+      ),
+    );
+    for (const pin of [1, 2]) {
+      for (let index = 0; index < count; index++) {
+        expect(
+          source.edit((edited) => {
+            expect(connectEnds(edited, `A.${pin}`, `B.${pin}`)).toMatchObject({ ok: true });
+          }),
+        ).toBe(true);
+      }
+    }
+    const doc = source.doc;
+    const model = buildSchematic(doc);
+    const a = model.byName.get("A")!;
+    const ends = model.wires
+      .map((wire) => {
+        const moving = wire.from.box === "A" ? 0 : 1;
+        const pin = (moving === 0 ? wire.from : wire.to).pin;
+        const point = wire.points[moving === 0 ? 0 : wire.points.length - 1]!;
+        return { wire, moving, pin, point };
+      })
+      .sort((left, right) => left.point.y - right.point.y);
+    expect(ends).toHaveLength(2 * count);
+    expect(new Set(ends.map(({ point }) => point.y)).size).toBe(2 * count);
+    for (const { wire, moving, pin, point } of ends) {
+      expect(point.x).toBe(a.x + a.w);
+      expect(Math.abs(point.y - a.y - portOffset(a, pin))).toBeLessThan(PIN_H / 2);
+      expect(schematicEndAt(model, point)).toEqual({ wire, moving });
+      expect(schematicDropTarget(model, point)).toEqual({ box: a, pin });
+    }
+
+    // The nearest handles on the two neighboring cavities share much of
+    // their SVG hit areas. Both must still select their own physical wire.
+    const upper = ends[count - 1]!;
+    const lower = ends[count]!;
+    expect([upper.pin, lower.pin]).toEqual([0, 1]);
+    const gap = lower.point.y - upper.point.y;
+    expect(gap).toBeLessThan(10);
+    for (const [expected, fraction] of [
+      [upper, 0.25],
+      [lower, 0.75],
+    ] as const) {
+      const pointer = { x: upper.point.x, y: upper.point.y + gap * fraction };
+      const picked = schematicEndAt(model, pointer)!;
+      expect(picked).toEqual({ wire: expected.wire, moving: expected.moving });
+      expect(schematicDropTarget(model, pointer)).toEqual({ box: a, pin: expected.pin });
+
+      const store = new Store();
+      store.load(doc);
+      const before = structuredClone(store.doc.wires!);
+      const destination = model.byName.get("C")!;
+      const target = schematicDropTarget(model, {
+        x: destination.x,
+        y: destination.y + portOffset(destination, 0),
+      })!;
+      expect(
+        store.edit((edited) => {
+          expect(
+            moveWireEnd(
+              edited,
+              [picked.wire.fromLabel, picked.wire.toLabel],
+              picked.moving,
+              targetLabel(target),
+              undefined,
+              picked.wire.id,
+            ),
+          ).toMatchObject({ ok: true });
+        }),
+      ).toBe(true);
+      const moved = buildSchematic(store.doc).wires.find(({ id }) => id === picked.wire.id)!;
+      const labels = [moved.fromLabel, moved.toLabel];
+      expect(labels).toContain("C.1");
+      expect(labels).toContain(picked.moving === 0 ? picked.wire.toLabel : picked.wire.fromLabel);
+      expect(moved.func).toBe(picked.wire.func);
+      expect(store.doc.wires!.filter(({ id }) => id !== picked.wire.id)).toEqual(
+        before.filter(({ id }) => id !== picked.wire.id),
+      );
+    }
   });
 
   it("attaches to the box itself when the destination names no cavity", () => {

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="420" height="320" viewBox="0 0 420 320">
+<svg xmlns="http://www.w3.org/2000/svg" width="464" height="440" viewBox="-22 -58 464 440">
 <g stroke="#20252a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" fill="#eff2f4">
 <path d="M12 12H188L275 34H409V137H350L280 207L312 239L241 310L84 153H12Z" fill="white"/>
 <path d="M275 34H409V137H275Q233 137 212 80M350 137L280 207L213 140Q228 128 244 128" fill="none"/>
@@ -8,5 +8,21 @@
 <path d="M34 134H79V145H34ZM111 155L146 190L138 198L103 163ZM187 231L222 266L214 274L179 239ZM32 107H69V119H32Z" fill="#dce2e6"/>
 <path d="M241 310L312 239L303 230L232 301ZM276 274L267 265"/>
 <path d="M33 12H180V22H33Z"/>
-</g></svg>
+</g>
+<defs>
+<marker id="outlet-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 10 10">
+<path d="M0 0L10 5 0 10Z" fill="#1d4e89"/>
+</marker>
+</defs>
+<g fill="none" stroke="#1d4e89" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#outlet-arrow)">
+<path d="M75 -15H-8V77H10"/>
+<path d="M345 -15H428V85H410"/>
+<path d="M310 336H338L276.5 274.5"/>
+</g>
+<g fill="#1d4e89" font-family="Arial, sans-serif" font-size="34" font-weight="600" text-anchor="middle">
+<text x="75" y="-24">A · NW 7.5</text>
+<text x="310" y="368">B · NW 4.5</text>
+<text x="345" y="-24">C · NW 4.5</text>
+</g>
+</svg>
 

@@ -2,8 +2,10 @@ import {
   isLibraryComponent,
   libraryComponents,
   onLibraryComponentsChanged,
+  type ConnectorTerminalSelection,
   type LibraryComponent,
 } from "./component-library";
+import { connectorTerminalSelection } from "./connector-types";
 import {
   assignedLibraryComponent,
   assignedComponentSnapshot,
@@ -13,7 +15,7 @@ import {
   findComponentChoice,
 } from "./document-components";
 import { componentTerminalName, componentTerminalSymbol } from "./catalog";
-import { findNode, tableForNode } from "./doc";
+import { cell, findNode, isCavityTable, tableColumns, tableForNode } from "./doc";
 import { contactLabel } from "./wiring";
 import type {
   ConnectorEndProtection,
@@ -195,6 +197,11 @@ export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly C
   const node = findNode(doc, nodeId);
   if (node?.kind !== "connector") return [];
   const table = tableForNode(doc, nodeId);
+  const cavityColumn = table && isCavityTable(table) ? tableColumns(table).cavity : undefined;
+  const declared = new Set(
+    table && cavityColumn !== undefined ? table.rows.map((row) => cell(row, cavityColumn)) : [],
+  );
+  const assigned = new Set(node.endProtection?.contacts.map(({ contactId }) => contactId));
   const unambiguousName = node.name && doc.nodes.filter(({ name }) => name === node.name).length === 1;
   const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
   const owned = new Map<string, ConnectorEndWire[]>();
@@ -207,6 +214,10 @@ export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly C
         : unambiguousName && contact.owner === node.name;
     if (!belongs) continue;
     const contactId = contact.cavity ? contact.id : "";
+    // Local W-labelled rows and saved assignments remain valid even though the
+    // physical pin numbering is unconfirmed. A remote inference alone is insufficient.
+    if (contact.cavity && contact.unconfirmed && !declared.has(contact.cavity) && !assigned.has(contactId))
+      continue;
     let target = targets.get(contactId);
     if (!target) {
       target = { contactId, label: contact.cavity, wires: [] };
@@ -230,8 +241,36 @@ export function connectorEndTargets(doc: HarnessDoc, nodeId: string): readonly C
 }
 
 export function connectorEndCanAssignTerminal(doc: HarnessDoc, nodeId: string): boolean {
-  if (findNode(doc, nodeId)?.kind !== "connector") return false;
-  return findNode(doc, nodeId)?.style !== "splice";
+  const node = findNode(doc, nodeId);
+  return node?.kind === "connector" && node.style !== "splice";
+}
+
+function endTerminalSelection(doc: HarnessDoc, nodeId: string): ConnectorTerminalSelection | undefined {
+  const table = tableForNode(doc, nodeId);
+  return table && connectorTerminalSelection(doc, table);
+}
+
+function matchesTerminalSelection(
+  component: DocumentComponent,
+  selection: ConnectorTerminalSelection | undefined,
+): boolean {
+  if (!selection) return true;
+  const properties = component.properties as Record<string, unknown> | undefined;
+  return properties?.kind === selection.kind && properties.widthMm === selection.widthMm;
+}
+
+/** Include compatible saved and current variants without resolving assignments to newer releases. */
+export function connectorEndTerminalChoices(doc: HarnessDoc, nodeId: string): EndTerminalProduct[] {
+  if (!connectorEndCanAssignTerminal(doc, nodeId)) return [];
+  const selection = endTerminalSelection(doc, nodeId);
+  return documentComponentChoices(doc, "terminal")
+    .filter((component) => matchesTerminalSelection(component, selection))
+    .map((component) => terminalProduct(doc, component));
+}
+
+/** Custom terminal creation does not specify the mating dimensions required by constrained housings. */
+export function connectorEndCanCreateTerminal(doc: HarnessDoc, nodeId: string): boolean {
+  return connectorEndCanAssignTerminal(doc, nodeId) && !endTerminalSelection(doc, nodeId);
 }
 
 export interface ActiveEndContactProtection {
@@ -267,13 +306,17 @@ export function activeConnectorEndProtection(
       : [],
   );
   const terminalAllowed = protection.contacts.length > 0 && connectorEndCanAssignTerminal(doc, node.id);
+  const selection = terminalAllowed ? endTerminalSelection(doc, node.id) : undefined;
   for (const item of protection.contacts) {
     const target = targets.get(item.contactId);
     if (!target || conflictingContactIds.has(item.contactId)) continue;
     const contact: ActiveEndContactProtection = { contactId: item.contactId, label: target.label };
-    const terminal =
-      terminalAllowed && item.terminalId ? connectorTerminalProduct(doc, item.terminalId) : undefined;
-    if (terminal) {
+    const component =
+      terminalAllowed && item.terminalId
+        ? assignedComponentSnapshot(doc, item.terminalId, "terminal")
+        : undefined;
+    if (component && matchesTerminalSelection(component, selection)) {
+      const terminal = terminalProduct(doc, component);
       contact.terminal = terminal;
       const insulator = item.insulatorId ? connectorInsulatorProduct(doc, item.insulatorId) : undefined;
       if (insulator && connectorInsulatorMatchesTerminal(doc, insulator.id, terminal.id))
@@ -365,6 +408,8 @@ function protectionProblems(
     add("checkPart", { part: protection.bootId }, "boot");
   const targets = new Map(connectorEndTargets(doc, nodeId).map((target) => [target.contactId, target]));
   const terminalAllowed = connectorEndCanAssignTerminal(doc, nodeId);
+  const selection = terminalAllowed ? endTerminalSelection(doc, nodeId) : undefined;
+  const lookup = choice ? findComponentChoice : assignedComponentSnapshot;
   const seen = new Set<string>();
   for (const entry of protection.contacts) {
     const { contactId, terminalId, insulatorId, heatShrink } = entry;
@@ -376,10 +421,12 @@ function protectionProblems(
       add("checkContact", { contact }, entry);
       continue;
     }
-    if (terminalId && !connectorTerminalProduct(doc, terminalId, choice)) {
-      add("checkPart", { part: terminalId }, [contactId, "terminal"]);
+    if (terminalId) {
+      const component = lookup(doc, terminalId, "terminal");
+      if (!component) add("checkPart", { part: terminalId }, [contactId, "terminal"]);
+      if (!terminalAllowed || (component && !matchesTerminalSelection(component, selection)))
+        add("checkHousing", { contact, part: terminalId }, contactId);
     }
-    if (terminalId && !terminalAllowed) add("checkHousing", { contact, part: terminalId }, contactId);
     if (insulatorId) {
       const matching = connectorInsulatorProduct(doc, insulatorId, choice);
       if (!matching) add("checkPart", { part: insulatorId }, [contactId, "insulator"]);

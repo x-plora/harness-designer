@@ -5,18 +5,22 @@ import {
   activeConnectorEndProtection,
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
+  connectorEndCanCreateTerminal,
+  connectorEndTerminalChoices,
+  connectorEndProtectionProblems,
   connectorEndTargets,
   hasConnectorEndMergeConflict,
   setConnectorEndProtection,
 } from "@/core/connector-end-protection";
-import { assignTypedConnector, connectorTypeChoices } from "@/core/connector-types";
-import { findNode, findTable, mergeNodes, normalizeDoc } from "@/core/doc";
+import { assignTypedConnector, connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
+import { findNode, findTable, mergeNodes, normalizeDoc, tableColumns } from "@/core/doc";
 import { buildProtectionSpecification } from "@/core/protection-specification";
 import { Store } from "@/core/store";
 import type { ConnectorEndProtection, HarnessDoc } from "@/core/types";
 import { validateDoc } from "@/core/validate";
 import { serializeDoc } from "@/io/file";
 import { t } from "@/i18n";
+import { createPhysicalWire } from "@/core/wire-edit";
 
 function harness() {
   return normalizeDoc({
@@ -115,6 +119,13 @@ describe("connector end protection", () => {
         contacts: [...original.contacts, { contactId: foreign.id, terminalId: "G155" }],
       }),
     ).toBe(false);
+    // The remote W05 was inferred from E12's row. It has no declaration of its own.
+    expect(connectorEndTargets(store.doc, "e1").map(({ contactId }) => contactId)).not.toContain(foreign.id);
+    expect(
+      canSetConnectorEndProtection(store.doc, "e1", {
+        contacts: [{ contactId: foreign.id, terminalId: "G155" }],
+      }),
+    ).toBe(false);
     expect(check(store.doc)).toEqual([]);
     expect(
       activeConnectorEndProtection(store.doc, findNode(store.doc, "e12")!).contacts.map(
@@ -148,6 +159,55 @@ describe("connector end protection", () => {
       expect.objectContaining({ productId: "4573738529", quantity: 1, statuses: [] }),
       expect.objectContaining({ productId: "G155", quantity: 1, statuses: [] }),
     ]);
+
+    // A previous editor may already have saved protection on the inferred contact.
+    const historical = JSON.parse(serializeDoc(store.doc)) as HarnessDoc;
+    const assignment = { contacts: [{ contactId: foreign.id, terminalId: "G155" }] };
+    findNode(historical, "e1")!.endProtection = assignment;
+    store.load(historical);
+    expect(connectorEndTargets(store.doc, "e1").map(({ contactId }) => contactId)).toContain(foreign.id);
+    expect(activeConnectorEndProtection(store.doc, findNode(store.doc, "e1")!).contacts).toMatchObject([
+      { contactId: foreign.id, label: "W05", terminal: { id: "G155" } },
+    ]);
+    expect(check(store.doc)).toEqual([]);
+    expect(
+      buildProtectionSpecification(store.doc).find(({ productId }) => productId === "G155")?.quantity,
+    ).toBe(2);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "e1", null))).toBe(true);
+    expect(connectorEndTargets(store.doc, "e1").map(({ contactId }) => contactId)).not.toContain(foreign.id);
+    expect(store.undo()).toBe(true);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(findNode(store.doc, "e1")?.endProtection).toEqual(assignment);
+    expect(store.doc.contacts!.find(({ id }) => id === foreign.id)?.unconfirmed).toBe(true);
+
+    const clip = copySelection(store.doc, [
+      { type: "node", id: "e12" },
+      { type: "table", id: "t12" },
+      { type: "node", id: "e1" },
+    ]);
+    expect(clip.contacts?.map(({ id }) => id).sort()).toEqual([w05.id, w07.id].sort());
+    expect(clip.components?.map(({ id }) => id)).toEqual(expect.arrayContaining(["G155", "4573738529"]));
+    const copied = new Store();
+    expect(copied.edit((doc) => pasteClipping(doc, clip, { x: 100, y: 100 }, false))).toBe(true);
+    const copiedNode = copied.doc.nodes.find((node) => node.endProtection?.contacts.length === 2)!;
+    expect(
+      activeConnectorEndProtection(copied.doc, copiedNode).contacts.map(({ label, terminal }) => [
+        label,
+        terminal?.id,
+      ]),
+    ).toEqual([
+      ["W05", "G155"],
+      ["W07", "4573738529"],
+    ]);
+    const copiedContacts = copied.doc.contacts!.filter(({ nodeId }) => nodeId === copiedNode.id);
+    expect(copiedContacts).toHaveLength(2);
+    for (const original of [w05, w07]) {
+      const contact = copiedContacts.find(({ cavity }) => cavity === original.cavity);
+      expect(contact?.id).toBeDefined();
+      expect(contact?.id).not.toBe(original.id);
+      expect(contact?.unconfirmed).toBe(true);
+    }
+    expect(copied.doc.nodes.filter((node) => node.endProtection)).toHaveLength(1);
   });
 
   it("keeps selected types and scopes through save, distinguishes their quantities and preserves legacy assignments", () => {
@@ -361,7 +421,8 @@ describe("connector end protection", () => {
     expect(termination?.rows).toHaveLength(1);
     expect(termination?.rows[0]?.[0]).toBe(name);
     expect(termination?.rows[0]?.slice(4)).toEqual(["1", "C1"]);
-    expect(findTable(doc, "t1")?.rows.find((row) => row[0] === "A")?.[3]).toBe(name);
+    const table = findTable(doc, "t1")!;
+    expect(table.rows.find((row) => row[0] === "A")?.[tableColumns(table).termination!]).toBe(name);
     expect(doc.components?.some((part) => part.id === old?.id)).toBe(true);
     expect(buildProtectionSpecification(doc).find((row) => row.productId === "G155")?.quantity).toBe(1);
     expect(store.undo()).toBe(true);
@@ -379,6 +440,89 @@ describe("connector end protection", () => {
     expect(buildProtectionSpecification(store.doc).find((row) => row.productId === "G155")?.quantity).toBe(1);
     expect(store.undo()).toBe(true);
     expect(catalogOf(store.doc, "terminations")?.rows[0]?.slice(4)).toEqual(["1", "C1"]);
+  });
+
+  it("restricts the relay socket to compatible female 6.3 mm terminals and synchronizes its wire ends", () => {
+    const store = new Store();
+    const place = (id: string, x: number) =>
+      store.edit((doc) =>
+        placeTypedConnector(
+          doc,
+          t,
+          connectorTypeChoices(doc).find((type) => type.id === id)!,
+          { x, y: 0 },
+          { x, y: 0 },
+        ),
+      );
+    expect(place("f57-830-065", 0)).toBe(true);
+    expect(place("delphi-15300027", 100)).toBe(true);
+    const [relay, peer] = store.doc.nodes;
+    const nodeId = relay!.id;
+    const contactId = connectorEndTargets(store.doc, nodeId).find(({ label }) => label === "30")!.contactId;
+    expect(
+      connectorEndTerminalChoices(store.doc, nodeId)
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(["1/02497-06", "1/02505-02", "1/20608"]);
+    expect(connectorEndCanCreateTerminal(store.doc, nodeId)).toBe(false);
+    expect(connectorEndCanCreateTerminal(store.doc, peer!.id)).toBe(true);
+    expect(connectorEndTerminalChoices(store.doc, peer!.id).some(({ id }) => id === "G155")).toBe(true);
+    const assignment = (terminalId: string): ConnectorEndProtection => ({
+      contacts: [
+        {
+          contactId,
+          terminalId,
+          heatShrink: { mode: "terminal", productId: "heat-shrink-adhesive-black-4-1" },
+        },
+      ],
+    });
+    const before = store.snapshot();
+    for (const id of ["G155", "G156", "4573738526"]) {
+      expect(setConnectorEndProtection(store.doc, nodeId, assignment(id))).toBe(false);
+      expect(store.snapshot()).toEqual(before);
+    }
+
+    const compatible = "1/02497-06";
+    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, assignment(compatible)))).toBe(true);
+    const peerContact = connectorEndTargets(store.doc, peer!.id)[0]!.contactId;
+    expect(
+      store.edit((doc) =>
+        createPhysicalWire(doc, {
+          from: contactId,
+          to: peerContact,
+          label: "W1",
+          color: "Red",
+          section: "1",
+          func: "",
+        }),
+      ),
+    ).toBe(true);
+    const terminalName = componentTerminalName(store.doc, compatible);
+    expect(store.doc.wires?.[0]?.fromTermination).toBe(terminalName);
+    const table = store.doc.tables.find(({ node }) => node === nodeId)!;
+    expect(table.rows.find((row) => row[0] === "30")?.[tableColumns(table).termination!]).toBe(terminalName);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, assignment("1/20608")))).toBe(true);
+    expect(store.doc.wires?.[0]?.fromTermination).toBe(componentTerminalName(store.doc, "1/20608"));
+    expect(store.undo()).toBe(true);
+    expect(store.doc.wires?.[0]?.fromTermination).toBe(terminalName);
+    expect(store.redo()).toBe(true);
+
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(findNode(store.doc, nodeId)?.endProtection).toEqual(assignment("1/20608"));
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+    expect(buildProtectionSpecification(store.doc)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ productId: "1/20608", quantity: 1, statuses: [] }),
+        expect.objectContaining({
+          heatShrinkProductId: "heat-shrink-adhesive-black-4-1",
+          quantity: 1,
+          statuses: [],
+        }),
+      ]),
+    );
+    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, null))).toBe(true);
+    expect(store.doc.wires?.[0]?.fromTermination ?? "").toBe("");
   });
 
   it("round-trips an unknown part and contact, without allowing new invalid protection", () => {

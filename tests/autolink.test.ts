@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { autoLinkAll, autoLinkRow, rowHasDestination } from "@/core/autolink";
 import { findTable, normalizeDoc, resolveDest, tableColumns, writeDest } from "@/core/doc";
 import { cavityTable } from "@/core/factories";
+import { Store } from "@/core/store";
 import type { HarnessDoc, Table } from "@/core/types";
 import { ru } from "@/i18n/ru";
 import { en } from "@/i18n/en";
@@ -146,7 +147,7 @@ describe("mutual linking", () => {
     const target = cavityTable(english, 100, 0, "C3", "mm2");
     source.node = "n1";
     target.node = "n3";
-    source.rows[0] = ["1", "бело-жёлтый", "0,5", "GXL", "G155", "C3", "2", "Примечание"];
+    source.rows[0] = ["1", "бело-жёлтый", "0,5", "GXL", "G155", "C3", "2", "", "Примечание"];
     const doc = normalizeDoc({
       nodes: [
         { id: "n1", x: 0, y: 0, kind: "connector", name: "C1" },
@@ -162,6 +163,7 @@ describe("mutual linking", () => {
       termination: 4,
       dest: 5,
       destPin: 6,
+      func: 7,
     });
     expect(autoLinkRow(doc, source.id, 0)).toMatchObject({ status: "linked", to: "C3.2" });
     expect(cellsOf(doc, target.id, "2")?.slice(0, 7)).toEqual([
@@ -202,6 +204,14 @@ describe("mutual linking", () => {
     expect(result.conflictWith).toBe("C7.2");
     expect(cellsOf(doc, "t3", "3")?.[3]).toBe("C7"); // invariato
     expect(cellsOf(doc, "t3", "3")?.[1]).toBe("rosso");
+  });
+
+  it("keeps an existing bare splice destination intact when linking a shared contact", () => {
+    const doc = build();
+    const row = ["3", "rosso", "1 mm²", "S1", ""];
+    findTable(doc, "t3")!.rows.push(row);
+    expect(autoLinkRow(doc, "t1", 0)).toMatchObject({ status: "conflict", conflictWith: "S1" });
+    expect(cellsOf(doc, "t3", "3")).toEqual(["3", "rosso", "1 mm²", "S1", ""]);
   });
 
   it("fills the empty fields when the link already exists", () => {
@@ -344,6 +354,35 @@ describe("mutual linking", () => {
 
     expect(autoLinkRow(doc, "t1", 0).status).toBe("linked");
     expect(cellsOf(doc, "t3", "3")?.[1]).toBe("C1.1");
+  });
+
+  it("realigns a one-sided physical wire without reporting a conflict on its new mirror", () => {
+    const store = new Store();
+    store.load(build());
+    const before = store.snapshot();
+    const wire = before.wires![0]!;
+    expect(
+      store.edit((doc) => {
+        expect(autoLinkAll(doc)).toEqual([
+          expect.objectContaining({ status: "linked", from: "C1.1", to: "C3.3" }),
+        ]);
+      }),
+    ).toBe(true);
+    expect(store.doc.wires).toEqual([
+      {
+        ...wire,
+        sources: [
+          { tableId: "t1", row: 0 },
+          { tableId: "t3", row: 1 },
+        ],
+      },
+    ]);
+    const changed = store.snapshot();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.undo()).toBe(false);
+    expect(store.redo()).toBe(true);
+    expect(store.doc).toEqual(changed);
   });
 
   it("realigns the whole document in one go", () => {

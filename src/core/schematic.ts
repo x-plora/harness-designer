@@ -871,8 +871,14 @@ function spreadPorts(drafts: readonly Draft[]): void {
     // a splice has the whole depth of its box to fan the wires across, where a
     // cavity has only the height of its own row
     const { box, pin } = group[0]!;
-    const room = pin >= 0 ? PIN_H / 2 - 1 : box.pins.length ? HEAD_H / 2 - 3 : bodyHeight(box) / 2 - 4;
-    const step = Math.max(MIN_LANE - 1, Math.min(PORT_LANE, (room * 2) / (group.length - 1)));
+    const room = box.pins.length ? HEAD_H / 2 - 3 : bodyHeight(box) / 2 - 4;
+    // Divide a cavity row into equal lanes, with each end at its lane's center.
+    // This retains the separation of a pair and leaves half a lane of space
+    // at either row boundary even when both neighboring contacts are crowded.
+    const step =
+      pin >= 0
+        ? PIN_H / group.length
+        : Math.max(MIN_LANE - 1, Math.min(PORT_LANE, (room * 2) / (group.length - 1)));
     group.sort((p, q) => p.from - q.from);
     group.forEach((end, i) => {
       const shift = (i - (group.length - 1) / 2) * step;

@@ -148,3 +148,26 @@ it("does not replace assigned simplified projections when a compatible library a
     setLibraryComponents(components);
   }
 });
+
+it("uses the side view caption only for matching relay socket geometry", () => {
+  vi.stubGlobal("document", {
+    createElementNS: (_namespace: string, tag: string) => new ElementStub(tag),
+    createElement: () => ({ getContext: () => null }),
+  });
+  vi.stubGlobal("DOMParser", XmlParser);
+  const relay = builtInConnectorTypes.find(({ id }) => id === "f57-830-065")!;
+  const snapshot = componentSnapshot(relay.id)!;
+  const caption = (type: ConnectorTypeDefinition) => {
+    const root = new ElementStub("svg");
+    const group = drawConnectorProjections(root as unknown as SVGElement, type, t, {
+      components: [snapshot],
+      componentAssignments: true,
+    }) as unknown as ElementStub;
+    return group.children.find((child) => child.attributes.get("data-connector-view") === "top")?.children[0]
+      ?.textContent;
+  };
+  expect(caption(relay)).toBe(t("schematic.connector.sideView"));
+  const modified = structuredClone(relay);
+  modified.topSide!.outlines[0]![0]!.x += 1;
+  expect(caption(modified)).toBe(t("schematic.connector.topSide"));
+});

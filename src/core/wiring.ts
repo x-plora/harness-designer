@@ -233,8 +233,11 @@ export function projectWiringToTables(doc: HarnessDoc, edit?: WireProjectionEdit
         }
       } else {
         const value = (isFrom && wire.toDisplay) || other.owner;
+        // Preserve an unresolved legacy annotation and its explicit pin text.
+        // An actual endpoint change still clears the obsolete pin.
+        const changed = value !== raw || !!resolveDest(row, cols);
         if (value !== raw) row[cols.dest] = value;
-        if (cols.destPin !== undefined && !blank(cell(row, cols.destPin))) row[cols.destPin] = "";
+        if (changed && cols.destPin !== undefined && !blank(cell(row, cols.destPin))) row[cols.destPin] = "";
       }
       const write = (column: number | undefined, value: string): void => {
         if (column !== undefined && column >= 0 && cell(row, column) !== value) row[column] = value;
@@ -393,6 +396,43 @@ function mergeMirrors(a: LegacyWire, b: LegacyWire): LegacyWire {
     if (blank(wire[key]) && value !== undefined && !blank(value)) wire[key] = value;
   }
   return wire;
+}
+
+/** Bind the explicit new declarations of a schematic wire before reconciliation.
+ * The ordinary legacy pairing rules cannot distinguish identical parallel wires. */
+export function bindNewWireRows(doc: HarnessDoc, sources: readonly WireSource[]): string | undefined {
+  if (!doc.wires) return undefined;
+  const { contacts, get } = contactRegistry(doc, doc.contacts ?? []);
+  const selected = new Set(sources.map(sourceKey));
+  const declarations = [...legacyDeclarations(doc, get, new Map()).values()]
+    .flat()
+    .filter((draft) => draft.sources.some((source) => selected.has(sourceKey(source))));
+  const first = declarations[0];
+  if (!first) return undefined;
+  const mirror = declarations.find((draft) => mirrored(first, draft));
+  const draft = mirror ? mergeMirrors(first, mirror) : first;
+  const { from, to, label, color, section, func, type, toDisplay, fromTermination, toTermination } = draft;
+  const wire: PhysicalWire = {
+    id: freshId("wire-", new Set(doc.wires.map(({ id }) => id))),
+    from,
+    to,
+    label,
+    color,
+    section,
+    func,
+    sources: draft.sources,
+    ...(type ? { type } : {}),
+    ...(toDisplay ? { toDisplay } : {}),
+    ...(fromTermination ? { fromTermination } : {}),
+    ...(toTermination ? { toTermination } : {}),
+  };
+  const existing = (doc.contacts ??= []);
+  const ids = new Set(existing.map(({ id }) => id));
+  for (const contact of contacts.values()) {
+    if ((contact.id === from || contact.id === to) && !ids.has(contact.id)) existing.push(contact);
+  }
+  doc.wires.push(wire);
+  return wire.id;
 }
 
 function physicalWires(groups: Map<string, LegacyWire[]>): LegacyWire[] {
@@ -583,10 +623,10 @@ export function syncWiringFromTables(doc: HarnessDoc, previous?: HarnessDoc): vo
   // the table declarations themselves or chooses new endpoints for a wire.
   const canonicalEdit = oldWires.some((wire) => {
     const old = previousWires.get(wire.id);
+    if (!old) return !!previous;
     return (
-      old &&
       JSON.stringify({ ...old, sources: undefined, ambiguous: undefined }) !==
-        JSON.stringify({ ...wire, sources: undefined, ambiguous: undefined })
+      JSON.stringify({ ...wire, sources: undefined, ambiguous: undefined })
     );
   });
   const protectedAmbiguous = new Set(

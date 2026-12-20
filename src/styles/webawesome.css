@@ -84,6 +84,12 @@ wa-checkbox {
   --width: 420px;
   --backdrop-color: #05050866;
 }
+.app-dialog .connector-type-preview {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
 .app-dialog .picker__free {
   margin-top: 12px;
 }

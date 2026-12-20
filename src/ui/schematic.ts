@@ -15,10 +15,11 @@ import { connectEnds, connectViaSplice, detailsConflict, moveWireEnd } from "@/c
 import type { DetailsConflict, Prefer, RewireOutcome, WireOp } from "@/core/rewire";
 import type { Store } from "@/core/store";
 import type { Point, Selection } from "@/core/types";
-import { portOffset, targetAt, targetLabel } from "@/core/schematic";
+import { portOffset, targetLabel } from "@/core/schematic";
 import type { SchemBox, SchemTarget, SchemWire } from "@/core/schematic";
 import { updatePhysicalWire } from "@/core/wire-edit";
 import { t } from "@/i18n";
+import { schematicDropTarget, schematicEndAt } from "@/render/schematic";
 import type { SchematicRenderer } from "@/render/schematic";
 import { openColorPicker } from "./colorpicker";
 import { isDialogOpen } from "./dialogs";
@@ -47,7 +48,7 @@ interface BoxDrag {
 
 /**
  * A wire in hand: picked up by an end that is already on a cavity (it moves),
- * or started from a cavity that has no wire (it is new). Either way the other
+ * or started from a cavity's port (it is new). Either way the other
  * end is what has to be dropped on a cavity.
  */
 interface WireDrag {
@@ -152,17 +153,20 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     schematic.requestGhostRedraw();
   };
 
-  /** Picks up a wire by one of its ends, or starts one from a free cavity. */
+  /** Picks up a wire by one of its ends, or starts a separate wire from a port. */
   const startWireDrag = (ev: PointerEvent): boolean => {
     if (ev.button !== 0 || !(ev.target instanceof Element)) return false;
     const model = schematic.model();
 
     const endEl = ev.target.closest('[data-sch="end"]');
     if (endEl) {
-      const wire = model.wires.find((w) => w.id === endEl.getAttribute("data-wire"));
-      const moving = endEl.getAttribute("data-end") === "1" ? 1 : 0;
-      const fixed = wire?.points[moving === 0 ? wire.points.length - 1 : 0];
-      if (!wire || !fixed) return false;
+      // The DOM may report a neighboring overlapping circle. Choose the
+      // physical end closest to the pointer in schematic coordinates.
+      const end = schematicEndAt(model, schematic.screenToWorld(ev));
+      if (!end) return false;
+      const { wire, moving } = end;
+      const fixed = wire.points[moving === 0 ? wire.points.length - 1 : 0];
+      if (!fixed) return false;
       wireDrag = {
         pointerId: ev.pointerId,
         fixed,
@@ -217,9 +221,16 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
   const worldAt = (screen: Point): Point => schematic.screenToWorld({ clientX: screen.x, clientY: screen.y });
 
+  const targetUnderPointer = (screen: Point): SchemTarget | null => {
+    const rect = svg.getBoundingClientRect();
+    if (screen.x < rect.left || screen.x > rect.right || screen.y < rect.top || screen.y > rect.bottom)
+      return null;
+    return schematicDropTarget(schematic.model(), worldAt(screen));
+  };
+
   const updateWirePreview = (d: WireDrag): void => {
     const at = worldAt(d.pointer);
-    const target: SchemTarget | null = targetAt(schematic.model(), at);
+    const target = targetUnderPointer(d.pointer);
     let hot: { box: string; pin: number; ok: boolean } | null = null;
     if (target) {
       // asked of the drawing itself, on a copy, so the colour says what a drop would really do;
@@ -262,7 +273,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       if (d.op.kind === "move") focusWire(d.op.wire.id);
       return;
     }
-    const target = targetAt(schematic.model(), schematic.screenToWorld(ev));
+    const target = targetUnderPointer({ x: ev.clientX, y: ev.clientY });
     if (!target) return;
     const to = targetLabel(target);
     // let go on the cavity it started from: nothing was asked, so nothing is said
@@ -309,7 +320,9 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       return;
     }
     const wires = schematic.model().wires;
+    const wireId = outcome.wireId;
     const made =
+      (wireId ? wires.find((w) => w.id === wireId) : undefined) ??
       (op.kind === "move" ? wires.find((w) => w.id === op.wireId) : undefined) ??
       wires.find(
         (w) => (w.fromLabel === kept && w.toLabel === to) || (w.fromLabel === to && w.toLabel === kept),

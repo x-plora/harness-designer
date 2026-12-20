@@ -140,7 +140,17 @@ export function drawConnectorProjections(
     { name: "latch", view: type.latchSide, label: latchLabel },
   ];
   if (type.topSide) {
-    captions.push({ name: "top", view: type.topSide, label: t("schematic.connector.topSide") });
+    captions.push({
+      name: "top",
+      view: type.topSide,
+      label: t(
+        matchesGeometry &&
+          entry?.type === "connector" &&
+          (entry.properties as Record<string, unknown> | undefined)?.thirdView === "side"
+          ? "schematic.connector.sideView"
+          : "schematic.connector.topSide",
+      ),
+    });
   }
   for (const [index, pane] of captions.entries()) {
     const { x: panelX, y: panelY, w: panelW, h: panelH } = connectorProjectionPanel(index);

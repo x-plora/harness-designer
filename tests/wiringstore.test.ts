@@ -75,7 +75,7 @@ describe("wire model in the store", () => {
           .sort(),
       ).toEqual([feed?.id, returned?.id].sort());
       expect(routeWires(store.doc).map(({ path }) => path)).toEqual([["s1"], ["s1"]]);
-      expect(store.doc.tables[0]?.rows.map((row) => row[5])).toEqual(["first note", "second note"]);
+      expect(store.doc.tables[0]?.rows.map((row) => row[8])).toEqual(["first note", "second note"]);
       expect(store.doc.schematic?.["A"]).toEqual({ x: 10, y: 20 });
     };
     check();
@@ -106,7 +106,7 @@ describe("wire model in the store", () => {
         section: "1",
         func: "",
       })!.id;
-      doc.tables.find(({ id }) => id === "ta")!.rows.push(["3", "", "", "", "", "new note"]);
+      doc.tables.find(({ id }) => id === "ta")!.rows.push(["3", "", "", "", "", "", "", "", "new note"]);
     });
     const check = () => {
       expect(store.doc.contacts?.map(({ id }) => id).sort()).toEqual(
@@ -153,10 +153,10 @@ describe("wire model in the store", () => {
       }),
     ).toBe(true);
 
-    expect(store.doc.tables[0]?.rows.map((row) => row[3])).toEqual(["yellow", "blue"]);
-    expect(store.doc.tables[1]?.rows.map((row) => row[3])).toEqual(["blue", "yellow"]);
+    expect(store.doc.tables[0]?.rows.map((row) => row[1])).toEqual(["yellow", "blue"]);
+    expect(store.doc.tables[1]?.rows.map((row) => row[1])).toEqual(["blue", "yellow"]);
     expect(buildWireList(store.doc).find((row) => row.id === wire?.id)?.color).toBe("yellow");
     expect(store.undo()).toBe(true);
-    expect(store.doc.tables[0]?.rows[0]?.[3]).toBe("red");
+    expect(store.doc.tables[0]?.rows[0]?.[1]).toBe("red");
   });
 });

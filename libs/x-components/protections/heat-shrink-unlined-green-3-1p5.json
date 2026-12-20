@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "heat-shrink-unlined-green-3-1p5",
+  "type": "heat-shrink",
+  "partNumber": "",
+  "order": 5,
+  "name": {
+    "ru": "Термоусадочная трубка без клеевого слоя 3/1,5 мм, 2:1, зелёная",
+    "en": "Heat-shrink tubing without adhesive 3/1.5 mm, 2:1, green",
+    "it": "Guaina termorestringente senza adesivo 3/1,5 mm, 2:1, verde"
+  },
+  "shortName": {
+    "ru": "ТУТ 3/1,5 зелёная",
+    "en": "Heat shrink no glue 3/1.5 green",
+    "it": "Termorestr. senza adesivo 3/1,5 verde"
+  },
+  "unit": "piece",
+  "properties": {
+    "adhesiveLined": false,
+    "expandedDiameterMm": 3,
+    "recoveredDiameterMm": 1.5,
+    "shrinkRatio": 2,
+    "color": "green",
+    "orderMultipleM": 1
+  },
+  "views": {
+    "preview": "Heat_shrink_unlined_heated.svg"
+  }
+}
