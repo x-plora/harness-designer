@@ -470,7 +470,9 @@ export const ru = {
   "connectorEnd.checkPart":
     "Компонент {part} в сохранённой защите оконцевания {name} отсутствует в каталоге.",
   "connectorEnd.checkHousing":
-    "Разъём {name}, контакт {contact}. Клемма {part} назначена контакту с корпусом разъёма.",
+    "Разъём {name}, контакт {contact}. Клемма {part} несовместима с этой контактной позицией корпуса.",
+  "connectorEnd.checkHousingGroup":
+    "Разъём {name}, контакт {contact}. Общее оконцевание несовместимо с корпусом разъёма.",
   "connectorEnd.checkInsulator":
     "Разъём {name}, контакт {contact}. Для изолятора {part} нужна совместимая клемма.",
   "connectorEnd.checkSection":
@@ -490,6 +492,7 @@ export const ru = {
   "connectorEnd.clearContact": "Очистить защиту контакта",
   "connectorEnd.wireSelectionRequired":
     "Выберите хотя бы один провод для каждого контакта с режимом «Выбранные провода».",
+  "connectorEnd.noCompatibleTerminal": "Для этой контактной позиции нет доступных совместимых клемм.",
   "connectorEnd.noCompatibleInsulator": "В каталоге отсутствует совместимый изолятор для этой клеммы.",
   "connectorEnd.invalid": "Проверьте контакты и компоненты перед применением защиты оконцевания.",
   "connectorEnd.boot": "Чехол разъёма",

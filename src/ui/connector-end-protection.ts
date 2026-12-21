@@ -75,9 +75,10 @@ function selectPart(
   saved: string | undefined,
   emptyChoice: SelectChoice = { value: "", label: t("catalog.none") },
 ): WaSelect {
-  const options = new Set(allowed.map(({ id }) => id));
+  const allowedIds = new Set(allowed.map(({ id }) => id));
+  const options = new Set(allowedIds);
   if (value) options.add(value);
-  if (saved) options.add(saved);
+  if (saved && type !== "terminal") options.add(saved);
   const choices: SelectChoice[] = [emptyChoice];
   for (const id of options) {
     const part = catalogue.find((item) => item.id === id);
@@ -88,6 +89,7 @@ function selectPart(
       value: id,
       label: versionLabel(id, type, name),
       partNumber: part?.partNumber,
+      disabled: type === "terminal" && !allowedIds.has(id),
     });
   }
   return createSelect(choices, value ?? "", {}, ownerDocument);
@@ -170,6 +172,7 @@ export async function openConnectorEndProtection(
     app.toast.error(t("connectorEnd.stale"));
     return;
   }
+  const nodeName = node.name;
 
   const readTargets = (): readonly ConnectorEndTarget[] => (canEdit ? connectorEndTargets(opened, id) : []);
   const targets = readTargets();
@@ -732,6 +735,8 @@ export async function openConnectorEndProtection(
 
         const entry = contacts.get(contactId) ?? { contactId };
         contacts.set(contactId, entry);
+        const availableTerminals = connectorEndTerminalChoices(draft, id, contactId);
+        const canCreateTerminal = connectorEndCanCreateTerminal(draft, id, contactId);
         const terminal = selectPart(
           ownerDocument,
           draft,
@@ -739,10 +744,28 @@ export async function openConnectorEndProtection(
           t,
           versionLabel,
           terminals,
-          canEdit ? connectorEndTerminalChoices(draft, id) : [],
+          availableTerminals,
           entry.terminalId,
           previous?.terminalId,
         );
+        const terminalWarning = ownerDocument.createElement("p");
+        terminalWarning.className = "small";
+        terminalWarning.setAttribute("role", "status");
+        const drawTerminalWarning = (): void => {
+          const terminalId = entry.terminalId;
+          if (terminalId && !availableTerminals.some(({ id }) => id === terminalId)) {
+            const part = terminals.find(({ id }) => id === terminalId);
+            terminalWarning.textContent = t(part ? "connectorEnd.checkHousing" : "connectorEnd.checkPart", {
+              name: nodeName,
+              contact: target.label || t("connectorEnd.bare"),
+              part: part?.partNumber || terminalId,
+            });
+          } else {
+            terminalWarning.textContent =
+              !availableTerminals.length && !canCreateTerminal ? t("connectorEnd.noCompatibleTerminal") : "";
+          }
+          terminalWarning.hidden = !terminalWarning.textContent;
+        };
         const terminalPreview = ownerDocument.createElement("div");
         terminalPreview.className = "connector-end__previews";
         const insulatorField = ownerDocument.createElement("div");
@@ -837,6 +860,7 @@ export async function openConnectorEndProtection(
           const value = getSelectValue(terminal);
           if (value) entry.terminalId = value;
           else delete entry.terminalId;
+          drawTerminalWarning();
           drawPreview(draft, t, terminalPreview, "terminal", entry.terminalId);
           drawInsulator();
           statusUpdate();
@@ -856,8 +880,8 @@ export async function openConnectorEndProtection(
           drawWires();
           statusUpdate();
         });
-        contactFields.append(selectField(terminal, t("connectorEnd.terminal")));
-        if (canEdit && connectorEndCanCreateTerminal(draft, id)) {
+        contactFields.append(selectField(terminal, t("connectorEnd.terminal")), terminalWarning);
+        if (canCreateTerminal) {
           const add = createButton(
             t("catalog.new"),
             { variant: "neutral", appearance: "outlined" },
@@ -884,6 +908,7 @@ export async function openConnectorEndProtection(
           shrinkTypeField,
           list,
         );
+        drawTerminalWarning();
         drawPreview(draft, t, terminalPreview, "terminal", entry.terminalId);
         drawInsulator();
         drawShrinkType();

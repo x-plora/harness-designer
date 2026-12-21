@@ -24,6 +24,7 @@
   "properties": {
     "catalogName": "Bosch 3334485008",
     "pins": ["30", "85", "86", "87", "87a"],
+    "compatibleTerminalIds": ["1/02505-02"],
     "wireSide": {
       "outlines": [
         [

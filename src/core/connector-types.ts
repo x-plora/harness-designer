@@ -218,17 +218,30 @@ function assignedType(doc: HarnessDoc, table: Table): ConnectorTypeDefinition | 
     : undefined;
 }
 
+/** A list of source IDs takes precedence over the legacy dimension rule. */
+export type ConnectorTerminalRule = string[] | ConnectorTerminalSelection;
+
 /** Use compatibility metadata only from the actual assigned housing version. */
-export function connectorTerminalSelection(
+export function connectorTerminalRules(
   doc: HarnessDoc,
   table: Table,
-): ConnectorTerminalSelection | undefined {
+): ((cavity?: string) => ConnectorTerminalRule | undefined) | undefined {
   if (!table.connectorTypeId) return undefined;
   const component = assignedLibraryComponent(doc, table.connectorTypeId, "connector");
-  if (!component?.properties.terminalSelection) return undefined;
+  if (!component) return undefined;
+  const { compatibleTerminalIds, compatibleTerminalIdsByPin, terminalSelection } = component.properties;
+  if (!compatibleTerminalIds && !compatibleTerminalIdsByPin && !terminalSelection) return undefined;
   const type = assignedType(doc, table);
   if (!type || JSON.stringify(connectorDefinition(component)) !== JSON.stringify(type)) return undefined;
-  return component.properties.terminalSelection;
+  return (cavity) => {
+    if (
+      cavity !== undefined &&
+      compatibleTerminalIdsByPin &&
+      Object.hasOwn(compatibleTerminalIdsByPin, cavity)
+    )
+      return compatibleTerminalIdsByPin[cavity];
+    return compatibleTerminalIds ?? terminalSelection;
+  };
 }
 
 export interface ConnectorTypeConflict {

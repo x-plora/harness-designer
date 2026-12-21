@@ -19,6 +19,36 @@
 
 [Чертёж TE 282191](https://www.corsa-technic.com/item_dwg/C-282191_P4.pdf#page=1) · [Каталог «Атлант»](https://cdn.promelec.ru/upload/items/2023/07/27/%D0%9A%D0%B0%D1%82%D0%B0%D0%BB%D0%BE%D0%B3_%D0%90%D1%82%D0%BB%D0%B0%D0%BD%D1%82_%D0%BC%D0%B0%D0%BB%D1%8B%D0%B9_2020_.pdf#page=7) · [Позиция 12162279 в каталоге Delphi](https://www.verical.com/datasheet/aptiv-hand-tools-%26-accessories-12070947-14010315.pdf#page=77) · [Чертёж ответной части GS1012](https://www.mouser.com/catalog/specsheets/gs1012.pdf#page=1) · [Чертёж Delphi 12129929](https://www.corsa-technic.com/item_dwg/12129929_04.pdf) · [Чертежи JST SM](https://www.jst-mfg.com/product/pdf/eng/eSM.pdf#page=3) · [Позиция DC SM у поставщика](https://klemma505.ru/category/connectors/razyomy-4-h-kontaktnye/?orderby=popularity)
 
+## Совместимость клемм с разъёмами
+
+Для перечисленных ниже корпусов библиотека ограничивает выбор клемм. Сечения проводов указаны в мм². Для SICMA 33504115 используются лужёные клеммы типа clean body с матричным уплотнением.
+
+| Корпус                                | Контактные позиции                   | Артикулы клемм и сечения проводов                                                                                                                       |
+| ------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bosch 3334485008, с диодом и без него | Все                                  | 1/02505-02 (1,25–2,5), гнездовая клемма 6,3 мм с фиксирующим язычком                                                                                    |
+| TE 282191-1                           | Все                                  | 929939-1, 929939-3 (0,5–1,0)<br>929937-1, 929937-3 (1,0–2,5)                                                                                            |
+| Delphi 15300027                       | A, B                                 | 12084201, 12176390 (0,35–0,5)<br>12077411 (0,5–1)<br>12176389 (0,8–1)<br>12077412, 33231919 (1–2)<br>12129493, 12176388 (2–3)<br>12077413, 12176387 (3) |
+| Delphi 12162279                       | A, B, C                              | 12124076 (0,35–0,5)<br>12124075, 12161184 (0,8–1)                                                                                                       |
+| SICMA 33504115                        | Ряды A, B, C, позиции 2–7 (1,5 мм)   | 10863984 (0,35–0,70)<br>10865152 (0,75–1,30)<br>10863985 (1,35–2,0)                                                                                     |
+| SICMA 33504115                        | Ряды A, B, C, позиции 1 и 8 (2,8 мм) | 10781041 (0,35–0,70)<br>15522621 (0,75–1,30)<br>10726549 (1,35–2,5)                                                                                     |
+
+**Источники по TE 282191-1** — [чертёж корпуса](https://www.corsa-technic.com/item_dwg/C-282191_P4.pdf) · [929939-1](https://www.te.com/en/product-929939-1.html) · [929939-3](https://www.te.com/en/product-929939-3.html) · [929937-1](https://www.te.com/en/product-929937-1.html) · [929937-3](https://www.te.com/en/product-929937-3.html).
+
+**Источники по Delphi** — [чертёж Aptiv 12089195, ред. 10 (15300027)](https://productdata.aptiv.com/api/assetstorage/2949_76a87363-de22-4076-ba8b-55557d6f712c#page=1) · [каталог Aptiv (12162279)](https://www.spbnek.ru/netcat_files/1814/1826/Aptiv_Obschiy_katalog.pdf#page=12) · [каталог Metri-Pack 150, корпус](https://www.rbracing-rsr.com/downloads/wiring_pdfs/metri_pack_series_150.pdf#page=22) · [клеммы Metri-Pack 150](https://www.rbracing-rsr.com/downloads/wiring_pdfs/metri_pack_series_150.pdf#page=12) · [чертёж клеммы 12161184](https://productdata.aptiv.com/api/assetstorage/2949_016e64c9-05dd-427c-9b98-dd922a04cfe2#page=1).
+
+**Источники по SICMA** — каталог Aptiv, [клеммы 1,5 мм](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=77), [клеммы 2,8 мм](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=78), [состав корпуса](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=79), [тип уплотнения](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=87) · [брошюра SICMA, клемма 10726549](https://productdata.aptiv.com/api/assetstorage/2949_3bd841f9-c349-43a3-8e39-538cb941f4da/Sicma%20Brochure#page=40) · [поиск артикулов SICMA Aptiv](https://www.aptiv.com/en/solutions/connection-systems/item-search?keyword=SICMA&type=child) · [чертёж FCI FSC309602, ред. 07](https://www.delphi-connect.com/download/24w-492973.pdf#page=1).
+
+Для следующих позиций библиотеки предусмотрен свободный выбор клемм, поскольку артикулы совместимых клемм пока не подтверждены.
+
+| Корпус                              | Какие сведения нужны                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------- |
+| DC SM 2.54, с защёлкой и для панели | Точный производитель и модель. У серии JST SM шаг 2,50 мм.                          |
+| DIN C, 8 мм                         | Точная модель и способ оконцевания проводов.                                        |
+| SB202-L, с диодом и без него        | Точное исполнение, способ оконцевания проводов и размеры НШВИ при их использовании. |
+| ISO 1724, 7-контактная вилка        | Точная модель, способ оконцевания проводов и размеры НШВИ при их использовании.     |
+
+[Каталог JST SM](https://www.jst-mfg.com/product/pdf/eng/eSM.pdf) · [Серия SB202](https://www.xyelectron.com/din-connectors/sb201-202-din43650a-connector.html) · [Область применения ISO 1724](https://www.erich-jaeger.com/en-US/products/standards/iso-1724-type-n/iso-1724-type-n-scope-and-application)
+
 ## Контакты, изоляторы и НШВИ
 
 | Артикул или обозначение     | Описание                                                                          | Фасовка |
@@ -29,7 +59,7 @@
 | G156                        | Изолятор под гнездовую клемму.                                                    | —       |
 | `1/02497-06`                | Гнездовой контакт 6,3 мм без фиксатора, для провода 1,25–2,5 мм².                 | 10 шт.  |
 | `1/02505-02` / `4573738008` | Гнездовой колодочный контакт 6,3 мм с монтажным усиком, для провода 1,25–2,5 мм². | 10 шт.  |
-| `1/20608` / `Ф57.732.091`   | Угловой гнездовой контакт 6,3 мм с фиксирующим элементом.                         | 10 шт.  |
+| `1/20608` / `Ф57.732.091`   | Угловой гнездовой контакт 6,3 мм без фиксирующего язычка.                         | 10 шт.  |
 | `НШВИ 1,0-8`                | Одинарный изолированный втулочный наконечник на 1,0 мм², втулка 8 мм.             | 100 шт. |
 | `НШВИ 2,5-8`                | Одинарный изолированный втулочный наконечник на 2,5 мм², втулка 8 мм.             | 100 шт. |
 

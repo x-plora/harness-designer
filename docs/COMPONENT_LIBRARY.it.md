@@ -53,6 +53,13 @@ Ad esempio, la [descrizione della guaina DKC 4P904](../libs/x-components/conduit
 
 Per i corpi connettore, `properties.pins` elenca le sigle dei contatti e `properties.wireSide`, `properties.latchSide` e il campo facoltativo `properties.topSide` definiscono la geometria delle proiezioni. Conserva il campo `catalogName` esistente per i riferimenti del catalogo. I ruoli delle viste SVG dei connettori corrispondono ai nomi di queste proiezioni. Per gli altri tipi, usa i ruoli di vista appropriati nello schema, ad esempio `side`, `top`, `opening`, `end`, `front` o `preview`.
 
+Nelle descrizioni dei corpi connettore, in `properties` si possono indicare anche i terminali compatibili.
+
+- `compatibleTerminalIds` è un elenco degli identificatori dei terminali compatibili con l’intero corpo.
+- `compatibleTerminalIdsByPin` associa le sigle dei contatti elencate in `pins` (identificativi delle cavità) agli elenchi degli identificatori dei terminali compatibili. L’elenco specifico di un contatto ha la precedenza sull’elenco generale del corpo.
+
+Usa dati di compatibilità verificati. In **Terminale…**, l’editor limita le nuove assegnazioni ai terminali indicati nell’elenco applicabile. Se non si applica alcun elenco, l’editor usa la regola precedente `terminalSelection` quando è presente in una descrizione salvata nei disegni. In assenza di entrambi, la scelta del terminale è libera. Quando si cambia il corpo connettore, l’editor conserva le assegnazioni dei terminali già presenti anche se incompatibili e le segnala nei controlli del disegno.
+
 ## Aggiungere un componente
 
 1. Scegli la cartella e crea il file JSON del componente. Assegna un identificatore univoco in tutta la libreria.

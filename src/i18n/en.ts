@@ -475,7 +475,9 @@ export const en = {
   "connectorEnd.checkPart":
     "Part {part} in the saved end protection for {name} is absent from the catalogue.",
   "connectorEnd.checkHousing":
-    "Connector {name}, contact {contact}. terminal {part} is assigned to a contact with a housing.",
+    "Connector {name}, contact {contact}. Terminal {part} is incompatible with this contact position in the housing.",
+  "connectorEnd.checkHousingGroup":
+    "Connector {name}, contact {contact}. The shared termination is incompatible with the connector housing.",
   "connectorEnd.checkInsulator":
     "Connector {name}, contact {contact}. insulator {part} requires a compatible terminal.",
   "connectorEnd.checkSection":
@@ -493,6 +495,7 @@ export const en = {
   "connectorEnd.openingView": "Opening view",
   "connectorEnd.clearContact": "Clear contact protection",
   "connectorEnd.wireSelectionRequired": "Select at least one wire for each contact set to Selected wires.",
+  "connectorEnd.noCompatibleTerminal": "No compatible terminal is available for this contact.",
   "connectorEnd.noCompatibleInsulator": "The catalogue lists no compatible insulator for this terminal.",
   "connectorEnd.invalid": "Review the contacts and parts before applying end protection.",
   "connectorEnd.boot": "Connector boot",

@@ -407,6 +407,13 @@ describe("clearing an assigned housing", () => {
         ).toBe(true);
       }),
     ).toBe(true);
+    // This older drawing predates the catalog's confirmed Delphi terminal list.
+    const historical = JSON.parse(serializeDoc(store.doc)) as HarnessDoc;
+    const housing = historical.components!.find(({ id }) => id === first(store.doc).id)!;
+    const properties = housing.properties as Record<string, unknown>;
+    delete properties.compatibleTerminalIds;
+    delete properties.compatibleTerminalIdsByPin;
+    store.load(historical);
     const contact = store.doc.contacts!.find(({ nodeId, cavity }) => nodeId === "n-E1" && cavity === "A")!;
     const wireId = store.doc.wires![0]!.id;
     expect(

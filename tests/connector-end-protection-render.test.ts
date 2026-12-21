@@ -2,12 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { DOMImplementation, XMLSerializer } from "@xmldom/xmldom";
 import { fileURLToPath } from "node:url";
 import { readLibrarySource } from "../shared/component-library.mjs";
-import { componentShortName, componentSnapshot, setLibraryComponents } from "@/core/component-library";
+import {
+  componentById,
+  componentShortName,
+  componentSnapshot,
+  setLibraryComponents,
+} from "@/core/component-library";
 import {
   END_BOOT_CATALOGUE,
   END_HEAT_SHRINK_CATALOGUE,
   END_INSULATOR_CATALOGUE,
   END_TERMINAL_CATALOGUE,
+  connectorEndProtectionProblems,
 } from "@/core/connector-end-protection";
 import { emptyDoc } from "@/core/doc";
 import { buildSchematic, portOffset } from "@/core/schematic";
@@ -196,8 +202,35 @@ describe("connector end protection artwork", () => {
     }
   });
   it("embeds the available projections for catalogue product IDs", () => {
+    const picturedTerminals = new Set([
+      "1/02497-06",
+      "1/02505-02",
+      "1/20608",
+      "4573738526",
+      "4573738527",
+      "4573738528",
+      "4573738529",
+      "4573738535",
+      "4573738536",
+      "4573738537",
+      "4573738538",
+      "4573738539",
+      "G155",
+      "G156",
+      "НШВИ 1,0-8",
+      "НШВИ 2,5-8",
+    ]);
+    expect(END_TERMINAL_CATALOGUE.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([...picturedTerminals, "12077411"]),
+    );
+    expect(componentById("12077411")?.views).toEqual({});
     for (const { id, kind } of END_TERMINAL_CATALOGUE) {
-      expect(connectorEndProtectionPreview(id)?.length).toBe(kind === "ferrule" ? 1 : 2);
+      const views = componentById(id)!.views;
+      if (!picturedTerminals.has(id) && Object.keys(views).length === 0) {
+        expect(connectorEndProtectionPreview(id)).toBeUndefined();
+      } else {
+        expect(connectorEndProtectionPreview(id)).toHaveLength(kind === "ferrule" ? 1 : 2);
+      }
     }
     for (const { id } of END_HEAT_SHRINK_CATALOGUE) {
       expect(connectorEndProtectionPreview(id)).toHaveLength(1);
@@ -784,7 +817,7 @@ describe("connector end protection artwork", () => {
     expect(body.endProtection.contacts).toHaveLength(2);
   });
 
-  it("keeps assigned end components when a formerly bare connector gains a housing", () => {
+  it("keeps assigned end components and omits incompatible artwork when a formerly bare connector gains a housing", () => {
     const doc = emptyDoc();
     const body = connector("C1", 0);
     const table = cavityTableFor(t, body);
@@ -814,9 +847,19 @@ describe("connector end protection artwork", () => {
     contactProtection.insulatorId = "G156-insulator";
     expect(titles()).toEqual([complete[0], complete[1], complete[3]]);
     contactProtection.insulatorId = "G155-insulator";
+    const assignment = structuredClone(body.endProtection);
+    expect(connectorEndProtectionProblems(doc)).toEqual([]);
     table.connectorTypeId = "delphi-15300027";
-    expect(titles()).toEqual(complete);
+    expect(titles()).toEqual([complete[0], complete[3]]);
+    expect(connectorEndProtectionProblems(doc)).toEqual([
+      { code: "checkHousing", nodeId: body.id, params: { contact: "B", part: "G155" } },
+    ]);
     expect(body.endProtection.contacts[0]?.terminalId).toBe("G155");
     expect(body.endProtection.contacts[0]?.insulatorId).toBe("G155-insulator");
+    expect(body.endProtection).toEqual(assignment);
+    delete table.connectorTypeId;
+    expect(titles()).toEqual(complete);
+    expect(connectorEndProtectionProblems(doc)).toEqual([]);
+    expect(body.endProtection).toEqual(assignment);
   });
 });

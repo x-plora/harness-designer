@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="466" viewBox="0 0 384 466">
+<metadata>Bosch 3 334 485 008, mating face with mounting bracket edge up. Geometry based on Bosch relay catalogue p.141 and supplied photograph. Terminal notation corresponds to standard changeover mini relay. Flyback diode: anode terminal 86 (negative), cathode terminal 85 (positive). Wiring lines are schematic.</metadata>
+<g transform="translate(28 0)">
+<text x="177.5" y="19" font-family="Arial,sans-serif" font-size="16" font-weight="400" fill="#20252a" stroke="none" text-anchor="middle">Сторона ушка</text>
+<g transform="translate(0 22)">
+<g stroke="#20252a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M12 59 H39 V372 H12 Z" fill="#dce2e6" stroke-width="2.8"/>
+<path d="M25 59 V372" fill="none" stroke-width="1.8"/>
+<rect x="39" y="12" width="277" height="360" rx="2" fill="#eff2f4" stroke-width="2.8"/>
+<path d="M39 12 H316 V31 H39 Z" fill="#dce2e6" stroke-width="1.8"/>
+<path d="M39 31 H62 V70 H39 Z" fill="#dce2e6" stroke-width="1.8"/>
+<path d="M293 31 H316 V70 H293 Z" fill="#dce2e6" stroke-width="1.8"/>
+<path d="M39 299 H106 V372 H39 Z" fill="#dce2e6" stroke-width="1.8"/>
+<path d="M247 299 H316 V372 H247 Z" fill="#dce2e6" stroke-width="1.8"/>
+<path d="M129 121 H225 V144 H204 V155 H215 V177 H139 V155 H150 V144 H129 Z" fill="#dce2e6" stroke-width="1.8"/>
+<path d="M139 127 H215 V137 H194 V162 H204 V169 H150 V162 H160 V137 H139 Z" fill="#ffffff" stroke-width="1.8"/>
+<path d="M78 171 H108 V201 H126 V211 H130 V201 H225 V211 H229 V201 H247 V171 H277 V271 H247 V241 H229 V231 H225 V235 H216 V263 H138 V235 H130 V231 H126 V241 H108 V271 H78 Z" fill="#dce2e6" stroke-width="1.8"/>
+<path d="M86 180 H100 V210 H118 V229 H100 V262 H86 Z" fill="#ffffff" stroke-width="1.8"/>
+<path d="M255 180 H269 V262 H255 V229 H237 V210 H255 Z" fill="#ffffff" stroke-width="1.8"/>
+<path d="M139 209 H216 V224 H195 V236 H159 V224 H139 Z" fill="#ffffff" stroke-width="1.8"/>
+<rect x="148" y="238" width="58" height="22" rx="3" fill="#ffffff" stroke-width="1.8"/>
+<path d="M162 268 H194 V372 H162 V337 H151 V299 H162 Z" fill="#dce2e6" stroke-width="1.8"/>
+<path d="M173 274 H185 V362 H173 V328 H162 V309 H173 Z" fill="#ffffff" stroke-width="1.8"/>
+
+</g>
+<g font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#20252a" stroke="none" text-anchor="middle">
+<text id="pin-87" x="177" y="111.5">87</text>
+<text id="pin-85" x="58" y="228.5">85</text>
+<text id="pin-87a" x="177" y="257.5">87a</text>
+<text id="pin-86" x="295" y="228.5">86</text>
+<text id="pin-30" x="218" y="328.5">30</text>
+</g>
+<g id="flyback-diode" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+  <path d="M93 244 H-13 Q-17 244 -17 248 V404 Q-17 408 -13 408 H148 M178 408 H341 Q345 408 345 404 V248 Q345 244 341 244 H262"/>
+  <circle cx="93" cy="244" r="3.3" fill="#20252a" stroke="none"/>
+  <circle cx="262" cy="244" r="3.3" fill="#20252a" stroke="none"/>
+  <path d="M178 394 L148 408 L178 422 Z" fill="#20252a"/>
+  <path d="M148 392 V424" stroke-width="3"/>
+</g>
+<g id="diode-polarity" fill="#20252a" stroke="none" font-family="Arial,sans-serif" font-weight="700" font-size="18" text-anchor="middle">
+  <text x="128" y="400">+</text>
+  <text x="198" y="400">−</text>
+</g>
+</g>
+</g>
+</svg>

@@ -10,7 +10,7 @@ import { findNode, findTable, normalizeDoc } from "@/core/doc";
 import { Store } from "@/core/store";
 import { removePhysicalWire } from "@/core/wire-edit";
 import { t } from "@/i18n";
-import { connectorEndTargetForRow } from "@/ui/connector-end-protection";
+import { connectorEndTargetForRow, openConnectorEndProtection } from "@/ui/connector-end-protection";
 import { assignConnectorFromCatalogue } from "@/ui/connector-types";
 import { openDialog } from "@/ui/dialogs";
 import { sharedTerminationHarness } from "./fixtures/production-harness";
@@ -19,6 +19,51 @@ vi.mock("@/ui/dialogs", async (original) => ({
   ...(await original<typeof import("@/ui/dialogs")>()),
   openDialog: vi.fn(),
 }));
+
+class DocumentStub {
+  createElement(name: string) {
+    return new ElementStub(name, this);
+  }
+}
+
+class ElementStub extends EventTarget {
+  value: string | null = "";
+  label = "";
+  textContent = "";
+  disabled = false;
+  hidden = false;
+  isConnected = false;
+  readonly dataset: Record<string, string> = {};
+  readonly style: Record<string, string> = {};
+  readonly classList = { add: vi.fn(), toggle: vi.fn() };
+  readonly children: ElementStub[] = [];
+
+  constructor(
+    readonly localName: string,
+    readonly ownerDocument: DocumentStub,
+  ) {
+    super();
+  }
+
+  append(...children: (ElementStub | string)[]) {
+    this.children.push(...children.filter((child) => typeof child !== "string"));
+  }
+
+  prepend(...children: (ElementStub | string)[]) {
+    this.children.unshift(...children.filter((child) => typeof child !== "string"));
+  }
+
+  replaceChildren(...children: ElementStub[]) {
+    this.children.length = 0;
+    this.append(...children);
+  }
+
+  setAttribute() {}
+
+  all(): ElementStub[] {
+    return [this, ...this.children.flatMap((child) => child.all())];
+  }
+}
 
 function fixture(style: "ring" | "plug", first: string, second: string) {
   const secondId = first === second ? "first" : "second";
@@ -192,5 +237,130 @@ describe("termination editor from a table row", () => {
     expect(openDialog).toHaveBeenCalledTimes(2);
     expect(app.toast.error).not.toHaveBeenCalled();
     expect(JSON.stringify(store.doc)).toBe(separated);
+  });
+});
+
+describe("terminal compatibility in the termination editor", () => {
+  function setup(rules: Record<string, string[]>) {
+    const doc = sharedTerminationHarness();
+    const housing = doc.components!.find(({ id }) => id === "housing")!;
+    housing.properties = {
+      ...(housing.properties as Record<string, unknown>),
+      compatibleTerminalIdsByPin: rules,
+    };
+    const savedTerminal = doc.components!.find(({ id }) => id === "c2-terminal")!;
+    doc.components!.push({ ...savedTerminal, id: "alternate-terminal", partNumber: "QA-ALTERNATE" });
+    const store = new Store();
+    store.load(doc);
+    return {
+      store,
+      app: {
+        store,
+        t,
+        get doc() {
+          return store.doc;
+        },
+        toast: { error: vi.fn() },
+        refreshProps: vi.fn(),
+      } as unknown as AppContext,
+    };
+  }
+
+  function dialog(run: (body: ElementStub, canConfirm: () => boolean) => boolean) {
+    vi.mocked(openDialog).mockImplementationOnce((config) => {
+      const body = new DocumentStub().createElement("div");
+      config.fillBody(
+        body as unknown as HTMLElement,
+        () => undefined,
+        () => undefined,
+      );
+      return Promise.resolve(
+        run(body, () => config.canConfirm?.() !== false) ? config.confirmValue() : config.cancelValue(),
+      );
+    });
+  }
+
+  function terminal(body: ElementStub): ElementStub {
+    return body.all().find(({ label }) => label === t("connectorEnd.terminal"))!;
+  }
+
+  function partOptions(body: ElementStub): (string | undefined)[] {
+    return terminal(body)
+      .children.slice(1)
+      .map(({ children }) => children[0]?.textContent);
+  }
+
+  function selectPin(body: ElementStub, contactId: string): void {
+    body
+      .all()
+      .find((el) => el.dataset.contactId === contactId)!
+      .dispatchEvent(new Event("click"));
+  }
+
+  function hasNew(body: ElementStub): boolean {
+    return body
+      .all()
+      .some(({ localName, textContent }) => localName === "wa-button" && textContent === t("catalog.new"));
+  }
+
+  function clearTerminal(body: ElementStub): void {
+    const select = terminal(body);
+    select.value = select.children[0]!.value;
+    select.dispatchEvent(new Event("change"));
+  }
+
+  it("filters choices by pin and retains an incompatible saved terminal as a disabled choice", async () => {
+    const { app, store } = setup({ "1C": ["c2-terminal"], "8C": ["alternate-terminal"] });
+    dialog((body, canConfirm) => {
+      expect(partOptions(body)).toEqual(["QA-TERMINAL"]);
+      expect(terminal(body).children[1]!.disabled).toBe(false);
+      expect(hasNew(body)).toBe(false);
+      selectPin(body, "C2.8C");
+      expect(partOptions(body)).toEqual(["QA-ALTERNATE", "QA-TERMINAL"]);
+      expect(terminal(body).children[1]!.disabled).toBe(false);
+      expect(terminal(body).children[2]!.disabled).toBe(true);
+      expect(
+        body.all().some(
+          ({ textContent }) =>
+            textContent ===
+            t("connectorEnd.checkHousing", {
+              name: "C2",
+              contact: "8C",
+              part: "QA-TERMINAL",
+            }),
+        ),
+      ).toBe(true);
+      expect(canConfirm()).toBe(true);
+      clearTerminal(body);
+      selectPin(body, "C2.1C");
+      selectPin(body, "C2.8C");
+      expect(partOptions(body)).toEqual(["QA-ALTERNATE"]);
+      expect(canConfirm()).toBe(true);
+      return true;
+    });
+    await openConnectorEndProtection(app, "C2", store.doc, { contactId: "C2.1C" });
+    expect(findNode(store.doc, "C2")!.endProtection!.contacts).toEqual([
+      { contactId: "C2.1C", terminalId: "c2-terminal" },
+    ]);
+  });
+
+  it("allows free choices and terminal creation where compatibility is unknown", async () => {
+    const { app, store } = setup({ "8C": ["missing-compatible-terminal"] });
+    dialog((body) => {
+      expect(partOptions(body)).toContain("QA-TERMINAL");
+      expect(partOptions(body)).toContain("QA-ALTERNATE");
+      expect(hasNew(body)).toBe(true);
+      selectPin(body, "C2.8C");
+      expect(partOptions(body)).toEqual(["QA-TERMINAL"]);
+      expect(terminal(body).children[1]!.disabled).toBe(true);
+      expect(hasNew(body)).toBe(false);
+      clearTerminal(body);
+      expect(
+        body.all().some(({ textContent }) => textContent === t("connectorEnd.noCompatibleTerminal")),
+      ).toBe(true);
+      return false;
+    });
+    await openConnectorEndProtection(app, "C2", store.doc, { contactId: "C2.1C" });
+    expect(findNode(store.doc, "C2")!.endProtection!.contacts).toHaveLength(2);
   });
 });

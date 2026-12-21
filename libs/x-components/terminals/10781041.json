@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "10781041",
+  "type": "terminal",
+  "partNumber": "10781041",
+  "manufacturer": "Aptiv",
+  "series": "SICMA 2.8",
+  "name": {
+    "ru": "Клемма гнездовая SICMA 2,8 мм, Clean Body, Sn, 0,35–0,7 мм²",
+    "en": "Female terminal SICMA 2.8 mm, Clean Body, Sn, 0.35–0.7 mm²",
+    "it": "Contatto femmina SICMA 2,8 mm, Clean Body, Sn, 0,35–0,7 mm²"
+  },
+  "shortName": {
+    "ru": "SICMA 2,8 Sn 0,35–0,7",
+    "en": "SICMA 2.8 Sn 0.35–0.7",
+    "it": "SICMA 2,8 Sn 0,35–0,7"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 2.8,
+    "retainingTab": false,
+    "wireSectionMinMm2": 0.35,
+    "wireSectionMaxMm2": 0.7
+  },
+  "views": {}
+}

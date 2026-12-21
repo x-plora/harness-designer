@@ -188,6 +188,12 @@
             "widthMm": { "$ref": "#/definitions/positiveNumber" }
           }
         },
+        "compatibleTerminalIds": { "$ref": "#/definitions/terminalIds" },
+        "compatibleTerminalIdsByPin": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/nonemptyText" },
+          "additionalProperties": { "$ref": "#/definitions/terminalIds" }
+        },
         "terminalWidthMm": { "$ref": "#/definitions/positiveNumber" },
         "okpCode": { "$ref": "#/definitions/nonemptyText" },
         "gender": { "enum": ["male", "female"] },
@@ -207,6 +213,12 @@
         }
       },
       "dependencies": { "thirdView": ["topSide"] }
+    },
+    "terminalIds": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/definitions/nonemptyText" }
     },
     "terminalProperties": {
       "type": "object",

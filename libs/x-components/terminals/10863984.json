@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "10863984",
+  "type": "terminal",
+  "partNumber": "10863984",
+  "manufacturer": "Aptiv",
+  "series": "SICMA 1.5",
+  "name": {
+    "ru": "Клемма гнездовая SICMA 1,5 мм, Clean Body, Sn, 0,35–0,7 мм²",
+    "en": "Female terminal SICMA 1.5 mm, Clean Body, Sn, 0.35–0.7 mm²",
+    "it": "Contatto femmina SICMA 1,5 mm, Clean Body, Sn, 0,35–0,7 mm²"
+  },
+  "shortName": {
+    "ru": "SICMA 1,5 Sn 0,35–0,7",
+    "en": "SICMA 1.5 Sn 0.35–0.7",
+    "it": "SICMA 1,5 Sn 0,35–0,7"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 1.5,
+    "retainingTab": false,
+    "wireSectionMinMm2": 0.35,
+    "wireSectionMaxMm2": 0.7
+  },
+  "views": {}
+}

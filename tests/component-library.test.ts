@@ -87,28 +87,40 @@ describe("X-Components library", () => {
     expect(componentShortName("unlisted")).toBe("unlisted");
   });
 
-  it("places the five-contact Ф57.830.065 relay socket and preserves the three views and terminal metadata", () => {
+  it("places the five-contact Bosch diode socket with its own artwork and compatibility metadata", () => {
     const doc = emptyDoc();
-    const id = "f57-830-065";
+    const id = "bosch-3334485008-diode";
     const pins = ["30", "85", "86", "87", "87a"];
     const properties = {
       pins,
-      terminalViews: true,
-      thirdView: "side",
-      gender: "female",
-      terminalWidthMm: 6.3,
-      terminalSelection: { kind: "female", widthMm: 6.3 },
-      okpCode: "45 7373 9078",
+      diode: true,
+      compatibleTerminalIds: ["1/02505-02"],
     };
     const descriptor = componentById(id)!;
-    expect(descriptor).toMatchObject({ partNumber: "Ф57.830.065", properties });
-    expect(componentViewPath(id, "wireSide")).toBe("connectors/F57-830-065_rear.svg");
-    expect(componentViewPath(id, "latchSide")).toBe("connectors/F57-830-065_front.svg");
-    expect(componentViewPath(id, "topSide")).toBe("connectors/F57-830-065_side.svg");
+    expect(descriptor).toMatchObject({ properties });
+    expect(componentViewPath(id, "wireSide")).toBe("connectors/Bosch_3334485008_rear_diode.svg");
+    expect(componentViewPath(id, "latchSide")).toBe("connectors/Bosch_3334485008_front_diode.svg");
+    expect(componentById("bosch-3334485008")?.properties.compatibleTerminalIds).toEqual(["1/02505-02"]);
 
+    for (const invalid of [
+      { compatibleTerminalIds: [] },
+      { compatibleTerminalIds: ["1/02505-02", "1/02505-02"] },
+      { compatibleTerminalIds: [" "] },
+      { compatibleTerminalIdsByPin: { "99": ["G155"] } },
+      { compatibleTerminalIdsByPin: { "30": [] } },
+      { compatibleTerminalIdsByPin: { "30": "G155" } },
+      { thirdView: "side", topSide: undefined },
+    ]) {
+      expect(
+        isLibraryComponent({ ...descriptor, properties: { ...descriptor.properties, ...invalid } }),
+      ).toBe(false);
+    }
     expect(
-      isLibraryComponent({ ...descriptor, properties: { ...descriptor.properties, topSide: undefined } }),
-    ).toBe(false);
+      isLibraryComponent({
+        ...descriptor,
+        properties: { ...descriptor.properties, compatibleTerminalIdsByPin: { "30": ["G155"] } },
+      }),
+    ).toBe(true);
     expect(
       isLibraryComponent({
         ...descriptor,
@@ -120,7 +132,6 @@ describe("X-Components library", () => {
     expect(definition.pins).toEqual(pins);
     expect(definition.wireSide.contacts.map(({ label }) => label)).toEqual(pins);
     expect(definition.latchSide.contacts.map(({ label }) => label)).toEqual(pins);
-    expect(definition.topSide?.contacts).toEqual([]);
     expect(definition.latchSide.contacts.find(({ label }) => label === "85")!.x).toBeLessThan(
       definition.latchSide.contacts.find(({ label }) => label === "86")!.x,
     );
@@ -133,8 +144,7 @@ describe("X-Components library", () => {
     const saved = JSON.parse(serializeDoc(doc)) as HarnessDoc;
     const savedPart = saved.components?.find((component) => component.id === id);
     expect(savedPart).toMatchObject({ properties });
-    for (const role of ["wireSide", "latchSide", "topSide"])
-      expect(savedPart?.artwork?.[role]).toContain("<svg");
+    for (const role of ["wireSide", "latchSide"]) expect(savedPart?.artwork?.[role]).toContain("<svg");
     const reopened = normalizeDoc(saved);
     expect(reopened.connectorTypes?.find((type) => type.id === id)).toEqual(definition);
   });
@@ -519,7 +529,7 @@ describe("X-Components library", () => {
   it("keeps copied terminal assignments with independent contact IDs when the node also has a boot", () => {
     const store = new Store();
     store.load(emptyDoc());
-    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "delphi-15300027")!;
+    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "dc-sm-4p-latch")!;
     let nodeId = "";
     let tableId = "";
     expect(
@@ -530,7 +540,7 @@ describe("X-Components library", () => {
       }),
     ).toBe(true);
     const contact = store.doc.contacts!.find(
-      (candidate) => candidate.nodeId === nodeId && candidate.cavity === "B",
+      (candidate) => candidate.nodeId === nodeId && candidate.cavity === "2",
     )!;
     let terminal = "";
     expect(
@@ -558,13 +568,13 @@ describe("X-Components library", () => {
     const copied = store.doc.nodes.find(({ id }) => id !== nodeId)!;
     expect(copied.endProtection?.bootId).toBe("RTI-102M");
     const copiedContact = store.doc.contacts!.find(
-      (candidate) => candidate.nodeId === copied.id && candidate.cavity === "B",
+      (candidate) => candidate.nodeId === copied.id && candidate.cavity === "2",
     )!;
     expect(copiedContact.id).not.toBe(contact.id);
     expect(copied.endProtection?.contacts).toEqual([{ contactId: copiedContact.id, terminalId: terminal }]);
     const table = tableForNode(store.doc, copied.id)!;
     const cols = tableColumns(table);
-    expect(table.rows.find((row) => row[cols.cavity!] === "B")?.[cols.termination!]).toBe("my ring");
+    expect(table.rows.find((row) => row[cols.cavity!] === "2")?.[cols.termination!]).toBe("my ring");
     expect(catalogOf(store.doc, "terminations")?.rows[0]?.[fieldColumn("terminations", "quantity")]).toBe(
       "2",
     );
@@ -604,15 +614,15 @@ describe("X-Components library", () => {
     });
     expect(store.doc.contacts).toEqual([]);
     expect(connectorAssignmentPins(store.doc, "C1")).toEqual([{ label: "", required: true }]);
-    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "delphi-15300027")!;
+    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "dc-sm-4p-latch")!;
     expect(assignTypedConnector(store.doc, t, "C1", type, new Map())).toBe(false);
     expect(
       store.edit((doc) => {
-        expect(assignTypedConnector(doc, t, "C1", type, new Map([["", "B"]]))).toBe(true);
+        expect(assignTypedConnector(doc, t, "C1", type, new Map([["", "2"]]))).toBe(true);
       }),
     ).toBe(true);
-    const mapped = store.doc.contacts!.find(({ cavity }) => cavity === "B")!;
-    expect(store.doc.contacts?.filter(({ cavity }) => cavity === "B")).toHaveLength(1);
+    const mapped = store.doc.contacts!.find(({ cavity }) => cavity === "2")!;
+    expect(store.doc.contacts?.filter(({ cavity }) => cavity === "2")).toHaveLength(1);
     expect(store.doc.nodes[0]?.endProtection).toMatchObject({
       bootId: "RTI-102M",
       contacts: [

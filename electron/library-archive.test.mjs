@@ -185,6 +185,52 @@ test("connector contacts and intercomponent references are verified strictly", a
   await assert.rejects(() => readLibrarySource(folder), /Missing terminal for insulator/);
 });
 
+test("connector compatibility lists reference source IDs and only declared cavity labels", async (t) => {
+  const { folder, archive } = await fixture(t);
+  const projection = {
+    outlines: [
+      [
+        { x: 0, y: 0 },
+        { x: 1, y: 1 },
+      ],
+    ],
+    contacts: [
+      { label: "A", x: 0, y: 0 },
+      { label: "B", x: 1, y: 1 },
+    ],
+  };
+  const properties = {
+    catalogName: "Part",
+    pins: ["A", "B"],
+    wireSide: projection,
+    latchSide: projection,
+    compatibleTerminalIds: ["vendor.terminal", "1/02505-02"],
+    compatibleTerminalIdsByPin: { A: ["another-library.terminal"] },
+  };
+  const connector = { ...descriptor, type: "connector", unit: "piece", properties };
+  const itemPath = path.join(folder, "tapes/item.json");
+  await writeFile(itemPath, JSON.stringify(connector));
+  const built = await buildLibrary(folder, archive);
+  assert.deepEqual(built.components[0].descriptor, connector);
+  assert.deepEqual(await readLibraryFile(archive), built);
+
+  for (const invalid of [
+    { compatibleTerminalIds: [] },
+    { compatibleTerminalIds: ["duplicate", "duplicate"] },
+    { compatibleTerminalIds: [" "] },
+    { compatibleTerminalIdsByPin: { A: [] } },
+    { compatibleTerminalIdsByPin: { A: "vendor.terminal" } },
+    { compatibleTerminalIdsByPin: { C: ["vendor.terminal"] } },
+    { compatibleTerminalIdsByPin: { A: ["vendor.terminal "] } },
+  ]) {
+    await writeFile(itemPath, JSON.stringify({ ...connector, properties: { ...properties, ...invalid } }));
+    await assert.rejects(
+      () => readLibrarySource(folder),
+      /Invalid component descriptor|Invalid terminal compatibility/,
+    );
+  }
+});
+
 test("ZIP rejects corrupted payloads, duplicate paths, unsafe paths and symbolic links", async (t) => {
   const { archive } = await fixture(t);
   await makeZip(archive, archiveEntries());

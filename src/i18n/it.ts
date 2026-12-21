@@ -483,7 +483,9 @@ export const it = {
   "connectorEnd.checkPart":
     "Il componente {part} nella protezione salvata per {name} è assente dal catalogo.",
   "connectorEnd.checkHousing":
-    "Connettore {name}, contatto {contact}. Il terminale {part} è assegnato a un contatto con alloggiamento.",
+    "Connettore {name}, contatto {contact}. Il terminale {part} è incompatibile con questa posizione nel corpo connettore.",
+  "connectorEnd.checkHousingGroup":
+    "Connettore {name}, contatto {contact}. Il terminale comune è incompatibile con il corpo connettore.",
   "connectorEnd.checkInsulator":
     "Connettore {name}, contatto {contact}. L’isolante {part} richiede un terminale compatibile.",
   "connectorEnd.checkSection":
@@ -503,6 +505,7 @@ export const it = {
   "connectorEnd.clearContact": "Rimuovi la protezione del contatto",
   "connectorEnd.wireSelectionRequired":
     "Seleziona almeno un filo per ogni contatto impostato su Fili selezionati.",
+  "connectorEnd.noCompatibleTerminal": "Nessun terminale compatibile disponibile per questo contatto.",
   "connectorEnd.noCompatibleInsulator": "Il catalogo non indica isolanti compatibili con questo terminale.",
   "connectorEnd.invalid":
     "Controlla i contatti e i componenti prima di applicare la protezione delle estremità.",

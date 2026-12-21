@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "12077412",
+  "type": "terminal",
+  "partNumber": "12077412",
+  "manufacturer": "Delphi / Aptiv",
+  "series": "Metri-Pack 280",
+  "name": {
+    "ru": "Клемма гнездовая Metri-Pack 280 2,8 мм, для герметичного разъёма, Sn, 1–2 мм²",
+    "en": "Female terminal Metri-Pack 280 2.8 mm, sealed, Sn, 1–2 mm²",
+    "it": "Contatto femmina Metri-Pack 280 2,8 mm, per connettore stagno, Sn, 1–2 mm²"
+  },
+  "shortName": {
+    "ru": "MP280 Sn 1–2",
+    "en": "MP280 Sn 1–2",
+    "it": "MP280 Sn 1–2"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 2.8,
+    "retainingTab": true,
+    "wireSectionMinMm2": 1,
+    "wireSectionMaxMm2": 2
+  },
+  "views": {}
+}

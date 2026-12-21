@@ -271,6 +271,11 @@ function verifyGeometry(descriptor) {
   if (type !== "connector") return;
   const pins = new Set(props.pins);
   if (props.pins.some((pin) => pin !== pin.trim())) throw new Error(`Invalid connector pin labels: ${id}`);
+  const byPin = Object.entries(props.compatibleTerminalIdsByPin ?? {});
+  if (byPin.some(([pin]) => !pins.has(pin))) throw new Error(`Invalid terminal compatibility pin: ${id}`);
+  const terminalIds = [props.compatibleTerminalIds ?? [], ...byPin.map(([, ids]) => ids)];
+  if (terminalIds.some((ids) => ids.some((terminalId) => terminalId !== terminalId.trim())))
+    throw new Error(`Invalid terminal compatibility identifier: ${id}`);
   for (const side of ["wireSide", "latchSide", "topSide"]) {
     if (side === "topSide" && !props.topSide) continue;
     const labels = props[side].contacts.map(({ label }) => label);

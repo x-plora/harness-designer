@@ -18,6 +18,8 @@ interface ComponentProperties {
     terminalViews?: boolean;
     thirdView?: "side";
     terminalSelection?: ConnectorTerminalSelection;
+    compatibleTerminalIds?: string[];
+    compatibleTerminalIdsByPin?: Record<string, string[]>;
     terminalWidthMm?: number;
     okpCode?: string;
   };
@@ -63,6 +65,21 @@ const positive = (value: unknown): value is number =>
 const localized = (value: unknown): value is LocalizedText =>
   record(value) && nonempty(value.ru) && nonempty(value.en) && nonempty(value.it);
 
+function validTerminalIds(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((id) => nonempty(id) && id === id.trim()) &&
+    new Set(value).size === value.length
+  );
+}
+
+function validTerminalIdsByPin(value: unknown, pins: readonly unknown[]): boolean {
+  return (
+    record(value) && Object.entries(value).every(([pin, ids]) => pins.includes(pin) && validTerminalIds(ids))
+  );
+}
+
 function validSection(section: unknown, unit: unknown): boolean {
   return unit === "mm2"
     ? positive(section)
@@ -92,6 +109,9 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
           (record(props.terminalSelection) &&
             props.terminalSelection.kind === "female" &&
             positive(props.terminalSelection.widthMm))) &&
+        (props.compatibleTerminalIds === undefined || validTerminalIds(props.compatibleTerminalIds)) &&
+        (props.compatibleTerminalIdsByPin === undefined ||
+          validTerminalIdsByPin(props.compatibleTerminalIdsByPin, props.pins)) &&
         (props.terminalWidthMm === undefined || positive(props.terminalWidthMm)) &&
         (props.okpCode === undefined || nonempty(props.okpCode))
       );

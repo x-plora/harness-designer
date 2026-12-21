@@ -19,6 +19,7 @@
   "unit": "piece",
   "properties": {
     "catalogName": "TE/AMP 282191-1",
+    "compatibleTerminalIds": ["929939-1", "929939-3", "929937-1", "929937-3"],
     "pins": ["1", "2", "3"],
     "wireSide": {
       "outlines": [

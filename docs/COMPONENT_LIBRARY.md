@@ -53,6 +53,13 @@ For example, the [DKC 4P904 conduit description](../libs/x-components/conduits/4
 
 For connector housings, `properties.pins` lists contact identifiers and `properties.wireSide`, `properties.latchSide` and optional `properties.topSide` define the projection geometry. Keep the existing `catalogName` for catalogue references. Connector SVG view roles correspond to these projection names. For other types, use the appropriate views in the schema, such as `side`, `top`, `opening`, `end`, `front` or `preview`.
 
+Connector housing descriptions may also specify compatible terminals in `properties`.
+
+- `compatibleTerminalIds` is a list of compatible terminal component IDs for the entire housing.
+- `compatibleTerminalIdsByPin` maps contact identifiers from `pins` (cavity designations) to lists of compatible terminal component IDs. A list for a specific contact takes precedence over the housing-wide list.
+
+Use verified compatibility data. In **Termination…**, the editor restricts new terminal assignments to the terminals specified by the applicable list. If no list applies, the editor uses the earlier `terminalSelection` rule when present in a saved component description. If neither a list nor the earlier rule applies, any terminal can be selected. When changing the connector housing, the editor retains existing incompatible terminal assignments and reports them in the drawing checks.
+
 ## Adding a component
 
 1. Select the folder and create the component’s JSON file. Assign an identifier that is unique across the library.

@@ -2,10 +2,9 @@ import {
   isLibraryComponent,
   libraryComponents,
   onLibraryComponentsChanged,
-  type ConnectorTerminalSelection,
   type LibraryComponent,
 } from "./component-library";
-import { connectorTerminalSelection } from "./connector-types";
+import { connectorTerminalRules, type ConnectorTerminalRule } from "./connector-types";
 import {
   assignedLibraryComponent,
   assignedComponentSnapshot,
@@ -13,6 +12,7 @@ import {
   documentComponentChoices,
   documentLibraryComponent,
   findComponentChoice,
+  sourceComponentId,
 } from "./document-components";
 import { componentTerminalName, componentTerminalSymbol } from "./catalog";
 import { cell, findNode, isCavityTable, tableColumns, tableForNode } from "./doc";
@@ -554,32 +554,52 @@ export function connectorEndCanAssignTerminal(doc: HarnessDoc, nodeId: string): 
   return node?.kind === "connector" && node.style !== "splice";
 }
 
-function endTerminalSelection(doc: HarnessDoc, nodeId: string): ConnectorTerminalSelection | undefined {
+function endTerminalRules(doc: HarnessDoc, nodeId: string) {
   const table = tableForNode(doc, nodeId);
-  return table && connectorTerminalSelection(doc, table);
+  return table && connectorTerminalRules(doc, table);
 }
 
-function matchesTerminalSelection(
-  component: DocumentComponent,
-  selection: ConnectorTerminalSelection | undefined,
-): boolean {
-  if (!selection) return true;
+function targetCavity(target?: ConnectorEndTarget): string | undefined {
+  return target?.contactIds.length === 1 ? target.label : undefined;
+}
+
+function matchesTerminalRule(component: DocumentComponent, rule: ConnectorTerminalRule | undefined): boolean {
+  if (!rule) return true;
+  if (Array.isArray(rule)) return rule.includes(sourceComponentId(component));
   const properties = component.properties as Record<string, unknown> | undefined;
-  return properties?.kind === selection.kind && properties.widthMm === selection.widthMm;
+  return properties?.kind === rule.kind && properties.widthMm === rule.widthMm;
+}
+
+function endTerminalChoiceRule(
+  doc: HarnessDoc,
+  nodeId: string,
+  contactId?: string,
+): ConnectorTerminalRule | undefined {
+  const rules = endTerminalRules(doc, nodeId);
+  if (!rules) return undefined;
+  const target =
+    contactId === undefined
+      ? undefined
+      : connectorEndTargets(doc, nodeId).find((target) => target.contactId === contactId);
+  return rules(targetCavity(target));
 }
 
 /** Include compatible saved and current variants without resolving assignments to newer releases. */
-export function connectorEndTerminalChoices(doc: HarnessDoc, nodeId: string): EndTerminalProduct[] {
+export function connectorEndTerminalChoices(
+  doc: HarnessDoc,
+  nodeId: string,
+  contactId?: string,
+): EndTerminalProduct[] {
   if (!connectorEndCanAssignTerminal(doc, nodeId)) return [];
-  const selection = endTerminalSelection(doc, nodeId);
+  const rule = endTerminalChoiceRule(doc, nodeId, contactId);
   return documentComponentChoices(doc, "terminal")
-    .filter((component) => matchesTerminalSelection(component, selection))
+    .filter((component) => matchesTerminalRule(component, rule))
     .map((component) => terminalProduct(doc, component));
 }
 
 /** Custom terminal creation does not specify the mating dimensions required by constrained housings. */
-export function connectorEndCanCreateTerminal(doc: HarnessDoc, nodeId: string): boolean {
-  return connectorEndCanAssignTerminal(doc, nodeId) && !endTerminalSelection(doc, nodeId);
+export function connectorEndCanCreateTerminal(doc: HarnessDoc, nodeId: string, contactId?: string): boolean {
+  return connectorEndCanAssignTerminal(doc, nodeId) && !endTerminalChoiceRule(doc, nodeId, contactId);
 }
 
 export interface ActiveEndContactProtection {
@@ -637,7 +657,7 @@ export function activeConnectorEndProtection(
       : [],
   );
   const terminalAllowed = protection.contacts.length > 0 && connectorEndCanAssignTerminal(doc, node.id);
-  const selection = terminalAllowed ? endTerminalSelection(doc, node.id) : undefined;
+  const rules = terminalAllowed ? endTerminalRules(doc, node.id) : undefined;
   for (const item of protection.contacts) {
     const target = targets.get(item.contactId);
     if (!target || conflictingContactIds.has(item.contactId)) continue;
@@ -650,7 +670,7 @@ export function activeConnectorEndProtection(
       terminalAllowed && item.terminalId
         ? assignedComponentSnapshot(doc, item.terminalId, "terminal")
         : undefined;
-    if (component && matchesTerminalSelection(component, selection)) {
+    if (component && matchesTerminalRule(component, rules?.(targetCavity(target)))) {
       const terminal = terminalProduct(doc, component);
       contact.terminal = terminal;
       const insulator = item.insulatorId ? connectorInsulatorProduct(doc, item.insulatorId) : undefined;
@@ -743,6 +763,7 @@ type EndProblemCode =
   | "checkContact"
   | "checkPart"
   | "checkHousing"
+  | "checkHousingGroup"
   | "checkInsulator"
   | "checkWire"
   | "checkDuplicate"
@@ -801,7 +822,7 @@ function protectionProblems(
       add("checkDuplicate", { contact: group.id }, group.id);
     groupIds.add(group.id);
     if (!connectorEndCanGroup(doc, nodeId))
-      add("checkHousing", { contact: target?.label ?? group.id }, group.id);
+      add("checkHousingGroup", { contact: target?.label ?? group.id }, group.id);
     for (const contactId of group.contactIds) {
       if (members.has(contactId)) add("checkDuplicate", { contact: contactId }, [group.id, contactId]);
       members.add(contactId);
@@ -810,7 +831,7 @@ function protectionProblems(
     }
   }
   const terminalAllowed = connectorEndCanAssignTerminal(doc, nodeId);
-  const selection = terminalAllowed ? endTerminalSelection(doc, nodeId) : undefined;
+  const rules = terminalAllowed ? endTerminalRules(doc, nodeId) : undefined;
   const lookup = choice ? findComponentChoice : assignedComponentSnapshot;
   const seen = new Set<string>();
   for (const entry of protection.contacts) {
@@ -826,7 +847,7 @@ function protectionProblems(
     if (terminalId) {
       const component = lookup(doc, terminalId, "terminal");
       if (!component) add("checkPart", { part: terminalId }, [contactId, "terminal"]);
-      if (!terminalAllowed || (component && !matchesTerminalSelection(component, selection)))
+      if (!terminalAllowed || (component && !matchesTerminalRule(component, rules?.(targetCavity(target)))))
         add("checkHousing", { contact, part: terminalId }, contactId);
     }
     if (insulatorId) {

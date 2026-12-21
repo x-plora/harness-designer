@@ -19,6 +19,36 @@ Verificare sul pezzo l’orientamento della chiave e la numerazione dei contatti
 
 [Disegno TE 282191](https://www.corsa-technic.com/item_dwg/C-282191_P4.pdf#page=1) · [Catalogo Atlant](https://cdn.promelec.ru/upload/items/2023/07/27/%D0%9A%D0%B0%D1%82%D0%B0%D0%BB%D0%BE%D0%B3_%D0%90%D1%82%D0%BB%D0%B0%D0%BD%D1%82_%D0%BC%D0%B0%D0%BB%D1%8B%D0%B9_2020_.pdf#page=7) · [Voce Delphi 12162279](https://www.verical.com/datasheet/aptiv-hand-tools-%26-accessories-12070947-14010315.pdf#page=77) · [Disegno della parte di accoppiamento GS1012](https://www.mouser.com/catalog/specsheets/gs1012.pdf#page=1) · [Disegno Delphi 12129929](https://www.corsa-technic.com/item_dwg/12129929_04.pdf) · [Disegni JST SM](https://www.jst-mfg.com/product/pdf/eng/eSM.pdf#page=3) · [Elenco DC SM del fornitore](https://klemma505.ru/category/connectors/razyomy-4-h-kontaktnye/?orderby=popularity)
 
+## Compatibilità dei terminali con i connettori
+
+La libreria limita la scelta dei terminali per i corpi connettore elencati di seguito. Le sezioni dei fili sono espresse in mm². Per SICMA 33504115 i terminali sono stagnati, del tipo clean body con guarnizione a matrice.
+
+| Corpo connettore                    | Posizioni dei contatti                 | Codici articolo dei terminali e sezioni dei fili                                                                                                        |
+| ----------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bosch 3334485008, con e senza diodo | Tutte                                  | 1/02505-02 (1,25–2,5), contatto femmina da 6,3 mm con linguetta di ritegno                                                                              |
+| TE 282191-1                         | Tutte                                  | 929939-1, 929939-3 (0,5–1,0)<br>929937-1, 929937-3 (1,0–2,5)                                                                                            |
+| Delphi 15300027                     | A, B                                   | 12084201, 12176390 (0,35–0,5)<br>12077411 (0,5–1)<br>12176389 (0,8–1)<br>12077412, 33231919 (1–2)<br>12129493, 12176388 (2–3)<br>12077413, 12176387 (3) |
+| Delphi 12162279                     | A, B, C                                | 12124076 (0,35–0,5)<br>12124075, 12161184 (0,8–1)                                                                                                       |
+| SICMA 33504115                      | File A, B, C, posizioni 2–7 (1,5 mm)   | 10863984 (0,35–0,70)<br>10865152 (0,75–1,30)<br>10863985 (1,35–2,0)                                                                                     |
+| SICMA 33504115                      | File A, B, C, posizioni 1 e 8 (2,8 mm) | 10781041 (0,35–0,70)<br>15522621 (0,75–1,30)<br>10726549 (1,35–2,5)                                                                                     |
+
+**Fonti per TE 282191-1** — [disegno del corpo](https://www.corsa-technic.com/item_dwg/C-282191_P4.pdf) · [929939-1](https://www.te.com/en/product-929939-1.html) · [929939-3](https://www.te.com/en/product-929939-3.html) · [929937-1](https://www.te.com/en/product-929937-1.html) · [929937-3](https://www.te.com/en/product-929937-3.html).
+
+**Fonti per Delphi** — [disegno Aptiv 12089195, rev. 10 (15300027)](https://productdata.aptiv.com/api/assetstorage/2949_76a87363-de22-4076-ba8b-55557d6f712c#page=1) · [catalogo Aptiv (12162279)](https://www.spbnek.ru/netcat_files/1814/1826/Aptiv_Obschiy_katalog.pdf#page=12) · [catalogo Metri-Pack 150, corpo](https://www.rbracing-rsr.com/downloads/wiring_pdfs/metri_pack_series_150.pdf#page=22) · [terminali Metri-Pack 150](https://www.rbracing-rsr.com/downloads/wiring_pdfs/metri_pack_series_150.pdf#page=12) · [disegno del terminale 12161184](https://productdata.aptiv.com/api/assetstorage/2949_016e64c9-05dd-427c-9b98-dd922a04cfe2#page=1).
+
+**Fonti per SICMA** — catalogo Aptiv, [terminali da 1,5 mm](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=77), [terminali da 2,8 mm](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=78), [configurazione del corpo](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=79), [tipo di guarnizione](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=87) · [brochure SICMA, terminale 10726549](https://productdata.aptiv.com/api/assetstorage/2949_3bd841f9-c349-43a3-8e39-538cb941f4da/Sicma%20Brochure#page=40) · [ricerca componenti SICMA Aptiv](https://www.aptiv.com/en/solutions/connection-systems/item-search?keyword=SICMA&type=child) · [disegno FCI FSC309602, rev. 07](https://www.delphi-connect.com/download/24w-492973.pdf#page=1).
+
+Per i seguenti componenti della libreria la scelta dei terminali è libera, poiché i codici articolo compatibili non sono ancora confermati.
+
+| Corpo connettore                                 | Informazioni da verificare                                                               |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| DC SM 2.54, versioni con linguetta e da pannello | Produttore e modello esatti. La serie JST SM ha un passo di 2,50 mm.                     |
+| DIN C, 8 mm                                      | Modello esatto e tipo di collegamento ai fili.                                           |
+| SB202-L, con e senza diodo                       | Versione esatta, tipo di collegamento ai fili e dimensioni dei puntalini, se pertinenti. |
+| ISO 1724, spina a 7 poli                         | Modello esatto, tipo di collegamento ai fili e dimensioni dei puntalini, se pertinenti.  |
+
+[Catalogo JST SM](https://www.jst-mfg.com/product/pdf/eng/eSM.pdf) · [Serie SB202](https://www.xyelectron.com/din-connectors/sb201-202-din43650a-connector.html) · [Campo di applicazione ISO 1724](https://www.erich-jaeger.com/en-US/products/standards/iso-1724-type-n/iso-1724-type-n-scope-and-application)
+
 ## Contatti, isolatori e puntalini
 
 | Codice o riferimento        | Descrizione                                                                      | Confezione |
@@ -29,7 +59,7 @@ Verificare sul pezzo l’orientamento della chiave e la numerazione dei contatti
 | G156                        | Isolatore per il contatto femmina.                                               | —          |
 | `1/02497-06`                | Contatto femmina da 6,3 mm senza linguetta di ritegno, per fili da 1,25–2,5 mm². | 10 pz      |
 | `1/02505-02` / `4573738008` | Contatto femmina da 6,3 mm con linguetta di ritegno, per fili da 1,25–2,5 mm².   | 10 pz      |
-| `1/20608` / `Ф57.732.091`   | Contatto femmina angolato da 6,3 mm con elemento di ritegno.                     | 10 pz      |
+| `1/20608` / `Ф57.732.091`   | Contatto femmina angolato da 6,3 mm senza linguetta di ritegno.                  | 10 pz      |
 | `НШВИ 1,0-8`                | Puntalino isolato singolo, 1,0 mm², tubetto da 8 mm.                             | 100 pz     |
 | `НШВИ 2,5-8`                | Puntalino isolato singolo, 2,5 mm², tubetto da 8 mm.                             | 100 pz     |
 

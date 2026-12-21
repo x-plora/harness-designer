@@ -395,7 +395,7 @@ describe("connector end protection", () => {
     };
     expect(connectorEndCanAssignTerminal(store.doc, "pinned")).toBe(true);
     expect(store.edit((doc) => setConnectorEndProtection(doc, "pinned", terminal))).toBe(true);
-    const type = connectorTypeChoices(store.doc).find((part) => part.id === "delphi-15300027")!;
+    const type = connectorTypeChoices(store.doc).find((part) => part.id === "dc-sm-4p-latch")!;
     expect(
       store.edit((doc) => {
         expect(
@@ -405,8 +405,8 @@ describe("connector end protection", () => {
             "C1",
             type,
             new Map([
-              ["1", "A"],
-              ["2", "B"],
+              ["1", "1"],
+              ["2", "2"],
             ]),
           ),
         ).toBe(true);
@@ -435,7 +435,7 @@ describe("connector end protection", () => {
     expect(termination?.rows[0]?.[0]).toBe(name);
     expect(termination?.rows[0]?.slice(4)).toEqual(["1", "C1"]);
     const table = findTable(doc, "t1")!;
-    expect(table.rows.find((row) => row[0] === "A")?.[tableColumns(table).termination!]).toBe(name);
+    expect(table.rows.find((row) => row[0] === "1")?.[tableColumns(table).termination!]).toBe(name);
     expect(doc.components?.some((part) => part.id === old?.id)).toBe(true);
     expect(buildProtectionSpecification(doc).find((row) => row.productId === "G155")?.quantity).toBe(1);
     expect(store.undo()).toBe(true);
@@ -455,7 +455,7 @@ describe("connector end protection", () => {
     expect(catalogOf(store.doc, "terminations")?.rows[0]?.slice(4)).toEqual(["1", "C1"]);
   });
 
-  it("restricts the relay socket to compatible female 6.3 mm terminals and synchronizes its wire ends", () => {
+  it("restricts both Bosch sockets to the confirmed terminal and synchronizes their wire ends", () => {
     const store = new Store();
     const place = (id: string, x: number) =>
       store.edit((doc) =>
@@ -467,8 +467,8 @@ describe("connector end protection", () => {
           { x, y: 0 },
         ),
       );
-    expect(place("f57-830-065", 0)).toBe(true);
-    expect(place("delphi-15300027", 100)).toBe(true);
+    expect(place("bosch-3334485008", 0)).toBe(true);
+    expect(place("bosch-3334485008-diode", 100)).toBe(true);
     const [relay, peer] = store.doc.nodes;
     const nodeId = relay!.id;
     const contactId = connectorEndTargets(store.doc, nodeId).find(({ label }) => label === "30")!.contactId;
@@ -476,10 +476,10 @@ describe("connector end protection", () => {
       connectorEndTerminalChoices(store.doc, nodeId)
         .map(({ id }) => id)
         .sort(),
-    ).toEqual(["1/02497-06", "1/02505-02", "1/20608"]);
+    ).toEqual(["1/02505-02"]);
     expect(connectorEndCanCreateTerminal(store.doc, nodeId)).toBe(false);
-    expect(connectorEndCanCreateTerminal(store.doc, peer!.id)).toBe(true);
-    expect(connectorEndTerminalChoices(store.doc, peer!.id).some(({ id }) => id === "G155")).toBe(true);
+    expect(connectorEndCanCreateTerminal(store.doc, peer!.id)).toBe(false);
+    expect(connectorEndTerminalChoices(store.doc, peer!.id).map(({ id }) => id)).toEqual(["1/02505-02"]);
     const assignment = (terminalId: string): ConnectorEndProtection => ({
       contacts: [
         {
@@ -490,12 +490,12 @@ describe("connector end protection", () => {
       ],
     });
     const before = store.snapshot();
-    for (const id of ["G155", "G156", "4573738526"]) {
+    for (const id of ["G155", "G156", "4573738526", "1/02497-06", "1/20608"]) {
       expect(setConnectorEndProtection(store.doc, nodeId, assignment(id))).toBe(false);
       expect(store.snapshot()).toEqual(before);
     }
 
-    const compatible = "1/02497-06";
+    const compatible = "1/02505-02";
     expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, assignment(compatible)))).toBe(true);
     const peerContact = connectorEndTargets(store.doc, peer!.id)[0]!.contactId;
     expect(
@@ -515,18 +515,19 @@ describe("connector end protection", () => {
     const table = store.doc.tables.find(({ node }) => node === nodeId)!;
     expect(table.rows.find((row) => row[0] === "30")?.[tableColumns(table).termination!]).toBe(terminalName);
     expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
-    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, assignment("1/20608")))).toBe(true);
-    expect(store.doc.wires?.[0]?.fromTermination).toBe(componentTerminalName(store.doc, "1/20608"));
+    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, null))).toBe(true);
+    expect(store.doc.wires?.[0]?.fromTermination ?? "").toBe("");
     expect(store.undo()).toBe(true);
     expect(store.doc.wires?.[0]?.fromTermination).toBe(terminalName);
     expect(store.redo()).toBe(true);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, assignment(compatible)))).toBe(true);
 
     store.load(JSON.parse(serializeDoc(store.doc)));
-    expect(findNode(store.doc, nodeId)?.endProtection).toEqual(assignment("1/20608"));
+    expect(findNode(store.doc, nodeId)?.endProtection).toEqual(assignment(compatible));
     expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
     expect(buildProtectionSpecification(store.doc)).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ productId: "1/20608", quantity: 1, statuses: [] }),
+        expect.objectContaining({ productId: compatible, quantity: 1, statuses: [] }),
         expect.objectContaining({
           heatShrinkProductId: "heat-shrink-adhesive-black-4-1",
           quantity: 1,
@@ -536,6 +537,155 @@ describe("connector end protection", () => {
     );
     expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, null))).toBe(true);
     expect(store.doc.wires?.[0]?.fromTermination ?? "").toBe("");
+  });
+
+  it("uses a cavity override, a housing-wide rule and free selection for unconfirmed positions", () => {
+    const store = new Store();
+    const typeId = "bosch-3334485008";
+    expect(
+      store.edit((doc) =>
+        placeTypedConnector(
+          doc,
+          t,
+          connectorTypeChoices(doc).find(({ id }) => id === typeId)!,
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+        ),
+      ),
+    ).toBe(true);
+    const nodeId = store.doc.nodes[0]!.id;
+    const id = (pin: string) =>
+      connectorEndTargets(store.doc, nodeId).find(({ label }) => label === pin)!.contactId;
+    const choices = (pin?: string) =>
+      connectorEndTerminalChoices(store.doc, nodeId, pin === undefined ? undefined : id(pin)).map(
+        ({ id }) => id,
+      );
+    const assignment: ConnectorEndProtection = {
+      contacts: [
+        { contactId: id("30"), terminalId: "G155" },
+        { contactId: id("85"), terminalId: "1/02505-02" },
+      ],
+    };
+
+    // Fixture for a mixed housing. The declared cavity rule overrides the general one.
+    const input = JSON.parse(serializeDoc(store.doc)) as HarnessDoc;
+    const component = input.components!.find(({ id }) => id === typeId)!;
+    const properties = component.properties as Record<string, unknown>;
+    properties.compatibleTerminalIdsByPin = { "30": ["G155"] };
+    properties.terminalSelection = { kind: "female", widthMm: 6.3 };
+    store.load(input);
+    expect(choices("30")).toEqual(["G155"]);
+    expect(choices("85")).toEqual(["1/02505-02"]);
+    expect(choices()).toEqual(["1/02505-02"]);
+    expect(connectorEndCanCreateTerminal(store.doc, nodeId, id("30"))).toBe(false);
+    expect(connectorEndCanCreateTerminal(store.doc, nodeId, id("85"))).toBe(false);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, assignment))).toBe(true);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+    expect(
+      setConnectorEndProtection(store.doc, nodeId, {
+        contacts: [{ contactId: id("30"), terminalId: "1/02505-02" }],
+      }),
+    ).toBe(false);
+
+    // A changed housing keeps assignments with diagnostic and excludes the incompatible one from derived counts.
+    const targetType = connectorTypeChoices(store.doc).find(({ id }) => id === "bosch-3334485008-diode")!;
+    expect(
+      store.edit((doc) =>
+        assignTypedConnector(
+          doc,
+          t,
+          doc.nodes[0]!.name,
+          targetType,
+          new Map(targetType.pins.map((pin) => [pin, pin])),
+        ),
+      ),
+    ).toBe(true);
+    expect(findNode(store.doc, nodeId)?.endProtection).toEqual(assignment);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([
+      { code: "checkHousing", nodeId, params: { contact: "30", part: "G155" } },
+    ]);
+    expect(canSetConnectorEndProtection(store.doc, nodeId, assignment)).toBe(true);
+    expect(
+      activeConnectorEndProtection(store.doc, findNode(store.doc, nodeId)!).contacts.map(
+        ({ contactId, label, terminal }) => ({ contactId, label, terminalId: terminal?.id }),
+      ),
+    ).toEqual([
+      { contactId: id("30"), label: "30", terminalId: undefined },
+      { contactId: id("85"), label: "85", terminalId: "1/02505-02" },
+    ]);
+    expect(buildProtectionSpecification(store.doc)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ productId: "G155", quantity: 0, statuses: ["staleAssignment"] }),
+        expect.objectContaining({ productId: "1/02505-02", quantity: 1, statuses: [] }),
+      ]),
+    );
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(findNode(store.doc, nodeId)?.endProtection).toEqual(assignment);
+    expect(connectorEndProtectionProblems(store.doc)).toHaveLength(1);
+
+    // An explicitly known position can coexist with positions without a confirmed rule.
+    const partial = JSON.parse(serializeDoc(store.doc)) as HarnessDoc;
+    const partialProperties = partial.components!.find(({ id }) => id === targetType.id)!
+      .properties as Record<string, unknown>;
+    delete partialProperties.compatibleTerminalIds;
+    partialProperties.compatibleTerminalIdsByPin = { "30": ["G155"], "85": ["not-installed"] };
+    store.load(partial);
+    expect(choices("30")).toEqual(["G155"]);
+    expect(choices("85")).toEqual([]);
+    expect(connectorEndCanCreateTerminal(store.doc, nodeId, id("85"))).toBe(false);
+    expect(choices("86")).toEqual(choices());
+    expect(choices("86")).toContain("G155");
+    expect(connectorEndCanCreateTerminal(store.doc, nodeId, id("86"))).toBe(true);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([
+      { code: "checkHousing", nodeId, params: { contact: "85", part: "1/02505-02" } },
+    ]);
+  });
+
+  it("uses the Aptiv 33504115 cavity-specific terminal families", () => {
+    const store = new Store();
+    const typeId = "aptiv-33504115-black";
+    expect(
+      store.edit((doc) =>
+        placeTypedConnector(
+          doc,
+          t,
+          connectorTypeChoices(doc).find(({ id }) => id === typeId)!,
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+        ),
+      ),
+    ).toBe(true);
+    const nodeId = store.doc.nodes[0]!.id;
+    const id = (pin: string) =>
+      connectorEndTargets(store.doc, nodeId).find(({ label }) => label === pin)!.contactId;
+    for (const [pin, terminalIds] of [
+      ["1C", ["10781041", "15522621", "10726549"]],
+      ["8C", ["10781041", "15522621", "10726549"]],
+      ["2C", ["10863984", "10865152", "10863985"]],
+    ] as const) {
+      expect(
+        connectorEndTerminalChoices(store.doc, nodeId, id(pin))
+          .map(({ id }) => id)
+          .sort(),
+      ).toEqual([...terminalIds].sort());
+      expect(connectorEndCanCreateTerminal(store.doc, nodeId, id(pin))).toBe(false);
+    }
+    const assignment: ConnectorEndProtection = {
+      contacts: [
+        { contactId: id("1C"), terminalId: "10781041" },
+        { contactId: id("8C"), terminalId: "15522621" },
+        { contactId: id("2C"), terminalId: "10863984" },
+      ],
+    };
+    const incompatible: ConnectorEndProtection = {
+      contacts: [{ contactId: id("2C"), terminalId: "10781041" }],
+    };
+    expect(setConnectorEndProtection(store.doc, nodeId, incompatible)).toBe(false);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, assignment))).toBe(true);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(findNode(store.doc, nodeId)?.endProtection).toEqual(assignment);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
   });
 
   it("round-trips an unknown part and contact, without allowing new invalid protection", () => {
