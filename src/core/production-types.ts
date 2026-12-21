@@ -101,6 +101,8 @@ export interface ProductionTable {
   rows: ProductionCell[][];
   /** Optional presentation metadata; every row retains its original values. */
   sharedTerminalGroups?: ProductionSharedTerminalGroup[];
+  /** Assembly colour bands by original row index; null means text-only colour. */
+  colorSwatches?: (string[] | null)[];
   /** Localized heading of the group label column in CSV. */
   sharedTerminalColumnLabel?: string;
   /** Renderer resolves the exact saved projection for this connector. */

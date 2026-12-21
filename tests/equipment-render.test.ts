@@ -1,4 +1,4 @@
-import { DOMImplementation, DOMParser } from "@xmldom/xmldom";
+import { DOMImplementation, DOMParser, type Element as XmlElement } from "@xmldom/xmldom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { componentSnapshot } from "@/core/component-library";
 import { findNode, tableForNode } from "@/core/doc";
@@ -7,6 +7,9 @@ import { DEFAULT_FIND_OPTIONS, findAll, replaceAt } from "@/core/find";
 import { Store } from "@/core/store";
 import { t } from "@/i18n";
 import { Renderer } from "@/render/renderer";
+import { drawAssemblyEquipment } from "@/render/assembly-equipment";
+import { inlineComponentArtwork } from "@/render/component-artwork";
+import { setDrawingTheme, withPaper } from "@/render/palette";
 import { SchematicRenderer } from "@/render/schematic";
 import { SVGNS } from "@/render/svg";
 import type { AppContext } from "@/app/context";
@@ -14,7 +17,10 @@ import { contextMenuItems, schematicMenuItems } from "@/ui/contextmenu";
 import { selectedSourceCable } from "@/ui/equipment";
 import type { MenuItem } from "@/ui/menu";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  setDrawingTheme("light");
+  vi.unstubAllGlobals();
+});
 
 function surface() {
   const doc = new DOMImplementation().createDocument(SVGNS, "svg", null);
@@ -28,38 +34,84 @@ function surface() {
   };
 }
 
+function expectOriginalArtwork(artwork: XmlElement, original: XmlElement): void {
+  const siblings = Array.from(artwork.parentNode!.childNodes).filter(
+    (element): element is XmlElement => element.nodeType === 1,
+  );
+  expect(
+    siblings.some(
+      (element) =>
+        element.localName === "rect" &&
+        element.getAttribute("fill") === "#fff" &&
+        ["x", "y", "width", "height"].every(
+          (attribute) => element.getAttribute(attribute) === artwork.getAttribute(attribute),
+        ),
+    ),
+  ).toBe(false);
+  const colors = (element: XmlElement) =>
+    Array.from(element.getElementsByTagName("*")).map((part) => [
+      part.localName,
+      part.getAttribute("fill"),
+      part.getAttribute("stroke"),
+    ]);
+  expect(colors(artwork)).toEqual(colors(original));
+}
+
 describe("equipment drawing", () => {
-  it("embeds the saved sensor body separately from the factory cable in both views", () => {
-    const component = componentSnapshot("lj18a3-8-z-by")!;
-    const store = new Store();
-    const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 })!;
-    setEquipmentName(store.doc, instance.id, "Travel limit");
-    const node = findNode(store.doc, instance.equipmentNodeId)!;
-    const body = surface();
-    const renderer = new Renderer({ store, t, ...body });
-    renderer["drawConnector"](store.doc, node, body.world);
-    const symbol = body.root.getElementsByTagName("svg")[0]!;
-    const expected = new DOMParser().parseFromString(component.artwork!.body!, "image/svg+xml");
-    expect(symbol.getAttribute("viewBox")).toBe(expected.documentElement!.getAttribute("viewBox"));
-    expect(symbol.getAttribute("preserveAspectRatio")).toBe("xMaxYMid meet");
-    expect(body.root.textContent).toContain(component.partNumber);
-    expect(body.root.textContent).toContain("Travel limit");
-    const bounds = renderer.entityBBox({ type: "node", id: node.id })!;
-    expect(bounds.x).toBeLessThanOrEqual(node.x - 100);
-    expect(bounds.x + bounds.w).toBeGreaterThanOrEqual(node.x);
-    const schematic = surface();
-    const schematicRenderer = new SchematicRenderer({ store, t, ...schematic });
-    const model = schematicRenderer.model();
-    const box = model.byName.get(node.name)!;
-    expect(box.equipmentArtworkHeight).toBeGreaterThan(0);
-    schematicRenderer["drawBox"](box, [], schematic.world, false, new Set(), model.boxes);
-    expect(schematic.root.getElementsByTagName("svg")[0]!.getAttribute("viewBox")).toBe(
-      symbol.getAttribute("viewBox"),
-    );
-    expect(schematic.root.textContent).toContain(component.partNumber);
-    expect(schematic.root.textContent).toContain("Travel limit");
-    expect(model.wires).toHaveLength(3);
-  });
+  it.each(["light", "dark"] as const)(
+    "embeds the original sensor body without a backing rectangle in the %s views",
+    (theme) => {
+      setDrawingTheme(theme);
+      const component = componentSnapshot("lj18a3-8-z-by")!;
+      const store = new Store();
+      const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 })!;
+      setEquipmentName(store.doc, instance.id, "Travel limit");
+      const node = findNode(store.doc, instance.equipmentNodeId)!;
+      const body = surface();
+      const renderer = new Renderer({ store, t, ...body });
+      renderer["drawConnector"](store.doc, node, body.world);
+      const symbol = body.root.getElementsByTagName("svg")[0]!;
+      const expected = new DOMParser().parseFromString(component.artwork!.body!, "image/svg+xml");
+      expect(symbol.getAttribute("viewBox")).toBe(expected.documentElement!.getAttribute("viewBox"));
+      expect(symbol.getAttribute("preserveAspectRatio")).toBe("xMaxYMid meet");
+      expectOriginalArtwork(symbol, expected.documentElement!);
+      expect(body.root.textContent).toContain(component.partNumber);
+      expect(body.root.textContent).toContain("Travel limit");
+      const bounds = renderer.entityBBox({ type: "node", id: node.id })!;
+      expect(bounds.x).toBeLessThanOrEqual(node.x - 100);
+      expect(bounds.x + bounds.w).toBeGreaterThanOrEqual(node.x);
+      const schematic = surface();
+      const schematicRenderer = new SchematicRenderer({ store, t, ...schematic });
+      const model = schematicRenderer.model();
+      const box = model.byName.get(node.name)!;
+      expect(box.equipmentArtworkHeight).toBeGreaterThan(0);
+      schematicRenderer["drawBox"](box, [], schematic.world, false, new Set(), model.boxes);
+      const schematicArtwork = schematic.root.getElementsByTagName("svg")[0]!;
+      expect(schematicArtwork.getAttribute("viewBox")).toBe(symbol.getAttribute("viewBox"));
+      expectOriginalArtwork(schematicArtwork, expected.documentElement!);
+      expect(schematic.root.textContent).toContain(component.partNumber);
+      expect(schematic.root.textContent).toContain("Travel limit");
+      expect(model.wires).toHaveLength(3);
+
+      // The exported assembly map supplies a standalone SVG parser and paper palette.
+      const assembly = surface();
+      withPaper(() =>
+        drawAssemblyEquipment(assembly.svg, store.doc, instance.cableEndNodeId, ["1", "2", "3"], t, "en", {
+          y: 0,
+          minWidth: 0,
+          inlineArtwork: (source) =>
+            inlineComponentArtwork(source, {
+              parse: (value) =>
+                new DOMParser().parseFromString(value, "image/svg+xml") as unknown as Document,
+              prefix: "equipment-test-",
+            }),
+        }),
+      );
+      const assemblyArtwork = assembly.root.getElementsByTagName("svg")[0]!;
+      expect(assemblyArtwork.getAttribute("viewBox")).toBe(symbol.getAttribute("viewBox"));
+      expectOriginalArtwork(assemblyArtwork, expected.documentElement!);
+    },
+  );
 
   it("keeps the internal table out of bounds and Find, but keeps the device name searchable", () => {
     const component = componentSnapshot("lj18a3-8-z-by")!;

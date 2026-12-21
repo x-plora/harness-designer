@@ -114,9 +114,29 @@ export function tablePreview(
   const tbody = element.createTBody();
   for (const row of rows) {
     const line = tbody.insertRow();
-    for (const { value, rowSpan } of row.cells) {
+    for (const { column, value, rowSpan } of row.cells) {
       const cell = line.insertCell();
-      cell.textContent = String(value ?? "");
+      const code = String(value ?? "");
+      const bands = table.columns[column]?.id === "color" ? table.colorSwatches?.[row.rowIndex] : null;
+      if (
+        code.trim() &&
+        Array.isArray(bands) &&
+        bands.length > 0 &&
+        bands.length <= 4 &&
+        bands.every((band) => typeof band === "string" && /^#[0-9a-f]{6}$/i.test(band))
+      ) {
+        const swatch = ownerDocument.createElement("span");
+        swatch.className = "swatch production-preview__swatch";
+        swatch.setAttribute("aria-hidden", "true");
+        for (const band of bands) {
+          const strip = ownerDocument.createElement("span");
+          strip.style.backgroundColor = band;
+          swatch.append(strip);
+        }
+        const label = ownerDocument.createElement("span");
+        label.textContent = code;
+        cell.append(swatch, label);
+      } else cell.textContent = code;
       if (rowSpan > 1) cell.rowSpan = rowSpan;
     }
   }

@@ -1,5 +1,6 @@
 import type { Translate } from "@/i18n";
 import { SHARED_TERMINAL_COLUMNS } from "../../shared/production-table.mjs";
+import { colorsOf } from "./colors";
 import { cell, tableColumns, tableForNode } from "./doc";
 import { documentConnectorTypes } from "./document-components";
 import { equipmentForNode } from "./equipment";
@@ -67,6 +68,7 @@ interface CavityDetails {
 
 interface AssemblyEvaluation {
   target: AssemblyTarget;
+  housingLabel: string;
   node: HNode;
   basis: string;
   geometry?: ConnectorTypeDefinition;
@@ -87,6 +89,14 @@ function partValid(setting: AssemblyPart | undefined, part: DocumentComponent | 
   return setting?.mode === "none" || setting?.mode === "included" || (setting?.mode === "part" && !!part);
 }
 
+/** An article already written separately in the catalogue name needs no repeated suffix. */
+function containsArticle(name: string, article: string): boolean {
+  if (!article) return false;
+  const escaped = article.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const token = `(?:${escaped}|\\(${escaped}\\)|\\[${escaped}\\])`;
+  return new RegExp(`(?:^|\\s)${token}(?:$|\\s)`, "u").test(name);
+}
+
 function evaluate(doc: HarnessDoc, node: HNode): AssemblyEvaluation {
   const table = tableForNode(doc, node.id);
   const housing = doc.components?.find(
@@ -95,6 +105,12 @@ function evaluate(doc: HarnessDoc, node: HNode): AssemblyEvaluation {
   // The drawing's projection adapter and assigned descriptor must agree; the
   // installed library cannot supply missing pin geometry for a work instruction.
   const snapshot = housing && documentConnectorTypes([housing], undefined)[0];
+  const catalogName = (housing?.properties as Record<string, unknown> | undefined)?.catalogName;
+  const housingName = snapshot?.name ?? (filled(catalogName) ? catalogName.trim() : "");
+  const article = partNumber(housing).trim();
+  const housingLabel = [housingName, containsArticle(housingName, article) ? "" : article]
+    .filter(Boolean)
+    .join(" · ");
   const saved = doc.connectorTypes?.find(({ id }) => id === table?.connectorTypeId);
   const geometry = snapshot && saved && approvalBasis(snapshot) === approvalBasis(saved) ? saved : undefined;
   const setting = doc.production?.assemblies?.[node.id];
@@ -208,6 +224,7 @@ function evaluate(doc: HarnessDoc, node: HNode): AssemblyEvaluation {
   };
   return {
     target,
+    housingLabel,
     node,
     basis,
     geometry,
@@ -262,6 +279,17 @@ function partDisplay(
   return t(`production.part.${mode}`);
 }
 
+/** Use portable colour names/codes and canonical RGB for every export. */
+function colorSwatch(value: ProductionCell | undefined): string[] | null {
+  const bands = colorsOf(value, false);
+  if (!bands?.every((color) => typeof color === "string" && /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(color)))
+    return null;
+  return bands.map((color) => {
+    const hex = color.toLowerCase();
+    return hex.length === 4 ? `#${[...hex.slice(1)].map((digit) => digit + digit).join("")}` : hex;
+  });
+}
+
 export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionReport {
   const records = evaluations(doc);
   const title = t("production.assembly");
@@ -269,11 +297,7 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
     "connector",
     "housing",
     "cavity",
-    "cavityState",
-    "contactId",
-    "wireId",
     "wireLabel",
-    "destination",
     "color",
     "section",
     "terminal",
@@ -285,6 +309,7 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
     "source",
     "status",
   ]);
+  const colorColumn = columns.findIndex(({ id }) => id === "color");
   const issues = records.flatMap(({ target, problems, approvalProblem }) => {
     const reasons = [...problems, ...(approvalProblem ? [{ code: approvalProblem, ref: target.label }] : [])];
     return reasons.map(({ code, ref }) => productionIssue(t, code, ref, { type: "node", id: target.nodeId }));
@@ -298,11 +323,10 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
     id: "assembly",
     title,
     issues,
-    tables: records.map(({ target, node, geometry, cavities, unmatched, setting, lock, boot }) => {
+    tables: records.map((record) => {
+      const { target, housingLabel, node, geometry, cavities, unmatched, setting, lock, boot } = record;
       const row = (
         pin: string,
-        occupied: boolean | undefined,
-        contactIds: string[],
         wire: CrimpWireEnd | undefined,
         terminal: DocumentComponent | undefined,
         cavitySetting?: CavityAssemblySetting,
@@ -310,19 +334,9 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
         plug?: DocumentComponent,
       ) => [
         target.label,
-        target.partNumber || null,
+        housingLabel || null,
         pin,
-        t(
-          occupied === undefined
-            ? "production.cavity.unknown"
-            : occupied
-              ? "production.cavity.occupied"
-              : "production.cavity.vacant",
-        ),
-        wire?.contactId ?? contactIds.join(", "),
-        wire?.id ?? null,
         wire?.label ?? null,
-        wire?.destination ?? null,
         wire?.color ?? null,
         wire?.section ?? null,
         partNumber(terminal) || null,
@@ -349,13 +363,13 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
           const wires = physicalContactWires(doc, contact.id);
           const terminal = productionTerminal(doc, contact);
           for (const wire of wires.length ? wires : [undefined]) {
-            rows.push(row(contact.cavity, undefined, [contact.id], wire, terminal));
+            rows.push(row(contact.cavity, wire, terminal));
           }
           continue;
         }
         const { cavity, terminal, seal, plug, setting } = entry.detail;
         const memberRows = (cavity.wires.length ? cavity.wires : [undefined]).map((wire) =>
-          row(cavity.pin, cavity.occupied, cavity.contactIds, wire, terminal, setting, seal, plug),
+          row(cavity.pin, wire, terminal, setting, seal, plug),
         );
         appendSharedTerminalRows(
           rows,
@@ -366,12 +380,14 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
           `${target.label} · ${cavity.pin}`,
         );
       }
-      if (!rows.length) rows.push(row("", undefined, [], undefined, undefined));
+      if (!rows.length) rows.push(row("", undefined, undefined));
+      const colorSwatches = rows.map((cells) => colorSwatch(cells[colorColumn]));
       return {
         id: target.nodeId,
-        title: [target.label, target.partNumber].filter(Boolean).join(" · "),
+        title: [target.label, housingLabel].filter(Boolean).join(" · "),
         columns,
         rows,
+        ...(colorSwatches.some((swatch) => swatch !== null) ? { colorSwatches } : {}),
         ...(sharedTerminalGroups.length ? { sharedTerminalGroups } : {}),
         sharedTerminalColumnLabel: t("production.column.sharedTerminal"),
         ...(geometry ? { connectorNodeId: target.nodeId } : {}),

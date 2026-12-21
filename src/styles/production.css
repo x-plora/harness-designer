@@ -159,6 +159,18 @@
   background: var(--surface);
 }
 
+.production-preview__table-scroll .production-preview__swatch {
+  display: flex;
+  width: 40px;
+  height: 12px;
+  margin-block-end: 3px;
+  overflow: hidden;
+}
+
+.production-preview__swatch > span {
+  flex: 1 1 0;
+}
+
 .production-preview__image {
   display: block;
   background: #fff;

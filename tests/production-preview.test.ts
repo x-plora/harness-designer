@@ -4,7 +4,9 @@ import type { Translate } from "@/i18n";
 import { tablePreview } from "@/ui/production";
 
 class TableElement {
-  textContent = "";
+  private text = "";
+  className = "";
+  style = { backgroundColor: "" };
   rowSpan = 1;
   colSpan = 1;
   children: TableElement[] = [];
@@ -13,8 +15,17 @@ class TableElement {
 
   setAttribute(): void {}
 
-  append(child: TableElement): void {
-    this.children.push(child);
+  get textContent(): string {
+    return this.text + this.children.map((child) => child.textContent).join("");
+  }
+
+  set textContent(value: string) {
+    this.text = value;
+    this.children = [];
+  }
+
+  append(...children: TableElement[]): void {
+    this.children.push(...children);
   }
 
   private insert(name: string): TableElement {
@@ -65,13 +76,18 @@ const grouped: ProductionTable = {
   sharedTerminalColumnLabel: "Shared terminal",
 };
 
-function render(table: ProductionTable, query = "") {
+function renderTable(table: ProductionTable, query = "") {
   vi.stubGlobal("document", { createElement: (name: string) => new TableElement(name) });
   const region = tablePreview(table, query, t, "en") as unknown as TableElement;
   const [head, body] = region.children[0]!.children;
+  return { head: head!, body: body! };
+}
+
+function render(table: ProductionTable, query = "") {
+  const { head, body } = renderTable(table, query);
   return {
-    headings: head!.children[0]!.children.map(({ textContent }) => textContent),
-    rows: body!.children.map((row) => row.children.map(({ textContent, rowSpan }) => [textContent, rowSpan])),
+    headings: head.children[0]!.children.map(({ textContent }) => textContent),
+    rows: body.children.map((row) => row.children.map(({ textContent, rowSpan }) => [textContent, rowSpan])),
   };
 }
 
@@ -131,5 +147,73 @@ describe("production report table preview", () => {
     expect(render(legacy).rows).toEqual(
       grouped.rows.map((row) => row.map((value) => [String(value ?? ""), 1])),
     );
+  });
+
+  it("uses the source row to keep each conductor's swatch above its original code after filtering or merging", () => {
+    const table: ProductionTable = {
+      id: "assembly",
+      title: "C4",
+      columns: [
+        { id: "cavity", label: "Cavity" },
+        { id: "wireLabel", label: "Wire" },
+        { id: "color", label: "Colour" },
+      ],
+      rows: [
+        ["1", "S1", "BN"],
+        ["1", "S2", "BK/BU"],
+        ["2", "S3", "black/white/red/green"],
+        ["3", "S4", "unknown"],
+        ["4", "S5", ""],
+      ],
+      colorSwatches: [
+        ["#99603e"],
+        ["#000000", "#3383ce"],
+        ["#000000", "#ffffff", "#ff0000", "#00ff00"],
+        null,
+        null,
+      ],
+      sharedTerminalGroups: [{ startRow: 0, rowCount: 2, columns: [0], label: "C4 · 1" }],
+    };
+    const before = structuredClone(table);
+    const { body } = renderTable(table);
+    expect(body.children[0]?.children[0]?.rowSpan).toBe(2);
+    expect(body.children[1]?.children).toHaveLength(2);
+    function expectColour(cell: TableElement, code: string, bands: readonly string[]): void {
+      const [swatch, label] = cell.children;
+      expect(swatch?.className).toContain("production-preview__swatch");
+      expect(swatch?.children.map(({ style }) => style.backgroundColor)).toEqual(bands);
+      expect(label?.textContent).toBe(code);
+      expect(cell.textContent).toBe(code);
+    }
+    expectColour(body.children[0]!.children[2]!, "BN", table.colorSwatches![0]!);
+    expectColour(body.children[1]!.children[1]!, "BK/BU", table.colorSwatches![1]!);
+    expectColour(body.children[2]!.children[2]!, "black/white/red/green", table.colorSwatches![2]!);
+    for (const [row, code] of [
+      [3, "unknown"],
+      [4, ""],
+    ] as const) {
+      expect(body.children[row]?.children[2]?.children).toEqual([]);
+      expect(body.children[row]?.children[2]?.textContent).toBe(code);
+    }
+    const filtered = renderTable(table, "bk/bu").body.children[0]!;
+    expect(filtered.children[0]?.rowSpan).toBe(1);
+    expectColour(filtered.children[2]!, "BK/BU", table.colorSwatches![1]!);
+    expect(table).toEqual(before);
+  });
+
+  it("leaves other reports and malformed colour metadata as plain text", () => {
+    const table: ProductionTable = {
+      id: "crimp",
+      title: "Crimp",
+      columns: [{ id: "color", label: "Colour" }],
+      rows: [["red"]],
+    };
+    const cell = renderTable(table).body.children[0]!.children[0]!;
+    expect(cell.children).toEqual([]);
+    expect(cell.textContent).toBe("red");
+    const invalid = { ...table, colorSwatches: [["#ff0000", "url(unsafe)"]] };
+    const fallback = renderTable(invalid).body.children[0]!.children[0]!;
+    expect(fallback.children).toEqual([]);
+    expect(fallback.textContent).toBe("red");
   });
 });

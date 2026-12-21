@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import dcSmLatch from "../libs/x-components/connectors/dc-sm-4p-latch.json";
 import { buildAssemblyReport, assemblyTargets, confirmAssembly } from "@/core/production-assembly";
 import { buildCrimpReport, confirmCrimp, crimpTargets } from "@/core/production-crimp";
 import { emptyDoc } from "@/core/doc";
@@ -443,8 +444,6 @@ describe("connector assembly report", () => {
         "connector",
         "housing",
         "cavity",
-        "cavityState",
-        "contactId",
         "terminal",
         "seal",
         "vacant",
@@ -455,7 +454,7 @@ describe("connector assembly report", () => {
         "status",
       ]);
     }
-    expect(table.rows.map((row) => [row[2], row[5], row[10]])).toEqual([
+    expect(table.rows.map((row) => [row[2], row[3], row[6]])).toEqual([
       ["1C", "W01", "QA-TERMINAL"],
       ["1C", "W27", "QA-TERMINAL"],
       ["8C", "W21", "QA-TERMINAL"],
@@ -467,15 +466,18 @@ describe("connector assembly report", () => {
     const doc = fixture();
     doc.contacts!.push({ ...doc.contacts![0]!, id: "c1.1-other" });
     doc.wires![1]!.to = "c1.1-other";
-    const table = buildAssemblyReport(doc, t).tables[0]!;
+    const report = buildAssemblyReport(doc, t);
+    const table = report.tables[0]!;
     const group = table.sharedTerminalGroups![0]!;
     expect(group).toMatchObject({ startRow: 0, rowCount: 2, label: "C1 · 1" });
-    expect(group.columns.map((index) => table.columns[index]!.id)).not.toContain("contactId");
-    expect(table.rows.map((row) => [row[2], row[4], row[5]])).toEqual([
-      ["1", "c1.1", "a"],
-      ["1", "c1.1-other", "b"],
-      ["2", "c1.2", null],
+    expect(table.columns.map(({ id }) => id)).not.toContain("contactId");
+    expect(table.rows.map((row) => [row[2], row[3], row[4]])).toEqual([
+      ["1", "W1", "RD"],
+      ["1", "W2", "BK"],
+      ["2", null, null],
     ]);
+    expect(assemblyTargets(doc)[0]?.cavities[0]?.contactIds).toEqual(["c1.1", "c1.1-other"]);
+    expect(report.issues.some(({ code }) => code === "assemblyCavity")).toBe(true);
   });
 
   it("provides the exact geometry and every occupied wire; distinguishes a vacant cavity and bare endpoints", () => {
@@ -495,18 +497,103 @@ describe("connector assembly report", () => {
       ["2", false, ["c1.2"], []],
     ]);
     expect(confirmAssembly(doc, "c1")).toBe(true);
+    const approval = doc.production!.assemblies!.c1!.approvalBasis;
     const report = buildAssemblyReport(doc, t);
     expect(report.issues).toEqual([]);
     expect(report.tables[0]?.connectorNodeId).toBe("c1");
     expect(report.tables[0]?.rows).toHaveLength(3);
-    expect(report.tables[0]?.sharedTerminalGroups).toEqual([
-      { startRow: 0, rowCount: 2, columns: [0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17], label: "C1 · 1" },
+    const table = report.tables[0]!;
+    expect(table.columns.map(({ id }) => id)).toEqual([
+      "connector",
+      "housing",
+      "cavity",
+      "wireLabel",
+      "color",
+      "section",
+      "terminal",
+      "seal",
+      "vacant",
+      "secondaryLock",
+      "boot",
+      "instructions",
+      "source",
+      "status",
     ]);
-    expect(report.tables[0]?.rows.map((row) => row.slice(11, 15))).toEqual([
+    expect(table.title).toBe("C1 · Housing · PN-housing");
+    expect(table.rows.map((row) => row[1])).toEqual([
+      "Housing · PN-housing",
+      "Housing · PN-housing",
+      "Housing · PN-housing",
+    ]);
+    expect(table.colorSwatches).toEqual([["#c62828"], ["#111111"], null]);
+    expect(table.sharedTerminalGroups).toEqual([
+      { startRow: 0, rowCount: 2, columns: [0, 1, 2, 6, 7, 8, 9, 10, 11, 12, 13], label: "C1 · 1" },
+    ]);
+    expect(table.rows.map((row) => row.slice(7, 11))).toEqual([
       ["PN-seal", null, "PN-lock", "PN-boot"],
       ["PN-seal", null, "PN-lock", "PN-boot"],
       [null, "PN-plug", "PN-lock", "PN-boot"],
     ]);
+    expect(doc.production!.assemblies!.c1!.approvalBasis).toBe(approval);
+    expect(assemblyTargets(doc)[0]?.confirmed).toBe(true);
+  });
+
+  it("uses the saved DC SM housing name without inventing an article or permitting approval", () => {
+    const doc = fullyPrepared();
+    const housing: DocumentComponent = structuredClone(dcSmLatch);
+    doc.components![0] = housing;
+    doc.connectorTypes = documentConnectorTypes([housing], undefined);
+    doc.tables[0]!.connectorTypeId = housing.id;
+    doc.tables[0]!.rows.push(["3", "", "", ""], ["4", "", "", ""]);
+    const report = buildAssemblyReport(doc, t);
+    const table = report.tables[0]!;
+    expect(table.title).toBe("C1 · DC SM 4P (latch)");
+    expect(table.rows.map((row) => row[1])).toEqual(Array(5).fill("DC SM 4P (latch)"));
+    expect(table.connectorNodeId).toBe("c1");
+    expect(report.issues).toContainEqual(
+      expect.objectContaining({ code: "bomMissingPartNumber", ref: "C1", blocking: true }),
+    );
+    expect(report.issues.some(({ code }) => code === "assemblyGeometry")).toBe(false);
+    expect(confirmAssembly(doc, "c1")).toBe(false);
+  });
+
+  it.each([
+    ["Delphi 15300027", "15300027", "Delphi 15300027"],
+    ["Delphi (15300027)", "15300027", "Delphi (15300027)"],
+    ["Delphi [15300027]", "15300027", "Delphi [15300027]"],
+    ["15300027", "15300027", "15300027"],
+    ["Delphi", "15300027", "Delphi · 15300027"],
+    ["Delphi 153000270", "15300027", "Delphi 153000270 · 15300027"],
+    ["Delphi X15300027", "15300027", "Delphi X15300027 · 15300027"],
+    ["Delphi 15300027-A", "15300027", "Delphi 15300027-A · 15300027"],
+    ["Housing SYM-001T-P0.6(N)", "SYM-001T-P0.6(N)", "Housing SYM-001T-P0.6(N)"],
+    ["Housing SYM-001T-P0.6(N)", "SYM-001T-P0.6", "Housing SYM-001T-P0.6(N) · SYM-001T-P0.6"],
+    ["Housing (SYM-001T-P0.6)", "SYM-001T-P0.6", "Housing (SYM-001T-P0.6)"],
+    ["A[01]", "A", "A[01] · A"],
+    ["(PN)A", "PN", "(PN)A · PN"],
+  ])("formats the housing name %s with article %s", (catalogName, article, label) => {
+    const doc = fullyPrepared();
+    const housing = doc.components![0]!;
+    (housing.properties as Record<string, unknown>).catalogName = catalogName;
+    housing.partNumber = article;
+    doc.connectorTypes = documentConnectorTypes([housing], undefined);
+    expect(confirmAssembly(doc, "c1")).toBe(true);
+    const table = buildAssemblyReport(doc, t).tables[0]!;
+    expect(table.title).toBe(`C1 · ${label}`);
+    expect(table.rows.map((row) => row[1])).toEqual([label, label, label]);
+    expect(assemblyTargets(doc)[0]?.confirmed).toBe(true);
+  });
+
+  it("keeps raw colour text while resolving single, compound and unknown colours by source row", () => {
+    const doc = fixture();
+    doc.wires![0]!.color = "WS/GE/BU/#AbC";
+    doc.wires![1]!.color = "unrecognized";
+    const table = buildAssemblyReport(doc, t).tables[0]!;
+    expect(table.rows.map((row) => row[4])).toEqual(["WS/GE/BU/#AbC", "unrecognized", null]);
+    expect(table.colorSwatches).toEqual([["#ffffff", "#e6c700", "#1d4fd7", "#aabbcc"], null, null]);
+    expect(buildCrimpReport(doc, t).tables[0]?.colorSwatches).toBeUndefined();
+    doc.wires![0]!.color = "";
+    expect(buildAssemblyReport(doc, t).tables[0]).not.toHaveProperty("colorSwatches");
   });
 
   it("sorts the displayed assembly pins without altering the approved housing order or source assignments", () => {
@@ -521,9 +608,9 @@ describe("connector assembly report", () => {
     expect(assemblyTargets(doc)[0]?.cavities.map(({ pin }) => pin)).toEqual(["1", "2"]);
     expect(assemblyTargets(doc)[0]?.confirmed).toBe(true);
     const table = buildAssemblyReport(doc, t).tables[0]!;
-    expect(table.rows.map((row) => [row[2], row[5]])).toEqual([
-      ["1", "a"],
-      ["1", "b"],
+    expect(table.rows.map((row) => [row[2], row[3]])).toEqual([
+      ["1", "W1"],
+      ["1", "W2"],
       ["2", null],
     ]);
     expect(table.sharedTerminalGroups?.[0]).toMatchObject({ startRow: 0, rowCount: 2 });

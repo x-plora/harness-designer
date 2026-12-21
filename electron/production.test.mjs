@@ -82,6 +82,29 @@ function sharedTerminalTable() {
   };
 }
 
+function assemblyColorTable() {
+  return {
+    id: "color-card",
+    title: "Connector C4",
+    columns: [
+      { id: "connector", label: "Connector" },
+      { id: "cavity", label: "Cavity" },
+      { id: "terminal", label: "Terminal" },
+      { id: "color", label: "Color" },
+    ],
+    rows: [
+      ["C4", "1", "PIN", "BN"],
+      ["C4", "1", "PIN", "WH/BK/RD/BU"],
+      ["C4", "2", "PIN", "unknown <color>"],
+      ["C4", "3", null, ""],
+      ["C4", "4", "PIN", "WH"],
+    ],
+    sharedTerminalGroups: [{ startRow: 0, rowCount: 2, columns: [0, 1, 2], label: "C4 · 1" }],
+    sharedTerminalColumnLabel: "Shared terminal",
+    colorSwatches: [["#a0522d"], ["#ffffff", "#000000", "#ff0000", "#0000ff"], null, null, ["#ffffff"]],
+  };
+}
+
 function reports(revision = "A", status = "approved", parentId) {
   const ids = [...RELEASE_REPORT_IDS, ...(parentId ? ["comparison"] : [])];
   return {
@@ -241,6 +264,9 @@ test("all table exports retain metadata, UTF8, numeric cells, valid XML, and ine
   await service.exportReport(owner, window, { data, format: "xlsx", reportId: "assembly" });
   const entries = await archive(xlsx);
   for (const contents of entries.values()) xml(contents);
+  assert.ok(!entries.has("xl/styles.xml"));
+  assert.ok(!entries.get("xl/_rels/workbook.xml.rels").includes("styles.xml"));
+  assert.ok(!entries.get("[Content_Types].xml").includes("styles.xml"));
   const workbook = xml(entries.get("xl/workbook.xml"));
   const sheets = [...Array.from(workbook.getElementsByTagName("sheet"))];
   assert.equal(sheets.length, 3);
@@ -253,6 +279,186 @@ test("all table exports retain metadata, UTF8, numeric cells, valid XML, and ine
   );
   assert.ok(entries.get("xl/worksheets/sheet2.xml").includes('<c r="B4"><v>12.5</v></c>'));
   assert.ok(!entries.get("xl/worksheets/sheet2.xml").includes("<f>"));
+});
+
+test("assembly color samples share one cell with the original code in PDF and Excel, and CSV remains plain", async (t) => {
+  const { project, state, window, owner, service } = await fixture(t);
+  const data = reports("A", "draft");
+  const colorTable = assemblyColorTable();
+  const report = data.reports.find(({ id }) => id === "assembly");
+  report.tables = [colorTable, table("legacy")];
+  const original = structuredClone(data);
+  assert.equal(validateProductionData(data), data);
+
+  state.file = path.join(project, "card.csv");
+  assert.equal(
+    await service.exportReport(owner, window, { data, format: "csv", reportId: "assembly" }),
+    "done",
+  );
+  const csv = await readFile(state.file, "utf8");
+  assert.ok(
+    csv.includes(
+      [
+        "Connector;Cavity;Terminal;Color;Shared terminal",
+        "C4;1;PIN;BN;C4 · 1",
+        "C4;1;PIN;WH/BK/RD/BU;C4 · 1",
+        "C4;2;PIN;unknown <color>;",
+        "C4;3;;;",
+        "C4;4;PIN;WH;",
+      ].join("\r\n"),
+    ),
+  );
+  assert.ok(!csv.includes("█"));
+  assert.ok(!csv.includes("#a0522d"));
+
+  state.file = path.join(project, "card.xlsx");
+  assert.equal(
+    await service.exportReport(owner, window, { data, format: "xlsx", reportId: "assembly" }),
+    "done",
+  );
+  const entries = await archive(state.file);
+  for (const contents of entries.values()) xml(contents);
+  assert.ok(entries.get("[Content_Types].xml").includes('PartName="/xl/styles.xml"'));
+  assert.ok(entries.get("xl/_rels/workbook.xml.rels").includes('/styles" Target="styles.xml"'));
+  const styles = xml(entries.get("xl/styles.xml"));
+  const cellStyle = styles.getElementsByTagName("cellXfs").item(0).getElementsByTagName("xf").item(1);
+  assert.equal(cellStyle.getElementsByTagName("alignment").item(0).getAttribute("wrapText"), "1");
+  assert.equal(cellStyle.getAttribute("applyAlignment"), "1");
+  assert.equal(
+    styles
+      .getElementsByTagName("fill")
+      .item(Number(cellStyle.getAttribute("fillId")))
+      .getElementsByTagName("fgColor")
+      .item(0)
+      .getAttribute("rgb"),
+    "FFF2F2F2",
+  );
+  const sheet = xml(entries.get("xl/worksheets/sheet2.xml"));
+  const swatchColumn = sheet.getElementsByTagName("col").item(0);
+  assert.equal(swatchColumn.getAttribute("min"), "4");
+  assert.equal(swatchColumn.getAttribute("max"), "4");
+  assert.ok(Number(swatchColumn.getAttribute("width")) >= 16);
+  const cells = new Map(
+    Array.from(sheet.getElementsByTagName("c"), (entry) => [entry.getAttribute("r"), entry]),
+  );
+  for (const [address, colors, code] of [
+    ["D4", ["FFA0522D"], "BN"],
+    ["D5", ["FFFFFFFF", "FF000000", "FFFF0000", "FF0000FF"], "WH/BK/RD/BU"],
+    ["D8", ["FFFFFFFF"], "WH"],
+  ]) {
+    const colored = cells.get(address);
+    assert.equal(colored.getAttribute("s"), "1");
+    assert.equal(colored.getAttribute("t"), "inlineStr");
+    const runs = Array.from(colored.getElementsByTagName("r"));
+    assert.deepEqual(
+      runs.slice(0, -1).map((run) => run.getElementsByTagName("color").item(0).getAttribute("rgb")),
+      colors,
+    );
+    assert.ok(runs.slice(0, -1).every((run) => run.textContent === "██"));
+    assert.equal(runs.at(-1).textContent, `\n${code}`);
+    assert.ok(Number(colored.parentNode.getAttribute("ht")) >= 30);
+  }
+  assert.equal(cells.get("D6").hasAttribute("s"), false);
+  assert.equal(cells.get("D6").textContent, "unknown <color>");
+  assert.equal(cells.get("D7").hasAttribute("s"), false);
+  assert.equal(cells.get("D7").textContent, "");
+  assert.deepEqual(
+    Array.from(sheet.getElementsByTagName("mergeCell"), (entry) => entry.getAttribute("ref")),
+    ["A4:A5", "B4:B5", "C4:C5"],
+  );
+  assert.ok(!entries.get("xl/worksheets/sheet3.xml").includes("<rPr>"));
+  assert.ok(!entries.get("xl/worksheets/sheet3.xml").includes("<cols>"));
+
+  const html = productionPdfDocument(data, "assembly");
+  assert.ok(html.includes('rowspan="2"'));
+  assert.ok(
+    html.includes(
+      '<td><span class="wire-color-swatch"><span style="background-color:#a0522d"></span></span><br>BN</td>',
+    ),
+  );
+  assert.ok(
+    html.includes(
+      '<tr><td><span class="wire-color-swatch"><span style="background-color:#ffffff"></span><span style="background-color:#000000"></span><span style="background-color:#ff0000"></span><span style="background-color:#0000ff"></span></span><br>WH/BK/RD/BU</td></tr>',
+    ),
+  );
+  assert.ok(html.includes("<td>unknown &lt;color&gt;</td>"));
+  assert.equal((html.match(/class="wire-color-swatch"/g) ?? []).length, 3);
+  assert.ok(html.includes("print-color-adjust: exact"));
+  assert.ok(!productionPdfDocument(data, "bom").includes('class="wire-color-swatch"'));
+  assert.deepEqual(data, original);
+
+  // The export service forwards the validated data to the PDF renderer.
+  state.pdf = ({ data: requestData, reportId }) => {
+    assert.equal(productionPdfDocument(requestData, reportId), html);
+    return pdf;
+  };
+  state.file = path.join(project, "card.pdf");
+  assert.equal(
+    await service.exportReport(owner, window, { data, format: "pdf", reportId: "assembly" }),
+    "done",
+  );
+  assert.deepEqual(await readFile(state.file), pdf);
+
+  // An all-null optional array has no swatch styling even if supplied.
+  colorTable.colorSwatches = colorTable.rows.map(() => null);
+  state.file = path.join(project, "plain.xlsx");
+  await service.exportReport(owner, window, { data, format: "xlsx", reportId: "assembly" });
+  assert.ok(!(await archive(state.file)).has("xl/styles.xml"));
+});
+
+test("native export rejects malformed swatch metadata and accepts legacy reports without it", () => {
+  assert.doesNotThrow(() => validateProductionData(reports()));
+  const invalid = (mutate) => {
+    const data = reports();
+    const assembly = data.reports.find(({ id }) => id === "assembly");
+    const card = assemblyColorTable();
+    assembly.tables = [card];
+    mutate(data, card);
+    assert.throws(() => validateProductionData(data), /Invalid production report data/);
+  };
+  for (const metadata of [null, {}, "red", [], [null]]) {
+    invalid((_data, card) => {
+      card.colorSwatches = metadata;
+    });
+  }
+  for (const entry of [
+    undefined,
+    "#ff0000",
+    [],
+    [1],
+    [null],
+    ["red"],
+    ["#fff"],
+    ["#FF0000"],
+    ["#ff0000\n"],
+    ['#ff0000" onload="bad'],
+    Array(5).fill("#a0522d"),
+    Array(1),
+  ]) {
+    invalid((_data, card) => {
+      card.colorSwatches[0] = entry;
+    });
+  }
+  invalid((_data, card) => {
+    delete card.colorSwatches[0];
+  });
+  invalid((_data, card) => {
+    card.columns[3].id = "missing-color";
+  });
+  invalid((_data, card) => {
+    card.columns[2].id = "color";
+    card.sharedTerminalGroups[0].columns = [0, 1];
+  });
+  for (const value of ["", " ", null, 123]) {
+    invalid((_data, card) => {
+      card.rows[0][3] = value;
+    });
+  }
+  invalid((data, card) => {
+    data.reports.find(({ id }) => id === "bom").tables = [
+      { ...card, sharedTerminalGroups: undefined, sharedTerminalColumnLabel: undefined },
+    ];
+  });
 });
 
 test("shared terminals merge physical contact cells while preserving every wire in PDF, XLSX and CSV", async (t) => {
