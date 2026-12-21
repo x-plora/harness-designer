@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "SHF-001T-0.8BS",
+  "type": "terminal",
+  "partNumber": "SHF-001T-0.8BS",
+  "manufacturer": "JST",
+  "series": "SM",
+  "name": {
+    "ru": "Клемма гнездовая JST SM, 0,08–0,33 мм²",
+    "en": "Female terminal JST SM, 0.08–0.33 mm²",
+    "it": "Contatto femmina JST SM, 0,08–0,33 mm²"
+  },
+  "shortName": {
+    "ru": "SM гнездо",
+    "en": "SM socket",
+    "it": "SM femmina"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "wireSectionMinMm2": 0.08,
+    "wireSectionMaxMm2": 0.33
+  },
+  "views": {
+    "side": "JST_SHF-001T-0.8BS_side.svg",
+    "top": "JST_SHF-001T-0.8BS_top.svg"
+  }
+}

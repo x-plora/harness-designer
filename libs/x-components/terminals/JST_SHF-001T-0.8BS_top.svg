@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="294" height="135" viewBox="0 0 294 135">
+<g transform="translate(12 67.5) scale(30)" stroke="#20252a" stroke-width=".0933" stroke-linecap="round" stroke-linejoin="round" fill="#eff2f4">
+
+<path d="M0 -.80 Q0 -.975 .18 -.975 H3.62 Q3.8 -.975 3.8 -.78 V-.54 H4.12 L4.27 -.87 Q4.32 -.99 4.47 -.99 H5.64 Q5.80 -.99 5.80 -.83 V-.48 Q6.05 -.38 6.42 -.48 V-1.10 Q6.42 -1.29 6.62 -1.29 H8.70 L9 -1.12 V1.12 L8.70 1.29 H6.62 Q6.42 1.29 6.42 1.10 V.48 Q6.05 .38 5.80 .48 V.83 Q5.80 .99 5.64 .99 H4.47 Q4.32 .99 4.27 .87 L4.12 .54 H3.8 V.78 Q3.8 .975 3.62 .975 H.18 Q0 .975 0 .80 Z"/>
+<path d="M.16 -.54 H2.93 Q3.12 -.54 3.12 -.36 V.36 Q3.12 .54 2.93 .54 H.16 Z" fill="#fff" stroke-width=".06"/>
+<path d="M.17 -.975 V-.54 M.17 .54 V.975 M3.80 -.54 V.54 M3.12 -.36 H3.55 V.36 H3.12" fill="none" stroke-width=".06"/>
+<path d="M.18 -.70 H3.45 M.18 .70 H3.45" fill="none" stroke-width=".06"/>
+<path d="M4.12 -.54 L4.27 -.87 Q4.32 -.99 4.47 -.99 H5.64 Q5.8 -.99 5.8 -.83 V-.39 H4.20 Z M4.12 .54 L4.27 .87 Q4.32 .99 4.47 .99 H5.64 Q5.8 .99 5.8 .83 V.39 H4.20 Z" fill="#fff" stroke-width=".06"/>
+<path d="M4.56 -.34 V.34 M4.98 -.34 V.34 M5.40 -.34 V.34" fill="none" stroke-width=".06"/>
+<path d="M5.80 -.39 Q6.05 -.38 6.42 -.48 V.48 Q6.05 .38 5.80 .39 Z" fill="#dce2e6" stroke-width=".06"/>
+<path d="M6.42 -1.10 Q6.42 -1.29 6.62 -1.29 H8.70 L9 -1.12 V-.48 H6.42 Z M6.42 1.10 Q6.42 1.29 6.62 1.29 H8.70 L9 1.12 V.48 H6.42 Z" fill="#fff" stroke-width=".06"/>
+<path d="M6.66 -.23 H8.70 M6.66 .23 H8.70" fill="none" stroke-width=".06"/>
+
+</g>
+</svg>

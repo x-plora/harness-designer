@@ -395,7 +395,7 @@ describe("connector end protection", () => {
     };
     expect(connectorEndCanAssignTerminal(store.doc, "pinned")).toBe(true);
     expect(store.edit((doc) => setConnectorEndProtection(doc, "pinned", terminal))).toBe(true);
-    const type = connectorTypeChoices(store.doc).find((part) => part.id === "dc-sm-4p-latch")!;
+    const type = connectorTypeChoices(store.doc).find((part) => part.id === "iso1724-7p-plug")!;
     expect(
       store.edit((doc) => {
         expect(
@@ -453,6 +453,42 @@ describe("connector end protection", () => {
     expect(buildProtectionSpecification(store.doc).find((row) => row.productId === "G155")?.quantity).toBe(1);
     expect(store.undo()).toBe(true);
     expect(catalogOf(store.doc, "terminations")?.rows[0]?.slice(4)).toEqual(["1", "C1"]);
+  });
+
+  it.each([
+    ["dc-sm-4p-latch", "SYM-001T-P0.6(N)", "SHF-001T-0.8BS"],
+    ["dc-sm-4p-panel", "SHF-001T-0.8BS", "SYM-001T-P0.6(N)"],
+  ])("restricts all four cavities of %s to its confirmed JST terminal", (typeId, terminalId, otherId) => {
+    const store = new Store();
+    expect(
+      store.edit((doc) =>
+        placeTypedConnector(
+          doc,
+          t,
+          connectorTypeChoices(doc).find(({ id }) => id === typeId)!,
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+        ),
+      ),
+    ).toBe(true);
+    const nodeId = store.doc.nodes[0]!.id;
+    const targets = connectorEndTargets(store.doc, nodeId);
+    expect(targets.map(({ label }) => label)).toEqual(["1", "2", "3", "4"]);
+    for (const { contactId } of targets) {
+      expect(connectorEndTerminalChoices(store.doc, nodeId, contactId).map(({ id }) => id)).toEqual([
+        terminalId,
+      ]);
+      expect(connectorEndCanCreateTerminal(store.doc, nodeId, contactId)).toBe(false);
+      expect(
+        canSetConnectorEndProtection(store.doc, nodeId, {
+          contacts: [{ contactId, terminalId: otherId }],
+        }),
+      ).toBe(false);
+    }
+    const assignment = { contacts: targets.map(({ contactId }) => ({ contactId, terminalId })) };
+    expect(store.edit((doc) => setConnectorEndProtection(doc, nodeId, assignment))).toBe(true);
+    expect(findNode(store.doc, nodeId)?.endProtection).toEqual(assignment);
+    expect(check(store.doc)).toEqual([]);
   });
 
   it("restricts both Bosch sockets to the confirmed terminal and synchronizes their wire ends", () => {

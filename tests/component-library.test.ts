@@ -529,7 +529,7 @@ describe("X-Components library", () => {
   it("keeps copied terminal assignments with independent contact IDs when the node also has a boot", () => {
     const store = new Store();
     store.load(emptyDoc());
-    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "dc-sm-4p-latch")!;
+    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "iso1724-7p-plug")!;
     let nodeId = "";
     let tableId = "";
     expect(
@@ -614,7 +614,7 @@ describe("X-Components library", () => {
     });
     expect(store.doc.contacts).toEqual([]);
     expect(connectorAssignmentPins(store.doc, "C1")).toEqual([{ label: "", required: true }]);
-    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "dc-sm-4p-latch")!;
+    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "iso1724-7p-plug")!;
     expect(assignTypedConnector(store.doc, t, "C1", type, new Map())).toBe(false);
     expect(
       store.edit((doc) => {

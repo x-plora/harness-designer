@@ -23,6 +23,7 @@
   "unit": "piece",
   "properties": {
     "catalogName": "DC SM 4P (panel)",
+    "compatibleTerminalIds": ["SHF-001T-0.8BS"],
     "pins": ["1", "2", "3", "4"],
     "wireSide": {
       "outlines": [
