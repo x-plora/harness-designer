@@ -34,6 +34,9 @@ function fixture() {
 }
 
 class ElementStub extends EventTarget {
+  get ownerDocument(): Document {
+    return document;
+  }
   isConnected = false;
   dataset = {};
   classList = { add: vi.fn() };
@@ -145,6 +148,34 @@ describe("layout-independent command shortcuts", () => {
       detach();
     }
   });
+
+  it("routes commands from a separate non-modal panel and detaches its listener on close", () => {
+    const { app, save } = fixture();
+    const owner = new EventTarget();
+    const child = new EventTarget();
+    vi.stubGlobal("window", owner);
+    vi.stubGlobal("HTMLElement", ElementStub);
+    let blocked = false;
+    const detach = attachKeyboard(app, () => blocked, child as unknown as Window);
+    try {
+      owner.dispatchEvent(keyEvent("s", "KeyS", { ctrlKey: true }));
+      expect(save).not.toHaveBeenCalled();
+
+      child.dispatchEvent(keyEvent("s", "KeyS", { ctrlKey: true }));
+      expect(save).toHaveBeenCalledOnce();
+
+      blocked = true;
+      child.dispatchEvent(keyEvent("s", "KeyS", { ctrlKey: true }));
+      expect(save).toHaveBeenCalledOnce();
+
+      blocked = false;
+      detach();
+      child.dispatchEvent(keyEvent("s", "KeyS", { ctrlKey: true }));
+      expect(save).toHaveBeenCalledOnce();
+    } finally {
+      detach();
+    }
+  });
 });
 
 describe("find and replace shortcuts inside their fields", () => {
@@ -164,7 +195,9 @@ describe("find and replace shortcuts inside their fields", () => {
     const open = vi.spyOn(panel, "openPanel").mockImplementation((options) => {
       inputs.length = 0;
       title = typeof options.title === "function" ? options.title() : options.title;
-      options.render(new ElementStub() as unknown as HTMLElement);
+      const body = new ElementStub() as unknown as HTMLElement;
+      options.render(body);
+      options.onOpen?.(body);
     });
     openFind(app, "find");
     expect(title).toBe("find.titleFind");

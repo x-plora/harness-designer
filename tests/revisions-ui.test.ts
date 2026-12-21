@@ -88,6 +88,7 @@ describe("revision publication", () => {
     expect(alert).toHaveBeenCalledWith({
       title: t("revision.blocked"),
       body: "• First blocker\n• Second blocker",
+      scrollable: true,
     });
     expect(store.doc.revisionInfo).toBeUndefined();
   });
@@ -109,6 +110,23 @@ describe("revision publication", () => {
       title: t("revision.publish"),
       body: t("revision.published", { path: "released" }),
     });
+  });
+
+  it("displays project integrity errors in a scrollable report and stops publication", async () => {
+    const { app, store, alert, confirm } = fixture();
+    const original = store.snapshot();
+    bridge.browse.mockResolvedValue({
+      ok: true,
+      value: { projectToken: "project-folder", entries: [{ token: "broken", name: "Rev-A", text: "{}" }] },
+    });
+    await publishRevision(app);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(alert.mock.calls[0]?.[0].title).toBe(t("revision.publish"));
+    expect(alert.mock.calls[0]?.[0].body).toContain("revision.integrityError");
+    expect(alert.mock.calls[0]?.[0].scrollable).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(bridge.publish).not.toHaveBeenCalled();
+    expect(store.doc).toEqual(original);
   });
 
   it("records the visible release but reports a cleanup failure as an error", async () => {
@@ -222,6 +240,14 @@ describe("revision browsing and draft creation", () => {
     });
     await openRevisions(app);
     expect(alert.mock.calls[0]?.[0].body).toContain("revision.integrityError");
+    expect(alert.mock.calls[0]?.[0].scrollable).toBe(true);
+    expect(bridge.openRevision).not.toHaveBeenCalled();
+  });
+
+  it("uses the concise empty message when the project has no snapshots or errors", async () => {
+    const { app, alert } = fixture();
+    await openRevisions(app);
+    expect(alert).toHaveBeenCalledWith({ title: t("revision.browse"), body: t("revision.empty") });
     expect(bridge.openRevision).not.toHaveBeenCalled();
   });
 

@@ -791,6 +791,7 @@ export const en = {
   "desktop.tabs.dirty": "Unsaved changes",
   "desktop.tabs.stale": "File changed on disk",
   "desktop.tabs.protectedSource": "Protected original file",
+  "desktop.popup.openFailed": "Could not open the window: {error}",
   "plugins.title": "Plugins",
   "plugins.desktopBuiltinsOnly": "The desktop app currently supports bundled plugins only.",
   "plugins.installed": "Installed",

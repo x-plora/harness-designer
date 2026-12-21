@@ -787,6 +787,7 @@ export const ru = {
   "desktop.tabs.dirty": "Несохранённые изменения",
   "desktop.tabs.stale": "Файл изменился на диске",
   "desktop.tabs.protectedSource": "Защищённый исходный файл",
+  "desktop.popup.openFailed": "Не удалось открыть окно: {error}",
   "plugins.title": "Плагины",
   "plugins.desktopBuiltinsOnly": "В настольном приложении пока доступны только встроенные плагины.",
   "plugins.installed": "Установленные",

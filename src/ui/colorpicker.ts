@@ -52,8 +52,8 @@ const compose = (base: WireColor | null, trace: WireColor | null): string =>
   base ? (trace ? `${wireColorName(base)}/${wireColorName(trace)}` : wireColorName(base)) : "";
 
 /** Banded swatch, used both in the button and in the palette entries. */
-export function swatch(value: string, width = 26, height = 14): HTMLElement {
-  const box = document.createElement("span");
+export function swatch(value: string, width = 26, height = 14, ownerDocument = document): HTMLElement {
+  const box = ownerDocument.createElement("span");
   box.className = "swatch";
   box.style.width = `${width}px`;
   box.style.height = `${height}px`;
@@ -101,16 +101,24 @@ export function openColorPicker(options: PickerOptions): void {
     return;
   }
 
-  let submit: () => void = () => undefined;
-  closePicker = () => submit();
+  let cancel: (() => void) | undefined;
+  let closeRequested = false;
+  closePicker = () => {
+    closeRequested = true;
+    cancel?.();
+  };
   void openDialog<void>({
     title: t("color.picker.title"),
+    width: 420,
+    height: 460,
     confirmLabel: t("dialog.ok"),
     confirmValue: () => undefined,
     cancelValue: () => undefined,
-    fillBody: (body, close) => {
-      submit = close;
-      return renderColorPicker(body, options);
+    fillBody: (body, _submit, dismiss) => {
+      cancel = dismiss;
+      const focus = renderColorPicker(body, options);
+      if (closeRequested) dismiss();
+      return focus;
     },
   })
     .catch((err: unknown) => console.error("[harness] failed to open the wire colour picker", err))
@@ -124,20 +132,21 @@ export function openColorPicker(options: PickerOptions): void {
 }
 
 function renderColorPicker(panel: HTMLElement, { value, onPick }: PickerOptions): HTMLElement | null {
+  const doc = panel.ownerDocument;
   const current = splitWireColor(value);
   let base: WireColor | null = current.base ?? null;
   let trace: WireColor | null = current.trace ?? null;
 
-  const preview = document.createElement("div");
+  const preview = doc.createElement("div");
   preview.className = "picker__preview";
-  const freeInput = createInput({ label: t("color.picker.free"), value });
+  const freeInput = createInput({ label: t("color.picker.free"), value }, doc);
   const updateCells: Array<() => void> = [];
 
   const renderSelection = (raw: string, free: boolean): void => {
     preview.replaceChildren();
     const text = free ? raw : compose(base, trace);
-    preview.appendChild(swatch(raw, 34, 16));
-    const label = document.createElement("span");
+    preview.appendChild(swatch(raw, 34, 16, doc));
+    const label = doc.createElement("span");
     label.textContent = text || t("color.picker.empty");
     preview.appendChild(label);
     updateCells.forEach((update) => update());
@@ -148,19 +157,19 @@ function renderColorPicker(panel: HTMLElement, { value, onPick }: PickerOptions)
     selected: () => WireColor | null,
     pick: (c: WireColor | null) => void,
   ): HTMLElement => {
-    const wrap = document.createElement("div");
-    const title = document.createElement("div");
+    const wrap = doc.createElement("div");
+    const title = doc.createElement("div");
     title.className = "picker__label";
     title.textContent = t(labelKey);
     wrap.appendChild(title);
 
-    const grid = document.createElement("div");
+    const grid = doc.createElement("div");
     grid.className = "picker__grid";
     grid.setAttribute("role", "group");
     grid.setAttribute("aria-label", t(labelKey));
 
     const cell = (color: WireColor | null): HTMLButtonElement => {
-      const b = document.createElement("button");
+      const b = doc.createElement("button");
       b.type = "button";
       b.className = "picker__cell";
       const label = color ? wireColorLabel(color) : t("color.picker.none");
@@ -169,8 +178,8 @@ function renderColorPicker(panel: HTMLElement, { value, onPick }: PickerOptions)
       setTip(b, label);
       b.setAttribute("aria-label", label);
       if (color) {
-        b.appendChild(swatch(color.it, 22, 14));
-        const code = document.createElement("span");
+        b.appendChild(swatch(color.it, 22, 14, doc));
+        const code = doc.createElement("span");
         code.className = "picker__code";
         code.textContent = color.code;
         b.appendChild(code);
@@ -220,7 +229,7 @@ function renderColorPicker(panel: HTMLElement, { value, onPick }: PickerOptions)
   );
 
   // free field: for non-standard codes and for documents already written
-  const freeWrap = document.createElement("div");
+  const freeWrap = doc.createElement("div");
   freeWrap.className = "picker__free";
   freeInput.addEventListener("input", () => {
     const raw = textValue(freeInput);

@@ -41,6 +41,7 @@ Il processo principale di Electron (`electron/main.mjs`) gestisce la finestra, l
 - `electron/files.mjs` assegna token per file e cartelle alla vista richiedente. I percorsi effettivi e i controlli delle revisioni restano nel processo principale. `src/io/desktop-files.ts` collega queste operazioni ai moduli condivisi `DiskFile` e `FileSession`.
 - `electron/tabs-state.mjs` salva l'ordine delle schede, quella attiva e le revisioni dei file collegati in `desktop-tabs.json` nel profilo dell'applicazione. `src/app/desktop-session.ts` conserva il documento di recupero e lo stato del file per ogni scheda nella chiave `harness.doc.desktop.ID`. Una modifica esterna al file sospende il salvataggio automatico di un documento recuperato con modifiche locali.
 - `electron/menus.mjs` riceve le descrizioni delle voci dei menu e restituisce gli identificatori delle azioni selezionate. Il `CommandRegistry` condiviso e i gestori dell'editor eseguono le azioni. La barra desktop riutilizza i controlli dell'editor con stili limitati a `data-desktop`.
+- `electron/popup-windows.mjs` gestisce le finestre figlie e le finestre di messaggio di sistema per ogni scheda dell'editor. `src/ui/popup-host.ts` monta i moduli e i pannelli nel documento attendibile `harness://app/popup.html`. I gestori usano lo Store della scheda proprietaria. Il processo principale controlla la modalità, la visibilità al cambio di scheda, la geometria e la chiusura delle finestre. Ogni finestra figlia registra i propri componenti Web Awesome e riceve il tema e la lingua dell'editor.
 - `electron/print.mjs` stampa lo SVG inline in una sessione isolata e salva il PDF nel percorso scelto nella finestra di sistema. Il modello di stampa condiviso è in `shared/print-document.mjs`.
 
 La sessione desktop persistente condivide fra le schede le impostazioni di lingua e tema. L’applicazione è distribuita senza plugin e il caricamento di plugin esterni è disabilitato. L’host e PluginAPI rimangono nel codice sorgente.
@@ -108,8 +109,10 @@ L’interfaccia condivisa usa TypeScript e web component. Il modello del documen
 | `form-controls.ts`    | Funzioni comuni per creare e leggere pulsanti, campi, aree di testo, selettori e caselle di controllo                                              |
 | `focus.ts`            | Funzioni per tastiera e focus negli elementi HTML nativi e nello Shadow DOM                                                                        |
 | `tooltip.ts`          | Suggerimenti condivisi con `wa-tooltip` e `data-tip`, anche nello Shadow DOM e nel livello superiore dei modali                                    |
-| `dialogs.ts`          | Conferme, richieste di testo e avvisi asincroni con `wa-dialog`, gestione degli eventi e ripristino del focus                                      |
-| `toast.ts`            | Notifiche di Web Awesome in coda, in una regione accessibile che segue il dialogo modale attivo                                                    |
+| `dialogs.ts`          | Conferme, moduli e avvisi asincroni in finestre native sul desktop e con `wa-dialog` nel browser                                                   |
+| `panel.ts`            | Pannelli non modali in finestre figlie sul desktop e pannelli HTML flottanti nel browser                                                           |
+| `popup-host.ts`       | Caricamento del documento figlio, focus, ciclo di vita, sincronizzazione del tema e della lingua sul desktop                                       |
+| `toast.ts`            | Notifiche di Web Awesome in coda, in una regione accessibile che segue la finestra attiva                                                          |
 | `pluginsPanel.ts`     | Pannello di gestione dei plugin, attualmente inaccessibile dall’interfaccia                                                                        |
 
 `src/ui/navigation.ts` normalizza gli incrementi della rotella e i gesti espliciti di zoom a due dita,

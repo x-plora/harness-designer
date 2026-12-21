@@ -16,7 +16,7 @@ import {
   optionalNumberValue,
   textValue,
 } from "./form-controls";
-import { isComposingKey } from "./focus";
+import { isComposingKey, isHTMLInputElement } from "./focus";
 import { insertTable } from "./insert";
 
 /** Put a component report on the sheet, or show the one that is already there. */
@@ -60,13 +60,15 @@ interface PickOptions {
 /** Search is a free input paired with the existing light-DOM listbox.
  * The focused inner input must reference the actual options across its shadow root. */
 export function createCatalogueSearch(label: string, list: HTMLElement) {
+  const doc = list.ownerDocument;
+  const prototype = doc.defaultView!.Element.prototype;
   const canReferenceOptions =
-    "ariaActiveDescendantElement" in Element.prototype && "ariaControlsElements" in Element.prototype;
+    "ariaActiveDescendantElement" in prototype && "ariaControlsElements" in prototype;
   const search = canReferenceOptions
-    ? createInput({ label, type: "search", placeholder: label, autocomplete: "off" })
-    : document.createElement("input");
+    ? createInput({ label, type: "search", placeholder: label, autocomplete: "off" }, doc)
+    : doc.createElement("input");
   search.classList.add("catalog-search");
-  if (search instanceof HTMLInputElement) {
+  if (isHTMLInputElement(search)) {
     search.type = "search";
     search.autocomplete = "off";
     search.placeholder = label;
@@ -75,7 +77,7 @@ export function createCatalogueSearch(label: string, list: HTMLElement) {
 
   const updateSelection = (): void => {
     const apply = (): void => {
-      const input = search instanceof HTMLInputElement ? search : search.input;
+      const input = isHTMLInputElement(search) ? search : search.input;
       const active = list.querySelector<HTMLElement>(".is-active");
       input.setAttribute("role", "combobox");
       input.setAttribute("aria-autocomplete", "list");
@@ -100,7 +102,7 @@ export function createCatalogueSearch(label: string, list: HTMLElement) {
         else if (row.bottom > bottom) list.scrollTop += row.bottom - bottom;
       }
     };
-    if (search instanceof HTMLInputElement || search.input) apply();
+    if (isHTMLInputElement(search) || search.input) apply();
     else
       void search.updateComplete.then(() => {
         if (search.isConnected) apply();
@@ -125,9 +127,10 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
     confirmLabel: t("catalog.choose"),
     cancelLabel: t("dialog.cancel"),
     fillBody: (body, submit) => {
-      const field = document.createElement("div");
+      const doc = body.ownerDocument;
+      const field = doc.createElement("div");
       field.className = "field";
-      const list = document.createElement("div");
+      const list = doc.createElement("div");
       list.id = `${body.id}-catalogue`;
       list.className = "picker__list";
       list.setAttribute("role", "listbox");
@@ -138,7 +141,7 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
       const draw = (): void => {
         list.replaceChildren();
         if (!shown.length) {
-          const empty = document.createElement("div");
+          const empty = doc.createElement("div");
           empty.className = "picker__empty";
           empty.textContent = t(options.items.length ? "catalog.noMatch" : "catalog.empty");
           list.append(empty);
@@ -146,16 +149,16 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
           return;
         }
         shown.forEach((item, i) => {
-          const row = document.createElement("button");
+          const row = doc.createElement("button");
           row.type = "button";
           row.id = `${list.id}-${i}`;
           row.tabIndex = -1;
           row.className = "picker__item" + (i === active ? " is-active" : "");
           row.setAttribute("role", "option");
           row.setAttribute("aria-selected", String(i === active));
-          const name = document.createElement("span");
+          const name = doc.createElement("span");
           name.textContent = item.name;
-          const detail = document.createElement("small");
+          const detail = doc.createElement("small");
           detail.textContent = item.detail;
           row.append(name, detail);
           row.addEventListener("click", () => {
@@ -175,7 +178,7 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
       });
       search.addEventListener("keydown", (ev) => {
         if (
-          !(ev instanceof KeyboardEvent) ||
+          !(ev instanceof doc.defaultView!.KeyboardEvent) ||
           isComposingKey(ev) ||
           (ev.key !== "ArrowDown" && ev.key !== "ArrowUp")
         )
@@ -186,10 +189,10 @@ function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null>
         draw();
       });
 
-      const more = document.createElement("div");
+      const more = doc.createElement("div");
       more.className = "picker__more";
       const add = (label: string, choice: Choice): void => {
-        const button = createButton(label, { variant: "neutral", appearance: "outlined" });
+        const button = createButton(label, { variant: "neutral", appearance: "outlined" }, doc);
         button.addEventListener("click", () => {
           chosen = choice;
           submit();
@@ -240,7 +243,7 @@ function entryForm(
   };
 
   const wrap = (control: HTMLElement): HTMLElement => {
-    const field = document.createElement("div");
+    const field = control.ownerDocument.createElement("div");
     field.className = "field";
     field.append(control);
     return field;
@@ -258,6 +261,7 @@ function entryForm(
       );
     },
     fillBody: (body) => {
+      const doc = body.ownerDocument;
       const made = new Map<string, HTMLElement>();
       let first: HTMLElement | null = null;
       for (const name of fields) {
@@ -300,7 +304,7 @@ function entryForm(
         const first = made.get(a);
         const second = made.get(b);
         if (!first || !second) return;
-        const row = document.createElement("div");
+        const row = doc.createElement("div");
         row.className = "row2";
         row.append(first, second);
         body.append(row);

@@ -88,6 +88,7 @@ async function checkBlockers(app: AppContext, data: ProductionReportSet): Promis
   await app.dialogs.alert({
     title: app.t("revision.blocked"),
     body: blockers.map(({ message }) => `• ${message}`).join("\n"),
+    scrollable: true,
   });
   return false;
 }
@@ -126,7 +127,7 @@ export async function publishRevision(app: AppContext): Promise<void> {
     if (!project.value) return;
     const listing = revisionListing(project.value.entries, working.revisionInfo?.projectId, t);
     if (listing.errors.length) {
-      await app.dialogs.alert({ title, body: listing.errors.join("\n") });
+      await app.dialogs.alert({ title, body: listing.errors.join("\n"), scrollable: true });
       return;
     }
     const parentId = working.revisionInfo?.parentId;
@@ -218,10 +219,11 @@ function revisionLabel(entry: BrowsedRevision): string {
 
 function appendWarnings(body: HTMLElement, errors: string[]): void {
   if (!errors.length) return;
-  const warning = document.createElement("ul");
+  const doc = body.ownerDocument;
+  const warning = doc.createElement("ul");
   warning.className = "revisions__warnings";
   for (const error of errors) {
-    const item = document.createElement("li");
+    const item = doc.createElement("li");
     item.textContent = error;
     warning.append(item);
   }
@@ -237,8 +239,8 @@ function selectRevisions(
   const { revisions, errors } = listing;
   const choices = revisions.map((entry, index) => ({ value: String(index), label: revisionLabel(entry) }));
   const matchingParent = revisions.findIndex((entry) => entry.release.id === current.revisionInfo?.parentId);
-  const from = createSelect(choices, String(Math.max(0, matchingParent)), { label: t("revision.from") });
-  const to = createSelect([], "", { label: t("revision.to") });
+  let from: ReturnType<typeof createSelect>;
+  let to: ReturnType<typeof createSelect>;
   const sourceEntry = (): BrowsedRevision | undefined => revisions[Number(getSelectValue(from))];
   const targetDoc = (): HarnessDoc | undefined => {
     const value = getSelectValue(to);
@@ -259,25 +261,30 @@ function selectRevisions(
     replaceSelectOptions(to, options, next);
     to.disabled = !options.length;
   };
-  updateTargets();
-  from.addEventListener("input", updateTargets);
-  from.addEventListener("change", updateTargets);
   let openToken: string | undefined;
   return openDialog<BrowserAction | null>({
     title: t("revision.browse"),
+    width: 760,
+    height: 600,
     confirmLabel: t("revision.compare"),
     cancelLabel: t("dialog.cancel"),
     canConfirm: () => !!openToken || (!!sourceEntry() && !!targetDoc()),
     fillBody(body, submit) {
+      const doc = body.ownerDocument;
+      from = createSelect(choices, String(Math.max(0, matchingParent)), { label: t("revision.from") }, doc);
+      to = createSelect([], "", { label: t("revision.to") }, doc);
+      updateTargets();
+      from.addEventListener("input", updateTargets);
+      from.addEventListener("change", updateTargets);
       body.classList.add("revisions-browser");
       appendWarnings(body, errors);
-      const tableWrap = document.createElement("div");
+      const tableWrap = doc.createElement("div");
       tableWrap.className = "revisions__list";
-      const table = document.createElement("table");
+      const table = doc.createElement("table");
       table.className = "dialog__compare";
       const headings = table.createTHead().insertRow();
       for (const label of [t("revision.number"), t("revision.author"), t("meta.date"), ""]) {
-        const th = document.createElement("th");
+        const th = doc.createElement("th");
         th.scope = "col";
         th.textContent = label;
         headings.append(th);
@@ -288,7 +295,7 @@ function selectRevisions(
         row.insertCell().textContent = entry.release.id;
         row.insertCell().textContent = entry.release.author;
         row.insertCell().textContent = new Date(entry.release.approvedAt).toLocaleString(app.locale);
-        const open = createButton(t("revision.open"), { variant: "neutral", appearance: "outlined" });
+        const open = createButton(t("revision.open"), { variant: "neutral", appearance: "outlined" }, doc);
         open.setAttribute("aria-label", `${t("revision.open")} ${revisionLabel(entry)}`);
         open.addEventListener("click", () => {
           openToken = entry.token;
@@ -297,7 +304,7 @@ function selectRevisions(
         row.insertCell().append(open);
       }
       tableWrap.append(table);
-      const selectors = document.createElement("div");
+      const selectors = doc.createElement("div");
       selectors.className = "revisions__selectors";
       selectors.append(from, to);
       body.append(tableWrap, selectors);
@@ -326,6 +333,7 @@ export async function openRevisions(app: AppContext): Promise<void> {
       await app.dialogs.alert({
         title: app.t("revision.browse"),
         body: [...listing.errors, app.t("revision.empty")].join("\n"),
+        ...(listing.errors.length > 0 && { scrollable: true }),
       });
       return;
     }

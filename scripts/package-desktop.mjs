@@ -119,8 +119,11 @@ async function stageApp(stage, project, pkg) {
   }
   const required = [
     "dist/index.html",
+    "dist/popup.html",
     main,
     "electron/preload.cjs",
+    "electron/popup-preload.cjs",
+    "electron/popup-windows.mjs",
     "electron/tabs-preload.cjs",
     "electron/tabs.html",
     "electron/tabs.css",

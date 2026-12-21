@@ -804,6 +804,7 @@ export const it = {
   "desktop.tabs.dirty": "Modifiche da salvare",
   "desktop.tabs.stale": "File modificato su disco",
   "desktop.tabs.protectedSource": "File originale protetto",
+  "desktop.popup.openFailed": "Impossibile aprire la finestra: {error}",
   "plugins.title": "Plugin",
   "plugins.desktopBuiltinsOnly": "Per ora l’app desktop supporta solo i plugin inclusi.",
   "plugins.installed": "Installati",

@@ -14,13 +14,24 @@ const { components: original } = await readLibrarySource(
   fileURLToPath(new URL("../libs/x-components/", import.meta.url)),
 );
 
+class DocumentStub {
+  closed = false;
+  createElement(name: string) {
+    if (this.closed) throw new Error("Cannot create elements in a closed popup");
+    return new ElementStub(name, this);
+  }
+}
+
 class ElementStub extends EventTarget {
-  value = "";
+  private fieldValue = "";
   label = "";
   textContent = "";
   checked = false;
   hidden = false;
   isConnected = false;
+  readonly dataset: Record<string, string> = {};
+  readonly nodeType = 1;
+  readonly namespaceURI = "http://www.w3.org/1999/xhtml";
   readonly children: ElementStub[] = [];
   readonly attributes = new Map<string, string>();
   private readonly classes = new Set<string>();
@@ -30,16 +41,30 @@ class ElementStub extends EventTarget {
     toggle: (value: string, force: boolean) => (force ? this.classes.add(value) : this.classes.delete(value)),
   };
 
-  constructor(readonly localName: string) {
+  constructor(
+    readonly localName: string,
+    readonly ownerDocument: DocumentStub,
+  ) {
     super();
   }
 
+  get value() {
+    if (this.ownerDocument.closed) throw new Error("Cannot read a closed popup control");
+    return this.fieldValue;
+  }
+
+  set value(value: string) {
+    this.fieldValue = value;
+  }
+
   append(...children: ElementStub[]) {
+    for (const child of children) expect(child.ownerDocument).toBe(this.ownerDocument);
     this.children.push(...children);
   }
 
   replaceChildren(...children: ElementStub[]) {
-    this.children.splice(0, this.children.length, ...children);
+    this.children.length = 0;
+    this.append(...children);
   }
 
   setAttribute(name: string, value: string) {
@@ -91,7 +116,7 @@ function library(...descriptors: LibraryComponent[]) {
 
 function fixture(...parts: LibraryComponent[]) {
   library(...parts);
-  vi.stubGlobal("document", { createElement: (name: string) => new ElementStub(name) });
+  vi.stubGlobal("document", new DocumentStub());
   const store = new Store();
   store.load({
     wireUnit: "mm2",
@@ -133,15 +158,28 @@ function fixture(...parts: LibraryComponent[]) {
   return { app, store };
 }
 
-function dialog(run: (body: ElementStub) => boolean) {
-  vi.mocked(openDialog).mockImplementationOnce((config) => {
-    const body = new ElementStub("div");
+function dialog(run: (body: ElementStub, canConfirm: () => boolean) => boolean | Promise<boolean>) {
+  vi.mocked(openDialog).mockImplementationOnce(async (config) => {
+    // Native windows mount asynchronously, using a distinct custom element registry.
+    await Promise.resolve();
+    const popup = new DocumentStub();
+    const body = popup.createElement("div");
     config.fillBody(
       body as unknown as HTMLElement,
       () => undefined,
       () => undefined,
     );
-    return Promise.resolve(run(body) ? config.confirmValue() : config.cancelValue());
+    const canConfirm = (): boolean => config.canConfirm?.() !== false;
+    try {
+      if (await run(body, canConfirm)) {
+        expect(canConfirm()).toBe(true);
+        return config.confirmValue();
+      }
+      return config.cancelValue();
+    } finally {
+      // The native child closes before the caller gets the accepted result.
+      popup.closed = true;
+    }
   });
 }
 
@@ -278,5 +316,84 @@ describe("wire materials in production settings", () => {
     await openProductionSettings(app);
     expect(store.doc.production?.wireMaterials).toBeUndefined();
     expect(store.doc.wires?.every(({ type }) => type === "PVAM")).toBe(true);
+  });
+
+  it("creates a wire material in a nested window, refreshes the parent and applies the draft", async () => {
+    const { app, store } = fixture();
+    const before = store.snapshot();
+    dialog(async (body) => {
+      click(control(body, "createWire"));
+      await vi.waitFor(() => expect(selectedLabel(material(body))).toContain("New wire"));
+      expect(pending(body)).toBe(true);
+      expect(store.doc).toEqual(before);
+      click(control(body, "assignMaterial"));
+      return true;
+    });
+    dialog((body, canConfirm) => {
+      expect(canConfirm()).toBe(false);
+      control(body, "name").value = "New wire";
+      control(body, "partNumber").value = "NW-1";
+      control(body, "manufacturer").value = "Fixture maker";
+      expect(canConfirm()).toBe(true);
+      return true;
+    });
+    await openProductionSettings(app);
+    const part = store.doc.components?.find(({ partNumber }) => partNumber === "NW-1");
+    expect(part).toBeDefined();
+    expect(Object.values(store.doc.production?.wireMaterials ?? {})).toEqual([part!.id, part!.id]);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+  });
+});
+
+describe("production settings dialogs", () => {
+  it("reads a nested extra material's values before its window closes", async () => {
+    const { app, store } = fixture(wirePart("matching"));
+    const before = store.snapshot();
+    dialog(async (body) => {
+      click(control(body, "addMaterial"));
+      await vi.waitFor(() => expect(control(body, "notes").value).toBe("Cut to length"));
+      expect(store.doc).toEqual(before);
+      return true;
+    });
+    dialog((body, canConfirm) => {
+      const quantity = control(body, "quantity");
+      expect(canConfirm()).toBe(false);
+      choose(control(body, "partSelection"), "matching");
+      quantity.value = "-1";
+      expect(canConfirm()).toBe(false);
+      quantity.value = "2.5";
+      control(body, "notes").value = " Cut to length ";
+      expect(canConfirm()).toBe(true);
+      return true;
+    });
+    await openProductionSettings(app, "extraMaterials");
+    expect(store.doc.production?.extraMaterials?.[0]?.id).toBeTruthy();
+    expect(store.doc.production?.extraMaterials).toMatchObject([
+      {
+        componentId: "matching",
+        componentType: "wire",
+        quantity: 2.5,
+        notes: "Cut to length",
+      },
+    ]);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+  });
+
+  it("keeps Enter in an input from the child document from applying the settings", async () => {
+    const { app, store } = fixture();
+    const before = store.snapshot();
+    dialog((body) => {
+      const input = body.ownerDocument.createElement("input");
+      const event = new Event("keydown");
+      Object.assign(event, { key: "Enter", composedPath: () => [input, body] });
+      const stopped = vi.spyOn(event, "stopPropagation");
+      body.dispatchEvent(event);
+      expect(stopped).toHaveBeenCalledOnce();
+      return false;
+    });
+    await openProductionSettings(app, "protection");
+    expect(store.doc).toEqual(before);
   });
 });

@@ -41,6 +41,7 @@ import { contactLabel } from "@/core/wiring";
 import { parseSize, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { componentChoiceVersionLabels } from "./component-choice";
 import { openDialog } from "./dialogs";
+import { isHTMLInputElement } from "./focus";
 import {
   createButton,
   createCheckbox,
@@ -88,24 +89,25 @@ function sectionOf(id: string | undefined): Section {
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
+  ownerDocument: Document,
   tag: K,
   className = "",
   text?: string,
 ): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
+  const el = ownerDocument.createElement(tag);
   el.className = className;
   if (text !== undefined) el.textContent = text;
   return el;
 }
 
-function grid(...children: HTMLElement[]): HTMLDivElement {
-  const result = element("div", "production-settings__grid");
+function grid(ownerDocument: Document, ...children: HTMLElement[]): HTMLDivElement {
+  const result = element(ownerDocument, "div", "production-settings__grid");
   result.append(...children);
   return result;
 }
 
-function actions(...children: HTMLElement[]): HTMLDivElement {
-  const result = element("div", "production-settings__actions");
+function actions(ownerDocument: Document, ...children: HTMLElement[]): HTMLDivElement {
+  const result = element(ownerDocument, "div", "production-settings__actions");
   result.append(...children);
   return result;
 }
@@ -142,15 +144,23 @@ function validNumber(value: number | undefined, options: NumericOptions): boolea
   );
 }
 
-function numberInput(label: string, value: number | undefined, options: NumericOptions = {}): NumberField {
-  return createInput({
-    label,
-    value: value === undefined ? "" : String(value),
-    type: "number",
-    min: options.min,
-    required: options.required,
-    step: options.integer ? 1 : "any",
-  });
+function numberInput(
+  ownerDocument: Document,
+  label: string,
+  value: number | undefined,
+  options: NumericOptions = {},
+): NumberField {
+  return createInput(
+    {
+      label,
+      value: value === undefined ? "" : String(value),
+      type: "number",
+      min: options.min,
+      required: options.required,
+      step: options.integer ? 1 : "any",
+    },
+    ownerDocument,
+  );
 }
 
 function partText(component: DocumentComponent): string {
@@ -210,8 +220,8 @@ function wireGroups(doc: HarnessDoc): WireGroup[] {
 /** The modal edits a private Store snapshot. Only the Apply action touches the active document. */
 class SettingsEditor {
   private section: Section;
-  private readonly content = element("div", "production-settings__content");
-  private readonly error = element("p", "production-settings__error");
+  private readonly content: HTMLDivElement;
+  private readonly error: HTMLParagraphElement;
   private readonly navigation: ReturnType<typeof createSelect>;
   private readonly currentTargets = new Map<Section, string>();
   private readonly invalid = new Set<NumberField>();
@@ -219,13 +229,17 @@ class SettingsEditor {
   constructor(
     private readonly app: AppContext,
     private readonly draft: HarnessDoc,
+    private readonly ownerDocument: Document,
     initialSection?: string,
   ) {
     this.section = sectionOf(initialSection);
+    this.content = element(ownerDocument, "div", "production-settings__content");
+    this.error = element(ownerDocument, "p", "production-settings__error");
     this.navigation = createSelect(
       SECTIONS.map((section) => ({ value: section, label: this.s(`section.${section}`) })),
       this.section,
       { label: this.s("section") },
+      ownerDocument,
     );
     this.error.setAttribute("role", "status");
     this.error.hidden = true;
@@ -249,10 +263,7 @@ class SettingsEditor {
     body.append(this.navigation, this.error, this.content);
     // Enter in an editor field must not accidentally apply the entire multi-section form.
     body.addEventListener("keydown", (event) => {
-      if (
-        event.key === "Enter" &&
-        event.composedPath().some((target) => target instanceof HTMLInputElement)
-      ) {
+      if (event.key === "Enter" && event.composedPath().some(isHTMLInputElement)) {
         event.stopPropagation();
       }
     });
@@ -306,8 +317,8 @@ class SettingsEditor {
     multiline = false,
   ): HTMLElement {
     const control = multiline
-      ? createTextarea({ label, value: value ?? "", rows: 4 })
-      : createInput({ label, value: value ?? "" });
+      ? createTextarea({ label, value: value ?? "", rows: 4 }, this.ownerDocument)
+      : createInput({ label, value: value ?? "" }, this.ownerDocument);
     onValue(control, () => update(textValue(control).trim() || undefined));
     return control;
   }
@@ -318,7 +329,7 @@ class SettingsEditor {
     update: (value: number | undefined) => void,
     options: NumericOptions = {},
   ): NumberField {
-    const control = numberInput(label, value, options);
+    const control = numberInput(this.ownerDocument, label, value, options);
     const changed = (): void => {
       const number = optionalNumberValue(control);
       const valid = validNumber(number, options);
@@ -341,7 +352,7 @@ class SettingsEditor {
     label: string,
     changed: (value: string) => void,
   ): ReturnType<typeof createSelect> {
-    const control = createSelect(choices, value, { label });
+    const control = createSelect(choices, value, { label }, this.ownerDocument);
     control.addEventListener("change", () => changed(getSelectValue(control)));
     return control;
   }
@@ -351,7 +362,7 @@ class SettingsEditor {
     choices: readonly SelectChoice[],
     label: string,
   ): HTMLElement {
-    const filter = createInput({ label, type: "search", withClear: true });
+    const filter = createInput({ label, type: "search", withClear: true }, control.ownerDocument);
     onValue(filter, () => {
       const selected = getSelectValue(control);
       const query = textValue(filter).trim().toLocaleLowerCase();
@@ -377,12 +388,12 @@ class SettingsEditor {
     detail: (target: T, container: HTMLElement) => void,
   ): void {
     if (!targets.length) {
-      this.content.append(element("p", "small", this.s("empty")));
+      this.content.append(element(this.ownerDocument, "p", "small", this.s("empty")));
       return;
     }
     const choices = targets.map((target) => ({ value: key(target), label: label(target) }));
     let target = targets.find((item) => key(item) === this.currentTargets.get(this.section)) ?? targets[0]!;
-    const container = element("div", "production-settings__detail");
+    const container = element(this.ownerDocument, "div", "production-settings__detail");
     const show = (): void => {
       this.currentTargets.set(this.section, key(target));
       this.invalid.clear();
@@ -401,7 +412,10 @@ class SettingsEditor {
       target = selected;
       show();
     });
-    this.content.append(grid(this.filterSelect(picker, choices, this.s("filter")), picker), container);
+    this.content.append(
+      grid(this.ownerDocument, this.filterSelect(picker, choices, this.s("filter")), picker),
+      container,
+    );
     show();
   }
 
@@ -421,17 +435,17 @@ class SettingsEditor {
     parent: HTMLElement = this.content,
   ): void {
     if (!ids.length) return;
-    const block = element("div", "production-settings__stale");
-    block.append(element("h3", "", this.s("staleEntries")));
+    const block = element(this.ownerDocument, "div", "production-settings__stale");
+    block.append(element(this.ownerDocument, "h3", "", this.s("staleEntries")));
     for (const id of ids) {
-      const button = createButton(this.s("removeStale"));
+      const button = createButton(this.s("removeStale"), {}, this.ownerDocument);
       button.addEventListener("click", () => {
         if (!this.valid()) return;
         remove(id);
         this.render();
         void focusWhenReady(this.navigation);
       });
-      block.append(actions(element("span", "", id), button));
+      block.append(actions(this.ownerDocument, element(this.ownerDocument, "span", "", id), button));
     }
     parent.append(block);
   }
@@ -470,9 +484,14 @@ class SettingsEditor {
           return { choices, suggested: matches.length === 1 ? matches[0]!.id : "" };
         };
         const { choices, suggested } = materialChoices();
-        const material = createSelect(choices, group.materialId ?? suggested, {
-          label: this.s("materialSelection"),
-        });
+        const material = createSelect(
+          choices,
+          group.materialId ?? suggested,
+          {
+            label: this.s("materialSelection"),
+          },
+          this.ownerDocument,
+        );
         const updatePending = (): void => {
           material.classList.toggle(
             "production-settings__material-pending",
@@ -481,11 +500,11 @@ class SettingsEditor {
         };
         onValue(material, updatePending);
         updatePending();
-        const assign = createButton(this.s("assignMaterial"), { variant: "brand" });
-        const create = createButton(this.s("createWire"));
-        const wireList = element("div", "production-settings__checklist");
+        const assign = createButton(this.s("assignMaterial"), { variant: "brand" }, this.ownerDocument);
+        const create = createButton(this.s("createWire"), {}, this.ownerDocument);
+        const wireList = element(this.ownerDocument, "div", "production-settings__checklist");
         const checks = group.wires.map((wire) => {
-          const check = createCheckbox(this.wireText(wire), true);
+          const check = createCheckbox(this.wireText(wire), true, {}, this.ownerDocument);
           wireList.append(check);
           return { wire, check };
         });
@@ -495,8 +514,8 @@ class SettingsEditor {
           assign.disabled = !selected().length;
         };
         for (const { check } of checks) check.addEventListener("change", update);
-        const selectAll = createButton(this.s("selectAll"));
-        const clear = createButton(this.s("clearSelection"));
+        const selectAll = createButton(this.s("selectAll"), {}, this.ownerDocument);
+        const clear = createButton(this.s("clearSelection"), {}, this.ownerDocument);
         selectAll.addEventListener("click", () => {
           checks.forEach(({ check }) => {
             check.checked = true;
@@ -559,10 +578,10 @@ class SettingsEditor {
           });
         });
         parent.append(
-          actions(selectAll, clear),
+          actions(this.ownerDocument, selectAll, clear),
           wireList,
-          grid(this.filterSelect(material, choices, this.s("filterParts")), material),
-          actions(create, assign),
+          grid(this.ownerDocument, this.filterSelect(material, choices, this.s("filterParts")), material),
+          actions(this.ownerDocument, create, assign),
         );
       },
     );
@@ -576,69 +595,11 @@ class SettingsEditor {
   }
 
   private async createPart(type: "wire" | "accessory", wire?: PhysicalWire): Promise<string | undefined> {
-    const name = createInput({ label: this.s("name"), required: true });
-    const partNumber = createInput({ label: this.s("partNumber"), required: true });
-    const manufacturer = createInput({ label: this.s("manufacturer"), required: true });
-    const multiple = numberInput(this.s("orderMultiple"), undefined, { min: 0, exclusive: true });
-    const parsed = wire && parseSize(wire.section, wireUnitOf(this.draft));
-    const sectionUnit = parsed?.unit ?? wireUnitOf(this.draft);
-    const figure = parsed?.figure;
-    const size =
-      figure && figure.endsWith("/0") ? 1 - Number(figure[0]) : figure ? Number(figure) : undefined;
-    const wireType = createInput({ label: this.s("wireType"), value: wire?.type ?? "", required: true });
-    const color = createInput({
-      label: this.app.t("wire.editor.color"),
-      value: wire?.color ?? "",
-      required: true,
-    });
-    const section = numberInput(this.app.t("wire.editor.section"), size, { required: true });
-    const unit = createSelect(
-      [
-        { value: "mm2", label: unitLabel("mm2") },
-        { value: "awg", label: unitLabel("awg") },
-      ],
-      sectionUnit,
-      { label: this.s("sectionUnit") },
-    );
-    const role = createSelect(
-      ACCESSORY_ROLES.map((value) => ({ value, label: this.s(`role.${value}`) })),
-      "other",
-      { label: this.s("role") },
-    );
-    const accessoryUnit = createSelect(
-      ["piece", "m"].map((value) => ({ value, label: this.s(`unit.${value}`) })),
-      "piece",
-      { label: this.s("unit") },
-    );
-    const input = (): ProductionComponentInput => {
-      const common = {
-        name: textValue(name).trim(),
-        partNumber: textValue(partNumber).trim(),
-        manufacturer: textValue(manufacturer).trim(),
-        orderMultiple: optionalNumberValue(multiple),
-      };
-      if (type === "wire") {
-        return {
-          ...common,
-          type,
-          properties: {
-            wireType: textValue(wireType).trim(),
-            color: textValue(color).trim(),
-            section: optionalNumberValue(section) ?? NaN,
-            sectionUnit: getSelectValue(unit) as WireUnit,
-          },
-        };
-      }
-      return {
-        ...common,
-        type,
-        unit: getSelectValue(accessoryUnit) as "piece" | "m",
-        properties: { role: getSelectValue(role) as AccessoryRole },
-      };
-    };
+    let input: (() => ProductionComponentInput) | undefined;
     const valid = (): boolean => {
-      const result = input();
+      const result = input?.();
       if (
+        !result ||
         !result.name ||
         !result.partNumber ||
         !result.manufacturer ||
@@ -667,16 +628,95 @@ class SettingsEditor {
       title: this.s(type === "wire" ? "createWire" : "createAccessory"),
       confirmLabel: this.s("create"),
       cancelLabel: this.app.t("dialog.cancel"),
+      width: 660,
+      height: 500,
       canConfirm: valid,
-      confirmValue: input,
+      confirmValue: () => input?.() ?? null,
       cancelValue: () => null,
       fillBody: (body) => {
+        const ownerDocument = body.ownerDocument;
+        const name = createInput({ label: this.s("name"), required: true }, ownerDocument);
+        const partNumber = createInput({ label: this.s("partNumber"), required: true }, ownerDocument);
+        const manufacturer = createInput({ label: this.s("manufacturer"), required: true }, ownerDocument);
+        const multiple = numberInput(ownerDocument, this.s("orderMultiple"), undefined, {
+          min: 0,
+          exclusive: true,
+        });
+        const parsed = wire && parseSize(wire.section, wireUnitOf(this.draft));
+        const sectionUnit = parsed?.unit ?? wireUnitOf(this.draft);
+        const figure = parsed?.figure;
+        const size =
+          figure && figure.endsWith("/0") ? 1 - Number(figure[0]) : figure ? Number(figure) : undefined;
+        const wireType = createInput(
+          { label: this.s("wireType"), value: wire?.type ?? "", required: true },
+          ownerDocument,
+        );
+        const color = createInput(
+          {
+            label: this.app.t("wire.editor.color"),
+            value: wire?.color ?? "",
+            required: true,
+          },
+          ownerDocument,
+        );
+        const section = numberInput(ownerDocument, this.app.t("wire.editor.section"), size, {
+          required: true,
+        });
+        const unit = createSelect(
+          [
+            { value: "mm2", label: unitLabel("mm2") },
+            { value: "awg", label: unitLabel("awg") },
+          ],
+          sectionUnit,
+          { label: this.s("sectionUnit") },
+          ownerDocument,
+        );
+        const role = createSelect(
+          ACCESSORY_ROLES.map((value) => ({ value, label: this.s(`role.${value}`) })),
+          "other",
+          { label: this.s("role") },
+          ownerDocument,
+        );
+        const accessoryUnit = createSelect(
+          ["piece", "m"].map((value) => ({ value, label: this.s(`unit.${value}`) })),
+          "piece",
+          { label: this.s("unit") },
+          ownerDocument,
+        );
+        input = (): ProductionComponentInput => {
+          const common = {
+            name: textValue(name).trim(),
+            partNumber: textValue(partNumber).trim(),
+            manufacturer: textValue(manufacturer).trim(),
+            orderMultiple: optionalNumberValue(multiple),
+          };
+          if (type === "wire") {
+            return {
+              ...common,
+              type,
+              properties: {
+                wireType: textValue(wireType).trim(),
+                color: textValue(color).trim(),
+                section: optionalNumberValue(section) ?? NaN,
+                sectionUnit: getSelectValue(unit) as WireUnit,
+              },
+            };
+          }
+          return {
+            ...common,
+            type,
+            unit: getSelectValue(accessoryUnit) as "piece" | "m",
+            properties: { role: getSelectValue(role) as AccessoryRole },
+          };
+        };
         body.classList.add("production-settings__part-dialog");
         body.append(
           name,
-          grid(partNumber, manufacturer),
+          grid(ownerDocument, partNumber, manufacturer),
           multiple,
-          type === "wire" ? grid(wireType, color, section, unit) : grid(role, accessoryUnit),
+          type === "wire"
+            ? grid(ownerDocument, wireType, color, section, unit)
+            : grid(ownerDocument, role, accessoryUnit),
         );
         return name;
       },
@@ -688,8 +728,8 @@ class SettingsEditor {
   }
 
   private extras(): void {
-    const create = createButton(this.s("createAccessory"));
-    const add = createButton(this.s("addMaterial"), { variant: "brand" });
+    const create = createButton(this.s("createAccessory"), {}, this.ownerDocument);
+    const add = createButton(this.s("addMaterial"), { variant: "brand" }, this.ownerDocument);
     create.addEventListener("click", () => {
       if (this.valid())
         void this.createPart("accessory").then((id) => {
@@ -699,7 +739,7 @@ class SettingsEditor {
     add.addEventListener("click", () => {
       if (this.valid()) void this.addExtra();
     });
-    this.content.append(actions(create, add));
+    this.content.append(actions(this.ownerDocument, create, add));
     const materials = this.draft.production?.extraMaterials ?? [];
     this.targetPicker(
       materials,
@@ -716,14 +756,23 @@ class SettingsEditor {
           ({ id, type }) => id === material.componentId && type === material.componentType,
         );
         const unit = extraMaterialUnit(part);
-        const remove = createButton(this.s("removeMaterial"), { variant: "danger", appearance: "plain" });
+        const remove = createButton(
+          this.s("removeMaterial"),
+          { variant: "danger", appearance: "plain" },
+          this.ownerDocument,
+        );
         remove.addEventListener("click", () => {
           productionSettings(this.draft).extraMaterials = materials.filter(({ id }) => id !== material.id);
           this.render();
           void focusWhenReady(this.navigation);
         });
         parent.append(
-          element("p", "small", part ? partText(part) : `${this.s("missingPart")} · ${material.componentId}`),
+          element(
+            this.ownerDocument,
+            "p",
+            "small",
+            part ? partText(part) : `${this.s("missingPart")} · ${material.componentId}`,
+          ),
           this.number(
             this.quantityLabel(unit),
             material.quantity,
@@ -740,7 +789,7 @@ class SettingsEditor {
             },
             true,
           ),
-          actions(remove),
+          actions(this.ownerDocument, remove),
         );
       },
     );
@@ -757,28 +806,21 @@ class SettingsEditor {
       .map((part) => ({ value: key(part), label: partText(part) }))
       .sort((a, b) => a.label.localeCompare(b.label));
     list.unshift({ value: "", label: this.s("unassigned") });
-    const select = createSelect(list, "", {
-      label: this.s("partSelection"),
-    });
-    const quantity = numberInput(this.s("quantity"), undefined, { min: 0, required: true, exclusive: true });
-    const notes = createTextarea({ label: this.s("notes"), rows: 3 });
-    const currentPart = (): DocumentComponent | undefined =>
-      parts.find((part) => key(part) === getSelectValue(select));
-    const updateUnit = (): void => {
-      const unit = extraMaterialUnit(currentPart());
-      quantity.label = this.quantityLabel(unit);
-      quantity.step = unit === "piece" ? 1 : "any";
-    };
-    select.addEventListener("change", updateUnit);
-    const add = await openDialog<boolean>({
+    type ExtraValue = { part: DocumentComponent | undefined; amount: number | undefined; notes: string };
+    let readValue: (() => ExtraValue) | undefined;
+    const add = await openDialog<ExtraValue | null>({
       title: this.s("addMaterial"),
       confirmLabel: this.s("addMaterial"),
       cancelLabel: this.app.t("dialog.cancel"),
+      width: 560,
+      height: 480,
       canConfirm: () => {
-        const unit = extraMaterialUnit(currentPart());
+        const value = readValue?.();
+        if (!value) return false;
+        const unit = extraMaterialUnit(value.part);
         return (
           !!unit &&
-          validNumber(optionalNumberValue(quantity), {
+          validNumber(value.amount, {
             min: 0,
             exclusive: true,
             required: true,
@@ -786,17 +828,36 @@ class SettingsEditor {
           })
         );
       },
-      confirmValue: () => true,
-      cancelValue: () => false,
+      confirmValue: () => readValue?.() ?? null,
+      cancelValue: () => null,
       fillBody: (body) => {
+        const ownerDocument = body.ownerDocument;
+        const select = createSelect(list, "", { label: this.s("partSelection") }, ownerDocument);
+        const quantity = numberInput(ownerDocument, this.s("quantity"), undefined, {
+          min: 0,
+          required: true,
+          exclusive: true,
+        });
+        const notes = createTextarea({ label: this.s("notes"), rows: 3 }, ownerDocument);
+        const currentPart = (): DocumentComponent | undefined =>
+          parts.find((part) => key(part) === getSelectValue(select));
+        select.addEventListener("change", () => {
+          const unit = extraMaterialUnit(currentPart());
+          quantity.label = this.quantityLabel(unit);
+          quantity.step = unit === "piece" ? 1 : "any";
+        });
+        readValue = () => ({
+          part: currentPart(),
+          amount: optionalNumberValue(quantity),
+          notes: textValue(notes).trim(),
+        });
         body.classList.add("production-settings__part-dialog");
         body.append(this.filterSelect(select, list, this.s("filterParts")), select, quantity, notes);
         return select;
       },
     });
     if (!add) return;
-    const part = currentPart();
-    const amount = optionalNumberValue(quantity);
+    const { part, amount, notes } = add;
     if (!part || amount === undefined || !capturePart(this.draft, part)) {
       this.message(this.s("assignmentFailed"));
       return;
@@ -807,7 +868,7 @@ class SettingsEditor {
       componentId: part.id,
       componentType: part.type,
       quantity: amount,
-      ...(textValue(notes).trim() ? { notes: textValue(notes).trim() } : {}),
+      ...(notes ? { notes } : {}),
     });
     this.currentTargets.set(this.section, id);
     this.render();
@@ -853,7 +914,12 @@ class SettingsEditor {
           ({ id, type }) => id === target.productId && type === "heat-shrink",
         );
         parent.append(
-          element("p", "small", part ? partText(part) : (target.productId ?? this.s("unassigned"))),
+          element(
+            this.ownerDocument,
+            "p",
+            "small",
+            part ? partText(part) : (target.productId ?? this.s("unassigned")),
+          ),
         );
         if (target.mode === "terminal") {
           parent.append(
@@ -915,11 +981,15 @@ class SettingsEditor {
     reset: () => void,
     issues: () => string[],
   ): () => void {
-    const status = element("p", "production-settings__status");
+    const status = element(this.ownerDocument, "p", "production-settings__status");
     status.setAttribute("role", "status");
-    const confirmButton = createButton(label, { variant: "brand" });
-    const resetButton = createButton(this.s("resetConfirmation"), { appearance: "plain" });
-    const failures = element("ul", "production-settings__issues");
+    const confirmButton = createButton(label, { variant: "brand" }, this.ownerDocument);
+    const resetButton = createButton(
+      this.s("resetConfirmation"),
+      { appearance: "plain" },
+      this.ownerDocument,
+    );
+    const failures = element(this.ownerDocument, "ul", "production-settings__issues");
     const update = (state: boolean): void => {
       status.textContent = this.s(state ? "confirmed" : "unconfirmed");
       status.dataset.confirmed = String(state);
@@ -937,7 +1007,7 @@ class SettingsEditor {
         const messages = issues();
         failures.append(
           ...(messages.length ? messages : [this.s("confirmFailed")]).map((message) =>
-            element("li", "", message),
+            element(this.ownerDocument, "li", "", message),
           ),
         );
       }
@@ -946,7 +1016,12 @@ class SettingsEditor {
       reset();
       update(false);
     });
-    parent.append(element("p", "small", hint), status, failures, actions(resetButton, confirmButton));
+    parent.append(
+      element(this.ownerDocument, "p", "small", hint),
+      status,
+      failures,
+      actions(this.ownerDocument, resetButton, confirmButton),
+    );
     return () => {
       failures.replaceChildren();
       update(false);
@@ -977,6 +1052,7 @@ class SettingsEditor {
         };
         parent.append(
           element(
+            this.ownerDocument,
             "p",
             "small",
             `${this.app.t("production.column.terminal")} · ${target.terminalPartNumber || target.terminalId || this.s("unassigned")}`,
@@ -996,12 +1072,14 @@ class SettingsEditor {
         );
         parent.append(
           grid(
+            this.ownerDocument,
             method,
             this.text(this.s("source"), initial?.source, (value) => edit("source", value)),
           ),
           this.text(this.s("description"), initial?.description, (value) => edit("description", value), true),
         );
         const parameters = grid(
+          this.ownerDocument,
           this.text(this.s("tool"), initial?.tool, (value) => edit("tool", value)),
           this.text(this.s("die"), initial?.die, (value) => edit("die", value)),
           this.number(this.s("heightMm"), initial?.heightMm, (value) => edit("heightMm", value), {
@@ -1019,14 +1097,15 @@ class SettingsEditor {
           }),
         );
         parent.append(
-          element("h3", "", this.s("crimpParameters")),
+          element(this.ownerDocument, "h3", "", this.s("crimpParameters")),
           parameters,
-          element("h3", "", this.s("wireEnds")),
+          element(this.ownerDocument, "h3", "", this.s("wireEnds")),
         );
         for (const wire of target.wires) {
-          const card = element("div", "production-settings__row");
+          const card = element(this.ownerDocument, "div", "production-settings__row");
           card.append(
             element(
+              this.ownerDocument,
               "div",
               "",
               [wire.label, wire.id, wire.destination, wire.color, wire.section].filter(Boolean).join(" · "),
@@ -1134,14 +1213,14 @@ class SettingsEditor {
   private assembly(): void {
     const targets = assemblyTargets(this.draft);
     const settings = () => (productionSettings(this.draft).assemblies ??= {});
-    const create = createButton(this.s("createAccessory"));
+    const create = createButton(this.s("createAccessory"), {}, this.ownerDocument);
     create.addEventListener("click", () => {
       if (this.valid())
         void this.createPart("accessory").then((id) => {
           if (id) this.render();
         });
     });
-    this.content.append(actions(create));
+    this.content.append(actions(this.ownerDocument, create));
     this.targetPicker(
       targets,
       (target) => target.nodeId,
@@ -1177,10 +1256,11 @@ class SettingsEditor {
         );
         for (const cavity of target.cavities) {
           const initialCavity = entry(initial?.cavities, cavity.pin);
-          const card = element("div", "production-settings__row");
-          const information = element("div");
+          const card = element(this.ownerDocument, "div", "production-settings__row");
+          const information = element(this.ownerDocument, "div");
           information.append(
             element(
+              this.ownerDocument,
               "strong",
               "",
               `${cavity.pin} · ${this.s(`occupancy.${cavity.occupied ? "occupied" : "vacant"}`)}`,
@@ -1189,6 +1269,7 @@ class SettingsEditor {
           for (const wire of cavity.wires)
             information.append(
               element(
+                this.ownerDocument,
                 "div",
                 "small",
                 [wire.label, wire.id, wire.color, wire.section, wire.destination].filter(Boolean).join(" · "),
@@ -1209,7 +1290,7 @@ class SettingsEditor {
               : this.assemblyPart("plug", initialCavity?.vacant, this.s("vacant"), update),
           );
           if (cavity.occupied ? initialCavity?.vacant : initialCavity?.seal) {
-            const remove = createButton(this.s("removeStale"), { appearance: "plain" });
+            const remove = createButton(this.s("removeStale"), { appearance: "plain" }, this.ownerDocument);
             remove.addEventListener("click", () => {
               const setting = entry(ensure().cavities, cavity.pin);
               if (setting) delete setting[cavity.occupied ? "vacant" : "seal"];
@@ -1265,9 +1346,10 @@ class SettingsEditor {
       ["marginMm", "marginMm"],
       ["gapMm", "gapMm"],
     ] as const;
-    const preview = element("div", "production-settings__preview");
+    const preview = element(this.ownerDocument, "div", "production-settings__preview");
     this.content.append(
       grid(
+        this.ownerDocument,
         ...fields.map(([key, label]) =>
           this.number(
             this.s(label),
@@ -1283,9 +1365,14 @@ class SettingsEditor {
         ),
       ),
     );
-    const checks = element("div", "production-settings__checklist");
+    const checks = element(this.ownerDocument, "div", "production-settings__checklist");
     for (const field of LABEL_FIELDS) {
-      const check = createCheckbox(this.app.t(`production.column.${field}`), current.fields.includes(field));
+      const check = createCheckbox(
+        this.app.t(`production.column.${field}`),
+        current.fields.includes(field),
+        {},
+        this.ownerDocument,
+      );
       check.addEventListener("change", () => {
         const values = setting().fields;
         setting().fields = check.checked
@@ -1295,27 +1382,32 @@ class SettingsEditor {
       });
       checks.append(check);
     }
-    const button = createButton(this.s("previewLabel"));
+    const button = createButton(this.s("previewLabel"), {}, this.ownerDocument);
     button.addEventListener("click", () => {
       if (!this.valid()) return;
       const report = buildMarkingReport(this.draft, this.app.t);
       preview.replaceChildren();
       const page = report.labelPages?.[0];
       if (page) {
-        const image = element("img");
+        const image = element(this.ownerDocument, "img");
         image.alt = this.s("previewLabel");
         image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(page.svg)}`;
         preview.append(image);
       } else {
-        preview.append(element("p", "small", this.s("previewUnavailable")));
+        preview.append(element(this.ownerDocument, "p", "small", this.s("previewUnavailable")));
       }
       if (report.issues.length) {
-        const issues = element("ul", "production-settings__issues");
-        issues.append(...report.issues.map(({ message }) => element("li", "", message)));
+        const issues = element(this.ownerDocument, "ul", "production-settings__issues");
+        issues.append(...report.issues.map(({ message }) => element(this.ownerDocument, "li", "", message)));
         preview.append(issues);
       }
     });
-    this.content.append(element("h3", "", this.s("labelFields")), checks, actions(button), preview);
+    this.content.append(
+      element(this.ownerDocument, "h3", "", this.s("labelFields")),
+      checks,
+      actions(this.ownerDocument, button),
+      preview,
+    );
   }
 }
 
@@ -1328,15 +1420,20 @@ export async function openProductionSettings(app: AppContext, initialSection?: s
   const opened = app.doc;
   const source = JSON.stringify(opened);
   const draft = store.snapshot();
-  const editor = new SettingsEditor(app, draft, initialSection);
+  let editor: SettingsEditor | undefined;
   const apply = await openDialog<boolean>({
     title: t("production.settings.title"),
     confirmLabel: t("production.settings.apply"),
     cancelLabel: t("dialog.cancel"),
-    canConfirm: () => editor.valid(),
+    width: 860,
+    height: 720,
+    canConfirm: () => editor?.valid() === true,
     confirmValue: () => true,
     cancelValue: () => false,
-    fillBody: (body) => editor.mount(body),
+    fillBody: (body) => {
+      editor = new SettingsEditor(app, draft, body.ownerDocument, initialSection);
+      return editor.mount(body);
+    },
   });
   if (!apply) return;
   if (store.readOnly || app.doc !== opened || JSON.stringify(app.doc) !== source) {

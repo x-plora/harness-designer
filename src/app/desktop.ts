@@ -111,6 +111,38 @@ export interface DesktopMenusBridge {
   onAction(fn: (action: { epoch: string; id: string; accelerator: boolean }) => void): () => void;
 }
 
+export interface DesktopPopupRequest {
+  id: string;
+  kind: "dialog" | "panel";
+  title: string;
+  width?: number;
+  height?: number;
+  resizable?: boolean;
+  dock?: "center" | "top-right";
+  panelId?: string;
+}
+
+export interface DesktopMessageRequest {
+  title: string;
+  message: string;
+  buttons: string[];
+  type: "info" | "warning" | "question";
+  defaultId: number;
+  cancelId: number;
+}
+
+/** Native window lifetime belongs to Main; the originating tab renders its content. */
+export interface DesktopPopupsBridge {
+  prepare(request: DesktopPopupRequest): Promise<void>;
+  show(id: string): Promise<void>;
+  focus(id: string): Promise<void>;
+  setTitle(id: string, title: string): Promise<void>;
+  close(id: string): Promise<void>;
+  message(request: DesktopMessageRequest): Promise<number>;
+  onCloseRequested(fn: (id: string) => void): () => void;
+  onClosed(fn: (id: string) => void): () => void;
+}
+
 export interface DesktopPrintRequest {
   mode: "print" | "pdf";
   svg: string;
@@ -163,6 +195,7 @@ export interface DesktopBridge {
   readonly files?: DesktopFileBridge;
   readonly tabs?: DesktopTabsBridge;
   readonly menus?: DesktopMenusBridge;
+  readonly popups?: DesktopPopupsBridge;
   readonly print?: DesktopPrintBridge;
   readonly libraries?: DesktopLibrariesBridge;
   readonly production?: DesktopProductionBridge;

@@ -24,30 +24,39 @@ import {
 import { openProductionSettings } from "./production-settings";
 import "@/styles/production.css";
 
-function paragraph(content: string, className = ""): HTMLParagraphElement {
-  const element = document.createElement("p");
+function paragraph(ownerDocument: Document, content: string, className = ""): HTMLParagraphElement {
+  const element = ownerDocument.createElement("p");
   element.textContent = content;
   element.className = className;
   return element;
 }
 
-function issueSummary(t: Translate, title: string, issues: readonly ProductionIssue[]): HTMLElement {
+function issueSummary(
+  ownerDocument: Document,
+  t: Translate,
+  title: string,
+  issues: readonly ProductionIssue[],
+): HTMLElement {
   if (!issues.length) {
-    return paragraph(`${title} · ${t("production.preview.complete")}`, "production-preview__issues");
+    return paragraph(
+      ownerDocument,
+      `${title} · ${t("production.preview.complete")}`,
+      "production-preview__issues",
+    );
   }
-  const details = document.createElement("details");
+  const details = ownerDocument.createElement("details");
   details.className = "production-preview__issues";
-  const summary = document.createElement("summary");
+  const summary = ownerDocument.createElement("summary");
   const blocking = issues.filter((issue) => issue.blocking).length;
   const status = blocking
     ? t("production.preview.incomplete", { count: blocking })
     : t("production.preview.complete");
   summary.textContent = `${title} (${issues.length}) · ${status}`;
   details.append(summary);
-  const list = document.createElement("ul");
+  const list = ownerDocument.createElement("ul");
   list.setAttribute("aria-label", title);
   for (const issue of issues) {
-    const item = document.createElement("li");
+    const item = ownerDocument.createElement("li");
     item.textContent =
       issue.ref && !issue.message.includes(issue.ref) ? `${issue.message} (${issue.ref})` : issue.message;
     if (issue.blocking) item.className = "production-preview__blocking";
@@ -59,8 +68,8 @@ function issueSummary(t: Translate, title: string, issues: readonly ProductionIs
 
 /** Render the supplied SVG only as an image. Document values never become
  * elements or executable markup in the editor. */
-function svgImage(source: string, description: string): HTMLImageElement {
-  const image = document.createElement("img");
+function svgImage(ownerDocument: Document, source: string, description: string): HTMLImageElement {
+  const image = ownerDocument.createElement("img");
   image.src = artworkUrl(source);
   image.alt = description;
   image.className = "production-preview__image";
@@ -73,8 +82,9 @@ export function tablePreview(
   query: string,
   t: Translate,
   locale: string,
+  ownerDocument = document,
 ): HTMLElement {
-  const region = document.createElement("div");
+  const region = ownerDocument.createElement("div");
   region.className = "production-preview__table-scroll";
   region.tabIndex = 0;
   region.setAttribute("role", "region");
@@ -92,11 +102,11 @@ export function tablePreview(
     !search || row.some((value) => lower(String(value ?? "")).includes(search)) ? [index] : [],
   );
   const rows = projectProductionRows(table, rowIndices);
-  const element = document.createElement("table");
+  const element = ownerDocument.createElement("table");
   const thead = element.createTHead();
   const header = thead.insertRow();
   for (const column of table.columns) {
-    const cell = document.createElement("th");
+    const cell = ownerDocument.createElement("th");
     cell.scope = "col";
     cell.textContent = column.label;
     header.append(cell);
@@ -119,24 +129,24 @@ export function tablePreview(
   return region;
 }
 
-function labelPreview(report: ProductionReport, t: Translate): HTMLElement | null {
+function labelPreview(ownerDocument: Document, report: ProductionReport, t: Translate): HTMLElement | null {
   if (report.id !== "marking") return null;
-  const region = document.createElement("section");
+  const region = ownerDocument.createElement("section");
   region.className = "production-preview__labels";
   const pages = report.labelPages ?? [];
   if (!pages.length) {
-    region.append(paragraph(t("production.export.noLabelPages"), "muted"));
+    region.append(paragraph(ownerDocument, t("production.export.noLabelPages"), "muted"));
     return region;
   }
   let page = 0;
-  const toolbar = document.createElement("div");
+  const toolbar = ownerDocument.createElement("div");
   toolbar.className = "production-preview__page-toolbar";
-  const previous = createButton(t("production.preview.previousPage"));
-  const next = createButton(t("production.preview.nextPage"));
-  const caption = document.createElement("span");
+  const previous = createButton(t("production.preview.previousPage"), {}, ownerDocument);
+  const next = createButton(t("production.preview.nextPage"), {}, ownerDocument);
+  const caption = ownerDocument.createElement("span");
   caption.setAttribute("role", "status");
   toolbar.append(previous, caption, next);
-  const paper = document.createElement("div");
+  const paper = ownerDocument.createElement("div");
   paper.className = "production-preview__paper";
   paper.tabIndex = 0;
   paper.setAttribute("role", "region");
@@ -146,7 +156,11 @@ function labelPreview(report: ProductionReport, t: Translate): HTMLElement | nul
       page: page + 1,
       total: pages.length,
     })} · ${labelPage.widthMm} × ${labelPage.heightMm} mm`;
-    const image = svgImage(labelPage.svg, t("production.preview.labelImage", { page: page + 1 }));
+    const image = svgImage(
+      ownerDocument,
+      labelPage.svg,
+      t("production.preview.labelImage", { page: page + 1 }),
+    );
     paper.setAttribute("aria-label", image.alt);
     paper.replaceChildren(image);
     paper.scrollTop = 0;
@@ -190,20 +204,23 @@ async function preview(
       data.reports.length === 1 && data.reports[0]?.id === "comparison"
         ? data.reports[0].title
         : t("production.title"),
+    width: 1180,
+    height: 800,
     confirmLabel: t("dialog.ok"),
     confirmValue: () => settingsRequested,
     cancelValue: () => false,
     fillBody: (body, submit) => {
+      const ownerDocument = body.ownerDocument;
       body.classList.add("production-preview");
-      const meta = document.createElement("div");
+      const meta = ownerDocument.createElement("div");
       meta.className = "production-preview__meta";
-      const heading = document.createElement("strong");
+      const heading = ownerDocument.createElement("strong");
       heading.textContent = [data.title, data.partNumber, data.revision].filter(Boolean).join(" · ");
-      const status = document.createElement("span");
+      const status = ownerDocument.createElement("span");
       status.className = `production-preview__status production-preview__status--${data.status}`;
       status.textContent = t(`production.status.${data.status}`);
       meta.append(heading, status);
-      body.append(meta, issueSummary(t, t("production.preview.allIssues"), data.issues));
+      body.append(meta, issueSummary(ownerDocument, t, t("production.preview.allIssues"), data.issues));
 
       const reportChoices = data.reports.map((report) => ({ value: report.id, label: report.title }));
       const selectedReport = data.reports.find((report) => report.id === state.reportId) ?? data.reports[0];
@@ -223,20 +240,20 @@ async function preview(
           event.stopPropagation();
         }
       });
-      const selectors = document.createElement("div");
+      const selectors = ownerDocument.createElement("div");
       selectors.className = "production-preview__selectors";
       selectors.append(reportControl, tableControl, searchControl);
       body.append(selectors);
 
-      const reportIssues = document.createElement("div");
-      const graphicArea = document.createElement("div");
-      const tableArea = document.createElement("div");
-      const labelArea = document.createElement("div");
-      const content = document.createElement("div");
+      const reportIssues = ownerDocument.createElement("div");
+      const graphicArea = ownerDocument.createElement("div");
+      const tableArea = ownerDocument.createElement("div");
+      const labelArea = ownerDocument.createElement("div");
+      const content = ownerDocument.createElement("div");
       content.className = "production-preview__content";
       content.append(reportIssues, graphicArea, tableArea, labelArea);
 
-      const actions = document.createElement("div");
+      const actions = ownerDocument.createElement("div");
       actions.className = "production-preview__actions";
       const scope = createSelect([], "", { label: t("production.export.scope") });
       const exportButtons = (["pdf", "xlsx", "csv", "svg"] as const).map((format) => ({
@@ -252,12 +269,13 @@ async function preview(
         settingsRequested = true;
         submit();
       });
-      const buttonGroup = document.createElement("div");
+      const buttonGroup = ownerDocument.createElement("div");
       buttonGroup.className = "production-preview__export-buttons";
       buttonGroup.append(...exportButtons.map(({ control }) => control), settings);
       actions.append(scope, buttonGroup);
       body.append(actions);
-      if (!desktopAvailable) body.append(paragraph(t("production.export.desktopRequired"), "muted"));
+      if (!desktopAvailable)
+        body.append(paragraph(ownerDocument, t("production.export.desktopRequired"), "muted"));
       body.append(content);
 
       const activeReport = (): ProductionReport | undefined =>
@@ -301,8 +319,8 @@ async function preview(
         const table = activeTable();
         tableArea.replaceChildren(
           table
-            ? tablePreview(table, textValue(searchControl), t, data.locale)
-            : paragraph(t("production.preview.noTables"), "muted"),
+            ? tablePreview(table, textValue(searchControl), t, data.locale, ownerDocument)
+            : paragraph(ownerDocument, t("production.preview.noTables"), "muted"),
         );
       };
       const updateTable = (): void => {
@@ -310,7 +328,11 @@ async function preview(
         graphicArea.replaceChildren();
         if (table?.graphicSvg) {
           graphicArea.append(
-            svgImage(table.graphicSvg, t("production.preview.connectorImage", { name: table.title })),
+            svgImage(
+              ownerDocument,
+              table.graphicSvg,
+              t("production.preview.connectorImage", { name: table.title }),
+            ),
           );
         }
         searchControl.disabled = !table;
@@ -329,8 +351,8 @@ async function preview(
         reportIssues.replaceChildren();
         labelArea.replaceChildren();
         if (report) {
-          reportIssues.append(issueSummary(t, t("production.preview.issues"), report.issues));
-          const labels = labelPreview(report, t);
+          reportIssues.append(issueSummary(ownerDocument, t, t("production.preview.issues"), report.issues));
+          const labels = labelPreview(ownerDocument, report, t);
           if (labels) labelArea.append(labels);
         }
         const choices: { value: string; label: string }[] = report

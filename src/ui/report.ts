@@ -6,8 +6,12 @@ import { openColorPicker, swatch } from "./colorpicker";
 import { createButton, createCheckbox, focusWhenReady } from "./form-controls";
 import { setViewMode, showsBoard } from "./viewmode";
 
-function smallButton(label: string, onClick: () => void): ReturnType<typeof createButton> {
-  const b = createButton(label, { appearance: "outlined", variant: "neutral" });
+function smallButton(
+  label: string,
+  onClick: () => void,
+  ownerDocument: Document,
+): ReturnType<typeof createButton> {
+  const b = createButton(label, { appearance: "outlined", variant: "neutral" }, ownerDocument);
   b.addEventListener("click", (ev) => {
     ev.stopPropagation();
     onClick();
@@ -23,11 +27,17 @@ function exempt(app: AppContext, color: string, on: boolean): void {
 /** Keep the rule's settings available even when it reports nothing. */
 function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
   const { t } = app;
+  const document = host.ownerDocument;
   const box = document.createElement("div");
   box.className = "exempt";
   host.appendChild(box);
 
-  const checkbox = createCheckbox(t("validate.wireEndsWarning"), app.store.doc.wireEndsWarning === true);
+  const checkbox = createCheckbox(
+    t("validate.wireEndsWarning"),
+    app.store.doc.wireEndsWarning === true,
+    {},
+    document,
+  );
   checkbox.className = "exempt__toggle";
   checkbox.disabled = app.store.readOnly;
   checkbox.addEventListener("change", () => {
@@ -61,7 +71,7 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
     list.append(none);
   }
   for (const color of colors) {
-    const chip = createButton(`${color} ×`, { appearance: "outlined", variant: "neutral" });
+    const chip = createButton(`${color} ×`, { appearance: "outlined", variant: "neutral" }, document);
     chip.className = "exempt__chip";
     chip.disabled = app.store.readOnly;
     const label = t("validate.exempt.remove", { color });
@@ -71,7 +81,7 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
     void chip.updateComplete.then(() => {
       if (chip.isConnected) chip.button.setAttribute("aria-label", label);
     });
-    const sample = swatch(color, 22, 11);
+    const sample = swatch(color, 22, 11, document);
     sample.slot = "start";
     sample.setAttribute("aria-hidden", "true");
     chip.append(sample);
@@ -81,8 +91,10 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
     list.append(chip);
   }
   if (!app.store.readOnly) {
-    const add = smallButton(t("validate.exempt.add"), () =>
-      openColorPicker({ anchor: add, value: "", onPick: (color) => color && exempt(app, color, true) }),
+    const add = smallButton(
+      t("validate.exempt.add"),
+      () => openColorPicker({ anchor: add, value: "", onPick: (color) => color && exempt(app, color, true) }),
+      document,
     );
     list.append(add);
   }
@@ -129,7 +141,8 @@ function revealIssue(app: AppContext, issue: Issue, host: HTMLElement, focus: Re
       app.renderer.entityBBox(target);
     const firstRow =
       precise && issue.rows ? app.renderer.tableRowsBBox(target.id, [Math.min(...issue.rows)]) : null;
-    const panel = host.closest(".panel")?.getBoundingClientRect();
+    const panel =
+      host.ownerDocument === document ? host.closest(".panel")?.getBoundingClientRect() : undefined;
     if (box)
       app.renderer.centerOn(
         box,
@@ -147,6 +160,7 @@ export function renderReport(
   precomputed?: Issue[],
 ): void {
   const { t } = app;
+  const document = host.ownerDocument;
   const issues = precomputed ?? validateDoc(app.store.doc, t);
   host.classList.add("report");
   focus.row = null;
@@ -173,7 +187,7 @@ export function renderReport(
     if (target) {
       const key = JSON.stringify([index, issue.rule, issue.severity, target, issue.rows, issue.color]);
       row.classList.add("issue--target");
-      const text = createButton(message, { appearance: "plain", variant: "neutral" });
+      const text = createButton(message, { appearance: "plain", variant: "neutral" }, document);
       text.className = "issue__message";
       row.append(text);
       if (key === focus.key) {
@@ -202,7 +216,9 @@ export function renderReport(
     if (color) {
       const actions = document.createElement("div");
       actions.className = "stack";
-      actions.append(smallButton(t("validate.exempt.this", { color }), () => exempt(app, color, true)));
+      actions.append(
+        smallButton(t("validate.exempt.this", { color }), () => exempt(app, color, true), document),
+      );
       row.append(actions);
     }
     host.appendChild(row);

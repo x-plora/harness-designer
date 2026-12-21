@@ -1,10 +1,27 @@
+/** Elements can originate in a different same-origin window or be adopted
+ * into one. Their JavaScript constructors need not belong to this window. */
+export function isHTMLElement(target: EventTarget | null): target is HTMLElement {
+  const node = target as HTMLElement | null;
+  return (
+    (typeof HTMLElement !== "undefined" && target instanceof HTMLElement) ||
+    (node?.nodeType === 1 && node.namespaceURI === "http://www.w3.org/1999/xhtml")
+  );
+}
+
+export function isHTMLInputElement(target: EventTarget | null): target is HTMLInputElement {
+  return (
+    (typeof HTMLInputElement !== "undefined" && target instanceof HTMLInputElement) ||
+    (isHTMLElement(target) && target.localName === "input")
+  );
+}
+
 /** Follow focus through open shadow roots instead of stopping at their hosts. */
 export function deepActiveElement(root: Document | ShadowRoot = document): HTMLElement | null {
   let active = root.activeElement;
-  while (active instanceof HTMLElement && active.shadowRoot?.activeElement) {
+  while (isHTMLElement(active) && active.shadowRoot?.activeElement) {
     active = active.shadowRoot.activeElement;
   }
-  return active instanceof HTMLElement ? active : null;
+  return isHTMLElement(active) ? active : null;
 }
 
 /** Some IMEs report the commit/cancel keystroke as Process or key code 229. */
@@ -35,7 +52,7 @@ const fieldTags = new Set([
 
 /** Native menu accelerators have the focused element rather than a key event. */
 export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
+  if (!isHTMLElement(target)) return false;
   return (
     fieldTags.has(target.tagName.toLowerCase()) ||
     target.isContentEditable ||
@@ -69,7 +86,7 @@ const activationInputTypes = new Set(["button", "submit", "reset", "checkbox", "
 /** Controls whose own Enter handling has priority over the dialog's default action. */
 export function isActivationEvent(event: KeyboardEvent): boolean {
   const ownsActivation = (target: EventTarget | null): boolean => {
-    if (!(target instanceof HTMLElement)) return false;
+    if (!isHTMLElement(target)) return false;
     const tag = target.tagName.toLowerCase();
     return (
       activationTags.has(tag) ||

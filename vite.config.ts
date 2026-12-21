@@ -19,5 +19,11 @@ export default defineConfig({
     sourcemap: true,
     chunkSizeWarningLimit: 700,
     license: { fileName: THIRD_PARTY_NOTICES_FILE },
+    rolldownOptions: {
+      input: {
+        index: fileURLToPath(new URL("./index.html", import.meta.url)),
+        popup: fileURLToPath(new URL("./popup.html", import.meta.url)),
+      },
+    },
   },
 });

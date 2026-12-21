@@ -100,7 +100,12 @@ function protectContents(contents) {
 }
 
 /** The isolated session has no editor bridge and serves only current print jobs. */
-export function createPrintService({ printSession, createView, showSaveDialog }) {
+export function createPrintService({
+  printSession,
+  createView,
+  showSaveDialog,
+  withNativeDialog = (_owner, run) => run(),
+}) {
   const jobs = new Map();
   printSession.setPermissionCheckHandler(() => false);
   printSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -188,7 +193,7 @@ export function createPrintService({ printSession, createView, showSaveDialog })
       if (loaded === INTERRUPTED || owner.isDestroyed()) return "cancelled";
       const operation =
         request.mode === "print"
-          ? nativePrint(contents, request.landscape)
+          ? withNativeDialog(owner, () => nativePrint(contents, request.landscape))
           : contents.printToPDF({
               printBackground: true,
               preferCSSPageSize: true,

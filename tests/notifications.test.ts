@@ -1,11 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createToasts } from "@/ui/toast";
 
+const popup = vi.hoisted(() => ({
+  active: undefined as Document | undefined,
+  notify: (): void => undefined,
+}));
+
+vi.mock("@/ui/popup-host", () => ({
+  activePopupDocument: () => popup.active,
+  onPopupDocumentsChange: (listener: () => void) => {
+    popup.notify = listener;
+    return () => undefined;
+  },
+}));
+
 class ElementStub extends EventTarget {
+  readonly nodeType = 1;
   readonly children: ElementStub[] = [];
   readonly attributes = new Map<string, string>();
   readonly dataset: Record<string, string> = {};
   parentNode: ElementStub | null = null;
+  ownerDocument!: Document;
+  id = "";
   textContent = "";
   className = "";
   duration = -1;
@@ -34,8 +50,14 @@ class ElementStub extends EventTarget {
   appendChild(node: ElementStub) {
     node.remove();
     node.parentNode = this;
+    node.adopt(this.ownerDocument);
     this.children.push(node);
     return node;
+  }
+
+  private adopt(target: Document): void {
+    this.ownerDocument = target;
+    this.children.forEach((child) => child.adopt(target));
   }
 
   append(...nodes: ElementStub[]) {
@@ -105,12 +127,31 @@ class ElementStub extends EventTarget {
   }
 }
 
-function dom() {
+function makeDocument() {
   const body = new ElementStub("body");
   const media = { matches: false, addEventListener: vi.fn() };
+  const view = { setTimeout, clearTimeout, matchMedia: vi.fn(() => media), addEventListener: vi.fn() };
   const listeners = new Map<string, ((event: Event) => void)[]>();
+  const createElement = (name: string): ElementStub =>
+    Object.assign(new ElementStub(name), { ownerDocument: document });
+  const page = {
+    body,
+    defaultView: view,
+    createElement,
+    querySelectorAll: (selector: string) => body.querySelectorAll(selector),
+    createTextNode: (text: string) => Object.assign(createElement("#text"), { textContent: text }),
+    addEventListener: (type: string, listener: (event: Event) => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+    },
+  };
+  const document = page as unknown as Document;
+  body.ownerDocument = document;
+  return { body, media, view, listeners, document };
+}
+
+function dom() {
+  const { body, media, view, listeners, document } = makeDocument();
   let observer: (() => void) | undefined;
-  const createElement = (name: string) => new ElementStub(name);
   vi.stubGlobal("Element", ElementStub);
   vi.stubGlobal("HTMLElement", ElementStub);
   vi.stubGlobal("Node", ElementStub);
@@ -125,16 +166,8 @@ function dom() {
       disconnect() {}
     },
   );
-  vi.stubGlobal("document", {
-    body,
-    createElement,
-    querySelectorAll: (selector: string) => body.querySelectorAll(selector),
-    createTextNode: (text: string) => Object.assign(createElement("#text"), { textContent: text }),
-    addEventListener: (type: string, listener: (event: Event) => void) => {
-      listeners.set(type, [...(listeners.get(type) ?? []), listener]);
-    },
-  });
-  vi.stubGlobal("window", { setTimeout, clearTimeout, matchMedia: () => media, addEventListener: vi.fn() });
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("window", view);
   const emit = (
     type: string,
     target: ElementStub,
@@ -150,11 +183,15 @@ function dom() {
     } as unknown as Event;
     listeners.get(type)?.forEach((listener) => listener(event));
   };
-  return { body, media, emit, mutate: () => observer?.() };
+  return { body, media, view, document, emit, mutate: () => observer?.() };
 }
 
 describe("Web Awesome notification adapters", () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    popup.active = undefined;
+    popup.notify = () => undefined;
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -181,6 +218,46 @@ describe("Web Awesome notification adapters", () => {
     vi.advanceTimersByTime(3150);
     expect(host.children.map((item) => item.textContent)).toEqual(["Error"]);
     vi.advanceTimersByTime(2000);
+    expect(host.childElementCount).toBe(0);
+  });
+
+  it("recreates live messages in the active desktop window without renewing timers or actions", () => {
+    const main = dom();
+    const child = makeDocument();
+    const host = new ElementStub("div");
+    main.body.append(host);
+    const toast = createToasts(host as unknown as HTMLElement);
+    const run = vi.fn();
+    toast.show("Action", { action: { label: "Run", run } });
+    toast.show("Timed", { duration: 1000 });
+    const original = host.children[0]!;
+    vi.advanceTimersByTime(600);
+
+    popup.active = child.document;
+    popup.notify();
+    const childHost = child.body.children[0]!;
+    expect(childHost.getAttribute("aria-live")).toBe("polite");
+    expect(host.childElementCount).toBe(0);
+    const movedAction = childHost.children[0]!;
+    expect(movedAction).not.toBe(original);
+    expect(movedAction.ownerDocument).toBe(child.document);
+    expect(movedAction.children[0]?.ownerDocument).toBe(child.document);
+    original.children[0]?.dispatchEvent(new Event("click"));
+    expect(run).not.toHaveBeenCalled();
+
+    toast.error("Child error");
+    vi.advanceTimersByTime(400);
+    expect(childHost.children.map((item) => item.textContent)).toEqual(["Action", "Child error"]);
+
+    popup.active = undefined;
+    popup.notify();
+    expect(child.body.childElementCount).toBe(0);
+    expect(host.children.map((item) => item.textContent)).toEqual(["Action", "Child error"]);
+    movedAction.children[0]?.dispatchEvent(new Event("click"));
+    expect(run).not.toHaveBeenCalled();
+    host.children[0]?.children[0]?.dispatchEvent(new Event("click"));
+    expect(run).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(4800);
     expect(host.childElementCount).toBe(0);
   });
 
@@ -309,6 +386,33 @@ describe("Web Awesome notification adapters", () => {
     expect(tip.open).toBe(false);
     media.matches = true;
     emit("focusin", color);
+    expect(tip.open).toBe(false);
+  });
+
+  it("shows a tooltip on adopted nodes in a narrow native popup and hides it on document change", async () => {
+    const { body, view, emit, mutate } = dom();
+    vi.resetModules();
+    const { initTooltips } = await import("@/ui/tooltip");
+    initTooltips(true);
+    expect(view.matchMedia.mock.calls[0]).toEqual(["(hover: none), (pointer: coarse)"]);
+    // Neither the adopted element nor its shadow host need use this window's
+    // constructors. Their current document still owns their layout.
+    vi.stubGlobal("Element", class {});
+    vi.stubGlobal("Node", class {});
+    const tool = new ElementStub("button");
+    const nested = new ElementStub("span");
+    tool.dataset["tip"] = "Color";
+    body.append(tool);
+    tool.append(nested);
+    emit("pointerover", tool);
+    vi.advanceTimersByTime(340);
+    const tip = body.children.find((item) => item.localName === "wa-tooltip")!;
+    expect(tip.anchor).toBe(tool);
+    expect(tip.open).toBe(true);
+    emit("pointerout", tool, [tool], { relatedTarget: nested });
+    expect(tip.open).toBe(true);
+    makeDocument().body.append(tool);
+    mutate();
     expect(tip.open).toBe(false);
   });
 });

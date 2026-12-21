@@ -56,7 +56,7 @@ type ProtectionType = "terminal" | "boot" | "insulator" | "heat-shrink";
 type Part = { id: string; partNumber: string; name?: string };
 
 function selectField(select: WaSelect, text: string): HTMLElement {
-  const field = document.createElement("div");
+  const field = select.ownerDocument.createElement("div");
   field.className = "field";
   select.label = text;
   field.append(select);
@@ -64,6 +64,7 @@ function selectField(select: WaSelect, text: string): HTMLElement {
 }
 
 function selectPart(
+  ownerDocument: Document,
   doc: HarnessDoc,
   type: ProtectionType,
   t: Translate,
@@ -89,7 +90,7 @@ function selectPart(
       partNumber: part?.partNumber,
     });
   }
-  return createSelect(choices, value ?? "");
+  return createSelect(choices, value ?? "", {}, ownerDocument);
 }
 
 function drawPreview(
@@ -104,8 +105,8 @@ function drawPreview(
   const images = connectorEndProtectionPreview(id, doc, type);
   if (!images) return;
   if (images.length === 1) {
-    const figure = document.createElement("figure");
-    const image = document.createElement("img");
+    const figure = container.ownerDocument.createElement("figure");
+    const image = container.ownerDocument.createElement("img");
     image.src = images[0];
     image.alt = componentChoiceLabel(doc, id, type, "name") ?? id;
     figure.append(image);
@@ -117,11 +118,11 @@ function drawPreview(
     [images[0], "connectorEnd.sideView"],
     [images[1], opening ? "connectorEnd.openingView" : "connectorEnd.topView"],
   ] as const) {
-    const figure = document.createElement("figure");
-    const image = document.createElement("img");
+    const figure = container.ownerDocument.createElement("figure");
+    const image = container.ownerDocument.createElement("img");
     image.src = src;
     image.alt = t(key);
-    const caption = document.createElement("figcaption");
+    const caption = container.ownerDocument.createElement("figcaption");
     caption.textContent = t(key);
     caption.setAttribute("aria-hidden", "true");
     figure.append(image, caption);
@@ -286,15 +287,19 @@ export async function openConnectorEndProtection(
 
   const result = await openDialog<ConnectorEndProtection | null | undefined>({
     title: t("connectorEnd.title"),
+    width: 860,
+    height: 720,
     confirmLabel: t("dialog.confirm"),
     cancelLabel: t("dialog.cancel"),
     canConfirm: () => !draftProblem,
     confirmValue: value,
     cancelValue: () => undefined,
     fillBody: (body) => {
-      const form = document.createElement("div");
+      const ownerDocument = body.ownerDocument;
+      const form = ownerDocument.createElement("div");
       form.className = "connector-end";
       const boot = selectPart(
+        ownerDocument,
         draft,
         "boot",
         t,
@@ -304,18 +309,18 @@ export async function openConnectorEndProtection(
         bootId,
         node.endProtection?.bootId,
       );
-      const bootPreview = document.createElement("div");
+      const bootPreview = ownerDocument.createElement("div");
       bootPreview.className = "connector-end__previews";
       const groupable = connectorEndCanGroup(draft, id);
-      const groupList = document.createElement("fieldset");
+      const groupList = ownerDocument.createElement("fieldset");
       groupList.className = "connector-end__groups";
-      const groupLegend = document.createElement("legend");
+      const groupLegend = ownerDocument.createElement("legend");
       groupLegend.textContent = t("connectorEnd.groupWires");
       groupList.append(groupLegend);
-      const groupRows = document.createElement("div");
+      const groupRows = ownerDocument.createElement("div");
       groupRows.className = "connector-end__group-rows";
       groupList.append(groupRows);
-      const pinNote = document.createElement("p");
+      const pinNote = ownerDocument.createElement("p");
       pinNote.className = "small connector-end__pin-note";
       pinNote.textContent = t("connectorEnd.pinGroup");
       pinNote.hidden = true;
@@ -418,7 +423,7 @@ export async function openConnectorEndProtection(
           return;
         if (!stillCurrent()) {
           statusUpdate();
-          form.dispatchEvent(new Event("change", { bubbles: true }));
+          form.dispatchEvent(new ownerDocument.defaultView!.Event("change", { bubbles: true }));
           return;
         }
         const before = structuredClone(readDraftTargets());
@@ -438,7 +443,7 @@ export async function openConnectorEndProtection(
         updateGroupRows();
         drawContact();
         statusUpdate();
-        form.dispatchEvent(new Event("change", { bubbles: true }));
+        form.dispatchEvent(new ownerDocument.defaultView!.Event("change", { bubbles: true }));
         void focusWhenReady(row.check.disabled ? row.select : row.check);
       };
 
@@ -453,21 +458,21 @@ export async function openConnectorEndProtection(
         } = {},
       ): void => {
         const { wire, missingMemberId, emptyMemberId, checkMember } = options;
-        const row = document.createElement("div");
+        const row = ownerDocument.createElement("div");
         row.className = "connector-end__group-row";
-        const select = document.createElement("button");
+        const select = ownerDocument.createElement("button");
         select.type = "button";
         select.className = "connector-end__group-select";
         select.dataset.contactId = contactId;
         if (missingMemberId !== undefined) select.dataset.missingContactId = missingMemberId;
         if (emptyMemberId !== undefined) select.dataset.memberContactId = emptyMemberId;
         select.setAttribute("aria-pressed", "false");
-        const name = document.createElement("span");
+        const name = ownerDocument.createElement("span");
         name.textContent = label;
         select.append(name);
         let check: HTMLInputElement | undefined;
         if (wire || checkMember) {
-          check = document.createElement("input");
+          check = ownerDocument.createElement("input");
           check.type = "checkbox";
           check.className = "connector-end__group-check";
           if (wire) {
@@ -480,18 +485,18 @@ export async function openConnectorEndProtection(
           row.append(check);
         }
         if (wire) {
-          const details = document.createElement("small");
+          const details = ownerDocument.createElement("small");
           details.textContent = [wire.destination, wire.color, sizeForCell(wire.section, unit, undefined)]
             .filter(Boolean)
             .join(" · ");
           if (colorsOf(wire.color)) {
-            const sample = swatch(wire.color, 22, 12);
+            const sample = swatch(wire.color, 22, 12, ownerDocument);
             sample.setAttribute("aria-hidden", "true");
             details.prepend(sample, " ");
           }
           if (details.textContent) select.append(details);
         } else if (emptyMemberId !== undefined) {
-          const details = document.createElement("small");
+          const details = ownerDocument.createElement("small");
           details.textContent = t("connectorEnd.noWires");
           select.append(details);
         }
@@ -554,11 +559,11 @@ export async function openConnectorEndProtection(
         rows.find(({ contactId }) => contactId === initial?.contactId) ??
         rows[0];
 
-      const contactFields = document.createElement("div");
-      const status = document.createElement("p");
+      const contactFields = ownerDocument.createElement("div");
+      const status = ownerDocument.createElement("p");
       status.className = "small connector-end__status";
       status.setAttribute("role", "status");
-      const warning = document.createElement("p");
+      const warning = ownerDocument.createElement("p");
       warning.className = "small connector-end__warning";
       warning.setAttribute("role", "status");
       const statusUpdate = (): void => {
@@ -575,9 +580,9 @@ export async function openConnectorEndProtection(
       };
 
       const wireList = (target: ConnectorEndTarget, entry: EndContactProtection): HTMLElement => {
-        const fieldset = document.createElement("fieldset");
+        const fieldset = ownerDocument.createElement("fieldset");
         fieldset.className = "connector-end__wires";
-        const legend = document.createElement("legend");
+        const legend = ownerDocument.createElement("legend");
         legend.textContent = t("connectorEnd.wires");
         fieldset.append(legend);
         const selected = new Set(entry.heatShrink?.mode === "wires" ? entry.heatShrink.wireIds : []);
@@ -602,13 +607,13 @@ export async function openConnectorEndProtection(
           ...(prior?.mode === "wires" ? prior.wireIds.filter((id) => !moved.has(id)) : []),
         ]);
         if (!choices.size) {
-          const note = document.createElement("p");
+          const note = ownerDocument.createElement("p");
           note.className = "small";
           note.textContent = t("connectorEnd.noWires");
           fieldset.append(note);
         }
         for (const id of choices) {
-          const row = document.createElement("div");
+          const row = ownerDocument.createElement("div");
           row.className = "connector-end__wire";
           const wire = wires.get(id);
           const label = labels.get(id);
@@ -616,10 +621,10 @@ export async function openConnectorEndProtection(
           const text = wire
             ? [label, !label || shared ? id : ""].filter(Boolean).join(" · ")
             : t("connectorEnd.missingWire", { id });
-          const check = createCheckbox(text, selected.has(id));
+          const check = createCheckbox(text, selected.has(id), {}, ownerDocument);
           check.dataset.wireId = id;
           if (wire && colorsOf(wire.color)) {
-            const sample = swatch(wire.color, 22, 12);
+            const sample = swatch(wire.color, 22, 12, ownerDocument);
             sample.setAttribute("aria-hidden", "true");
             check.prepend(sample, " ");
           }
@@ -639,7 +644,7 @@ export async function openConnectorEndProtection(
       };
 
       const drawMissingMember = (item: GroupRow, memberId: string): void => {
-        const remove = createButton(t("connectorEnd.removeMissingMember"));
+        const remove = createButton(t("connectorEnd.removeMissingMember"), {}, ownerDocument);
         const removeMember = async (): Promise<void> => {
           const confirmed = await app.dialogs.confirm({
             title: t("connectorEnd.removeMissingTitle"),
@@ -648,7 +653,7 @@ export async function openConnectorEndProtection(
           if (!confirmed) return;
           if (!stillCurrent()) {
             statusUpdate();
-            form.dispatchEvent(new Event("change", { bubbles: true }));
+            form.dispatchEvent(new ownerDocument.defaultView!.Event("change", { bubbles: true }));
             return;
           }
           const before = structuredClone(readDraftTargets());
@@ -679,7 +684,7 @@ export async function openConnectorEndProtection(
           updateGroupRows();
           drawContact();
           statusUpdate();
-          form.dispatchEvent(new Event("change", { bubbles: true }));
+          form.dispatchEvent(new ownerDocument.defaultView!.Event("change", { bubbles: true }));
           void focusWhenReady(activeRow?.select ?? boot);
         };
         remove.addEventListener("click", () => void removeMember());
@@ -700,12 +705,16 @@ export async function openConnectorEndProtection(
         if (!target || conflicting) {
           if (!previous) return;
           if (conflicting) {
-            const note = document.createElement("p");
+            const note = ownerDocument.createElement("p");
             note.className = "small";
             note.textContent = t("connectorEnd.duplicateContact");
             contactFields.append(note);
           }
-          const clear = createButton(t("connectorEnd.clearContact"), { disabled: !contacts.has(contactId) });
+          const clear = createButton(
+            t("connectorEnd.clearContact"),
+            { disabled: !contacts.has(contactId) },
+            ownerDocument,
+          );
           clear.addEventListener("click", () => {
             contacts.delete(contactId);
             unspecifiedShrink.delete(contactId);
@@ -715,7 +724,7 @@ export async function openConnectorEndProtection(
             drawContact();
             void focusWhenReady(activeRow?.select ?? null);
             statusUpdate();
-            contactFields.dispatchEvent(new Event("change", { bubbles: true }));
+            contactFields.dispatchEvent(new ownerDocument.defaultView!.Event("change", { bubbles: true }));
           });
           contactFields.append(clear);
           return;
@@ -724,6 +733,7 @@ export async function openConnectorEndProtection(
         const entry = contacts.get(contactId) ?? { contactId };
         contacts.set(contactId, entry);
         const terminal = selectPart(
+          ownerDocument,
           draft,
           "terminal",
           t,
@@ -733,9 +743,9 @@ export async function openConnectorEndProtection(
           entry.terminalId,
           previous?.terminalId,
         );
-        const terminalPreview = document.createElement("div");
+        const terminalPreview = ownerDocument.createElement("div");
         terminalPreview.className = "connector-end__previews";
-        const insulatorField = document.createElement("div");
+        const insulatorField = ownerDocument.createElement("div");
         const shrink = createSelect(
           [
             { value: "", label: t("catalog.none") },
@@ -743,9 +753,11 @@ export async function openConnectorEndProtection(
             { value: "wires", label: t("connectorEnd.selectedWires") },
           ],
           entry.heatShrink?.mode ?? "",
+          {},
+          ownerDocument,
         );
-        const shrinkTypeField = document.createElement("div");
-        const list = document.createElement("div");
+        const shrinkTypeField = ownerDocument.createElement("div");
+        const list = ownerDocument.createElement("div");
 
         const drawInsulator = (): void => {
           const available = insulators.filter(
@@ -753,6 +765,7 @@ export async function openConnectorEndProtection(
               entry.terminalId && connectorInsulatorMatchesTerminal(draft, id, entry.terminalId, true),
           );
           const insulating = selectPart(
+            ownerDocument,
             draft,
             "insulator",
             t,
@@ -762,7 +775,7 @@ export async function openConnectorEndProtection(
             entry.insulatorId,
             previous?.insulatorId,
           );
-          const preview = document.createElement("div");
+          const preview = ownerDocument.createElement("div");
           preview.className = "connector-end__previews";
           insulating.addEventListener("change", () => {
             const value = getSelectValue(insulating);
@@ -773,7 +786,7 @@ export async function openConnectorEndProtection(
           });
           insulatorField.replaceChildren(selectField(insulating, t("connectorEnd.insulator")), preview);
           if (entry.terminalId && !available.length && !entry.insulatorId) {
-            const note = document.createElement("p");
+            const note = ownerDocument.createElement("p");
             note.className = "small";
             note.textContent = t("connectorEnd.noCompatibleInsulator");
             insulatorField.append(note);
@@ -791,6 +804,7 @@ export async function openConnectorEndProtection(
           if (!entry.heatShrink) return;
           const legacy = unspecifiedShrink.has(contactId);
           const product = selectPart(
+            ownerDocument,
             draft,
             "heat-shrink",
             t,
@@ -805,7 +819,7 @@ export async function openConnectorEndProtection(
               disabled: !legacy,
             },
           );
-          const preview = document.createElement("div");
+          const preview = ownerDocument.createElement("div");
           preview.className = "connector-end__previews";
           product.addEventListener("change", () => {
             if (!entry.heatShrink) return;
@@ -844,7 +858,11 @@ export async function openConnectorEndProtection(
         });
         contactFields.append(selectField(terminal, t("connectorEnd.terminal")));
         if (canEdit && connectorEndCanCreateTerminal(draft, id)) {
-          const add = createButton(t("catalog.new"), { variant: "neutral", appearance: "outlined" });
+          const add = createButton(
+            t("catalog.new"),
+            { variant: "neutral", appearance: "outlined" },
+            ownerDocument,
+          );
           const addTerminal = async (): Promise<void> => {
             const component = await createUserComponent(app, draft, "terminations");
             if (!component || !stillCurrent()) return;
@@ -854,7 +872,7 @@ export async function openConnectorEndProtection(
             drawContact();
             statusUpdate();
             void focusWhenReady(contactFields.querySelector("wa-select"));
-            contactFields.dispatchEvent(new Event("change", { bubbles: true }));
+            contactFields.dispatchEvent(new ownerDocument.defaultView!.Event("change", { bubbles: true }));
           };
           add.addEventListener("click", () => void addTerminal());
           contactFields.append(add);
@@ -877,7 +895,7 @@ export async function openConnectorEndProtection(
         drawPreview(draft, t, bootPreview, "boot", bootId);
         statusUpdate();
       });
-      const editor = document.createElement("div");
+      const editor = ownerDocument.createElement("div");
       editor.className = "connector-end__editor";
       editor.append(selectField(boot, t("connectorEnd.boot")), bootPreview, contactFields);
       if (rows.length) form.append(groupList);

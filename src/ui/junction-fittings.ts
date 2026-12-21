@@ -31,7 +31,7 @@ export function canEditJunctionFitting(doc: HarnessDoc, id: string): boolean {
 }
 
 function selectField(select: WaSelect, text: string): HTMLElement {
-  const field = document.createElement("div");
+  const field = select.ownerDocument.createElement("div");
   field.className = "field";
   select.label = text;
   field.append(select);
@@ -95,6 +95,7 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
     confirmValue: () => (productId ? { productId, outletSegments } : null),
     cancelValue: () => undefined,
     fillBody: (body) => {
+      const doc = body.ownerDocument;
       const productChoices: SelectChoice[] = [{ value: "", label: t("catalog.none") }];
       for (const product of products.values()) {
         if (!canAssign && product.id !== initial?.productId) continue;
@@ -115,21 +116,25 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
           label: t("junctionFitting.unknownProduct", { id: initial.productId }),
         });
       }
-      const productSelect = createSelect(productChoices, productId);
+      const productSelect = createSelect(productChoices, productId, {}, doc);
 
-      const previews = document.createElement("div");
+      const previews = doc.createElement("div");
       previews.className = "junction-fitting__previews";
-      const branchDiagram = document.createElement("figure");
+      const branchDiagram = doc.createElement("figure");
       branchDiagram.className = "junction-fitting__branches";
-      const branchCaption = document.createElement("figcaption");
+      const branchCaption = doc.createElement("figcaption");
       branchCaption.textContent = t("junctionFitting.branchDiagram");
-      const branchSvg = el("svg", { role: "img", "aria-label": t("junctionFitting.branchDiagram") });
-      branchDiagram.append(branchCaption, branchSvg);
-      const hint = document.createElement("p");
-      const fields = document.createElement("div");
+      branchDiagram.append(branchCaption);
+      const branchSvg = el(
+        "svg",
+        { role: "img", "aria-label": t("junctionFitting.branchDiagram") },
+        branchDiagram,
+      );
+      const hint = doc.createElement("p");
+      const fields = doc.createElement("div");
       const outletSelects = new Map<JunctionOutlet, WaSelect>();
       const clearedOutlets = new Set<JunctionOutlet>();
-      const status = document.createElement("p");
+      const status = doc.createElement("p");
       status.className = "small junction-fitting__status";
       status.setAttribute("role", "status");
 
@@ -154,11 +159,11 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
             [images[0], "junctionFitting.frontView"],
             [images[1], "junctionFitting.endView"],
           ] as const) {
-            const figure = document.createElement("figure");
-            const image = document.createElement("img");
+            const figure = doc.createElement("figure");
+            const image = doc.createElement("img");
             image.src = src;
             image.alt = t(key);
-            const caption = document.createElement("figcaption");
+            const caption = doc.createElement("figcaption");
             caption.textContent = t(key);
             caption.setAttribute("aria-hidden", "true");
             figure.append(image, caption);
@@ -184,7 +189,7 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
               disabled: true,
             });
           }
-          const select = createSelect(choices, assigned ?? "");
+          const select = createSelect(choices, assigned ?? "", {}, doc);
           select.addEventListener("change", () => {
             const value = getSelectValue(select);
             if (value) {

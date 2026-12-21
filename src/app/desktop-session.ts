@@ -17,6 +17,7 @@ import { DOC_KEY, safeGet, safeSet } from "@/io/storage";
 import { startingCatalogs } from "@/ui/catalog";
 import { waitForClosingDialogs } from "@/ui/dialogs";
 import { deepActiveElement } from "@/ui/focus";
+import { focusedPopupDocument, setPopupInputBlocked } from "@/ui/popup-host";
 import { onThemeChange, resolvedTheme } from "@/ui/theme";
 import type WaDialog from "@awesome.me/webawesome/dist/components/dialog/dialog.js";
 
@@ -93,7 +94,7 @@ export function createDesktopInputLock(host: HTMLElement): (blocked: boolean, re
     if (host.inert === blocked && !(blocked && rescan)) return;
     if (blocked) {
       if (!host.inert) {
-        previousFocus = deepActiveElement();
+        previousFocus = deepActiveElement(focusedPopupDocument() ?? document);
         host.inert = true;
       }
       for (const dialog of document.querySelectorAll<WaDialog>("wa-dialog")) {
@@ -111,10 +112,12 @@ export function createDesktopInputLock(host: HTMLElement): (blocked: boolean, re
             .catch((err: unknown) => console.error("[harness desktop] failed to lock dialog", err));
         }
       }
+      setPopupInputBlocked(true, rescan);
     } else {
       host.inert = false;
       for (const [dialog, inert] of dialogs) dialog.inert = inert;
       dialogs.clear();
+      setPopupInputBlocked(false);
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
       previousFocus = null;
     }

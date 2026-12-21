@@ -47,6 +47,7 @@ import { readDocFile, serializeDoc } from "./io/file";
 import { createFileSession, describeFileError } from "./io/filesession";
 import { createDesktopFilePlatform } from "./io/desktop-files";
 import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanel, refreshPanels } from "./ui/panel";
+import { onPopupDocumentsChange, popupDocuments } from "./ui/popup-host";
 import { closeInlineEditor, initInlineEdit, isInlineEditing } from "./ui/inline-edit";
 import { editOnSheet, editTargetFrom } from "./ui/sheet-edit";
 import { renderGuide } from "./ui/guide";
@@ -107,7 +108,11 @@ const dialogs = createDialogs(t);
 const toast = createToasts(toastHost);
 const commands = createCommandRegistry();
 
-initPanels(panelHost);
+initPanels(panelHost, (error) => {
+  toast.error(
+    t("desktop.popup.openFailed", { error: error instanceof Error ? error.message : String(error) }),
+  );
+});
 initInlineEdit({ host: overlay, renderer, store });
 initViewMode(views);
 
@@ -228,37 +233,48 @@ const app: AppContext = {
   openFilePicker(): void {
     void file.open();
   },
-  pickCsv(allowTsv = false): Promise<string | null> {
-    csvInput.accept = allowTsv ? ".csv,.tsv,text/csv,text/tab-separated-values" : ".csv,text/csv";
+  pickCsv(allowTsv = false, ownerDocument = document): Promise<string | null> {
+    const ownerWindow = ownerDocument.defaultView ?? window;
+    const input = ownerDocument === document ? csvInput : ownerDocument.createElement("input");
+    if (input !== csvInput) {
+      input.type = "file";
+      input.hidden = true;
+      ownerDocument.body.append(input);
+    }
+    input.accept = allowTsv ? ".csv,.tsv,text/csv,text/tab-separated-values" : ".csv,text/csv";
     return new Promise((resolve) => {
       let settled = false;
       const done = (value: string | null): void => {
         if (settled) return;
         settled = true;
-        csvInput.value = "";
-        csvInput.onchange = null;
-        csvInput.oncancel = null;
-        window.removeEventListener("focus", onWindowFocus);
+        input.value = "";
+        input.onchange = null;
+        input.oncancel = null;
+        ownerWindow.removeEventListener("focus", onWindowFocus);
+        ownerWindow.removeEventListener("pagehide", onPageHide);
+        if (input !== csvInput) input.remove();
         resolve(value);
       };
       // if the user dismisses the picker without choosing, `change` never
       // fires, and without this way out the promise would hang forever
       const onWindowFocus = (): void => {
-        window.setTimeout(() => {
-          if (!csvInput.files?.length) done(null);
+        ownerWindow.setTimeout(() => {
+          if (!input.files?.length) done(null);
         }, 400);
       };
-      csvInput.oncancel = () => done(null);
-      csvInput.onchange = () => {
-        const file = csvInput.files?.[0];
+      const onPageHide = (): void => done(null);
+      input.oncancel = () => done(null);
+      input.onchange = () => {
+        const file = input.files?.[0];
         if (!file) return done(null);
         file
           .text()
           .then((text) => done(text))
           .catch(() => done(null));
       };
-      window.addEventListener("focus", onWindowFocus);
-      csvInput.click();
+      ownerWindow.addEventListener("focus", onWindowFocus);
+      ownerWindow.addEventListener("pagehide", onPageHide);
+      input.click();
     });
   },
 };
@@ -455,6 +471,25 @@ onThemeChange(() => {
 
 registerBuiltinCommands(app);
 attachKeyboard(app, () => isDesktop && appHost.inert);
+if (isDesktop) {
+  const panelKeyboards = new Map<Document, () => void>();
+  onPopupDocumentsChange(() => {
+    const documents = popupDocuments();
+    for (const [target, detach] of panelKeyboards) {
+      if (documents.includes(target)) continue;
+      detach();
+      panelKeyboards.delete(target);
+    }
+    for (const target of documents) {
+      const root = target.querySelector<HTMLElement>("#popup.panel--desktop");
+      if (!root || !target.defaultView || panelKeyboards.has(target)) continue;
+      panelKeyboards.set(
+        target,
+        attachKeyboard(app, () => appHost.inert || root.inert, target.defaultView),
+      );
+    }
+  });
+}
 attachInteraction({
   store,
   renderer,

@@ -41,6 +41,7 @@ The Electron main process (`electron/main.mjs`) owns the native window, tab view
 - `electron/files.mjs` grants file and folder tokens to the requesting view. Actual paths and revision checks stay in the main process. `src/io/desktop-files.ts` adapts these capabilities to the same `DiskFile` and `FileSession` used by the renderer.
 - `electron/tabs-state.mjs` stores the tab order, selection and bound file revisions in `desktop-tabs.json` under the application's profile. `src/app/desktop-session.ts` maintains a recovery snapshot and file checkpoint under each tab's `harness.doc.desktop.ID` key. A dirty recovery with an external file change pauses autosave.
 - `electron/menus.mjs` receives menu descriptors and returns selected action IDs. The shared `CommandRegistry` and renderer callbacks execute those actions. The desktop toolbar uses the same controls with styles scoped to `data-desktop`.
+- `electron/popup-windows.mjs` manages child windows and system message boxes for each editor tab. `src/ui/popup-host.ts` mounts forms and panels into the trusted `harness://app/popup.html` document. Their callbacks use the owning tab's Store. The main process controls modality, visibility when switching tabs, window bounds and cleanup. Each child registers its own Web Awesome components and receives the owning editor's theme and language.
 - `electron/print.mjs` prints inline SVG in an isolated session and sends PDF bytes to a destination chosen in a system dialog. The print template is shared in `shared/print-document.mjs`.
 
 The persistent desktop session shares language and theme settings between editors. The application ships without plugins and loading external plugins is disabled. The host and PluginAPI remain in the codebase.
@@ -108,8 +109,10 @@ The shared UI uses TypeScript and web components. The document model, Store, SVG
 | `form-controls.ts`    | Shared factories and value helpers for buttons, inputs, textareas, selects and checkboxes                                             |
 | `focus.ts`            | Keyboard and focus helpers for native HTML elements and shadow DOM                                                                    |
 | `tooltip.ts`          | Shared `wa-tooltip` anchored via `data-tip`, including shadow DOM and the modal top layer                                             |
-| `dialogs.ts`          | Async confirmations, text prompts and alerts using `wa-dialog`, with focus restoration and lifecycle handling                         |
-| `toast.ts`            | Queued Web Awesome notifications in a live region that follows the active modal dialog                                                |
+| `dialogs.ts`          | Async confirmations, forms and alerts using system windows on desktop and `wa-dialog` in the browser                                  |
+| `panel.ts`            | Non-modal panels, using child windows on desktop and floating HTML panels in the browser                                              |
+| `popup-host.ts`       | Desktop child document loading, focus, lifecycle, theme and language synchronization                                                  |
+| `toast.ts`            | Queued Web Awesome notifications in a live region that follows the active window                                                      |
 | `pluginsPanel.ts`     | Retained plugin management panel, currently inaccessible from the application interface                                               |
 
 `src/ui/navigation.ts` normalizes wheel deltas and explicit pinch gestures, automatically classifies input

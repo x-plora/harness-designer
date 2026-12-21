@@ -1202,7 +1202,11 @@ async function normalizeLengths(app: AppContext, segment?: { id: string; anchor:
     report.push(t("dialog.normalizeLengths.degenerate", { segments: result.degenerateSegments.join(", ") }));
   }
   if (report.length) {
-    await app.dialogs.alert({ title: t("dialog.normalizeLengths.title"), body: report.join("\n\n") });
+    await app.dialogs.alert({
+      title: t("dialog.normalizeLengths.title"),
+      body: report.join("\n\n"),
+      scrollable: true,
+    });
   } else if (result.status === "ok" && !changed) {
     app.toast.show(
       t(segment ? "toast.normalizeSegmentLength.unchanged" : "toast.normalizeLengths.unchanged"),

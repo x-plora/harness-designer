@@ -13,7 +13,10 @@ class PanelElement extends EventTarget {
   button = this;
   attributes = new Map<string, string>();
 
-  constructor(readonly tagName: string) {
+  constructor(
+    readonly tagName: string,
+    readonly ownerDocument: Document,
+  ) {
     super();
   }
 
@@ -63,10 +66,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("plugin panel actions", () => {
   it("keeps the plugin's contributed section and reload hint after an activation refresh", async () => {
-    vi.stubGlobal("document", { createElement: (tag: string) => new PanelElement(tag) });
-    const host = new PanelElement("panel");
+    const ownerDocument = {
+      createElement: (tag: string) => new PanelElement(tag, ownerDocument),
+    } as unknown as Document;
+    const createInEditor = vi.fn();
+    vi.stubGlobal("document", { createElement: createInEditor });
+    const host = new PanelElement("panel", ownerDocument);
     host.connected = true;
-    const contribution = new PanelElement("section");
+    const contribution = new PanelElement("section", ownerDocument);
     contribution.textContent = "Plugin contribution";
     const record: PluginRecord = {
       id: "fixture",
@@ -111,5 +118,6 @@ describe("plugin panel actions", () => {
     expect(host.children).toContain(contribution);
     expect(find("plugins.reloadHint")).toBeDefined();
     expect(host.children.filter((child) => child.className === "plugins-panel")).toHaveLength(1);
+    expect(createInEditor).not.toHaveBeenCalled();
   });
 });

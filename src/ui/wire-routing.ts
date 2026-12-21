@@ -13,6 +13,7 @@ import {
   textValue,
 } from "./form-controls";
 import type { SelectChoice } from "./form-controls";
+import { isHTMLElement } from "./focus";
 import { closePanel, openPanel } from "./panel";
 
 const PANEL = "wire-routing";
@@ -32,6 +33,33 @@ export function openWireRouting(app: AppContext, wireId: string): void {
 }
 
 function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof active> {
+  let mounted: ReturnType<typeof createRoutingContent> | undefined;
+  const stopLoad = app.store.on("load", () => closePanel(PANEL));
+  return {
+    app,
+    wireId,
+    show: () => {
+      openPanel({
+        id: PANEL,
+        title: () => app.t("wire.route.title"),
+        width: 580,
+        render: (host) => {
+          mounted ??= createRoutingContent(app, wireId, host.ownerDocument);
+          mounted.mount(host);
+        },
+        refresh: () => mounted?.refresh(),
+        onOpen: () => mounted?.activate(),
+        onClose: () => {
+          mounted?.dispose();
+          stopLoad();
+          active = undefined;
+        },
+      });
+    },
+  };
+}
+
+function createRoutingContent(app: AppContext, wireId: string, document: Document) {
   const { store, t } = app;
   const wireIn = (doc: HarnessDoc): PhysicalWire | undefined => doc.wires?.find(({ id }) => id === wireId);
   const content = document.createElement("div");
@@ -43,7 +71,7 @@ function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof
   let draft: { steps: RouteStep[] | undefined } | undefined;
 
   function button(key: string, action?: () => void): ReturnType<typeof createButton> {
-    const control = createButton(t(key), { type: action ? "button" : "submit" });
+    const control = createButton(t(key), { type: action ? "button" : "submit" }, document);
     control.dataset["routeControl"] = key;
     if (action) control.addEventListener("click", action);
     return control;
@@ -83,6 +111,8 @@ function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof
         { value: "manual", label: t("wire.route.manual") },
       ],
       manual ? "manual" : "automatic",
+      {},
+      document,
     );
     mode.addEventListener("change", () => {
       draft = {
@@ -130,7 +160,7 @@ function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof
         if (segment.a === at) choices.push({ value: segment.id, label: mark(segment) });
         if (segment.b === at) choices.push({ value: segment.id, label: mark(segment, "reverse") });
       }
-      const adjacent = createSelect(choices, "", { disabled: choices.length === 1 });
+      const adjacent = createSelect(choices, "", { disabled: choices.length === 1 }, document);
       const append = button("wire.route.addStep", () => {
         const segment = segments.get(getSelectValue(adjacent));
         if (!segment || (segment.a !== at && segment.b !== at)) return;
@@ -179,10 +209,12 @@ function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof
       const segment = segments.get(id);
       if (!segment) return [];
       const edit = measurementEdits.get(id);
-      const length = createInput({ value: edit?.length ?? segment.len });
+      const length = createInput({ value: edit?.length ?? segment.len }, document);
       const source = createSelect(
         SOURCES.map((value) => ({ value, label: t(`wire.route.${value}`) })),
         edit?.source ?? segment.lengthSource ?? "unconfirmed",
+        {},
+        document,
       );
       const onEdit = (): void => {
         measurementEdits.set(id, { length: textValue(length), source: getSelectValue(source) });
@@ -242,7 +274,10 @@ function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof
     row.className = "wire-routing__fields";
     const controls = new Map<Setting, ReturnType<typeof createInput>>();
     for (const key of SETTINGS) {
-      const input = createInput({ type: "number", min: 0, step: "any", required: key !== "roundUpMm" });
+      const input = createInput(
+        { type: "number", min: 0, step: "any", required: key !== "roundUpMm" },
+        document,
+      );
       input.addEventListener("input", () => {
         allowanceEdits.add(key);
         if (approvalButton) approvalButton.disabled = true;
@@ -287,7 +322,7 @@ function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof
     }
     const at = document.activeElement;
     const restore =
-      focus ?? (at instanceof HTMLElement && content.contains(at) ? at.dataset["routeControl"] : undefined);
+      focus ?? (isHTMLElement(at) && content.contains(at) ? at.dataset["routeControl"] : undefined);
     const auto = automaticRouteSteps(app.doc, wireId);
     const settings = (allowanceForm ??= createCutSettings());
     // Keep number inputs mounted so even an unfinished token (such as "-")
@@ -369,27 +404,15 @@ function createRoutingPanel(app: AppContext, wireId: string): NonNullable<typeof
     }
     render();
   });
-  const stopLoad = store.on("load", () => closePanel(PANEL));
   return {
-    app,
-    wireId,
-    show: () => {
-      openPanel({
-        id: PANEL,
-        title: () => t("wire.route.title"),
-        width: 580,
-        render: (host) => {
-          host.append(content);
-          render();
-        },
-        refresh: () => render(),
-        onClose: () => {
-          stopDoc();
-          stopLoad();
-          active = undefined;
-        },
-      });
+    mount: (host: HTMLElement) => {
+      host.append(content);
+      render();
+    },
+    refresh: () => render(),
+    activate: () => {
       if (!content.contains(document.activeElement)) void focusWhenReady(content.querySelector("wa-select"));
     },
+    dispose: stopDoc,
   };
 }

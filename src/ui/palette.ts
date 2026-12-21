@@ -43,17 +43,20 @@ export function openCommandPalette(app: AppContext): void {
 
   void openDialog<string | null>({
     title: t("topbar.commands"),
+    width: 680,
+    height: 560,
     confirmLabel: t("dialog.confirm"),
     bodyOnly: true,
     canConfirm: () => matches.length > 0,
     confirmValue: () => matches[active]?.id ?? null,
     cancelValue: () => null,
     fillBody: (body, submit, cancel) => {
+      const doc = body.ownerDocument;
       cancelDialog = cancel;
-      const panel = document.createElement("div");
+      const panel = doc.createElement("div");
       panel.className = "palette";
 
-      const list = document.createElement("div");
+      const list = doc.createElement("div");
       list.className = "palette__list";
       list.id = "palette-list";
       list.setAttribute("role", "listbox");
@@ -95,7 +98,7 @@ export function openCommandPalette(app: AppContext): void {
         list.replaceChildren();
 
         if (!matches.length) {
-          const empty = document.createElement("div");
+          const empty = doc.createElement("div");
           empty.className = "palette__hint";
           empty.textContent = t("palette.empty");
           list.append(empty);
@@ -104,17 +107,17 @@ export function openCommandPalette(app: AppContext): void {
         }
 
         matches.forEach((command, index) => {
-          const item = document.createElement("div");
+          const item = doc.createElement("div");
           item.className = "palette__item";
           item.id = `palette-item-${index}`;
           item.setAttribute("role", "option");
 
-          const label = document.createElement("span");
+          const label = doc.createElement("span");
           label.textContent = t(command.titleKey);
           item.append(label);
 
           if (command.shortcut) {
-            const kbd = document.createElement("kbd");
+            const kbd = doc.createElement("kbd");
             kbd.textContent = command.shortcut;
             item.append(kbd);
           }
@@ -152,6 +155,7 @@ export function openCommandPalette(app: AppContext): void {
       });
 
       render();
+      if (closing) cancel();
       return search;
     },
   }).then(

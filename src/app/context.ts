@@ -129,7 +129,7 @@ export interface DialogsApi {
   /** Which of the choices, or null when the window is cancelled. */
   choose<T>(options: ChooseOptions<T>): Promise<T | null>;
   prompt(options: PromptOptions): Promise<string | null>;
-  alert(options: { title: string; body: string }): Promise<void>;
+  alert(options: { title: string; body: string; scrollable?: boolean }): Promise<void>;
 }
 
 /* ---------------- commands ---------------- */
@@ -275,8 +275,8 @@ export interface AppContext {
   showPluginGuide(): void;
   /** opens the file picker to load a document */
   openFilePicker(): void;
-  /** asks for a CSV file or, for the wire importer, a TSV file */
-  pickCsv(allowTsv?: boolean): Promise<string | null>;
+  /** asks for a CSV or TSV file in the window that initiated the import */
+  pickCsv(allowTsv?: boolean, ownerDocument?: Document): Promise<string | null>;
   /** current document, a shorthand for `store.doc` */
   readonly doc: HarnessDoc;
   /** opens the plugin management panel */
