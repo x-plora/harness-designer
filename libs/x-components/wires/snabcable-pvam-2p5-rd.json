@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "snabcable-pvam-2p5-rd",
+  "type": "wire",
+  "order": 280,
+  "partNumber": "Провод ПВАМ 2,5 мм² (красный)",
+  "manufacturer": "Чувашкабель / ЭКЗ",
+  "series": "ПВАМ",
+  "name": {
+    "ru": "Провод ПВАМ 2,5 мм² (красный)",
+    "en": "ПВАМ 2.5 mm² wire (red)",
+    "it": "Filo ПВАМ 2,5 mm² (rosso)"
+  },
+  "shortName": {
+    "ru": "ПВАМ 2,5 мм² (красный)",
+    "en": "ПВАМ 2.5 mm² (red)",
+    "it": "ПВАМ 2,5 mm² (rosso)"
+  },
+  "description": {
+    "ru": "Поставщик указывает два завода-изготовителя без привязки к конкретной позиции.",
+    "en": "The supplier lists two manufacturers without identifying the manufacturer of this product.",
+    "it": "Il fornitore indica due produttori senza specificare quello del singolo prodotto."
+  },
+  "unit": "m",
+  "properties": {
+    "wireType": "ПВАМ",
+    "color": "RD",
+    "section": 2.5,
+    "sectionUnit": "mm2",
+    "supplier": "Снабкабель",
+    "supplierUrl": "https://snabcable.ru/car/pvam-pvame-pvamde/pvam/",
+    "standard": "ТУ 16.К19-12-2003",
+    "conductorMaterial": "copper",
+    "conductorConstruction": "stranded",
+    "conductorFlexibilityClass": 5,
+    "insulationMaterial": "PVC",
+    "oilFuelResistant": true,
+    "maxOuterDiameterMm": 3,
+    "massGPerM": 28,
+    "minTemperatureC": -40,
+    "maxTemperatureC": 105,
+    "ratedVoltageV": 48,
+    "testVoltageV": 1000,
+    "testVoltageFrequencyHz": 50,
+    "serviceLifeYears": 10
+  },
+  "views": {}
+}

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": 2,
+  "version": 3,
   "id": "x-components",
   "name": "X-Components",
-  "categories": ["connectors", "terminals", "conduits", "tapes", "fittings", "protections", "fuses"]
+  "categories": ["connectors", "terminals", "conduits", "tapes", "fittings", "protections", "fuses", "wires"]
 }

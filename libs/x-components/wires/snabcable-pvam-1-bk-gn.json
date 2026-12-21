@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "snabcable-pvam-1-bk-gn",
+  "type": "wire",
+  "order": 236,
+  "partNumber": "Провод ПВАМ 1,0 мм² (черно-зеленый)",
+  "manufacturer": "Чувашкабель / ЭКЗ",
+  "series": "ПВАМ",
+  "name": {
+    "ru": "Провод ПВАМ 1,0 мм² (черно-зеленый)",
+    "en": "ПВАМ 1.0 mm² wire (black/green)",
+    "it": "Filo ПВАМ 1,0 mm² (nero/verde)"
+  },
+  "shortName": {
+    "ru": "ПВАМ 1,0 мм² (черно-зеленый)",
+    "en": "ПВАМ 1.0 mm² (black/green)",
+    "it": "ПВАМ 1,0 mm² (nero/verde)"
+  },
+  "description": {
+    "ru": "Поставщик указывает два завода-изготовителя без привязки к конкретной позиции.",
+    "en": "The supplier lists two manufacturers without identifying the manufacturer of this product.",
+    "it": "Il fornitore indica due produttori senza specificare quello del singolo prodotto."
+  },
+  "unit": "m",
+  "properties": {
+    "wireType": "ПВАМ",
+    "color": "BK/GN",
+    "section": 1,
+    "sectionUnit": "mm2",
+    "supplier": "Снабкабель",
+    "supplierUrl": "https://snabcable.ru/car/pvam-pvame-pvamde/pvam/",
+    "standard": "ТУ 16.К19-12-2003",
+    "conductorMaterial": "copper",
+    "conductorConstruction": "stranded",
+    "conductorFlexibilityClass": 5,
+    "insulationMaterial": "PVC",
+    "oilFuelResistant": true,
+    "maxOuterDiameterMm": 2.1,
+    "massGPerM": 12,
+    "minTemperatureC": -40,
+    "maxTemperatureC": 105,
+    "ratedVoltageV": 48,
+    "testVoltageV": 1000,
+    "testVoltageFrequencyHz": 50,
+    "serviceLifeYears": 10
+  },
+  "views": {}
+}
