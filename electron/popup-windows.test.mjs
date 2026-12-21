@@ -44,6 +44,11 @@ class Contents extends EventEmitter {
 class Window extends EventEmitter {
   webContents = new Contents();
   enabled = true;
+  focusable = true;
+  ignoreMouseEvents = false;
+  enabledChanges = [];
+  focusableChanges = [];
+  mouseChanges = [];
   focused = false;
   visible = false;
   destroyed = false;
@@ -64,6 +69,9 @@ class Window extends EventEmitter {
   isEnabled() {
     return this.enabled;
   }
+  isFocusable() {
+    return this.focusable;
+  }
   isFocused() {
     return this.focused;
   }
@@ -78,8 +86,18 @@ class Window extends EventEmitter {
     this.emit("move");
   }
   setEnabled(enabled) {
+    this.enabledChanges.push(enabled);
     this.enabled = enabled;
     if (!enabled) this.focused = false;
+  }
+  setFocusable(focusable) {
+    this.focusableChanges.push(focusable);
+    this.focusable = focusable;
+    // macOS keeps existing keyboard focus when a window becomes unfocusable.
+  }
+  setIgnoreMouseEvents(ignore) {
+    this.mouseChanges.push(ignore);
+    this.ignoreMouseEvents = ignore;
   }
   setTitle(title) {
     this.title = title;
@@ -89,6 +107,7 @@ class Window extends EventEmitter {
   }
   show() {
     assert.equal(this.enabled, true);
+    assert.equal(this.focusable, true);
     this.visible = true;
     this.focus();
   }
@@ -134,6 +153,8 @@ function setup(options = {}) {
     showMessageBox: async () => ({ response: 0 }),
     ...options,
   });
+  const shell = new Contents();
+  service.guardKeyboardInput(context, context.window, shell);
   function tab(name) {
     const result = { id: name, context, view: { webContents: new Contents() } };
     context.tabs.set(name, result);
@@ -152,7 +173,24 @@ function setup(options = {}) {
     if (ready) win.webContents.emit("did-finish-load");
     return win;
   }
-  return { context, first, second, service, open };
+  return { context, first, second, shell, service, open };
+}
+
+function keyboardBlocked(contents) {
+  let blocked = false;
+  contents.emit("before-input-event", {
+    preventDefault: () => {
+      blocked = true;
+    },
+  });
+  return blocked;
+}
+
+function assertMacWindowInput(win, allowed) {
+  assert.deepEqual(win.enabledChanges, []);
+  assert.equal(win.enabled, true);
+  assert.equal(win.focusable, allowed);
+  assert.equal(win.ignoreMouseEvents, !allowed);
 }
 
 test("popup and message requests validate fields and clamp restored bounds", () => {
@@ -286,16 +324,69 @@ test("pending modal blocks tab actions, nested modal blocks root and sibling pan
   service.clear(first, true);
 });
 
-test("macOS custom dialog remains a separate window with the same logical input lock", async () => {
-  const { context, first, service, open } = setup({ platform: "darwin" });
-  const dialog = open(first, modal(1));
-  assert.equal(dialog.options.parent, context.window);
-  assert.equal(dialog.options.modal, false);
+test("macOS modal locks mouse and keyboard without a native overlay, including pending and nested dialogs", async () => {
+  const { context, first, second, shell, service, open } = setup({ platform: "darwin" });
+  const win = open(first, panel(1));
   await service.show(first, id(1));
-  assert.equal(context.window.enabled, false);
+  const background = [first.view.webContents, second.view.webContents, shell, win.webContents];
+  assertMacWindowInput(context.window, true);
+  assertMacWindowInput(win, true);
+  assert.ok(background.every((contents) => !keyboardBlocked(contents)));
+
+  service.prepare(first, modal(2));
   assert.equal(service.blocked(context), true);
+  assertMacWindowInput(context.window, false);
+  assertMacWindowInput(win, false);
+  assert.equal(win.isFocused(), true);
+  assert.ok(background.every(keyboardBlocked));
+  service.close(first, id(2));
+  assertMacWindowInput(win, true);
+  assertMacWindowInput(context.window, true);
+  assert.ok(background.every((contents) => !keyboardBlocked(contents)));
+
+  const dialog = open(first, modal(3), false);
+  assert.equal(dialog.options.parent, win);
+  assert.equal(dialog.options.modal, false);
+  assert.equal(dialog.isVisible(), false);
+  assertMacWindowInput(dialog, false);
+  assert.equal(keyboardBlocked(dialog.webContents), true);
+  assert.ok(background.every(keyboardBlocked));
+  dialog.webContents.emit("did-finish-load");
+  await service.show(first, id(3));
+  assert.equal(dialog.isVisible(), true);
+  assert.equal(dialog.isFocused(), true);
+  assertMacWindowInput(dialog, true);
+  assert.equal(keyboardBlocked(dialog.webContents), false);
+  assert.ok(background.every(keyboardBlocked));
+
+  const nested = open(first, modal(4), false);
+  assert.equal(nested.options.parent, dialog);
+  assert.equal(nested.options.modal, false);
+  assert.equal(nested.isVisible(), false);
+  assertMacWindowInput(dialog, false);
+  assertMacWindowInput(nested, false);
+  assert.equal(keyboardBlocked(dialog.webContents), true);
+  assert.equal(keyboardBlocked(nested.webContents), true);
+  nested.webContents.emit("did-finish-load");
+  await service.show(first, id(4));
+  assertMacWindowInput(nested, true);
+  assert.equal(keyboardBlocked(nested.webContents), false);
+  assert.equal(keyboardBlocked(dialog.webContents), true);
+  service.close(first, id(4));
+  assert.equal(nested.destroyed, true);
+  assertMacWindowInput(dialog, true);
+  assert.equal(keyboardBlocked(dialog.webContents), false);
+  assert.ok(background.every(keyboardBlocked));
+
+  dialog.close();
+  assert.equal(dialog.destroyed, false);
+  assert.deepEqual(first.view.webContents.messages.at(-1), ["harness:popups:close-requested", id(3)]);
+  service.close(first, id(3));
+  assert.equal(service.blocked(context), false);
+  assertMacWindowInput(context.window, true);
+  assertMacWindowInput(win, true);
+  assert.ok(background.every((contents) => !keyboardBlocked(contents)));
   service.clear(first, true);
-  assert.equal(context.window.enabled, true);
 });
 
 test("expired reservations restore the previous modal or all editor windows", async (t) => {
@@ -316,6 +407,44 @@ test("expired reservations restore the previous modal or all editor windows", as
   assert.equal(context.window.enabled, false);
   service.clear(first, true);
   assert.equal(context.window.enabled, true);
+});
+
+test("macOS releases the input lock after a popup timeout or failed load", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { context, first, shell, service, open } = setup({ platform: "darwin" });
+  service.prepare(first, modal(1));
+  assertMacWindowInput(context.window, false);
+  assert.equal(keyboardBlocked(shell), true);
+  t.mock.timers.tick(15000);
+  assert.equal(service.blocked(context), false);
+  assertMacWindowInput(context.window, true);
+  assert.equal(keyboardBlocked(shell), false);
+  assert.equal(keyboardBlocked(first.view.webContents), false);
+
+  const outer = open(first, modal(2));
+  assert.equal(outer.options.parent, context.window);
+  await service.show(first, id(2));
+  service.prepare(first, modal(3));
+  assertMacWindowInput(outer, false);
+  assert.equal(keyboardBlocked(outer.webContents), true);
+  t.mock.timers.tick(15000);
+  assertMacWindowInput(outer, true);
+  assert.equal(keyboardBlocked(outer.webContents), false);
+  assertMacWindowInput(context.window, false);
+  assert.equal(keyboardBlocked(shell), true);
+
+  const failed = open(first, modal(4), false);
+  const loading = service.show(first, id(4));
+  failed.webContents.emit("did-fail-load", {}, -105, "ERR_NAME_NOT_RESOLVED", POPUP_URL, true, 1, 1);
+  await assert.rejects(loading);
+  assert.equal(failed.destroyed, true);
+  assertMacWindowInput(outer, true);
+  assert.equal(keyboardBlocked(outer.webContents), false);
+  assertMacWindowInput(context.window, false);
+  service.close(first, id(2));
+  assertMacWindowInput(context.window, true);
+  assert.equal(keyboardBlocked(shell), false);
+  assert.equal(keyboardBlocked(first.view.webContents), false);
 });
 
 test("native message box locks sibling panels only while pending and validates responses", async () => {
@@ -358,6 +487,71 @@ test("native message box locks sibling panels only while pending and validates r
   await assert.rejects(invalid, /Invalid native message result/);
   service.clear(first);
   assert.equal(context.window.enabled, true);
+});
+
+test("macOS lets the OS manage a native dialog parent while blocking its web keyboard input", async () => {
+  let settle;
+  let expectedParent;
+  const { context, first, shell, service, open } = setup({
+    platform: "darwin",
+    showMessageBox: (win) => {
+      assert.equal(win, expectedParent);
+      return new Promise((resolve) => {
+        settle = resolve;
+      });
+    },
+  });
+  const request = {
+    title: "Title",
+    message: "Body",
+    type: "question",
+    buttons: ["OK", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  const parentUpdates = (win) => [win.mouseChanges.length, win.focusableChanges.length];
+  expectedParent = context.window;
+  const initialUpdates = parentUpdates(expectedParent);
+  const rootMessage = service.message(first, request);
+  assertMacWindowInput(expectedParent, true);
+  assert.deepEqual(parentUpdates(expectedParent), initialUpdates);
+  assert.equal(keyboardBlocked(first.view.webContents), true);
+  assert.equal(keyboardBlocked(shell), true);
+  settle({ response: 1 });
+  assert.equal(await rootMessage, 1);
+  assert.equal(keyboardBlocked(first.view.webContents), false);
+  assert.equal(keyboardBlocked(shell), false);
+
+  const panelWindow = open(first, panel(1));
+  await service.show(first, id(1));
+  const dialog = open(first, modal(2));
+  await service.show(first, id(2));
+  expectedParent = dialog;
+  const modalUpdates = parentUpdates(dialog);
+  const modalMessage = service.message(first, request);
+  assertMacWindowInput(dialog, true);
+  assert.deepEqual(parentUpdates(dialog), modalUpdates);
+  assertMacWindowInput(panelWindow, false);
+  assertMacWindowInput(context.window, false);
+  assert.equal(keyboardBlocked(dialog.webContents), true);
+  assert.equal(keyboardBlocked(panelWindow.webContents), true);
+  assert.equal(keyboardBlocked(shell), true);
+  settle({ response: 0 });
+  assert.equal(await modalMessage, 0);
+  assertMacWindowInput(dialog, true);
+  assert.equal(keyboardBlocked(dialog.webContents), false);
+  assert.equal(keyboardBlocked(shell), true);
+  assert.throws(() =>
+    service.withNativeWindow(context, dialog, () => {
+      throw new Error("Native dialog failed");
+    }),
+  );
+  assert.equal(service.hasNativeDialog(context), false);
+  assertMacWindowInput(dialog, true);
+  assert.equal(keyboardBlocked(dialog.webContents), false);
+  service.clear(first, true);
+  assertMacWindowInput(context.window, true);
+  assert.equal(keyboardBlocked(shell), false);
 });
 
 test("clearing a crashed message owner aborts the native dialog and keeps the lock until settlement", async () => {

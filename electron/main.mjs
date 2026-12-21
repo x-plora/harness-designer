@@ -1005,6 +1005,7 @@ async function createMainWindow() {
   };
   desktop = context;
   protectContents(shell.webContents);
+  popupService.guardKeyboardInput(context, win, shell.webContents);
   win.contentView.addChildView(shell);
   win.on("resize", () => resize(context));
   win.on("focus", () => {

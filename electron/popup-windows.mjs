@@ -109,8 +109,33 @@ export function createPopupService({
     return records(context).some((record) => record.request.kind === "dialog" && !record.shown);
   }
 
+  function inputLock(context) {
+    const native = nativeParent(context);
+    const pending = pendingModal(context);
+    const modal = topModal(context)?.window;
+    return {
+      native,
+      allowed: native || pending ? undefined : modal,
+      blocked: !!(native || pending || modal),
+    };
+  }
+
   function blocked(context) {
-    return !!(topModal(context) || nativeParent(context) || pendingModal(context));
+    return inputLock(context).blocked;
+  }
+
+  function acceptsInput(context, win) {
+    const lock = inputLock(context);
+    return !lock.blocked || lock.allowed === win;
+  }
+
+  function guardKeyboardInput(context, win, contents) {
+    if (platform !== "darwin") return;
+    // On macOS an unfocusable window can retain keyboard focus. Prevent
+    // residual keyboard input while a popup or a native dialog owns input.
+    contents.on("before-input-event", (event) => {
+      if (!acceptsInput(context, win)) event.preventDefault();
+    });
   }
 
   function parent(tab) {
@@ -128,27 +153,29 @@ export function createPopupService({
       blockedContexts.delete(context);
       return;
     }
-    const modal = topModal(context)?.window;
-    const native = nativeParent(context);
-    const pending = pendingModal(context);
-    const allowed = native ?? (pending ? undefined : modal);
-    const enableAll = !native && !pending && !modal;
+    const lock = inputLock(context);
     // The OS owns the enabled state of the immediate native dialog parent.
     // Disable its siblings explicitly, including non-modal document panels.
-    const update = (win, enabled) => {
-      if (!win.isDestroyed() && win !== native && win.isEnabled() !== enabled) win.setEnabled(enabled);
+    const update = (win) => {
+      if (win.isDestroyed() || win === lock.native) return;
+      const enabled = !lock.blocked || win === lock.allowed;
+      if (platform === "darwin") {
+        // setEnabled(false) creates a native overlay that can obscure even
+        // the child popup. Lock mouse input and focus without that overlay.
+        win.setIgnoreMouseEvents(!enabled);
+        if (win.isFocusable() !== enabled) win.setFocusable(enabled);
+      } else if (win.isEnabled() !== enabled) win.setEnabled(enabled);
     };
-    update(context.window, enableAll || allowed === context.window);
+    update(context.window);
     for (const record of records(context)) {
-      if (record.window) update(record.window, enableAll || record.window === allowed);
+      if (record.window) update(record.window);
     }
-    if (blocked(context)) blockedContexts.add(context);
+    if (lock.blocked) blockedContexts.add(context);
     else if (blockedContexts.delete(context)) onUnblocked(context);
   }
 
   function redirectFocus(context) {
-    if (nativeParent(context) || pendingModal(context)) return;
-    const modal = topModal(context)?.window;
+    const modal = inputLock(context).allowed;
     if (modal && !modal.isDestroyed()) modal.focus();
   }
 
@@ -293,6 +320,7 @@ export function createPopupService({
     win.setTitle(record.request.title);
     win.removeMenu();
     contents.setIgnoreMenuShortcuts(true);
+    guardKeyboardInput(tab.context, win, contents);
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     // Electron emits the frame navigation event for window.open's initial
     // local load too. Once that document is loaded it must never navigate.
@@ -325,7 +353,7 @@ export function createPopupService({
     win.on("move", () => saveBounds(record));
     win.on("resize", () => saveBounds(record));
     win.on("focus", () => {
-      if (blocked(tab.context) && topModal(tab.context)?.window !== win) redirectFocus(tab.context);
+      if (!acceptsInput(tab.context, win)) redirectFocus(tab.context);
     });
     win.on("close", (event) => {
       event.preventDefault();
@@ -358,11 +386,7 @@ export function createPopupService({
     const record = lookup(tab, id);
     if (!record.shown || !active(tab) || record.window.isDestroyed())
       throw new Error("Popup is not available");
-    if (
-      blocked(tab.context) &&
-      (nativeParent(tab.context) || pendingModal(tab.context) || topModal(tab.context) !== record)
-    )
-      return redirectFocus(tab.context);
+    if (!acceptsInput(tab.context, record.window)) return redirectFocus(tab.context);
     if (record.window.isMinimized()) record.window.restore();
     if (!record.window.isVisible()) record.window.show();
     record.window.focus();
@@ -441,9 +465,11 @@ export function createPopupService({
     attach(tab) {
       const contents = tab.view.webContents;
       owners.set(tab, { windows: new Map(), bounds: new Map(), latestPanels: new Map(), used: new Set() });
+      guardKeyboardInput(tab.context, tab.context.window, contents);
       contents.setWindowOpenHandler((details) => openHandler(tab, details));
       contents.on("did-create-window", (win, details) => didCreate(tab, win, details));
     },
+    guardKeyboardInput,
     blocked,
     hasNativeDialog: (context) => !!nativeParent(context),
     redirectFocus,
