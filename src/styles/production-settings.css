@@ -92,6 +92,10 @@
   border-color: var(--red);
 }
 
+.production-settings__material-pending::part(display-input) {
+  color: var(--txt-dim);
+}
+
 @media (max-width: 560px) {
   .production-settings__row {
     grid-template-columns: minmax(0, 1fr);

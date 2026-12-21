@@ -12,6 +12,7 @@ import type { ProductionIssue, ProductionReport } from "./production-types";
 import { buildProtectionSpecification } from "./protection-specification";
 import type { DocumentComponent, HarnessDoc, PhysicalWire, Selection } from "./types";
 import { getWireCuts } from "./wire-cut";
+import { updatePhysicalWire } from "./wire-edit";
 import { parseSize, wireUnitOf } from "./wiresize";
 
 type Unit = "m" | "piece";
@@ -81,10 +82,19 @@ export function assignWireMaterial(doc: HarnessDoc, wireIds: string[], component
   if (componentId !== null) {
     const component = findComponentChoice(doc, componentId, "wire");
     if (!isLibraryComponent(component) || component.type !== "wire") return false;
+    const wireType = component.properties.wireType.trim();
+    const selected = new Set(wireIds);
+    const changes = (doc.wires ?? []).filter(({ id, type }) => selected.has(id) && type !== wireType);
+    const contacts = new Set(doc.contacts?.map(({ id }) => id));
+    // Validate every pending wire edit before capturing the material or changing a wire.
+    if (changes.some(({ from, to }) => from === to || !contacts.has(from) || !contacts.has(to))) return false;
     const captured = captureComponentChoice(doc, componentId, "wire");
     const settings = productionSettings(doc);
     const materials = (settings.wireMaterials ??= {});
     let changed = captured;
+    for (const { id } of changes) {
+      if (updatePhysicalWire(doc, id, { type: wireType })) changed = true;
+    }
     for (const id of wireIds) {
       if (Object.hasOwn(materials, id) && materials[id] === componentId) continue;
       Object.defineProperty(materials, id, {
@@ -108,9 +118,14 @@ export function assignWireMaterial(doc: HarnessDoc, wireIds: string[], component
   return changed;
 }
 
-function wireMatches(doc: HarnessDoc, wire: PhysicalWire, component: DocumentComponent): boolean {
+/** Match the colour and exact conductor size of a candidate material, independently of the wire type. */
+export function wireMaterialMatches(
+  doc: HarnessDoc,
+  wire: PhysicalWire,
+  component: DocumentComponent,
+): boolean {
   if (!isLibraryComponent(component) || component.type !== "wire") return false;
-  const { wireType, color, section, sectionUnit } = component.properties;
+  const { color, section, sectionUnit } = component.properties;
   const materialColor = wireColorKey(color);
   const drawingColor = wireColorKey(wire.color);
   const colorMatches =
@@ -129,8 +144,14 @@ function wireMatches(doc: HarnessDoc, wire: PhysicalWire, component: DocumentCom
     !!materialSize &&
     (size.unit ?? unit) === sectionUnit &&
     size.area === materialSize.area &&
-    wireType.trim().toLowerCase() === text(wire.type).toLowerCase() &&
     colorMatches
+  );
+}
+
+function wireMatches(doc: HarnessDoc, wire: PhysicalWire, component: DocumentComponent): boolean {
+  return (
+    wireMaterialMatches(doc, wire, component) &&
+    text(propsOf(component).wireType).toLowerCase() === text(wire.type).toLowerCase()
   );
 }
 

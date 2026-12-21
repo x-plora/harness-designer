@@ -21,6 +21,7 @@ import {
   createProductionComponent,
   extraMaterialUnit,
   heatShrinkTargets,
+  wireMaterialMatches,
   type ProductionComponentInput,
 } from "@/core/production-bom";
 import { approvalBasis, buildCrimpReport, confirmCrimp, crimpTargets } from "@/core/production-crimp";
@@ -35,6 +36,7 @@ import type {
   VacantCavity,
 } from "@/core/production-types";
 import type { DocumentComponent, HarnessDoc, PhysicalWire, WireUnit } from "@/core/types";
+import { updatePhysicalWire } from "@/core/wire-edit";
 import { contactLabel } from "@/core/wiring";
 import { parseSize, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { componentChoiceVersionLabels } from "./component-choice";
@@ -452,16 +454,33 @@ class SettingsEditor {
       this.s("selectGroup"),
       (group, parent) => {
         const parts = choicesFor(this.draft, "wire");
-        const choices = [{ value: "", label: this.s("unassigned") }, ...this.componentChoices(parts)];
-        if (group.materialId && !parts.some(({ id }) => id === group.materialId)) {
-          choices.unshift({
-            value: group.materialId,
-            label: `${this.s("missingPart")} · ${group.materialId}`,
-          });
-        }
-        const material = createSelect(choices, group.materialId ?? "", {
+        const materialChoices = (): { choices: SelectChoice[]; suggested: string } => {
+          const matches = group.materialId
+            ? []
+            : parts.filter((part) => wireMaterialMatches(this.draft, group.wires[0]!, part));
+          const matchingIds = new Set(matches.map(({ id }) => id));
+          const choices = [{ value: "", label: this.s("unassigned") }, ...this.componentChoices(parts)];
+          if (group.materialId && !parts.some(({ id }) => id === group.materialId)) {
+            choices.unshift({
+              value: group.materialId,
+              label: `${this.s("missingPart")} · ${group.materialId}`,
+            });
+          }
+          choices.sort((a, b) => Number(matchingIds.has(b.value)) - Number(matchingIds.has(a.value)));
+          return { choices, suggested: matches.length === 1 ? matches[0]!.id : "" };
+        };
+        const { choices, suggested } = materialChoices();
+        const material = createSelect(choices, group.materialId ?? suggested, {
           label: this.s("materialSelection"),
         });
+        const updatePending = (): void => {
+          material.classList.toggle(
+            "production-settings__material-pending",
+            getSelectValue(material) !== (group.materialId ?? ""),
+          );
+        };
+        onValue(material, updatePending);
+        updatePending();
         const assign = createButton(this.s("assignMaterial"), { variant: "brand" });
         const create = createButton(this.s("createWire"));
         const wireList = element("div", "production-settings__checklist");
@@ -491,16 +510,39 @@ class SettingsEditor {
           update();
         });
         assign.addEventListener("click", () => {
+          const wireIds = selected();
+          if (!wireIds.length) return;
           const selectedPart = getSelectValue(material);
-          const part = parts.find(({ id }) => id === selectedPart);
-          if (selectedPart && (!part || !capturePart(this.draft, part))) {
+          let wireType: string | undefined;
+          if (selectedPart) {
+            const part = parts.find(({ id }) => id === selectedPart);
+            const current = findComponentChoice(this.draft, selectedPart, "wire");
+            if (
+              !isLibraryComponent(part) ||
+              part.type !== "wire" ||
+              !current ||
+              approvalBasis(current) !== approvalBasis(part)
+            ) {
+              this.message(this.s("assignmentFailed"));
+              return;
+            }
+            wireType = part.properties.wireType.trim();
+          }
+          const changed = assignWireMaterial(this.draft, wireIds, selectedPart || null);
+          // A repeated assignment (or clearing an empty assignment) can legitimately be a no-op.
+          if (
+            !changed &&
+            !wireIds.every(
+              (id) =>
+                entry(this.draft.production?.wireMaterials, id) === (selectedPart || undefined) &&
+                (!selectedPart || this.draft.wires?.find((wire) => wire.id === id)?.type === wireType),
+            )
+          ) {
             this.message(this.s("assignmentFailed"));
             return;
           }
-          if (!selected().length) return;
-          assignWireMaterial(this.draft, selected(), selectedPart || null);
           const nextGroup = wireGroups(this.draft).find((candidate) =>
-            candidate.wires.some(({ id }) => id === selected()[0]),
+            candidate.wires.some(({ id }) => id === wireIds[0]),
           );
           if (nextGroup) this.currentTargets.set(this.section, nextGroup.id);
           this.render();
@@ -511,13 +553,9 @@ class SettingsEditor {
             if (!id) return;
             const currentParts = choicesFor(this.draft, "wire");
             parts.splice(0, parts.length, ...currentParts);
-            choices.splice(
-              0,
-              choices.length,
-              { value: "", label: this.s("unassigned") },
-              ...this.componentChoices(parts),
-            );
+            choices.splice(0, choices.length, ...materialChoices().choices);
             replaceSelectOptions(material, choices, id);
+            updatePending();
           });
         });
         parent.append(
@@ -1314,5 +1352,9 @@ export async function openProductionSettings(app: AppContext, initialSection?: s
     if (protection && Object.keys(protection).length) doc.protectionSpecification = protection;
     else delete doc.protectionSpecification;
     if (draft.components) doc.components = draft.components;
+    const wireTypes = new Map(doc.wires?.map(({ id, type }) => [id, type]));
+    for (const { id, type } of draft.wires ?? []) {
+      if (wireTypes.get(id) !== type) updatePhysicalWire(doc, id, { type });
+    }
   }, "production-settings");
 }

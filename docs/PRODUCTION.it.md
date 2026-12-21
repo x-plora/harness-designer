@@ -12,6 +12,8 @@ Apri **Produzione** nell’editor per preparare i documenti di fabbricazione del
 4. Configura le etichette dei fili e controlla l’anteprima. Specifica in millimetri le dimensioni della carta e delle etichette, i margini e gli spazi.
 5. Controlla i documenti e risolvi i problemi bloccanti. Inserisci il codice articolo del cablaggio e la revisione.
 
+Nelle **Impostazioni di produzione**, apri **Materiali dei fili**. Per i fili senza materiale assegnato, l’applicazione cerca materiali con sezione e colore corrispondenti esattamente. Se trova una sola corrispondenza, preseleziona il materiale e lo mostra in grigio. Se ne trova più di una, mostra i materiali corrispondenti in cima all’elenco. Puoi anche scegliere un materiale manualmente. Spunta i fili da aggiornare e fai clic su **Assegna materiale**. La scelta viene confermata nella bozza della finestra, il tipo dei fili selezionati viene aggiornato in base al materiale e l’assegnazione viene mostrata nel colore normale del testo. Fai clic su **Applica** per registrare le modifiche nel cablaggio. Puoi scartare la bozza annullando la finestra di dialogo oppure annullare le modifiche dopo averle applicate.
+
 ## Documenti
 
 | Documento                      | Contenuto                                                                                                                                                                                                       |

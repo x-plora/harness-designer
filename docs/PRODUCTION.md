@@ -12,6 +12,8 @@ Open **Production** in the editor to prepare manufacturing documents for the cur
 4. Configure the wire labels and check the page preview. Specify paper and label dimensions, margins and gaps in millimetres.
 5. Review the reports and resolve blocking issues. Enter the harness part number and revision.
 
+In **Production settings**, open **Wire materials**. For wires without an assigned material, the application searches for materials with exactly the same cross-section and colour. A single match is preselected and shown in grey. If several materials match, they appear at the top of the list. You can also select a material manually. Check the wires to update and click **Assign material**. This confirms the selection for those wires in the dialog draft, updates their wire type to match the material and displays the assignment in the normal text colour. Click **Apply** to commit the changes to the harness. You can discard the draft by cancelling the dialog or undo the changes after applying them.
+
 ## Reports
 
 | Report                   | Contents                                                                                                                                                                               |

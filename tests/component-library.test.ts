@@ -53,6 +53,7 @@ describe("X-Components library", () => {
         "insulator",
         "fuse",
         "heat-shrink",
+        "wire",
       ]),
     );
     const referenced = new Set<string>();
