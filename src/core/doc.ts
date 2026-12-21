@@ -291,7 +291,9 @@ export function normalizeDoc(
   if (!approvedSnapshot) {
     if (doc.contacts) migrateLegacyComponents(doc);
     captureDocumentComponents(doc);
-    if (!preserveLegacyComponents || doc.componentAssignments) syncCatalogs(doc);
+    // Store.load finishes the catalogue projection after reconciling contact
+    // rows. Keep original declarations available to that reconciliation.
+    if (!preserveLegacyComponents) syncCatalogs(doc);
   }
   seedIds(doc.nodes.length + doc.segments.length + doc.inlines.length + doc.tables.length);
   return doc;

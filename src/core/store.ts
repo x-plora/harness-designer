@@ -1,5 +1,5 @@
 import { migrateLegacyComponents, syncCatalogs } from "./catalog";
-import { standardizeCavityTables } from "./cavity-table";
+import { cleanupSharedContactRows, standardizeCavityTables } from "./cavity-table";
 import { reconcileRemovedConnectorEndGroupMembers } from "./connector-end-protection";
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
@@ -150,6 +150,7 @@ export class Store {
       if (JSON.stringify(previous.wires) !== JSON.stringify(this.doc.wires)) {
         projectWiringToTables(this.doc);
       }
+      cleanupSharedContactRows(this.doc, previous);
       reconcileRemovedConnectorEndGroupMembers(this.doc, previous);
     }
     migrateLegacyComponents(this.doc);
@@ -304,6 +305,7 @@ export class Store {
       projectWiringToTables(next);
       migrateLegacyComponents(next);
       captureDocumentComponents(next);
+      cleanupSharedContactRows(next);
       syncCatalogs(next);
     }
     if (approved || this.readOnly || options.resetHistory !== false) {

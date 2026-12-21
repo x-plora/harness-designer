@@ -1,4 +1,5 @@
 import { cavityTables, cell, resolveDest } from "./doc";
+import { clearReleasedWireProjection, reusableSharedContactRow } from "./cavity-table";
 import type { CavityTable } from "./doc";
 import { uid } from "./ids";
 import type { HarnessDoc, PhysicalWire, WireContact } from "./types";
@@ -66,22 +67,25 @@ function contactMatches(ct: CavityTable, row: string[], contact: WireContact): b
 }
 
 /** Unlink just the projection, leaving notes and other custom cells on the sheet. */
-function unlink(ct: CavityTable, row: string[], opposite: WireContact, annotated?: string): void {
+function unlink(ct: CavityTable, row: string[], opposite: WireContact, annotated?: string): boolean {
   const dest = resolveDest(row, ct.cols);
   const raw = cell(row, ct.cols.dest);
   const matches = opposite.cavity
     ? dest?.connector === opposite.owner && dest.cavity === opposite.cavity
     : raw === opposite.owner || (!!annotated && raw === annotated);
-  if (!matches) return;
+  if (!matches) return false;
   row[ct.cols.dest] = "";
   if (ct.cols.destPin !== undefined) row[ct.cols.destPin] = "";
+  return true;
 }
 
 /** Add a row at the end so existing source indices and user ordering stay intact. */
 function addProjection(
+  doc: HarnessDoc,
   tables: CavityTable[],
   contact: WireContact,
   claimed: Set<string>,
+  wire: PhysicalWire,
 ): WireSource | undefined {
   if (!contact.cavity) return undefined;
   const ct =
@@ -89,13 +93,18 @@ function addProjection(
     tables.find(({ owner }) => owner === contact.owner);
   if (!ct) return undefined;
   const { table, cols } = ct;
-  const reusable = table.rows.findIndex(
-    (row, index) =>
-      cell(row, cols.cavity) === contact.cavity &&
-      !cell(row, cols.dest) &&
-      !cell(row, cols.destPin) &&
-      !claimed.has(sourceKey({ tableId: table.id, row: index })),
+  const shared = (doc.wires ?? []).some(
+    (other) => other.id !== wire.id && (other.from === contact.id || other.to === contact.id),
   );
+  const reusable = shared
+    ? (reusableSharedContactRow(doc, ct, contact.cavity, wire, wire.id) ?? -1)
+    : table.rows.findIndex(
+        (row, index) =>
+          cell(row, cols.cavity) === contact.cavity &&
+          !cell(row, cols.dest) &&
+          !cell(row, cols.destPin) &&
+          !claimed.has(sourceKey({ tableId: table.id, row: index })),
+      );
   const row = reusable < 0 ? table.rows.length : reusable;
   if (reusable < 0) {
     const cells = Array<string>(table.head?.length ?? 0).fill("");
@@ -131,14 +140,16 @@ function projectEdit(
       claimed.add(sourceKey(source));
       keep.push(source);
     } else if (priorFrom && priorTo) {
-      if (contactMatches(ct, row, priorFrom)) unlink(ct, row, priorTo, previous?.toDisplay);
-      else if (contactMatches(ct, row, priorTo)) unlink(ct, row, priorFrom);
+      const released = contactMatches(ct, row, priorFrom)
+        ? unlink(ct, row, priorTo, previous?.toDisplay)
+        : contactMatches(ct, row, priorTo) && unlink(ct, row, priorFrom);
+      if (released && previous) clearReleasedWireProjection(doc, ct, row, previous, nextEnds.length > 0);
     }
   }
   const addedRows: WireSource[] = [];
   for (const contact of nextEnds) {
     if (bound.has(contact.id) || contact.id === previous?.from || contact.id === previous?.to) continue;
-    const source = addProjection(tables, contact, claimed);
+    const source = addProjection(doc, tables, contact, claimed, wire);
     if (source) addedRows.push(source);
   }
   if (keep.length || addedRows.length) wire.sources = [...keep, ...addedRows];

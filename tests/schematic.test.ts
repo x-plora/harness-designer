@@ -487,7 +487,10 @@ describe("wires", () => {
 
       const store = new Store();
       store.load(doc);
-      const before = structuredClone(store.doc.wires!);
+      const before = store.snapshot();
+      const released = before
+        .wires!.find(({ id }) => id === picked.wire.id)!
+        .sources!.find(({ tableId }) => tableId === "ta")!;
       const destination = model.byName.get("C")!;
       const target = schematicDropTarget(model, {
         x: destination.x,
@@ -512,9 +515,24 @@ describe("wires", () => {
       expect(labels).toContain("C.1");
       expect(labels).toContain(picked.moving === 0 ? picked.wire.toLabel : picked.wire.fromLabel);
       expect(moved.func).toBe(picked.wire.func);
-      expect(store.doc.wires!.filter(({ id }) => id !== picked.wire.id)).toEqual(
-        before.filter(({ id }) => id !== picked.wire.id),
-      );
+      const oldTable = findTable(before, "ta")!;
+      const newTable = findTable(store.doc, "ta")!;
+      expect(newTable.rows).toEqual(oldTable.rows.filter((_, index) => index !== released.row));
+      const expectedWires = before
+        .wires!.filter(({ id }) => id !== picked.wire.id)
+        .map((wire) => ({
+          ...wire,
+          sources: wire.sources?.map((source) => ({
+            ...source,
+            row:
+              source.tableId === released.tableId && source.row > released.row ? source.row - 1 : source.row,
+          })),
+        }));
+      expect(store.doc.wires!.filter(({ id }) => id !== picked.wire.id)).toEqual(expectedWires);
+      const bindings = connectorEndRowBindings(store.doc, newTable);
+      for (const wire of expectedWires)
+        for (const source of wire.sources ?? [])
+          if (source.tableId === newTable.id) expect(bindings.get(source.row)?.wireId).toBe(wire.id);
     }
   });
 

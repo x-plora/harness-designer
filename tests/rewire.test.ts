@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyBirthDefaults, autoLinkRow } from "@/core/autolink";
 import { componentTerminalName } from "@/core/catalog";
 import { connectorEndProtectionProblems, setConnectorEndProtection } from "@/core/connector-end-protection";
-import { normalizeDoc } from "@/core/doc";
+import { cell, normalizeDoc, tableColumns } from "@/core/doc";
 import { HEAD_H, PIN_H, buildSchematic, targetAt, targetLabel } from "@/core/schematic";
 import {
   connectEnds,
@@ -19,10 +19,13 @@ import {
 } from "@/core/rewire";
 import { routeWires } from "@/core/routing";
 import { Store } from "@/core/store";
+import { connectorEndRowBindings, projectTerminationTable } from "@/core/termination-table";
 import type { HarnessDoc } from "@/core/types";
+import { updatePhysicalWire } from "@/core/wire-edit";
 import { syncWiringFromTables } from "@/core/wiring";
 import { serializeDoc } from "@/io/file";
 import { t } from "@/i18n";
+import { sharedTerminationHarness } from "./fixtures/production-harness";
 
 const HEAD = ["Cavity", "To", "Function", "Colour", "Section", "Wire type"];
 const SPLIT = ["Cavity", "Dest", "PIN", "Function", "Colour", "Section", "Wire type"];
@@ -450,7 +453,295 @@ describe("connectEnds", () => {
   });
 });
 
+function sourcedSharedPins(): HarnessDoc {
+  const input = sharedTerminationHarness();
+  for (const table of input.tables) table.head?.push("Wire");
+  for (const wire of input.wires!) {
+    wire.sources = [wire.from, wire.to].flatMap((id) => {
+      const contact = input.contacts!.find((candidate) => candidate.id === id)!;
+      const table = input.tables.find(({ id }) => id === contact.tableId);
+      const peer = input.contacts!.find(({ id }) => id === (contact.id === wire.from ? wire.to : wire.from))!;
+      const destination = [peer.owner, peer.cavity].filter(Boolean).join(".");
+      const row = table?.rows.findIndex((row) => row[0] === contact.cavity && row[1] === destination) ?? -1;
+      if (table && row >= 0) table.rows[row]!.push(wire.label);
+      return table && row >= 0 ? [{ tableId: table.id, row }] : [];
+    });
+  }
+  return input;
+}
+
+describe("shared contact row cleanup on opening", () => {
+  it("removes only redundant rows, remaps all live sources and keeps distinct declarations", () => {
+    const original = new Store();
+    original.load(sourcedSharedPins());
+    const input = original.snapshot();
+    const table = input.tables.find(({ id }) => id === "C2-table")!;
+    table.head!.push("Custom");
+    const cols = tableColumns(table);
+    const term = cell(table.rows[0], cols.termination);
+    const spare = (cavity: string, label = "", termination = term, func = "", note = "", custom = "") => [
+      cavity,
+      "",
+      "",
+      "",
+      termination,
+      "",
+      "",
+      func,
+      note,
+      label,
+      custom,
+    ];
+    // Shift every live source row as in a legacy drawing with accumulated blanks between wires.
+    const insert = [spare("1C", "W27"), spare("8C", "W28"), spare("1C")];
+    table.rows.splice(0, 0, ...insert);
+    for (const wire of input.wires!)
+      for (const source of wire.sources ?? []) if (source.tableId === table.id) source.row += insert.length;
+    const retained = [
+      spare("1C", "custom label"),
+      spare("1C", "", "Different historical declaration"),
+      spare("1C", "W27", term, "User function"),
+      spare("1C", "W27", term, "", "User note"),
+      spare("1C", "W27", term, "", "", "Custom value"),
+    ];
+    table.rows.push(...retained);
+    const store = new Store();
+    store.load(input);
+    const loaded = () => store.doc.tables.find(({ id }) => id === table.id)!;
+    const check = () => {
+      expect(loaded().rows).toHaveLength(4 + retained.length);
+      expect(loaded().rows.slice(-retained.length)).toEqual(retained);
+      expect(store.doc.wires).toEqual(original.doc.wires);
+      const bindings = connectorEndRowBindings(store.doc, loaded());
+      for (const wire of store.doc.wires!)
+        for (const source of wire.sources ?? [])
+          if (source.tableId === table.id) expect(bindings.get(source.row)?.wireId).toBe(wire.id);
+    };
+    check();
+    expect(
+      store.edit((doc) => {
+        doc.meta.title = "Unrelated";
+      }),
+    ).toBe(true);
+    check();
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    check();
+    // Changing the actual terminal updates known former projections on live and vacant rows.
+    const protection = structuredClone(store.doc.nodes.find(({ id }) => id === "C2")!.endProtection!);
+    protection.contacts.find(({ contactId }) => contactId === "C2.1C")!.terminalId = "G155";
+    expect(
+      store.edit((doc) => {
+        expect(setConnectorEndProtection(doc, "C2", protection)).toBe(true);
+      }),
+    ).toBe(true);
+    const replacement = componentTerminalName(store.doc, "G155");
+    const historical = retained[1]!;
+    const expected = retained.map((row) =>
+      row === historical
+        ? row
+        : row.map((value, index) => (index === cols.termination ? replacement : value)),
+    );
+    expect(loaded().rows.slice(-retained.length)).toEqual(expected);
+    const live = loaded().rows.filter((row) => row[0] === "1C" && cell(row, cols.dest));
+    expect(live).toHaveLength(2);
+    expect(live.map((row) => cell(row, cols.termination))).toEqual([replacement, replacement]);
+    expect(
+      store.doc.wires!.filter(({ to }) => to === "C2.1C").map(({ toTermination }) => toTermination),
+    ).toEqual([replacement, replacement]);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(loaded().rows.slice(-retained.length)).toEqual(expected);
+    expect(
+      store.edit((doc) => {
+        expect(moveWireEnd(doc, ["E32.W27", "C2.1C"], 1, "C2.8C", undefined, "W27").ok).toBe(true);
+      }),
+    ).toBe(true);
+    expect(loaded().rows).toContainEqual(historical);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(loaded().rows).toContainEqual(historical);
+  });
+
+  it("keeps one row of a vacant legacy pin, preserves unresolved declarations, and skips unrelated edits", () => {
+    const store = new Store();
+    store.load({
+      nodes: [{ id: "A", kind: "connector", name: "A" }],
+      tables: [
+        {
+          id: "ta",
+          kind: "table",
+          node: "A",
+          head: ["Cavity", "To", "Termination"],
+          rows: [["1"], ["1"], ["2"], ["2", "", "Old terminal"]],
+        },
+      ],
+    });
+    const rows = () => store.doc.tables.find(({ id }) => id === "ta")!.rows;
+    expect(rows().map((row) => row[0])).toEqual(["1", "2"]);
+    expect(cell(rows()[1], 4)).toBe("Old terminal");
+    expect(store.edit(() => rows().push(["1", "", "", "", "", "", "", "", ""]))).toBe(true);
+    expect(
+      store.edit((doc) => {
+        doc.meta.title = "Unrelated";
+      }),
+    ).toBe(true);
+    expect(rows().map((row) => row[0])).toEqual(["1", "2", "1"]);
+  });
+
+  it("preserves a lone historical declaration after the last redundant projection is released", () => {
+    const input = sourcedSharedPins();
+    for (const wire of input.wires!.filter(({ id }) => id === "W01" || id === "W27")) {
+      wire.label = "";
+      wire.color = "";
+      wire.section = "";
+      for (const source of wire.sources ?? []) {
+        const row = input.tables.find(({ id }) => id === source.tableId)!.rows[source.row]!;
+        row[2] = row[3] = row[4] = "";
+      }
+    }
+    const store = new Store();
+    store.load(input);
+    const historical = ["1C", "", "", "", "Different historical declaration", "", "", "", "", ""];
+    const saved = store.snapshot();
+    saved.tables.find(({ id }) => id === "C2-table")!.rows.push(historical);
+    store.load(saved);
+    const rows = () =>
+      store.doc.tables.find(({ id }) => id === "C2-table")!.rows.filter((row) => row[0] === "1C");
+    expect(rows()).toHaveLength(3);
+    for (const [wireId, from] of [
+      ["W27", "E32.W27"],
+      ["W01", "E28.W01"],
+    ] as const) {
+      expect(
+        store.edit((doc) => {
+          expect(disconnectWire(doc, [from, "C2.1C"], wireId)).toBe(2);
+        }),
+      ).toBe(true);
+    }
+    expect(rows()).toEqual([historical]);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(rows()).toEqual([historical]);
+    expect(
+      store.edit((doc) => {
+        doc.meta.title = "Different title";
+      }),
+    ).toBe(true);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(rows()).toEqual([historical]);
+  });
+
+  it("updates a known terminal projection at a single vacant contact when its assigned part changes", () => {
+    const store = new Store();
+    store.load(harness());
+    const contactId = store.doc.contacts!.find(({ owner, cavity }) => owner === "C" && cavity === "1")!.id;
+    for (const terminalId of ["1/02497-06", "1/20608"]) {
+      expect(
+        store.edit((doc) => {
+          expect(setConnectorEndProtection(doc, "c", { contacts: [{ contactId, terminalId }] })).toBe(true);
+        }),
+      ).toBe(true);
+      expect(rowOf(store.doc, "tc", "1")[4]).toBe(componentTerminalName(store.doc, terminalId));
+      store.load(JSON.parse(serializeDoc(store.doc)));
+      expect(rowOf(store.doc, "tc", "1")[4]).toBe(componentTerminalName(store.doc, terminalId));
+    }
+  });
+
+  it("preserves ambiguous blank rows when a canonical-only wire has no source binding", () => {
+    const input = sourcedSharedPins();
+    const table = input.tables.find(({ id }) => id === "C2-table")!;
+    const wire = input.wires!.find(({ id }) => id === "W27")!;
+    delete wire.sources;
+    table.rows.push(["1C", "", "", "", "W27"], ["1C", "", "", "", ""]);
+    const store = new Store();
+    store.load(input);
+    expect(
+      store.doc.tables.find(({ id }) => id === table.id)!.rows.filter((row) => row[0] === "1C"),
+    ).toHaveLength(4);
+    expect(store.doc.wires!.find(({ id }) => id === wire.id)?.sources).toBeUndefined();
+  });
+});
+
 describe("moveWireEnd", () => {
+  it.each([false, true])(
+    "keeps exactly one row per wire through repeated C2 shared-pin moves (direct edit: %s)",
+    (direct) => {
+      const input = sourcedSharedPins();
+      const store = new Store();
+      store.load(input);
+      function check(one: number, eight: number): void {
+        const table = store.doc.tables.find(({ id }) => id === "C2-table")!;
+        const cols = tableColumns(table);
+        expect(table.rows.filter((row) => cell(row, cols.cavity) === "1C")).toHaveLength(one);
+        expect(table.rows.filter((row) => cell(row, cols.cavity) === "8C")).toHaveLength(eight);
+        expect(projectTerminationTable(store.doc, table, t).rows).toHaveLength(one + eight);
+        const bindings = connectorEndRowBindings(store.doc, table);
+        for (const wire of store.doc.wires!) {
+          for (const source of wire.sources ?? []) {
+            if (source.tableId !== table.id) continue;
+            const local = store.doc.contacts!.find(
+              ({ id }) => id === (wire.from.startsWith("C2.") ? wire.from : wire.to),
+            )!;
+            expect(cell(table.rows[source.row], cols.cavity)).toBe(local.cavity);
+            expect(cell(table.rows[source.row], cols.dest)).not.toBe("");
+            expect(bindings.get(source.row)?.wireId).toBe(wire.id);
+          }
+        }
+        expect(
+          buildSchematic(store.doc)
+            .wires.map(({ id }) => id)
+            .sort(),
+        ).toEqual(["W01", "W07", "W21", "W27", "W28"]);
+      }
+      const move = (from: string, to: string) =>
+        store.edit((doc) => {
+          if (direct) expect(updatePhysicalWire(doc, "W27", { to: `C2.${to}` })).toBe(true);
+          else
+            expect(moveWireEnd(doc, ["E32.W27", `C2.${from}`], 1, `C2.${to}`, undefined, "W27")).toEqual({
+              ok: true,
+            });
+        });
+      check(2, 2);
+      const before = store.snapshot();
+      for (let turn = 0; turn < 3; turn++) {
+        expect(move("1C", "8C")).toBe(true);
+        check(1, 3);
+        expect(move("8C", "1C")).toBe(true);
+        check(2, 2);
+      }
+      expect(store.undo()).toBe(true);
+      check(1, 3);
+      expect(store.redo()).toBe(true);
+      check(2, 2);
+      store.load(before);
+      check(2, 2);
+    },
+  );
+
+  it("reuses the compatible shared row when reconnecting the exact disconnected wire", () => {
+    const store = new Store();
+    store.load(sourcedSharedPins());
+    const table = () => store.doc.tables.find(({ id }) => id === "C2-table")!;
+    const source = store.doc
+      .wires!.find(({ id }) => id === "W27")!
+      .sources!.find(({ tableId }) => tableId === table().id)!;
+    store.edit(() => {
+      table().rows[source.row]![8] = "Keep this note";
+    });
+    expect(
+      store.edit((doc) => {
+        expect(disconnectWire(doc, ["E32.W27", "C2.1C"], "W27")).toBe(2);
+      }),
+    ).toBe(true);
+    expect(table().rows).toHaveLength(4);
+    expect(
+      store.edit((doc) => {
+        expect(connectEnds(doc, "E32.W27", "C2.1C").ok).toBe(true);
+      }),
+    ).toBe(true);
+    expect(table().rows).toHaveLength(4);
+    expect(table().rows[source.row]![8]).toBe("Keep this note");
+    expect(store.doc.wires).toHaveLength(5);
+    expect(buildSchematic(store.doc).wires).toHaveLength(5);
+  });
+
   const loadModelOnlyWire = (): Store => {
     const doc = harness();
     syncWiringFromTables(doc);
@@ -560,7 +851,7 @@ describe("moveWireEnd", () => {
     expect(doc.wires!.map((w) => w.id)).toEqual(expect.arrayContaining([red.id, blue.id]));
   });
 
-  it("moves into a shared target with an independent row, preserving both its blank and occupied rows", () => {
+  it("reuses an empty row at a shared target and preserves its other occupied row", () => {
     const doc = parallel();
     doc.tables[2]!.rows.push(["1", "S1", "Earth", "Black", "1.5", "GXL"]);
     syncWiringFromTables(doc, structuredClone(doc));
@@ -570,8 +861,8 @@ describe("moveWireEnd", () => {
       detailsConflict(doc, { kind: "move", ends: ["A.1", "B.1"], moving: 1, wireId: blue.id }, "C.1"),
     ).toBeNull();
     expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, blue.id)).toEqual({ ok: true });
-    expect(doc.tables[2]!.rows.slice(0, -1)).toEqual(before.tables[2]!.rows);
-    expect(doc.tables[2]!.rows.at(-1)?.slice(0, 4)).toEqual(["1", "A.1", "Sense", "Blue"]);
+    expect(doc.tables[2]!.rows.slice(1)).toEqual(before.tables[2]!.rows.slice(1));
+    expect(doc.tables[2]!.rows[0]?.slice(0, 4)).toEqual(["1", "A.1", "Sense", "Blue"]);
     syncWiringFromTables(doc, before);
     expect(doc.wires!.find(({ id }) => id === blue.id)).toMatchObject({ color: "Blue", func: "Sense" });
   });

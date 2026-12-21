@@ -1,5 +1,10 @@
 import { applyBirthDefaults, autoLinkRow, insertCavityRow } from "./autolink";
-import { tableHeadingLabel } from "./cavity-table";
+import {
+  clearReleasedWireProjection,
+  reusableSharedContactRow,
+  tableHeadingLabel,
+  type ContactRowWireDetails,
+} from "./cavity-table";
 import { wireColorKey } from "./colors";
 import { applyWireDefaults } from "./defaults";
 import { stripConnectorComponents } from "./connector-types";
@@ -30,8 +35,8 @@ import { uid } from "./ids";
 import { endpointConnector, findPath, namedNodes, pathNodes } from "./routing";
 import type { HarnessDoc, HNode, PhysicalWire, WireUnit } from "./types";
 import { removePhysicalWire } from "./wire-edit";
-import { bindNewWireRows, contactLabel, projectWiringToTables } from "./wiring";
-import { columnUnit, sameSize, sizeAcross, sizeForCell, wireUnitOf } from "./wiresize";
+import { bindNewWireRows, contactLabel, labelColumn, projectWiringToTables } from "./wiring";
+import { columnUnit, sameSize, sizeAcross, sizeForCell, unitLabel, wireUnitOf } from "./wiresize";
 import { t } from "@/i18n";
 
 /**
@@ -129,15 +134,38 @@ function rowForWire(
   tables: readonly CavityTable[],
   end: End,
   shared: boolean,
+  incoming?: ContactRowWireDetails,
 ): Found | null {
   if (!shared) return rowOrNew(doc, tables, end);
   const ct = end.cavity && tables.find((c) => c.owner === end.connector);
   if (!ct || !end.cavity) return null;
+  const reusable = reusableSharedContactRow(doc, ct, end.cavity, incoming);
+  if (reusable !== undefined) return { ct, index: reusable, row: ct.table.rows[reusable]! };
   const row = Array<string>(width(ct)).fill("");
   row[ct.cols.cavity] = end.cavity;
   const index = ct.table.rows.length;
   ct.table.rows.push(row);
   return { ct, index, row };
+}
+
+function rowWireDetails(doc: HarnessDoc, found: Found | null): ContactRowWireDetails | undefined {
+  if (!found) return undefined;
+  const {
+    ct: { table, cols },
+    row,
+  } = found;
+  const unit = wireUnitOf(doc);
+  return {
+    label: cell(row, labelColumn(table.head)),
+    color: cell(row, cols.color),
+    section: sizeForCell(
+      cell(row, cols.section),
+      columnUnit(table.head?.[cols.section ?? -1], unit),
+      unitLabel(unit),
+    ),
+    type: cell(row, cols.type),
+    func: cell(row, cols.func),
+  };
 }
 
 /** Match autoLinkRow's conditions, before allocating a mirror row. */
@@ -147,10 +175,11 @@ function mirrorRow(
   source: Found,
   target: End,
   shared: boolean,
+  incoming?: ContactRowWireDetails,
 ): Found | null {
   const ct = target.cavity && tables.find((c) => c.owner === target.connector);
   if (ct && isAutoLinkEnabled(source.ct.table) && isAutoLinkEnabled(ct.table)) {
-    return rowForWire(doc, tables, target, shared);
+    return rowForWire(doc, tables, target, shared, incoming ?? rowWireDetails(doc, source));
   }
   // Keep the previous free-row behaviour with tracking disabled, but never
   // copy defaults or wire properties into a different occupied connection.
@@ -420,7 +449,13 @@ export function connectEnds(doc: HarnessDoc, from: string, to: string, prefer?: 
   const [near, far] = hasTable(tables, a) ? [a, b] : [b, a];
   const nearShared = !!occupiedDestination(tables, near) || modelOnlyOccupant(doc, near);
   const farShared = !!occupiedDestination(tables, far) || modelOnlyOccupant(doc, far);
-  const row = rowForWire(doc, tables, near, nearShared);
+  const row = rowForWire(
+    doc,
+    tables,
+    near,
+    nearShared,
+    !farShared ? rowWireDetails(doc, rowOf(tables, far)) : undefined,
+  );
   if (!row) return { ok: false, reason: "no-table" };
   const mirror = mirrorRow(doc, tables, row, far, farShared);
   writeEnd(row, far);
@@ -726,18 +761,23 @@ export function moveWireEnd(
   const props = wireDetails(fk, fo);
   const unit = wireUnitOf(doc);
 
-  if (fo) clearEnd(fo);
+  if (fo) {
+    const shared =
+      !!wire && fo.ct.table.rows.filter((row) => cell(row, fo.ct.cols.cavity) === old.cavity).length > 1;
+    clearEnd(fo, shared);
+    if (wire) clearReleasedWireProjection(doc, fo.ct, fo.row, wire, true);
+  }
 
   let far: Found | null;
   if (fk) {
-    far = mirrorRow(doc, tables, fk, target, targetShared);
+    far = mirrorRow(doc, tables, fk, target, targetShared, wire);
     writeEnd(fk, target);
     for (const prop of PROPS) fill(fk, prop, props[prop], unit);
     autoLinkRow(doc, fk.ct.table.id, fk.index, far?.row);
     // the far end fills in by linking, which leaves a dash where one was typed
     if (far) for (const prop of PROPS) fill(far, prop, props[prop], unit);
   } else {
-    const row = rowForWire(doc, tables, target, targetShared);
+    const row = rowForWire(doc, tables, target, targetShared, wire);
     if (!row) return { ok: false, reason: "no-table" };
     far = row;
     writeEnd(row, kept);
