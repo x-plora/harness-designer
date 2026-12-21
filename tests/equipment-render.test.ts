@@ -1,13 +1,18 @@
 import { DOMImplementation, DOMParser } from "@xmldom/xmldom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { componentSnapshot } from "@/core/component-library";
-import { findNode } from "@/core/doc";
-import { placeEquipment } from "@/core/equipment";
+import { findNode, tableForNode } from "@/core/doc";
+import { attachEquipmentCable, placeEquipment, setEquipmentName } from "@/core/equipment";
+import { DEFAULT_FIND_OPTIONS, findAll, replaceAt } from "@/core/find";
 import { Store } from "@/core/store";
 import { t } from "@/i18n";
 import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
 import { SVGNS } from "@/render/svg";
+import type { AppContext } from "@/app/context";
+import { contextMenuItems, schematicMenuItems } from "@/ui/contextmenu";
+import { selectedSourceCable } from "@/ui/equipment";
+import type { MenuItem } from "@/ui/menu";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -28,6 +33,7 @@ describe("equipment drawing", () => {
     const component = componentSnapshot("lj18a3-8-z-by")!;
     const store = new Store();
     const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 })!;
+    setEquipmentName(store.doc, instance.id, "Travel limit");
     const node = findNode(store.doc, instance.equipmentNodeId)!;
     const body = surface();
     const renderer = new Renderer({ store, t, ...body });
@@ -37,6 +43,7 @@ describe("equipment drawing", () => {
     expect(symbol.getAttribute("viewBox")).toBe(expected.documentElement!.getAttribute("viewBox"));
     expect(symbol.getAttribute("preserveAspectRatio")).toBe("xMaxYMid meet");
     expect(body.root.textContent).toContain(component.partNumber);
+    expect(body.root.textContent).toContain("Travel limit");
     const bounds = renderer.entityBBox({ type: "node", id: node.id })!;
     expect(bounds.x).toBeLessThanOrEqual(node.x - 100);
     expect(bounds.x + bounds.w).toBeGreaterThanOrEqual(node.x);
@@ -50,6 +57,79 @@ describe("equipment drawing", () => {
       symbol.getAttribute("viewBox"),
     );
     expect(schematic.root.textContent).toContain(component.partNumber);
+    expect(schematic.root.textContent).toContain("Travel limit");
     expect(model.wires).toHaveLength(3);
+  });
+
+  it("keeps the internal table out of bounds and Find, but keeps the device name searchable", () => {
+    const component = componentSnapshot("lj18a3-8-z-by")!;
+    const store = new Store();
+    const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 })!;
+    setEquipmentName(store.doc, instance.id, "Limit device");
+    const table = tableForNode(store.doc, instance.equipmentNodeId)!;
+    const initialTitle = table.title;
+    const body = surface();
+    const renderer = new Renderer({ store, t, ...body });
+    const bounds = renderer.contentBBox();
+    table.x = table.y = 100000;
+    expect(renderer.entityBBox({ type: "table", id: table.id })).toBeNull();
+    expect(renderer.tableRowsBBox(table.id, [0])).toBeNull();
+    expect(renderer.contentBBox()).toEqual(bounds);
+    expect(findAll(store.doc, "S1", DEFAULT_FIND_OPTIONS)).not.toContainEqual({
+      kind: "title",
+      table: table.id,
+    });
+    const hits = findAll(store.doc, "Limit device", DEFAULT_FIND_OPTIONS);
+    expect(hits).toEqual([{ kind: "equipmentName", node: instance.equipmentNodeId }]);
+    expect(replaceAt(store.doc, hits[0]!, "Limit", "Travel", DEFAULT_FIND_OPTIONS)).toBe(true);
+    expect(instance.displayName).toBe("Travel device");
+    expect(table.title).toBe(initialTitle);
+  });
+
+  it("uses the clicked cable end as the retained connector and avoids arbitrary operations after sharing", () => {
+    const component = componentSnapshot("lj18a3-8-z-by")!;
+    const store = new Store();
+    const first = placeEquipment(store.doc, t, component, { x: 100, y: 0 })!;
+    const second = placeEquipment(store.doc, t, component, { x: 100, y: 220 })!;
+    const target = first.cableEndNodeId;
+    const source = second.cableEndNodeId;
+    const point = { x: 0, y: 0 };
+    const toast = { show: vi.fn(), error: vi.fn() };
+    const app = {
+      store,
+      t,
+      get doc() {
+        return store.doc;
+      },
+      toast,
+    } as unknown as AppContext;
+    const menuLabels = (items: MenuItem[]) => items.flatMap((item) => ("label" in item ? [item.label] : []));
+    store.select({ type: "node", id: target });
+    store.toggle({ type: "node", id: source });
+    expect(selectedSourceCable(app, target)?.id).toBe(second.id);
+    expect(selectedSourceCable(app, source)?.id).toBe(first.id);
+    expect(menuLabels(contextMenuItems(app, { type: "node", id: target }, point))).toContain(
+      t("equipment.shared.merge"),
+    );
+    expect(
+      menuLabels(schematicMenuItems(app, { kind: "box", name: "C1", nodeId: target, hasTable: true })),
+    ).toContain(t("equipment.shared.merge"));
+    expect(
+      store.edit((doc) => attachEquipmentCable(doc, second.id, target, { "1": "1", "2": "2", "3": "3" })),
+    ).toBe(true);
+    store.select({ type: "node", id: target });
+    const sharedMenu = contextMenuItems(app, { type: "node", id: target }, point);
+    expect(menuLabels(sharedMenu)).not.toContain(t("equipment.actualLength"));
+    expect(menuLabels(sharedMenu)).toContain(t("connectorTypes.assign"));
+    const remove = sharedMenu.find((item) => "label" in item && item.label === t("menu.deleteConnector"));
+    if (remove && "run" in remove) remove.run();
+    expect(toast.error).toHaveBeenCalledWith(t("equipment.shared.deleteBlocked"));
+    expect(store.doc.equipment).toHaveLength(2);
+    expect(menuLabels(contextMenuItems(app, { type: "node", id: first.equipmentNodeId }, point))).toContain(
+      t("equipment.shared.detach"),
+    );
+    expect(
+      menuLabels(contextMenuItems(app, { type: "segment", id: second.cableSegmentId }, point)),
+    ).toContain(t("equipment.shared.detach"));
   });
 });

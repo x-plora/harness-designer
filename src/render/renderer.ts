@@ -2,7 +2,12 @@ import type { RendererApi } from "@/app/context";
 import { colorOf, isLightColor } from "@/core/colors";
 import { documentComponentLabel } from "@/core/component-library";
 import { connectorTypeConflicts, connectorTypeForTable } from "@/core/connector-types";
-import { equipmentComponent, equipmentForNode } from "@/core/equipment";
+import {
+  equipmentAtConnector,
+  equipmentComponent,
+  equipmentForNode,
+  isEquipmentBodyTable,
+} from "@/core/equipment";
 import {
   FACINGS,
   branchDirection,
@@ -328,6 +333,7 @@ export class Renderer implements RendererApi {
     const wireWarnings = doc.wireEndsWarning === true ? checkWireEnds(doc).rowsByTable : undefined;
     const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
     for (const table of doc.tables) {
+      if (isEquipmentBodyTable(doc, table.id)) continue;
       const current = this.found?.current;
       drawTable(
         table,
@@ -361,7 +367,7 @@ export class Renderer implements RendererApi {
     for (const node of doc.nodes) {
       const fitting = fittings.get(node.id);
       if (fitting) drawJunctionFitting(fitting, gBoot);
-      else drawJunctionBoot(doc, node, gBoot);
+      else if (!equipmentAtConnector(doc, node.id).length) drawJunctionBoot(doc, node, gBoot);
     }
     for (const node of doc.nodes) {
       if (node.kind !== "connector") this.drawJunction(doc, node, gJunctions);
@@ -409,6 +415,7 @@ export class Renderer implements RendererApi {
    * branch, so a short stretch between two bends cannot be eaten from both ends.
    */
   private bendInset(doc: HarnessDoc, nodeId: string, ownLength: number): number {
+    if (equipmentAtConnector(doc, nodeId).length) return 0;
     const attached = segmentsOf(doc, nodeId);
     if (attached.length !== 2) return 0;
     const halves = attached.map((s) => {
@@ -431,6 +438,7 @@ export class Renderer implements RendererApi {
    */
   private drawBends(doc: HarnessDoc, outer: SVGGElement, inner: SVGGElement): void {
     for (const node of doc.nodes) {
+      if (equipmentAtConnector(doc, node.id).length) continue;
       const attached = segmentsOf(doc, node.id);
       if (attached.length !== 2) continue;
 
@@ -788,7 +796,7 @@ export class Renderer implements RendererApi {
     if (equipment?.equipmentNodeId === node.id) {
       const component = equipmentComponent(doc, equipment);
       if (component) {
-        const layout = this.equipmentBodyLayout(doc, node, component.partNumber);
+        const layout = this.equipmentBodyLayout(doc, node, component.partNumber, equipment.displayName);
         const g = el(
           "g",
           {
@@ -892,7 +900,7 @@ export class Renderer implements RendererApi {
   }
 
   /** Bounds include the rotated equipment body and its upright label. */
-  private equipmentBodyLayout(doc: HarnessDoc, node: HNode, partNumber: string) {
+  private equipmentBodyLayout(doc: HarnessDoc, node: HNode, partNumber: string, displayName?: string) {
     const angle = this.attachAngle(doc, node);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
@@ -900,7 +908,7 @@ export class Renderer implements RendererApi {
     const cy = node.y - (EQUIPMENT_BODY_W / 2) * sin;
     const bodyW = Math.abs(cos) * EQUIPMENT_BODY_W + Math.abs(sin) * EQUIPMENT_BODY_H;
     const bodyH = Math.abs(sin) * EQUIPMENT_BODY_W + Math.abs(cos) * EQUIPMENT_BODY_H;
-    const label = [node.name, partNumber, node.refs].filter(Boolean).join(" · ");
+    const label = [node.name, displayName, partNumber, node.refs].filter(Boolean).join(" · ");
     const labelY = cy - bodyH / 2 - 7;
     const width = Math.max(bodyW, textWidth(label, CONNECTOR_LABEL_FONT, true)) + 8;
     return {
@@ -920,7 +928,9 @@ export class Renderer implements RendererApi {
   private nodeBounds(doc: HarnessDoc, node: HNode): Rect {
     const equipment = equipmentForNode(doc, node.id);
     const component = equipment?.equipmentNodeId === node.id && equipmentComponent(doc, equipment);
-    return component ? this.equipmentBodyLayout(doc, node, component.partNumber).box : nodeBox(node);
+    return component
+      ? this.equipmentBodyLayout(doc, node, component.partNumber, equipment.displayName).box
+      : nodeBox(node);
   }
 
   private connectorEndBoots(doc: HarnessDoc) {
@@ -1163,6 +1173,7 @@ export class Renderer implements RendererApi {
   }
 
   private tableBox(doc: HarnessDoc, id: string): Rect | null {
+    if (isEquipmentBodyTable(doc, id)) return null;
     const table = findTable(doc, id);
     if (!table) return null;
     const { w, h } = tableSize(
@@ -1209,6 +1220,7 @@ export class Renderer implements RendererApi {
 
   tableRowsBBox(tableId: string, rows: readonly number[]): Rect | null {
     const doc = this.store.doc;
+    if (isEquipmentBodyTable(doc, tableId)) return null;
     const table = doc.tables.find(({ id }) => id === tableId);
     if (!table) return null;
     return tableRowsBounds(
@@ -1295,6 +1307,7 @@ export class Renderer implements RendererApi {
       add(bounds.x + bounds.w, bounds.y + bounds.h);
     }
     for (const table of doc.tables) {
+      if (isEquipmentBodyTable(doc, table.id)) continue;
       const { w, h } = tableSize(
         table,
         doc.meta,

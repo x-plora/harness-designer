@@ -344,7 +344,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       svg.setPointerCapture(ev.pointerId);
       return;
     }
-    if (startWireDrag(ev)) {
+    if (!ev.ctrlKey && !ev.metaKey && startWireDrag(ev)) {
       lastClick.time = 0;
       return;
     }
@@ -377,6 +377,12 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
     if (box && ev.button === 0) {
       const selection = selectionForBox(box);
+      if (selection && (ev.ctrlKey || ev.metaKey)) {
+        store.toggle(selection);
+        focusWire(null);
+        lastClick.time = 0;
+        return;
+      }
       store.select(selection);
       focusWire(null);
       if (second) {
@@ -497,6 +503,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   const otherMenu = (ev: MouseEvent): void => {
     const boxId = boxIdOf(ev.target);
     const box = boxId ? schematic.model().byName.get(boxId) : undefined;
+    const selection = box ? selectionForBox(box) : null;
     const items = opts.menuFor?.(
       box
         ? {
@@ -511,7 +518,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     ev.preventDefault();
     focusWire(null);
     // what the menu is about stays picked, so it is clear which one it is
-    store.select(box ? selectionForBox(box) : null);
+    if (!selection || !store.isSelected(selection)) store.select(selection);
     openMenu(ev.clientX, ev.clientY, items);
   };
 

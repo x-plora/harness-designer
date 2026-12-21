@@ -59,13 +59,20 @@ class ElementStub extends EventTarget {
   }
 }
 
-function pointer(svg: ElementStub, type: string, position: Point, target = svg, button = 0): void {
+function pointer(
+  svg: ElementStub,
+  type: string,
+  position: Point,
+  target = svg,
+  button = 0,
+  ctrlKey = false,
+): void {
   const event = Object.assign(new Event(type, { cancelable: true }), {
     clientX: position.x,
     clientY: position.y,
     pointerId: 1,
     button,
-    ctrlKey: false,
+    ctrlKey,
     metaKey: false,
     altKey: false,
   });
@@ -224,6 +231,39 @@ describe("navigation while interacting with the drawing", () => {
     expect(store.historyPosition).toBe(1);
     expect(store.view).toEqual({ x: 0, y: 0, k: 1 });
     expect(schematic.pan()).toEqual({ x: -20, y: -10 });
+  });
+
+  it("collects two connectors with Ctrl-click on either view without dragging them", () => {
+    store.load({
+      nodes: [
+        { id: "a", kind: "connector", name: "A", x: 100, y: 120 },
+        { id: "b", kind: "connector", name: "B", x: 300, y: 120 },
+      ],
+    });
+    const before = structuredClone(store.doc);
+    const targetA = new ElementStub({ "data-ent": "node", "data-id": "a" }, boardSvg);
+    const targetB = new ElementStub({ "data-ent": "node", "data-id": "b" }, boardSvg);
+    for (const [node, target] of [
+      [store.doc.nodes[0]!, targetA],
+      [store.doc.nodes[1]!, targetB],
+    ] as const) {
+      pointer(boardSvg, "pointerdown", node, target, 0, true);
+      pointer(boardSvg, "pointerup", node, target);
+    }
+    expect(store.selected().map(({ id }) => id)).toEqual(["b", "a"]);
+    pointer(boardSvg, "contextmenu", store.doc.nodes[0]!, targetA, 2);
+    expect(store.selected().map(({ id }) => id)).toEqual(["b", "a"]);
+    store.select(null);
+    setViewMode("schematic");
+    for (const box of schematic.model().boxes) {
+      const target = new ElementStub({ "data-sch": "box", "data-id": box.id }, schematicSvg);
+      const at = { x: box.x + 10, y: box.y + 10 };
+      pointer(schematicSvg, "pointerdown", at, target, 0, true);
+      pointer(schematicSvg, "pointerup", at, target);
+    }
+    expect(new Set(store.selected().map(({ id }) => id))).toEqual(new Set(["a", "b"]));
+    expect(store.doc).toEqual(before);
+    expect(store.historyPosition).toBe(0);
   });
 
   it("keeps the live schematic wire preview under its pointer after navigation", () => {

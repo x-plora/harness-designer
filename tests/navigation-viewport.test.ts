@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Store } from "@/core/store";
-import { componentShortName } from "@/core/component-library";
-import { normalizeDoc } from "@/core/doc";
+import { componentShortName, componentSnapshot } from "@/core/component-library";
+import { normalizeDoc, tableForNode } from "@/core/doc";
+import { placeEquipment, setEquipmentName } from "@/core/equipment";
 import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
 import * as routing from "@/core/routing";
@@ -668,6 +669,28 @@ describe("retaining the drawn SVG during navigation", () => {
     board.requestOverlayRedraw();
     flushFrame();
     expect(overlayLayer().children.every((child) => child.localName === "rect")).toBe(true);
+  });
+
+  it("omits internal equipment tables from the board and its exported SVG", () => {
+    const component = componentSnapshot("lj18a3-8-z-by")!;
+    // The SVG stub tests the complete export path without parsing library artwork.
+    const generic = { ...component, id: "custom-equipment-svg-test", views: {}, artwork: {} };
+    let internalId = "";
+    let endTableId = "";
+    store.edit((doc) => {
+      const instance = placeEquipment(doc, t, generic, { x: 300, y: 120 })!;
+      setEquipmentName(doc, instance.id, "Travel limit");
+      internalId = tableForNode(doc, instance.equipmentNodeId)!.id;
+      endTableId = tableForNode(doc, instance.cableEndNodeId)!.id;
+    });
+    flushFrame();
+    expect(internalId).not.toBe("");
+    const exported = board.renderToString();
+    for (const drawing of [boardWorld.innerHTML, exported]) {
+      expect(drawing).not.toContain(`data-id="${internalId}"`);
+      expect(drawing).toContain(`data-id="${endTableId}"`);
+      expect(drawing).toContain("Travel limit");
+    }
   });
 
   it.each([true, false])(

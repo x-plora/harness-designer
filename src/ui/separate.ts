@@ -12,6 +12,7 @@
  */
 import type { AppContext, RendererApi } from "@/app/context";
 import { findNode, findTable, segmentPath } from "@/core/doc";
+import { isEquipmentBodyTable } from "@/core/equipment";
 import { GRID } from "@/core/geometry";
 import { OVERLAP_GAP, freeSpot, overlaps, separate } from "@/core/overlap";
 import type { Item } from "@/core/overlap";
@@ -75,6 +76,7 @@ function sheetItems(doc: HarnessDoc, renderer: RendererApi, snap: boolean): Shee
       add("node", node.id, node, renderer.entityBBox({ type: "node", id: node.id }));
   }
   for (const table of doc.tables) {
+    if (isEquipmentBodyTable(doc, table.id)) continue;
     add("table", table.id, table, renderer.entityBBox({ type: "table", id: table.id }));
   }
   return items;

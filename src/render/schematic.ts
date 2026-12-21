@@ -333,6 +333,11 @@ export class SchematicRenderer {
     }
 
     const lit = schematicHighlight(model, this.store.selection, this.store.doc);
+    for (const selection of this.store.also) {
+      const additional = schematicHighlight(model, selection, this.store.doc);
+      for (const id of additional.boxes) lit.boxes.add(id);
+      for (const id of additional.wires) lit.wires.add(id);
+    }
     if (this.focusedWire) lit.wires.add(this.focusedWire);
     const focused = lit.wires.size > 0 || lit.boxes.size > 0;
 
@@ -430,12 +435,14 @@ export class SchematicRenderer {
   ): void {
     // a table left behind by a connector that became a splice
     const orphan = !!box.orphan;
+    const equipment = box.nodeId && equipmentForNode(this.store.doc, box.nodeId);
     const g = el(
       "g",
       {
         transform: `translate(${box.x},${box.y})`,
         "data-sch": "box",
         "data-id": box.id,
+        ...(equipment && equipment.equipmentNodeId === box.nodeId ? { "data-tip": box.title } : {}),
         style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,

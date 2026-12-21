@@ -8,9 +8,10 @@ export function drawEquipmentArtwork(
   component: DocumentComponent,
   rect: Rect,
   align = "xMidYMid",
+  inlineArtwork?: (source: string) => Element | undefined,
 ): boolean {
   const source = componentArtwork(component.id, "body", component, false);
-  const artwork = source && inlineComponentArtwork(source);
+  const artwork = source && (inlineArtwork ?? inlineComponentArtwork)(source);
   if (!artwork) return false;
   const { x, y, w, h } = rect;
   // Library drawings have their own colours. A white ground keeps their fine
@@ -21,7 +22,8 @@ export function drawEquipmentArtwork(
   artwork.setAttribute("width", String(w));
   artwork.setAttribute("height", String(h));
   artwork.setAttribute("preserveAspectRatio", `${align} meet`);
-  artwork.setAttribute("style", `${artwork.getAttribute("style") ?? ""}; width: ${w}px; height: ${h}px`);
+  if (!inlineArtwork)
+    artwork.setAttribute("style", `${artwork.getAttribute("style") ?? ""}; width: ${w}px; height: ${h}px`);
   parent.appendChild(artwork);
   return true;
 }

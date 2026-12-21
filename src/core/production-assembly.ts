@@ -88,7 +88,9 @@ function partValid(setting: AssemblyPart | undefined, part: DocumentComponent | 
 
 function evaluate(doc: HarnessDoc, node: HNode): AssemblyEvaluation {
   const table = tableForNode(doc, node.id);
-  const housing = productionPart(doc, table?.connectorTypeId, "connector");
+  const housing = doc.components?.find(
+    ({ id, type, unit }) => id === table?.connectorTypeId && type === "connector" && unit === "piece",
+  );
   // The drawing's projection adapter and assigned descriptor must agree; the
   // installed library cannot supply missing pin geometry for a work instruction.
   const snapshot = housing && documentConnectorTypes([housing], undefined)[0];
@@ -105,6 +107,7 @@ function evaluate(doc: HarnessDoc, node: HNode): AssemblyEvaluation {
   if (!geometry || !table || connectorTypeConflicts(doc).some(({ tableId }) => tableId === table.id)) {
     issue("assemblyGeometry");
   }
+  if (housing && !filled(housing.partNumber)) issue("bomMissingPartNumber");
   if (!doc.contacts || !doc.wires) issue("assemblyWiringUnknown");
   if (!filled(setting?.instructions) || !filled(setting?.source)) issue("assemblyInstructions");
   const lockChoice = setting?.secondaryLock;

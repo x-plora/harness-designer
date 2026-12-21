@@ -19,6 +19,7 @@ import {
 import type { TitleProblem } from "@/core/doc";
 import { lerpPoint } from "@/core/geometry";
 import { setUnconfirmedLength } from "@/core/length";
+import { equipmentForNode, isEquipmentBodyTable } from "@/core/equipment";
 import type { HarnessDoc, Point, Rect, Selection, Table } from "@/core/types";
 import { HEAD_ROW, ROW_H, TITLE_ROW, cellAt, cellRect, titleBlockLayout } from "@/render/tables";
 import { layoutTableEndProtection } from "@/render/connector-end-protection";
@@ -28,6 +29,7 @@ import { columnUnit, parseSize, sameSize, sizeChoices, wireUnitOf } from "@/core
 import { connectorEndTargetForRow, openConnectorEndProtection } from "./connector-end-protection";
 import { WIRE_TYPES } from "@/core/wiretype";
 import { openColorPicker } from "./colorpicker";
+import { editEquipmentName } from "./equipment";
 import { openInlineEditor } from "./inline-edit";
 import { openMenu } from "./menu";
 import type { MenuItem } from "./menu";
@@ -71,6 +73,7 @@ export function editTargetFrom(element: Element | null): EditTarget | null {
 export function editOnSheet(app: AppContext, target: EditTarget): boolean {
   if (app.store.readOnly) return false;
   const { selection } = target;
+  if (selection.type === "table" && isEquipmentBodyTable(app.doc, selection.id)) return false;
   app.store.select(selection);
 
   switch (selection.type) {
@@ -514,6 +517,11 @@ function editSegment(app: AppContext, id: string): boolean {
 function editNode(app: AppContext, id: string): boolean {
   const node = findNode(app.store.doc, id);
   if (!node) return false;
+  const equipment = equipmentForNode(app.doc, id);
+  if (equipment?.equipmentNodeId === id) {
+    void editEquipmentName(app, equipment.id);
+    return true;
+  }
 
   const width = Math.max(70, textWidth(node.name, 12.5, true) + 30);
   openInlineEditor({

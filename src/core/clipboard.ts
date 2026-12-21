@@ -25,6 +25,7 @@
 
 import { copyConnectorEndProtection, newConnectorEndGroupId } from "./connector-end-protection";
 import { cell, nodeForTable, tableColumns } from "./doc";
+import { nextEquipmentName, releaseEquipmentCableRows } from "./equipment";
 import { isLibraryComponent } from "./component-library";
 import {
   componentKey,
@@ -107,11 +108,15 @@ export function copySelection(doc: HarnessDoc, selection: readonly Selection[]):
       if (table && table.kind === "table" && once(table.id)) clip.tables.push(structuredCopy(table));
     }
   }
-  // Every selection that reaches a purchased item brings its complete factory cable.
+  // Selecting a device or cable brings its own factory cable. Selecting the
+  // cable end itself (including its table) brings every device terminated there.
+  const selectedEnds = new Set(selection.filter(({ type }) => type === "node").map(({ id }) => id));
+  for (const table of clip.tables) if (table.node) selectedEnds.add(table.node);
   const equipment = (doc.equipment ?? []).filter(
     (instance) =>
-      clip.nodes.some(({ id }) => id === instance.equipmentNodeId || id === instance.cableEndNodeId) ||
-      clip.tables.some(({ node }) => node === instance.equipmentNodeId || node === instance.cableEndNodeId),
+      clip.nodes.some(({ id }) => id === instance.equipmentNodeId) ||
+      selectedEnds.has(instance.equipmentNodeId) ||
+      selectedEnds.has(instance.cableEndNodeId),
   );
   if (equipment.length) {
     clip.equipment = structuredCopy(equipment);
@@ -135,6 +140,17 @@ export function copySelection(doc: HarnessDoc, selection: readonly Selection[]):
         ...structuredCopy(wire),
         section: sizeForCell(wire.section, wireUnitOf(doc), undefined),
       }));
+    // On a partially selected common end, release only the peer cables' rows.
+    // The cavities and assignments remain with the copied physical connector.
+    const copiedEnds = new Set(equipment.map(({ cableEndNodeId }) => cableEndNodeId));
+    const released = (doc.wires ?? [])
+      .filter(({ id }) => !wireIds.has(id))
+      .flatMap(({ sources }) => sources ?? []);
+    for (const table of clip.tables) {
+      if (!table.node || !copiedEnds.has(table.node)) continue;
+      const rows = new Set(released.filter(({ tableId }) => tableId === table.id).map(({ row }) => row));
+      if (rows.size) releaseEquipmentCableRows(table, clip.wires, rows);
+    }
   }
   const saved = savedDocumentComponents(doc);
   const selectedEquipment = new Set(clip.equipment?.map(({ componentId }) => componentId));
@@ -254,6 +270,7 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
 
   const fittingCopies = new Map<HNode, JunctionFittingAssignment>();
   const copiedSegments = new Map<string, string>();
+  const equipmentBodies = new Set(clip.equipment?.map(({ equipmentNodeId }) => equipmentNodeId));
   for (const node of clip.nodes) {
     const copy: HNode = { ...node, id: uid("n"), x: node.x + dx, y: node.y + dy };
     delete copy.mate;
@@ -269,8 +286,9 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
         copy.endProtection = endProtection;
       } else delete copy.endProtection;
     }
-    if (node.name.trim()) {
-      copy.name = freeName(node.name);
+    if (equipmentBodies.has(node.id) || node.name.trim()) {
+      copy.name = equipmentBodies.has(node.id) ? nextEquipmentName(doc) : freeName(node.name);
+      taken.add(copy.name);
       nameOf.set(node.id, copy.name);
     }
     idOf.set(node.id, copy.id);
@@ -419,6 +437,7 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
       (doc.equipment ??= []).push({
         id: uid("equipment-"),
         componentId: remapComponent(instance.componentId, "equipment"),
+        ...(instance.displayName !== undefined && { displayName: instance.displayName }),
         equipmentNodeId: body,
         cableEndNodeId: end,
         cableSegmentId: segment,

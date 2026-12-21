@@ -1,6 +1,6 @@
 import type { Translate } from "@/i18n";
 import { connectorEndTargets } from "./connector-end-protection";
-import { cavityTables, cell, nodeForTable } from "./doc";
+import { cavityTables, cell, isTerminalNode, nodeForTable } from "./doc";
 import { validProductionTerminationGroup } from "./production-crimp";
 import { productionColumns, productionIssue } from "./production-settings";
 import type { ProductionCell, ProductionReport, ProductionTable } from "./production-types";
@@ -192,11 +192,6 @@ export function buildContinuityReport(doc: HarnessDoc, t: Translate): Production
       for (const id of installed.slice(1)) join(installed[0]!, id);
     }
   }
-  const degree = new Map<string, number>();
-  for (const { a, b } of doc.segments) {
-    degree.set(a, (degree.get(a) ?? 0) + 1);
-    degree.set(b, (degree.get(b) ?? 0) + 1);
-  }
   const paired = new Set<string>();
   for (const node of doc.nodes) {
     if (!node.mate || paired.has(node.id)) continue;
@@ -207,8 +202,8 @@ export function buildContinuityReport(doc: HarnessDoc, t: Translate): Production
       other.mate !== node.id ||
       node.kind !== "connector" ||
       other.kind !== "connector" ||
-      (degree.get(node.id) ?? 0) > 1 ||
-      (degree.get(other.id) ?? 0) > 1
+      !isTerminalNode(doc, node.id) ||
+      !isTerminalNode(doc, other.id)
     ) {
       issue("mateInvalid", node.name, node);
       continue;

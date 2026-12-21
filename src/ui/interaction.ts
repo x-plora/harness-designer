@@ -381,6 +381,8 @@ export function attachInteraction(opts: {
     const now = ev.timeStamp;
     const isSecondClick =
       ev.button === 0 &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
       lastClick.time > 0 &&
       now - lastClick.time < 400 &&
       Math.abs(ev.clientX - lastClick.x) < 6 &&
@@ -450,6 +452,7 @@ export function attachInteraction(opts: {
     // starts no drag: dragging a group would be a different feature, and doing
     // it by accident while collecting the group is worse than not having it.
     if (ev.ctrlKey || ev.metaKey) {
+      lastClick.time = 0;
       store.toggle(target);
       return;
     }
@@ -586,7 +589,7 @@ export function attachInteraction(opts: {
   };
 
   const onDoubleClick = (ev: MouseEvent): void => {
-    if (store.readOnly) return;
+    if (store.readOnly || isDialogOpen() || ev.ctrlKey || ev.metaKey) return;
     if (store.tool === "branch") {
       store.setTool("select");
       return;

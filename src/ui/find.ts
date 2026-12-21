@@ -42,6 +42,7 @@ function selectionFor(app: AppContext, hit: FindTarget): Selection | null {
     case "cell":
       return { type: "table", id: hit.table };
     case "connector":
+    case "equipmentName":
       return { type: "node", id: hit.node };
     case "length":
       return { type: "segment", id: hit.segment };

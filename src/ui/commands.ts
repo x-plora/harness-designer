@@ -9,7 +9,7 @@
  */
 import type { AppContext, Command, CommandRegistry } from "@/app/context";
 import { isCatalog } from "@/core/catalog";
-import { equipmentForNode, equipmentForSegment } from "@/core/equipment";
+import { equipmentAtConnector, equipmentForNode, equipmentForSegment } from "@/core/equipment";
 import { desktopBridge } from "@/app/desktop";
 import { deleteEntity, emptyDoc, findNode, findTable, tableForNode } from "@/core/doc";
 import { autoLinkAll } from "@/core/autolink";
@@ -492,6 +492,10 @@ export function registerBuiltinCommands(app: AppContext): void {
       run: (a) => {
         const sel = a.store.selection;
         if (!sel) return;
+        if (sel.type === "node" && equipmentAtConnector(a.doc, sel.id).length > 1) {
+          a.toast.error(a.t("equipment.shared.deleteBlocked"));
+          return;
+        }
         const equipment =
           sel.type === "node"
             ? equipmentForNode(a.doc, sel.id)

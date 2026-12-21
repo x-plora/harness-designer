@@ -34,7 +34,12 @@ import {
   spliceNode,
 } from "@/core/doc";
 import { isCatalog } from "@/core/catalog";
-import { equipmentForNode, equipmentForSegment } from "@/core/equipment";
+import {
+  equipmentAtConnector,
+  equipmentForNode,
+  equipmentForSegment,
+  isEquipmentBodyTable,
+} from "@/core/equipment";
 import { activeConnectorEndProtection, hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
 import { nextConnectorName } from "@/core/connector-types";
 import { linkCavityTable } from "@/core/rewire";
@@ -72,7 +77,15 @@ import { connectorEndTargetForRow, openConnectorEndProtection } from "./connecto
 import { deleteConnectorFlow } from "./connector-delete";
 import { openWireImport } from "./wire-import";
 import { assignConnectorFromCatalogue, insertConnectorFromCatalogue } from "./connector-types";
-import { deleteEquipmentFlow, editEquipmentLength, insertEquipmentFromCatalogue } from "./equipment";
+import {
+  combineEquipmentCables,
+  deleteEquipmentFlow,
+  detachEquipmentCableFlow,
+  editEquipmentLength,
+  editEquipmentName,
+  insertEquipmentFromCatalogue,
+  selectedSourceCable,
+} from "./equipment";
 import type { SchematicMenuTarget } from "./schematic";
 import type { AppContext } from "@/app/context";
 import type { EntityType, HarnessDoc, Point, Selection } from "@/core/types";
@@ -94,7 +107,8 @@ export function contextMenuItems(
     const items: MenuItem[] = [{ header: app.t("file.error.revisionReadOnly") }];
     if (target?.type === "node") {
       const linked = tableForNode(app.doc, target.id);
-      if (linked) items.push(selectLinked(app, "table", linked.id));
+      if (linked && !isEquipmentBodyTable(app.doc, linked.id))
+        items.push(selectLinked(app, "table", linked.id));
     } else if (target?.type === "table") {
       const table = findTable(app.doc, target.id);
       const linked = table && nodeForTable(app.doc, table);
@@ -199,25 +213,7 @@ export function schematicMenuItems(app: AppContext, target: SchematicMenuTarget)
   const node = target.nodeId ? findNode(app.doc, target.nodeId) : undefined;
   const equipment = node && equipmentForNode(app.doc, node.id);
   if (equipment) {
-    const body = equipment.equipmentNodeId === node.id;
-    return [
-      { header: target.name },
-      { label: t("equipment.actualLength"), run: () => void editEquipmentLength(app, equipment.id) },
-      ...(!body
-        ? [
-            { label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, node.id) },
-            {
-              label: t("connectorEnd.title"),
-              run: () => void openConnectorEndProtection(app, node.id, app.doc),
-            },
-          ]
-        : []),
-      {
-        label: t("equipment.deleteTitle"),
-        danger: true,
-        run: () => void deleteEquipmentFlow(app, equipment.id),
-      },
-    ];
+    return [{ header: target.name }, ...nodeItems(app, node.id)];
   }
   // a name with no node on the sheet is a splice unless it has a cavity table to be the connector's
   const splice = node ? node.style === "splice" : !target.hasTable;
@@ -251,6 +247,10 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
   // about how to reach the tenth.
   const group = selectedNodes(app, id);
   const equipment = equipmentForNode(app.doc, id);
+  const attached = equipmentAtConnector(app.doc, id);
+  if (selectedSourceCable(app, id)) {
+    items.push({ label: t("equipment.shared.merge"), run: () => void combineEquipmentCables(app, id) });
+  }
   if (group.length > 1 && !group.some((nodeId) => equipmentForNode(app.doc, nodeId))) {
     const opened = app.doc;
     items.push({
@@ -275,18 +275,28 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
   if (items.length) items.push({ separator: true });
 
   if (equipment) {
-    items.push({
-      label: t("equipment.actualLength"),
-      run: () => void editEquipmentLength(app, equipment.id),
-    });
-    if (equipment.cableEndNodeId === id) {
+    const body = equipment.equipmentNodeId === id;
+    const shared = attached.length > 1;
+    if (!shared)
+      items.push({
+        label: t("equipment.actualLength"),
+        run: () => void editEquipmentLength(app, equipment.id),
+      });
+    if (body) {
+      items.push({ label: t("equipment.displayName"), run: () => void editEquipmentName(app, equipment.id) });
+      if (equipmentAtConnector(app.doc, equipment.cableEndNodeId).length > 1)
+        items.push({
+          label: t("equipment.shared.detach"),
+          run: () => detachEquipmentCableFlow(app, equipment.id),
+        });
+    } else {
       items.push(
         { label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, id) },
         { label: t("connectorEnd.title"), run: () => void openConnectorEndProtection(app, id, app.doc) },
       );
     }
     items.push(
-      { label: t("menu.rename"), run: () => void renameFlow(app, id) },
+      { label: t(body ? "equipment.designation" : "menu.rename"), run: () => void renameFlow(app, id) },
       {
         label: t("menu.noteRefs"),
         run: () =>
@@ -302,14 +312,18 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
       },
     );
     const linked = tableForNode(app.doc, id);
-    if (linked) items.push(selectLinked(app, "table", linked.id));
+    if (linked && !isEquipmentBodyTable(app.doc, linked.id))
+      items.push(selectLinked(app, "table", linked.id));
     items.push(
       { label: t("menu.coordinates"), run: () => void coordinatesFlow(app, id) },
       { separator: true },
       {
-        label: t("equipment.deleteTitle"),
+        label: t(shared ? "menu.deleteConnector" : "equipment.deleteTitle"),
         danger: true,
-        run: () => void deleteEquipmentFlow(app, equipment.id),
+        run: () =>
+          shared
+            ? app.toast.error(t("equipment.shared.deleteBlocked"))
+            : void deleteEquipmentFlow(app, equipment.id),
       },
     );
     return items;
@@ -585,9 +599,10 @@ async function makeConnector(app: AppContext, id: string): Promise<void> {
 async function renameFlow(app: AppContext, id: string): Promise<void> {
   const node = findNode(app.doc, id);
   if (!node) return;
+  const body = equipmentForNode(app.doc, id)?.equipmentNodeId === id;
   const value = await app.dialogs.prompt({
-    title: app.t("dialog.rename.title"),
-    label: app.t("dialog.rename.label"),
+    title: app.t(body ? "equipment.designation" : "dialog.rename.title"),
+    label: app.t(body ? "equipment.designation" : "dialog.rename.label"),
     value: node.name,
   });
   if (value === null) return;
@@ -685,6 +700,9 @@ function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: num
     { label: t("menu.addInline"), run: () => addInlineAt(app, id, world) },
     ...(!equipment
       ? [{ label: t("menu.splitSegment"), run: () => void splitAt(app, id, world, opened) }]
+      : []),
+    ...(equipment && equipmentAtConnector(opened, equipment.cableEndNodeId).length > 1
+      ? [{ label: t("equipment.shared.detach"), run: () => detachEquipmentCableFlow(app, equipment.id) }]
       : []),
     { separator: true },
     equipment

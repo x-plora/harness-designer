@@ -28,7 +28,15 @@ import {
 import { resolveRouteProtectionMerge, routeProtectionSplitState, setRouteProtection } from "./protection";
 import type { RouteProtectionSplitChoice } from "./protection";
 import { normalizeWiring } from "./wiring";
-import { deleteEquipment, equipmentForNode, equipmentForSegment, normalizeEquipment } from "./equipment";
+import {
+  deleteEquipment,
+  equipmentAtConnector,
+  equipmentForNode,
+  equipmentForSegment,
+  isSharedEquipmentEnd,
+  migrateEquipmentDesignations,
+  normalizeEquipment,
+} from "./equipment";
 import { normalizeProductionSettings, normalizeRevisionInfo } from "./production-settings";
 
 /* ============================ Construction ============================ */
@@ -131,6 +139,7 @@ export function normalizeDoc(
   const exemptColors = normalizeExemptColors(raw.exemptColors);
   if (exemptColors) doc.exemptColors = exemptColors;
   if (raw.componentAssignments === true) doc.componentAssignments = true;
+  if (raw.equipmentDesignationsMigrated === true) doc.equipmentDesignationsMigrated = true;
   const components = normalizeDocumentComponents(raw.components);
   if (components.length) doc.components = components;
   const connectorTypes = documentConnectorTypes(components, raw.connectorTypes);
@@ -179,8 +188,6 @@ export function normalizeDoc(
     if ((FACINGS as readonly string[]).includes(str(src.facing))) node.facing = src.facing;
     doc.nodes.push(node);
   }
-  normalizeMates(doc);
-
   // --- segments: both ends must exist, no self-loops, no duplicate pairs
   const seenSegIds = new Set<string>();
   const seenPairs = new Set<string>();
@@ -287,11 +294,13 @@ export function normalizeDoc(
   if (layout) doc.schematic = layout;
 
   doc.version = DOC_VERSION;
-  normalizeConnectors(doc);
-  normalizeWiring(doc, raw);
   const equipment = normalizeEquipment(raw.equipment);
   if (equipment.length) doc.equipment = equipment;
+  normalizeConnectors(doc);
+  normalizeMates(doc);
+  normalizeWiring(doc, raw);
   if (!approvedSnapshot) {
+    migrateEquipmentDesignations(doc);
     if (doc.contacts) migrateLegacyComponents(doc);
     captureDocumentComponents(doc);
     // Store.load finishes the catalogue projection after reconciling contact
@@ -362,7 +371,7 @@ export function normalizeMates(doc: HarnessDoc): void {
   }
   // a joint is between two ends, so a node the bundle runs through cannot be
   // half of one however it came to have the link
-  const terminal = (n: HNode): boolean => (degree.get(n.id) ?? 0) <= 1;
+  const terminal = (n: HNode): boolean => (degree.get(n.id) ?? 0) <= 1 || isSharedEquipmentEnd(doc, n.id);
   for (const n of doc.nodes) {
     if (!n.mate) continue;
     const other = byId.get(n.mate);
@@ -386,7 +395,8 @@ export function normalizeConnectors(doc: HarnessDoc): void {
     degree.set(s.b, (degree.get(s.b) ?? 0) + 1);
   }
   for (const n of doc.nodes) {
-    if (n.kind === "connector" && (degree.get(n.id) ?? 0) > 1) n.kind = "junction";
+    if (n.kind === "connector" && (degree.get(n.id) ?? 0) > 1 && !isSharedEquipmentEnd(doc, n.id))
+      n.kind = "junction";
   }
   // a table that a connector answers to again is no longer one a splice left behind
   for (const table of doc.tables) {
@@ -550,7 +560,8 @@ export const segmentsOf = (doc: HarnessDoc, nodeId: string): Segment[] =>
 
 export const nodeDegree = (doc: HarnessDoc, nodeId: string): number => segmentsOf(doc, nodeId).length;
 
-export const isTerminalNode = (doc: HarnessDoc, nodeId: string): boolean => nodeDegree(doc, nodeId) <= 1;
+export const isTerminalNode = (doc: HarnessDoc, nodeId: string): boolean =>
+  nodeDegree(doc, nodeId) <= 1 || isSharedEquipmentEnd(doc, nodeId);
 
 /** Next free name with a given prefix (C1, C2, …). */
 export function nextName(doc: HarnessDoc, prefix: string): string {
@@ -872,7 +883,7 @@ export function mateConnectors(doc: HarnessDoc, aId: string, bId: string): boole
   const b = findNode(doc, bId);
   if (!a || !b || a.id === b.id) return false;
   if ([aId, bId].some((id) => equipmentForNode(doc, id)?.equipmentNodeId === id)) return false;
-  if (nodeDegree(doc, a.id) > 1 || nodeDegree(doc, b.id) > 1) return false;
+  if (!isTerminalNode(doc, a.id) || !isTerminalNode(doc, b.id)) return false;
   if (a.mate === b.id && b.mate === a.id) return false;
 
   unmateConnector(doc, a.id);
@@ -1169,6 +1180,7 @@ export function mergeNodes(
 
 /** Deletes an element and everything that depends on it. */
 export function deleteEntity(doc: HarnessDoc, type: string, id: string): void {
+  if (type === "node" && equipmentAtConnector(doc, id).length > 1) return;
   const equipment =
     type === "node"
       ? equipmentForNode(doc, id)

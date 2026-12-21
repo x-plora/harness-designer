@@ -413,6 +413,24 @@ export const it = {
   "equipment.deleteTitle": "Eliminare l’apparecchiatura elettrica?",
   "equipment.deleteBody":
     "Verranno eliminati l’apparecchiatura, il suo cavo originale, i conduttori e il connettore montato. Il connettore del cablaggio a cui si accoppia verrà conservato.",
+  "equipment.shared.merge": "Unisci i cavi in un unico connettore",
+  "equipment.shared.title": "Unione dei cavi originali",
+  "equipment.shared.target": "Connettore da mantenere",
+  "equipment.shared.mapSource": "Conduttore del cavo da aggiungere",
+  "equipment.shared.mapPin": "Cavità del connettore da mantenere",
+  "equipment.shared.mappingHint":
+    "Assegna una cavità a ogni conduttore. Più conduttori possono condividere la stessa cavità.",
+  "equipment.shared.discardSource":
+    "Il corpo connettore {source} e i relativi terminali montati verranno rimossi. Verrà mantenuto {target}.",
+  "equipment.shared.unmateSource": "Disaccoppia prima il connettore {source}.",
+  "equipment.shared.attachFailed": "Impossibile unire i cavi",
+  "equipment.shared.detach": "Scollega il cavo dal connettore condiviso",
+  "equipment.shared.detachFailed": "Impossibile scollegare il cavo",
+  "equipment.shared.deleteBlocked": "Scollega prima i singoli cavi dal connettore condiviso.",
+  "equipment.shared.deleteBody":
+    "Verranno eliminati questa apparecchiatura, il suo cavo e i relativi conduttori. Il connettore condiviso dalle altre apparecchiature verrà mantenuto.",
+  "equipment.designation": "Sigla del dispositivo",
+  "equipment.displayName": "Nome del dispositivo",
   "equipment.insert": "Inserisci apparecchiatura elettrica",
   "equipment.catalogueTitle": "Seleziona apparecchiatura elettrica",
   "equipment.newTitle": "Nuova apparecchiatura elettrica",
@@ -1242,6 +1260,7 @@ export const it = {
   "production.comparison.wireMaterial": "Materiale del filo",
   "production.comparison.material": "Materiale",
   "production.comparison.crimp": "Crimpatura",
+  "production.assembly.equipment": "Apparecchiature collegate",
   "production.comparison.assembly": "Montaggio",
   "production.comparison.labels": "Etichette",
   "production.comparison.meta": "Dati del documento",

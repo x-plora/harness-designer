@@ -280,6 +280,7 @@ export interface PhysicalWire {
 /** One purchased item, with its own routable cable and stable physical conductors. */
 export interface EquipmentInstance {
   id: string;
+  displayName?: string;
   componentId: string;
   equipmentNodeId: string;
   cableEndNodeId: string;
@@ -300,6 +301,8 @@ export interface HarnessDoc {
   /** Portable descriptions of the components saved with this drawing. */
   components?: DocumentComponent[];
   equipment?: EquipmentInstance[];
+  /** Historical automatic equipment designations have been migrated. */
+  equipmentDesignationsMigrated?: true;
   /** Connector geometry adapter, rebuilt from components when loading a new-format drawing. */
   connectorTypes?: ConnectorTypeDefinition[];
   protectionSpecification?: ProtectionSpecificationSettings;

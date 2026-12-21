@@ -74,7 +74,11 @@ Specify the following fields in `properties`.
 
 When placing equipment on a drawing, its cable and conductors are created together. The actual cable length is specific to the placed instance and can be edited. It must be greater than zero and at most the factory length. The drawing and route calculations use this actual length. A connector can also be assigned in the drawing and mated with a harness connector.
 
-The bill of materials counts the equipment with its factory cable as one purchased item. The connector fitted to the cable and its terminals are counted separately. The factory conductors are excluded from the wire-cutting list.
+New devices receive designations S1, S2 and so on. Each device also has its own editable name, displayed on the installation sheet, schematic and connector assembly card.
+
+Use **Combine cables in one connector** to select the connector to keep and assign each incoming conductor to one of its cavities. Several conductors can share a cavity. Each cable retains its own actual length, and the retained connector keeps its existing mating connection. You can detach individual cables or delete an individual device while retaining the shared connector for the other devices.
+
+The bill of materials counts each device with its factory cable as one purchased item. A shared connector housing and its terminals are counted by the physical connector and its occupied cavities. The factory conductors are excluded from the wire-cutting list. The connector assembly card and its export show the connected devices with their designations, names, SVG drawings, actual cable lengths, conductor colours and cavity numbers, alongside the connector projections and termination table.
 
 ## Adding a component
 

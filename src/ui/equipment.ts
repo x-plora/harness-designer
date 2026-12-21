@@ -1,25 +1,39 @@
 import type { AppContext } from "@/app/context";
 import { isLibraryComponent, type EquipmentConductor } from "@/core/component-library";
-import { findNode, tableForNode } from "@/core/doc";
+import { cell, findNode, tableColumns, tableForNode } from "@/core/doc";
 import {
+  attachEquipmentCable,
   deleteEquipment,
+  detachEquipmentCable,
   equipmentActualLengthMm,
+  equipmentAtConnector,
+  equipmentCableSourceHasParts,
   equipmentChoices,
   equipmentComponent,
+  isEquipmentBodyTable,
   placeEquipment,
   setEquipmentCableLength,
+  setEquipmentName,
 } from "@/core/equipment";
 import { componentChoiceLabel } from "@/core/document-components";
 import { GRID, snapTo } from "@/core/geometry";
 import { uid } from "@/core/ids";
 import { freeSpot } from "@/core/overlap";
-import type { DocumentComponent, Point, Rect } from "@/core/types";
+import type { DocumentComponent, EquipmentInstance, Point, Rect } from "@/core/types";
 import { parseSize, unitLabel } from "@/core/wiresize";
 import { artworkUrl, safeComponentArtwork } from "@/render/component-artwork";
 import { pickFrom } from "./catalog";
 import { componentChoiceVersionLabels } from "./component-choice";
 import { openDialog } from "./dialogs";
-import { createButton, createInput, focusWhenReady, optionalNumberValue, textValue } from "./form-controls";
+import {
+  createButton,
+  createInput,
+  createSelect,
+  focusWhenReady,
+  getSelectValue,
+  optionalNumberValue,
+  textValue,
+} from "./form-controls";
 import { viewCenter } from "./insert";
 import { settleNewTable } from "./separate";
 import { setViewMode, showsBoard } from "./viewmode";
@@ -308,7 +322,9 @@ export async function insertEquipmentFromCatalogue(app: AppContext, at?: Point):
         element.y += spot.y - y;
       }
     }
-    for (const table of tables) settleNewTable(doc, app.renderer, snap, table.id);
+    for (const table of tables) {
+      if (!isEquipmentBodyTable(doc, table.id)) settleNewTable(doc, app.renderer, snap, table.id);
+    }
   }, "insert-equipment");
   if (changed && nodeId) {
     app.store.select({ type: "node", id: nodeId });
@@ -334,7 +350,11 @@ export async function deleteEquipmentFlow(app: AppContext, equipmentId: string):
   const original = JSON.stringify(opened);
   const accepted = await app.dialogs.confirm({
     title: app.t("equipment.deleteTitle"),
-    body: app.t("equipment.deleteBody"),
+    body: app.t(
+      equipmentAtConnector(opened, instance.cableEndNodeId).length > 1
+        ? "equipment.shared.deleteBody"
+        : "equipment.deleteBody",
+    ),
     confirmLabel: app.t("props.delete"),
     danger: true,
   });
@@ -344,6 +364,173 @@ export async function deleteEquipmentFlow(app: AppContext, equipmentId: string):
     app.schematic.focusedWire = null;
     app.schematic.requestRedraw();
   }
+}
+
+/** The right-clicked end remains the target. Each operation moves one cable. */
+export function selectedSourceCable(app: AppContext, targetId: string): EquipmentInstance | undefined {
+  const selected = app.store.selected();
+  if (selected.length !== 2 || selected.some(({ type }) => type !== "node")) return undefined;
+  if (!selected.some(({ id }) => id === targetId) || !equipmentAtConnector(app.doc, targetId).length)
+    return undefined;
+  const sourceId = selected.find(({ id }) => id !== targetId)?.id;
+  if (!sourceId) return undefined;
+  const sources = equipmentAtConnector(app.doc, sourceId);
+  return sources.length === 1 ? sources[0] : undefined;
+}
+
+export async function combineEquipmentCables(app: AppContext, targetId: string): Promise<void> {
+  const { t } = app;
+  const opened = app.doc;
+  const original = JSON.stringify(opened);
+  const instance = selectedSourceCable(app, targetId);
+  const source = instance && findNode(opened, instance.cableEndNodeId);
+  const target = findNode(opened, targetId);
+  const targetTable = tableForNode(opened, targetId);
+  const component = instance && equipmentComponent(opened, instance);
+  if (!instance || !source || !target || !targetTable || !component) return;
+  if (source.mate) {
+    app.toast.error(t("equipment.shared.unmateSource", { source: source.name }));
+    return;
+  }
+  const hasAssignedParts = equipmentCableSourceHasParts(opened, instance.id);
+  const stillCurrent = (): boolean => app.doc === opened && JSON.stringify(opened) === original;
+  const cavityColumn = tableColumns(targetTable).cavity;
+  const cavities = [...new Set(targetTable.rows.map((row) => cell(row, cavityColumn)).filter(Boolean))];
+  if (!cavities.length) {
+    app.toast.error(t("equipment.shared.attachFailed"));
+    return;
+  }
+  const occupancy = new Map<string, string[]>();
+  const contacts = new Map((opened.contacts ?? []).map((contact) => [contact.id, contact]));
+  const wires = new Map((opened.wires ?? []).map((wire) => [wire.id, wire]));
+  for (const connected of equipmentAtConnector(opened, targetId)) {
+    const body = findNode(opened, connected.equipmentNodeId);
+    for (const id of Object.values(connected.wireIds)) {
+      const wire = wires.get(id);
+      if (!wire) continue;
+      const contact = [contacts.get(wire.from), contacts.get(wire.to)].find(
+        (end) => end?.nodeId === targetId,
+      );
+      if (!contact) continue;
+      const list = occupancy.get(contact.cavity) ?? [];
+      list.push([body?.name, wire.color, wire.func].filter(Boolean).join(" · "));
+      occupancy.set(contact.cavity, list);
+    }
+  }
+  const mapping = new Map<string, string>();
+  const pinOptions = [
+    { value: "", label: t("catalog.none") },
+    ...cavities.map((cavity) => ({
+      value: cavity,
+      label: [cavity, ...(occupancy.get(cavity) ?? [])].join(" · "),
+    })),
+  ];
+  const selected = await openDialog<boolean>({
+    title: t("equipment.shared.title"),
+    width: 720,
+    confirmLabel: t("equipment.shared.merge"),
+    cancelLabel: t("dialog.cancel"),
+    canConfirm: () => component.properties.conductors.every(({ id }) => !!mapping.get(id)),
+    confirmValue: () => true,
+    cancelValue: () => false,
+    fillBody: (body) => {
+      const doc = body.ownerDocument;
+      const heading = doc.createElement("p");
+      heading.textContent = `${source.name} → ${target.name} · ${t("equipment.shared.target")}`;
+      const hint = doc.createElement("p");
+      hint.textContent = t("equipment.shared.mappingHint");
+      const table = doc.createElement("table");
+      table.className = "dialog__compare connector-assignment";
+      const header = table.createTHead().insertRow();
+      for (const key of ["equipment.shared.mapSource", "equipment.shared.mapPin"]) {
+        const th = doc.createElement("th");
+        th.scope = "col";
+        th.textContent = t(key);
+        header.append(th);
+      }
+      const bodyName = findNode(opened, instance.equipmentNodeId)?.name;
+      const rows = table.createTBody();
+      let focus: HTMLElement | null = null;
+      for (const conductor of component.properties.conductors) {
+        const row = rows.insertRow();
+        const figure =
+          conductor.sectionUnit === "awg" && conductor.section <= 0
+            ? `${1 - conductor.section}/0`
+            : String(conductor.section);
+        const detail = [
+          bodyName,
+          conductor.id,
+          conductor.color,
+          `${figure} ${unitLabel(conductor.sectionUnit)}`,
+          conductor.func,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const caption = doc.createElement("th");
+        caption.scope = "row";
+        caption.textContent = detail;
+        row.append(caption);
+        const select = createSelect(
+          pinOptions,
+          "",
+          { label: `${t("equipment.shared.mapPin")} · ${detail}` },
+          doc,
+        );
+        select.addEventListener("change", () => mapping.set(conductor.id, getSelectValue(select)));
+        row.insertCell().append(select);
+        focus ??= select;
+      }
+      body.append(heading, hint, table);
+      return focus;
+    },
+  });
+  if (!selected || !stillCurrent()) return;
+  if (
+    hasAssignedParts &&
+    !(await app.dialogs.confirm({
+      title: t("equipment.shared.title"),
+      body: t("equipment.shared.discardSource", { source: source.name, target: target.name }),
+      confirmLabel: t("equipment.shared.merge"),
+      danger: true,
+    }))
+  )
+    return;
+  if (!stillCurrent()) return;
+  const changed = app.store.edit(
+    (doc) =>
+      attachEquipmentCable(doc, instance.id, targetId, Object.fromEntries(mapping), {
+        discardSourceConnector: hasAssignedParts,
+      }),
+    "attach-equipment-cable",
+  );
+  if (changed) app.store.select({ type: "node", id: targetId });
+  else app.toast.error(t("equipment.shared.attachFailed"));
+}
+
+export async function editEquipmentName(app: AppContext, equipmentId: string): Promise<void> {
+  const opened = app.doc;
+  const instance = opened.equipment?.find(({ id }) => id === equipmentId);
+  if (!instance) return;
+  const original = JSON.stringify(opened);
+  const name = await app.dialogs.prompt({
+    title: app.t("equipment.displayName"),
+    label: app.t("equipment.displayName"),
+    value: instance.displayName ?? "",
+  });
+  if (name !== null && app.doc === opened && JSON.stringify(opened) === original)
+    app.store.edit((doc) => setEquipmentName(doc, equipmentId, name), "equipment-name");
+}
+
+export function detachEquipmentCableFlow(app: AppContext, equipmentId: string): void {
+  let newEndId: string | undefined;
+  const changed = app.store.edit((doc) => {
+    if (!detachEquipmentCable(doc, app.t, equipmentId)) return;
+    newEndId = doc.equipment?.find(({ id }) => id === equipmentId)?.cableEndNodeId;
+    const table = newEndId && tableForNode(doc, newEndId);
+    if (table) settleNewTable(doc, app.renderer, app.store.snapEnabled, table.id);
+  }, "detach-equipment-cable");
+  if (changed && newEndId) app.store.select({ type: "node", id: newEndId });
+  else app.toast.error(app.t("equipment.shared.detachFailed"));
 }
 
 export async function editEquipmentLength(app: AppContext, equipmentId: string): Promise<void> {

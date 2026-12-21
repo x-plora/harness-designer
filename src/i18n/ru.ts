@@ -401,6 +401,24 @@ export const ru = {
   "equipment.deleteTitle": "Удалить электрооборудование?",
   "equipment.deleteBody":
     "Будут удалены оборудование, его заводской кабель, жилы и установленный разъём. Ответный разъём жгута будет сохранён.",
+  "equipment.shared.merge": "Объединить кабели в одном разъёме",
+  "equipment.shared.title": "Объединение заводских кабелей",
+  "equipment.shared.target": "Сохраняемый разъём",
+  "equipment.shared.mapSource": "Жила присоединяемого кабеля",
+  "equipment.shared.mapPin": "Контакт сохраняемого разъёма",
+  "equipment.shared.mappingHint":
+    "Назначьте контакт каждой жилы. На одном контакте может быть несколько жил.",
+  "equipment.shared.discardSource":
+    "Корпус разъёма {source} и установленные в нём клеммы будут удалены. Сохраняется {target}.",
+  "equipment.shared.unmateSource": "Сначала разъедините исходный разъём {source}.",
+  "equipment.shared.attachFailed": "Не удалось объединить кабели",
+  "equipment.shared.detach": "Отсоединить кабель от общего разъёма",
+  "equipment.shared.detachFailed": "Не удалось отсоединить кабель",
+  "equipment.shared.deleteBlocked": "Сначала отсоедините отдельные кабели от общего разъёма.",
+  "equipment.shared.deleteBody":
+    "Будут удалены это оборудование, его кабель и жилы. Общий разъём остальных устройств сохраняется.",
+  "equipment.designation": "Обозначение устройства",
+  "equipment.displayName": "Название устройства",
   "equipment.insert": "Вставить электрооборудование",
   "equipment.catalogueTitle": "Выбор электрооборудования",
   "equipment.newTitle": "Создание электрооборудования",
@@ -1218,6 +1236,7 @@ export const ru = {
   "production.comparison.wireMaterial": "Материал провода",
   "production.comparison.material": "Материал",
   "production.comparison.crimp": "Обжим",
+  "production.assembly.equipment": "Подключённое оборудование",
   "production.comparison.assembly": "Сборка",
   "production.comparison.labels": "Этикетки",
   "production.comparison.meta": "Реквизиты документа",

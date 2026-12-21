@@ -140,6 +140,8 @@ export class Store {
       if (live) this.emit("doc", { reason: "cancel" });
       return false;
     }
+    // Equipment introduced through a new edit (including paste) already has an explicit designation.
+    if (this.doc.equipment?.length) this.doc.equipmentDesignationsMigrated = true;
     normalizeConnectors(this.doc);
     normalizeMates(this.doc);
     const previous = before !== JSON.stringify(this.doc) ? (JSON.parse(before) as HarnessDoc) : undefined;

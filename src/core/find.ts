@@ -11,6 +11,7 @@ import {
 import { isCatalog } from "./catalog";
 import { tableHeadingLabel } from "./cavity-table";
 import { setUnconfirmedLength } from "./length";
+import { equipmentForNode, isEquipmentBodyTable, setEquipmentName } from "./equipment";
 import type { DocMeta, HarnessDoc } from "./types";
 import { t } from "@/i18n";
 
@@ -30,6 +31,7 @@ export type FindTarget =
   | { kind: "head"; table: string; col: number }
   | { kind: "cell"; table: string; row: number; col: number }
   | { kind: "connector"; node: string }
+  | { kind: "equipmentName"; node: string }
   | { kind: "length"; segment: string }
   | { kind: "label"; inline: string }
   | { kind: "meta"; field: MetaField };
@@ -62,15 +64,22 @@ export function replaceInText(text: string, query: string, replacement: string, 
 export function textOf(doc: HarnessDoc, target: FindTarget): string | undefined {
   switch (target.kind) {
     case "title":
-      return findTable(doc, target.table)?.title;
+      return isEquipmentBodyTable(doc, target.table) ? undefined : findTable(doc, target.table)?.title;
     case "head": {
+      if (isEquipmentBodyTable(doc, target.table)) return undefined;
       const table = findTable(doc, target.table);
       return table?.head?.[target.col] === undefined ? undefined : tableHeadingLabel(table, target.col, t);
     }
     case "cell":
-      return findTable(doc, target.table)?.rows[target.row]?.[target.col];
+      return isEquipmentBodyTable(doc, target.table)
+        ? undefined
+        : findTable(doc, target.table)?.rows[target.row]?.[target.col];
     case "connector":
       return findNode(doc, target.node)?.name;
+    case "equipmentName": {
+      const equipment = equipmentForNode(doc, target.node);
+      return equipment?.equipmentNodeId === target.node ? equipment.displayName : undefined;
+    }
     case "length":
       return findSegment(doc, target.segment)?.len;
     case "label":
@@ -128,6 +137,10 @@ function setText(doc: HarnessDoc, target: FindTarget, value: string): boolean {
       renameNode(doc, node, name);
       return true;
     }
+    case "equipmentName": {
+      const equipment = equipmentForNode(doc, target.node);
+      return equipment?.equipmentNodeId === target.node && setEquipmentName(doc, equipment.id, value);
+    }
     case "length": {
       const segment = findSegment(doc, target.segment);
       if (!segment) return false;
@@ -153,6 +166,7 @@ export function findAll(doc: HarnessDoc, query: string, options: FindOptions): F
   const test = (text: string | undefined): boolean => text !== undefined && matches(text, query, options);
 
   for (const table of doc.tables) {
+    if (isEquipmentBodyTable(doc, table.id)) continue;
     if (table.kind !== "table" && !(doc.componentAssignments && isCatalog(table))) continue;
     if (test(table.title)) hits.push({ kind: "title", table: table.id });
     table.head?.forEach((_heading, col) => {
@@ -166,6 +180,9 @@ export function findAll(doc: HarnessDoc, query: string, options: FindOptions): F
   }
   for (const node of doc.nodes) {
     if (node.kind === "connector" && test(node.name)) hits.push({ kind: "connector", node: node.id });
+    const equipment = equipmentForNode(doc, node.id);
+    if (equipment?.equipmentNodeId === node.id && test(equipment.displayName))
+      hits.push({ kind: "equipmentName", node: node.id });
   }
   for (const segment of doc.segments) {
     if (test(segment.len)) hits.push({ kind: "length", segment: segment.id });
@@ -205,6 +222,7 @@ export interface ReplaceResult {
 function textsOfTables(doc: HarnessDoc): Map<string, string> {
   const out = new Map<string, string>();
   for (const table of doc.tables) {
+    if (isEquipmentBodyTable(doc, table.id)) continue;
     out.set(`${table.id}|t`, table.title ?? "");
     table.rows.forEach((row, r) => row.forEach((value, c) => out.set(`${table.id}|${r}|${c}`, value)));
   }

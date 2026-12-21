@@ -109,9 +109,9 @@ for (const c of WIRE_PALETTE) {
 }
 
 /** A Russian palette name, including the short forms used in two-colour descriptions. */
-export function russianWireColorOf(value: string): WireColor | undefined {
+export function russianWireColorOf(value: string, allowCustom = true): WireColor | undefined {
   const text = value.trim().toLowerCase();
-  return custom.has(text) ? undefined : russianColors.get(russianStem(text));
+  return allowCustom && custom.has(text) ? undefined : russianColors.get(russianStem(text));
 }
 
 /** Palette entry matching a written value, when it can be recognized. */
@@ -152,12 +152,18 @@ export function knownColorNames(): string[] {
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/;
 
 /** Reads a single value: a known name or a #hex. */
-export function colorOf(value: unknown): string | null {
+export function colorOf(value: unknown, allowCustom = true): string | null {
   if (value == null) return null;
   const t = String(value).trim().toLowerCase();
   if (!t) return null;
   if (HEX_RE.test(t)) return t;
-  return custom.get(t) ?? BASE_COLORS[t] ?? CODES[t] ?? russianWireColorOf(t)?.hex ?? null;
+  return (
+    (allowCustom ? custom.get(t) : undefined) ??
+    BASE_COLORS[t] ??
+    CODES[t] ??
+    russianWireColorOf(t, allowCustom)?.hex ??
+    null
+  );
 }
 
 /**
@@ -165,7 +171,7 @@ export function colorOf(value: unknown): string | null {
  * returns the bands of the swatch. Returns null if even one part is not a
  * recognized colour: a cell of prose must never turn into a swatch.
  */
-export function colorsOf(value: unknown): string[] | null {
+export function colorsOf(value: unknown, allowCustom = true): string[] | null {
   if (value == null) return null;
   const parts = String(value)
     .split(/[,/+]/)
@@ -174,14 +180,14 @@ export function colorsOf(value: unknown): string[] | null {
   if (!parts.length || parts.length > 4) return null;
   const out: string[] = [];
   for (const p of parts) {
-    const c = colorOf(p);
+    const c = colorOf(p, allowCustom);
     if (c) {
       out.push(c);
       continue;
     }
     // Russian compound adjectives use hyphens, e.g. жёлто-голубой.
     // Resolve only actual Russian palette names so hyphenated custom values retain their meaning.
-    const bands = p.split(/[-–—]/).map(russianWireColorOf);
+    const bands = p.split(/[-–—]/).map((part) => russianWireColorOf(part, allowCustom));
     if (bands.length < 2 || bands.some((band) => !band)) return null;
     out.push(...bands.map((band) => band!.hex));
     if (out.length > 4) return null;

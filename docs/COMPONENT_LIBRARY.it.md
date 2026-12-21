@@ -74,7 +74,11 @@ In `properties` specifica i campi seguenti.
 
 Quando inserisci un’apparecchiatura nel disegno, vengono creati insieme il suo cavo e i relativi conduttori. La lunghezza effettiva del cavo è modificabile per ciascuna istanza. Deve essere maggiore di zero e non superare la lunghezza originale. Il disegno e il calcolo del percorso utilizzano questa lunghezza. Puoi anche assegnare un connettore nel disegno e accoppiarlo a un connettore del cablaggio.
 
-La distinta materiali considera l’apparecchiatura con il suo cavo originale come un unico articolo da acquistare. Il connettore montato sul cavo e i relativi terminali vengono conteggiati separatamente. I conduttori del cavo originale sono esclusi dalla distinta di taglio dei fili.
+I nuovi dispositivi ricevono le sigle S1, S2 e così via. Per ciascun dispositivo puoi impostare un nome, visualizzato sul foglio di montaggio, nello schema e nella scheda di montaggio del connettore.
+
+Usa **Unisci i cavi in un unico connettore** per scegliere il connettore da mantenere e assegnare ogni conduttore aggiunto a una delle sue cavità. Più conduttori possono condividere la stessa cavità. Ogni cavo conserva la propria lunghezza effettiva e il connettore mantenuto conserva l’accoppiamento esistente. Puoi scollegare singoli cavi o eliminare un dispositivo mantenendo il connettore condiviso per gli altri dispositivi.
+
+La distinta materiali considera ogni dispositivo con il suo cavo originale come un unico articolo da acquistare. Il corpo del connettore condiviso e i relativi terminali vengono conteggiati in base al connettore fisico e alle cavità occupate. I conduttori dei cavi originali sono esclusi dalla distinta di taglio dei fili. Nella scheda di montaggio del connettore e nella relativa esportazione, accanto alle proiezioni e alla tabella dei terminali, vengono mostrati i dispositivi collegati con le loro sigle, i nomi, i disegni SVG, le lunghezze effettive dei cavi, i colori dei conduttori e i numeri delle cavità.
 
 ## Aggiungere un componente
 

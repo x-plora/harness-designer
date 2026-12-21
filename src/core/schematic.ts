@@ -363,7 +363,9 @@ function buildBoxes(doc: HarnessDoc, t: Translate): SchemBox[] {
     if (equipment && equipment.equipmentNodeId === box.nodeId) {
       const component = equipmentComponent(doc, equipment);
       if (component) {
-        box.title = `${box.title} - ${component.partNumber || component.shortName.en}`;
+        box.title = [box.id, equipment.displayName, component.partNumber || component.shortName.en]
+          .filter(Boolean)
+          .join(" · ");
         if (component.artwork?.body) box.equipmentArtworkHeight = 72;
       }
     }

@@ -1,6 +1,7 @@
 import { DOMImplementation, DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import type { Locale, Translate } from "@/i18n";
 import { inlineComponentArtwork } from "@/render/component-artwork";
+import { drawAssemblyEquipment } from "@/render/assembly-equipment";
 import { drawConnectorProjections } from "@/render/connector-projections";
 import { withPaper } from "@/render/palette";
 import { el, SVGNS } from "@/render/svg";
@@ -17,30 +18,43 @@ function connectorGraphic(doc: HarnessDoc, nodeId: string, t: Translate, locale:
   // cavity assignment conflicts.
   const type = table && doc.connectorTypes?.find(({ id }) => id === table.connectorTypeId);
   if (!type) return undefined;
-  const { w, h } = connectorProjectionsSize(type);
+  const projections = connectorProjectionsSize(type);
   // Use the same XML implementation for native publication and browser preview.
   // The projection renderer uses the parent element's ownerDocument.
   const xml = new DOMImplementation().createDocument(SVGNS, "svg", null);
   const root = xml.documentElement!;
   const svg = root as unknown as SVGSVGElement;
-  svg.setAttribute("width", String(w));
-  svg.setAttribute("height", String(h));
-  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  el("rect", { width: w, height: h, fill: "#fff" }, svg);
+  svg.setAttribute("width", String(projections.w));
+  svg.setAttribute("height", String(projections.h));
+  svg.setAttribute("viewBox", `0 0 ${projections.w} ${projections.h}`);
+  const background = el("rect", { width: projections.w, height: projections.h, fill: "#fff" }, svg);
   let artworkIndex = 0;
+  const inlineArtwork = (source: string): Element | undefined =>
+    inlineComponentArtwork(source, {
+      parse: (value) => new DOMParser().parseFromString(value, "image/svg+xml") as unknown as Document,
+      prefix: `component-artwork-${++artworkIndex}-`,
+    });
   withPaper(() => {
     drawConnectorProjections(svg, type, t, {
       components: doc.components,
       componentAssignments: true,
       standalone: {
         locale,
-        inlineArtwork: (source) =>
-          inlineComponentArtwork(source, {
-            parse: (value) => new DOMParser().parseFromString(value, "image/svg+xml") as unknown as Document,
-            prefix: `component-artwork-${++artworkIndex}-`,
-          }),
+        inlineArtwork,
       },
     });
+    const equipment = drawAssemblyEquipment(svg, doc, nodeId, type.pins, t, locale, {
+      y: projections.h,
+      minWidth: projections.w,
+      inlineArtwork,
+    });
+    const w = equipment?.w ?? projections.w;
+    const h = projections.h + (equipment?.h ?? 0);
+    svg.setAttribute("width", String(w));
+    svg.setAttribute("height", String(h));
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    background.setAttribute("width", String(w));
+    background.setAttribute("height", String(h));
   });
   return new XMLSerializer().serializeToString(root);
 }

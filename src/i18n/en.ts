@@ -408,6 +408,24 @@ export const en = {
   "equipment.deleteTitle": "Delete electrical equipment?",
   "equipment.deleteBody":
     "The equipment, its factory cable, conductors and fitted connector will be deleted. The mating harness connector will remain.",
+  "equipment.shared.merge": "Combine cables in one connector",
+  "equipment.shared.title": "Combine factory cables",
+  "equipment.shared.target": "Connector to keep",
+  "equipment.shared.mapSource": "Conductor of the cable being added",
+  "equipment.shared.mapPin": "Cavity of the retained connector",
+  "equipment.shared.mappingHint":
+    "Assign a cavity to each conductor. Multiple conductors can share a cavity.",
+  "equipment.shared.discardSource":
+    "The physical housing of {source} and its fitted terminals will be removed. {target} will be retained.",
+  "equipment.shared.unmateSource": "Unmate connector {source} first.",
+  "equipment.shared.attachFailed": "Could not combine cables",
+  "equipment.shared.detach": "Detach cable from shared connector",
+  "equipment.shared.detachFailed": "Could not detach the cable",
+  "equipment.shared.deleteBlocked": "Detach individual cables from the shared connector first.",
+  "equipment.shared.deleteBody":
+    "This equipment, its cable and conductors will be deleted. The connector shared by the remaining devices will be retained.",
+  "equipment.designation": "Device designation",
+  "equipment.displayName": "Device name",
   "equipment.insert": "Insert electrical equipment",
   "equipment.catalogueTitle": "Select electrical equipment",
   "equipment.newTitle": "New electrical equipment",
@@ -1220,6 +1238,7 @@ export const en = {
   "production.comparison.wireMaterial": "Wire material",
   "production.comparison.material": "Material",
   "production.comparison.crimp": "Crimping",
+  "production.assembly.equipment": "Connected equipment",
   "production.comparison.assembly": "Assembly",
   "production.comparison.labels": "Labels",
   "production.comparison.meta": "Document details",

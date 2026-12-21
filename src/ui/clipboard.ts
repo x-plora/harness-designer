@@ -11,6 +11,7 @@ import type { AppContext } from "@/app/context";
 import type { Clipping } from "@/core/clipboard";
 import { countOf, isEmptyClipping, pasteClipping } from "@/core/clipboard";
 import { segmentPath } from "@/core/doc";
+import { isEquipmentBodyTable } from "@/core/equipment";
 import { T_MAX, T_MIN, alongPolyline, clamp, projectPolyline } from "@/core/geometry";
 import type { HarnessDoc, Point, Selection } from "@/core/types";
 
@@ -77,6 +78,7 @@ export function pasteHeldAt(app: AppContext, at: Point): void {
   let made: Selection[] = [];
   const changed = app.store.edit((doc) => {
     made = pasteClipping(doc, withHosts(doc, clip, at), at, app.store.snapEnabled);
+    made = made.filter((selection) => selection.type !== "table" || !isEquipmentBodyTable(doc, selection.id));
   }, "paste");
 
   if (!changed || !made.length) {

@@ -1,7 +1,9 @@
 import type { AppContext } from "@/app/context";
 import { setColorExempt } from "@/core/exempt";
 import { validateDoc } from "@/core/validate";
-import type { Issue } from "@/core/types";
+import { findTable, nodeForTable } from "@/core/doc";
+import { isEquipmentBodyTable } from "@/core/equipment";
+import type { Issue, Selection } from "@/core/types";
 import { openColorPicker, swatch } from "./colorpicker";
 import { createButton, createCheckbox, focusWhenReady } from "./form-controls";
 import { setViewMode, showsBoard } from "./viewmode";
@@ -119,8 +121,17 @@ export function clearReportFocus(app: AppContext, focus: ReportFocus): void {
 }
 
 /** Reveals one current issue without rebuilding the report or moving the panel. */
+function visibleIssueTarget(app: AppContext, target: Selection): Selection {
+  if (target.type === "table" && isEquipmentBodyTable(app.doc, target.id)) {
+    const table = findTable(app.doc, target.id);
+    const node = table && nodeForTable(app.doc, table);
+    if (node) return { type: "node", id: node.id };
+  }
+  return target;
+}
+
 function revealIssue(app: AppContext, issue: Issue, host: HTMLElement, focus: ReportFocus): void {
-  const target = issue.target;
+  const target = issue.target && visibleIssueTarget(app, issue.target);
   if (!target || !app.renderer.entityBBox(target)) return;
   const precise =
     target.type === "table" && issue.rows?.length && app.renderer.tableRowsBBox(target.id, issue.rows);
@@ -195,7 +206,7 @@ export function renderReport(
         focus.row = row;
       }
       const go = (): void => {
-        if (!app.renderer.entityBBox(target)) return;
+        if (!app.renderer.entityBBox(visibleIssueTarget(app, target))) return;
         const hadFocus = row.contains(document.activeElement);
         focus.row?.classList.remove("issue--selected");
         focus.key = key;
