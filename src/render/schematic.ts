@@ -27,7 +27,7 @@ import { clamp } from "@/core/geometry";
 import { overlaps } from "@/core/overlap";
 import type { Store } from "@/core/store";
 import type { Point, Rect, Viewport } from "@/core/types";
-import type { Translate } from "@/i18n";
+import { getLocale, type Translate } from "@/i18n";
 import { drawConnectorProjections } from "./connector-projections";
 import { palette, wireHalo } from "./palette";
 import { sameView } from "./renderer";
@@ -198,6 +198,7 @@ export class SchematicRenderer {
   private needsViewUpdate = false;
   private needsGhostRedraw = false;
   private cached: Schematic | null = null;
+  private cachedLocale = getLocale();
   private ghostLayer: SVGGElement | null = null;
   /** Size of the view at the last draw, to keep the middle where it was. */
   private size = { w: 0, h: 0 };
@@ -221,7 +222,10 @@ export class SchematicRenderer {
   }
 
   model(): Schematic {
-    if (!this.cached) this.cached = buildSchematic(this.store.doc);
+    if (!this.cached || this.cachedLocale !== getLocale()) {
+      this.cached = buildSchematic(this.store.doc, this.t);
+      this.cachedLocale = getLocale();
+    }
     return this.cached;
   }
 
@@ -494,6 +498,34 @@ export class SchematicRenderer {
       });
     }
 
+    const terminationX = box.w - (box.terminationWidth ?? 0);
+    const gridY = box.pins.length ? portOffset(box, 0) - PIN_H / 2 : HEAD_H;
+    const cavityW = Math.max(12, ...box.pins.map((pin) => textWidth(pin.cavity, 10.5, true)));
+    const contactX = 11 + cavityW + ADD_PORT_INSET;
+    const sharedCavities = box.pins.some((pin) => (pin.cavitySpan ?? 1) > 1);
+    if (sharedCavities) {
+      el(
+        "line",
+        { x1: contactX - 4, y1: gridY, x2: contactX - 4, y2: box.h - 6, stroke: palette().tableLine },
+        g,
+      );
+    }
+    if (box.terminationWidth) {
+      el("rect", { x: 0, y: gridY - PIN_H, width: box.w, height: PIN_H, fill: palette().tableHeadBg }, g);
+      text(
+        terminationX + 5,
+        gridY - 5,
+        this.t("table.head.termination"),
+        { "font-size": 10.5, "font-weight": 600, fill: palette().text },
+        g,
+      );
+      el("line", { x1: 0, y1: gridY, x2: box.w, y2: gridY, stroke: palette().tableLine }, g);
+      el(
+        "line",
+        { x1: terminationX, y1: gridY - PIN_H, x2: terminationX, y2: box.h - 6, stroke: palette().tableLine },
+        g,
+      );
+    }
     box.pins.forEach((pin, index) => {
       const y = portOffset(box, index);
       const occupied = wired.has(`${box.id}:${index}`);
@@ -501,13 +533,15 @@ export class SchematicRenderer {
       const right = occupied ? occupiedPortX(box, index, box.w, boxes) : box.w;
       const leftInset = left > 0 ? ADD_PORT_INSET : 0;
       const rightInset = right < box.w ? ADD_PORT_INSET : 0;
+      const cavitySpan = pin.cavitySpan ?? 1;
+      const terminationSpan = pin.terminationSpan ?? 1;
       if (index) {
         el(
           "line",
           {
-            x1: 6,
+            x1: cavitySpan ? 6 : contactX - 4,
             y1: y - PIN_H / 2,
-            x2: box.w - 6,
+            x2: terminationSpan ? box.w - 6 : terminationX,
             y2: y - PIN_H / 2,
             stroke: palette().tableLine,
             "stroke-width": 0.7,
@@ -516,21 +550,54 @@ export class SchematicRenderer {
           g,
         );
       }
-      const row = el("g", { "data-sch": "pin", "data-id": box.id, "data-pin": index }, g);
-      const cavityW = Math.max(12, textWidth(pin.cavity, 10.5, true));
-      text(
-        7 + leftInset,
-        y + 3.6,
-        pin.cavity,
-        { "font-size": 10.5, "font-weight": 700, fill: palette().textDim },
-        row,
+      const row = el(
+        "g",
+        { "data-sch": "pin", "data-id": box.id, "data-pin": index, "data-row": pin.row },
+        g,
       );
-      const labelX = 11 + cavityW + leftInset;
-      const room = box.w - labelX - SWATCH_W - 12 - rightInset;
-      if (room > 10 && pin.label) {
-        text(labelX, y + 3.6, ellipsize(pin.label, 11, room), { "font-size": 11, fill: palette().text }, row);
+      if (cavitySpan) {
+        text(
+          7 + (cavitySpan > 1 ? ADD_PORT_INSET : leftInset),
+          y + ((cavitySpan - 1) * PIN_H) / 2 + 3.6,
+          pin.cavity,
+          { "font-size": 10.5, "font-weight": 700, fill: palette().textDim },
+          row,
+        );
       }
-      this.drawSwatch(pin.color, box.w - SWATCH_W - 6 - rightInset, y - SWATCH_H / 2, row);
+      const labelX = sharedCavities ? contactX : 11 + cavityW + leftInset;
+      const swatchX = terminationX - SWATCH_W - 6 - (box.terminationWidth ? 0 : rightInset);
+      const room = swatchX - labelX - 6;
+      const wireRow = pin.wireId
+        ? el("g", { "data-sch": "wire", "data-id": pin.wireId, style: "cursor:pointer" }, row)
+        : row;
+      if (pin.wireId) {
+        el(
+          "rect",
+          {
+            x: Math.min(labelX - 4, contactX - 4),
+            y: y - PIN_H / 2 + 1,
+            width: Math.max(0, swatchX + SWATCH_W + 3 - Math.min(labelX - 4, contactX - 4)),
+            height: PIN_H - 2,
+            fill: this.focusedWire === pin.wireId ? palette().selection : "transparent",
+            "fill-opacity": this.focusedWire === pin.wireId ? 0.18 : 1,
+          },
+          wireRow,
+        );
+      }
+      const label = [pin.wireLabel, pin.label].filter(Boolean).join(" · ");
+      if (room > 10 && label) {
+        text(labelX, y + 3.6, ellipsize(label, 11, room), { "font-size": 11, fill: palette().text }, wireRow);
+      }
+      this.drawSwatch(pin.color, swatchX, y - SWATCH_H / 2, wireRow);
+      if (box.terminationWidth && terminationSpan && pin.termination) {
+        text(
+          terminationX + 5,
+          y + ((terminationSpan - 1) * PIN_H) / 2 + 3.6,
+          ellipsize(pin.termination, 11, box.terminationWidth - 10 - ADD_PORT_INSET),
+          { "font-size": 11, fill: palette().text },
+          row,
+        );
+      }
       this.drawPort(g, box, index, 0, left, y, occupied);
       this.drawPort(g, box, index, box.w, right, y, occupied);
     });

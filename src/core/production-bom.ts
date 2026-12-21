@@ -154,10 +154,13 @@ export function heatShrinkTargets(
   const result: HeatShrinkTarget[] = [];
   const byNode = new Map(assemblies.map((target) => [target.nodeId, target]));
   for (const node of doc.nodes) {
-    for (const { contactId, label, heatShrink } of activeConnectorEndProtection(doc, node).contacts) {
+    for (const { contactId, contactIds, label, heatShrink } of activeConnectorEndProtection(doc, node)
+      .contacts) {
       if (!heatShrink) continue;
       const part = componentPart(doc, "heat-shrink", heatShrink.productId);
-      const cavity = byNode.get(node.id)?.cavities.find((item) => item.contactIds.includes(contactId));
+      const cavity = byNode
+        .get(node.id)
+        ?.cavities.find((item) => item.contactIds.some((id) => contactIds.includes(id)));
       result.push({
         key: JSON.stringify([node.id, contactId]),
         nodeId: node.id,
@@ -410,13 +413,15 @@ export function buildBomReport(doc: HarnessDoc, t: Translate): ProductionReport 
               (item) =>
                 connectedContactIds.has(item.id) &&
                 productionContactNode(doc, item)?.id === node.id &&
-                (item.cavity ? item.id : "") === contact.contactId,
+                contact.contactIds.includes(item.id),
             )
           : [];
       const nonTerminal =
         node.style === "none" &&
         physical.length > 0 &&
-        physical.every((item) => doc.production?.crimps?.[item.id]?.method === "other");
+        (contact.explicit
+          ? doc.production?.crimps?.[contact.contactId]?.method === "other"
+          : physical.every((item) => doc.production?.crimps?.[item.id]?.method === "other"));
       if (
         contact.wires.length &&
         !nonTerminal &&

@@ -5,7 +5,8 @@ import {
   findComponentChoice,
 } from "@/core/document-components";
 import { activeConnectorEndProtection, connectorEndTargets } from "@/core/connector-end-protection";
-import { cell, isCavityTable, nodeForTable, tableColumns } from "@/core/doc";
+import { isCavityTable, nodeForTable } from "@/core/doc";
+import { projectTerminationTable, type TerminationRow } from "@/core/termination-table";
 import type { HarnessDoc, HNode, Rect, Table } from "@/core/types";
 import type { ActiveEndContactProtection } from "@/core/connector-end-protection";
 import type { Translate } from "@/i18n";
@@ -88,6 +89,7 @@ const CONTACT_LINE_WIDTH = 240;
 interface ProtectionTableItem {
   title: string;
   contacts: string[];
+  quantity: number;
   productId?: string;
   artwork?: ProtectionArtwork;
   heatShrink?: true;
@@ -100,6 +102,7 @@ export interface ConnectorEndProtectionTableLayout {
   items: readonly ProtectionTableItem[];
   /** Derived display text: the stored termination designation stays intact. */
   terminations?: ReadonlyMap<number, string>;
+  rows?: readonly TerminationRow[];
 }
 
 /** Groups the same product once while keeping every contact number visible. */
@@ -119,65 +122,6 @@ function contactLines(labels: readonly string[]): string[] {
   return lines;
 }
 
-function terminationLabels(
-  doc: HarnessDoc,
-  table: Table,
-  node: HNode,
-  contacts: readonly ActiveEndContactProtection[],
-  t: Translate,
-): ReadonlyMap<number, string> {
-  const { cavity, termination } = tableColumns(table);
-  const labels = new Map<number, string>();
-  if (termination === undefined || !contacts.length) return labels;
-
-  // Only a uniquely declared source row identifies an individual wire.
-  const rowWires = new Map<number, string | undefined>();
-  for (const wire of doc.wires ?? []) {
-    for (const source of wire.sources ?? []) {
-      if (source.tableId !== table.id) continue;
-      if (rowWires.has(source.row) && rowWires.get(source.row) !== wire.id)
-        rowWires.set(source.row, undefined);
-      else rowWires.set(source.row, wire.id);
-    }
-  }
-  const bareWires = new Set(
-    contacts.some(({ label }) => !label)
-      ? connectorEndTargets(doc, node.id)
-          .find(({ contactId }) => !contactId)
-          ?.wires.map(({ id }) => id)
-      : [],
-  );
-  table.rows.forEach((row, index) => {
-    const label = cell(row, cavity);
-    const wireId = rowWires.get(index);
-    if (!label && (!wireId || !bareWires.has(wireId))) return;
-    const matching = contacts.filter((contact) => contact.label === label);
-    if (matching.length !== 1) return;
-    const { terminal, insulator, heatShrink } = matching[0]!;
-    const stored = row[termination] ?? "";
-    const designation = stored.trim() ? stored : (terminal?.name ?? terminal?.id ?? "");
-    const parts = [designation];
-    if (insulator)
-      parts.push(partLabel(doc, insulator.id, "insulator", insulator.partNumber || insulator.terminalId));
-    if (
-      heatShrink &&
-      (heatShrink.mode === "terminal" || (wireId !== undefined && heatShrink.wireIds.includes(wireId)))
-    ) {
-      parts.push(
-        partLabel(
-          doc,
-          heatShrink.productId ?? "heat-shrink",
-          "heat-shrink",
-          heatShrink.productId ?? t("connectorEnd.heatShrink"),
-        ),
-      );
-    }
-    const display = parts.filter(Boolean).join(" + ");
-    if (display && display !== stored) labels.set(index, display);
-  });
-  return labels;
-}
-
 /** Derives the table header from the currently applicable parts and contacts. */
 export function layoutTableEndProtection(
   doc: HarnessDoc,
@@ -186,38 +130,49 @@ export function layoutTableEndProtection(
 ): ConnectorEndProtectionTableLayout | undefined {
   if (!isCavityTable(table)) return undefined;
   const node = nodeForTable(doc, table);
-  if (!node?.endProtection) return undefined;
+  if (!node) return undefined;
+  const projection = projectTerminationTable(doc, table, t);
   const { boot, contacts } = activeConnectorEndProtection(doc, node);
+  const targets = new Map(connectorEndTargets(doc, node.id).map((target) => [target.contactId, target]));
   const products = new Map<
     string,
-    { id: string; type: ProtectionType; title: string; contacts: Set<string> }
+    { id: string; type: ProtectionType; title: string; contacts: string[]; quantity: number }
   >();
   const addProduct = (id: string, type: ProtectionType, title: string, contact = ""): void => {
     const key = `${type}:${id}`;
     let entry = products.get(key);
     if (!entry) {
-      entry = { id, type, title, contacts: new Set<string>() };
+      entry = { id, type, title, contacts: [], quantity: 0 };
       products.set(key, entry);
     }
-    if (contact) entry.contacts.add(contact);
+    if (contact) entry.contacts.push(contact);
+    entry.quantity++;
   };
   if (boot) addProduct(boot.id, "boot", partLabel(doc, boot.id, "boot", boot.partNumber));
 
-  const shrink = new Map<string, { title: string; productId?: string; contacts: Set<string> }>();
-  for (const { label, terminal, insulator, heatShrink } of contacts) {
+  const shrink = new Map<
+    string,
+    { title: string; productId?: string; contacts: string[]; quantity: number }
+  >();
+  for (const { contactId, label, terminal, insulator, heatShrink } of contacts) {
+    const target = targets.get(contactId);
+    const members = target?.contactIds.map(
+      (id) => doc.contacts?.find((contact) => contact.id === id)?.cavity ?? "",
+    );
+    const groupLabel = target?.explicit && members?.length ? members.join(" + ") : label;
     if (terminal)
       addProduct(
         terminal.id,
         "terminal",
         partLabel(doc, terminal.id, "terminal", terminal.name ?? terminal.partNumber),
-        label,
+        groupLabel,
       );
     if (insulator)
       addProduct(
         insulator.id,
         "insulator",
         partLabel(doc, insulator.id, "insulator", insulator.partNumber || insulator.terminalId),
-        label,
+        groupLabel,
       );
     const scope = heatShrinkLabel(doc, heatShrink, t);
     if (heatShrink && scope) {
@@ -228,28 +183,35 @@ export function layoutTableEndProtection(
       const key = JSON.stringify([productId, mode, count]);
       let group = shrink.get(key);
       if (!group) {
-        group = { title: scope, productId, contacts: new Set() };
+        group = { title: scope, productId, contacts: [], quantity: 0 };
         shrink.set(key, group);
       }
-      group.contacts.add(label);
+      group.quantity += mode === "terminal" ? 1 : count;
+      const selected =
+        mode === "wires" ? (target?.wires.filter(({ id }) => heatShrink.wireIds.includes(id)) ?? []) : [];
+      const wireLabels = selected.map(({ label }) => label).filter(Boolean);
+      group.contacts.push(
+        target?.explicit && mode === "wires" && wireLabels.length ? wireLabels.join(", ") : groupLabel,
+      );
     }
   }
 
   const items = Array.from(
     products.values(),
-    ({ id: productId, type, title, contacts }): ProtectionTableItem => {
+    ({ id: productId, type, title, contacts, quantity }): ProtectionTableItem => {
       const artwork = protectionArtwork(productId, doc, type);
       const lines = contactLines([...contacts]);
       return {
         title,
         contacts: lines,
+        quantity,
         productId,
         artwork,
         h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
       };
     },
   );
-  for (const { title, productId, contacts } of shrink.values()) {
+  for (const { title, productId, contacts, quantity } of shrink.values()) {
     const labels = [...contacts];
     const lines =
       labels.length > 1 ? contactLines(labels.map((label) => label || t("connectorEnd.bare"))) : [];
@@ -257,19 +219,28 @@ export function layoutTableEndProtection(
     items.push({
       title: lines.length ? title : [labels[0], title].filter(Boolean).join(" · "),
       contacts: lines,
+      quantity,
       productId,
       artwork,
       heatShrink: true,
       h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
     });
   }
-  if (!items.length) return undefined;
+  const hasSpans = projection.rows.some(
+    ({ cavitySpan, terminationSpan }) => cavitySpan !== 1 || terminationSpan !== 1,
+  );
+  const display = {
+    ...(projection.terminations.size ? { terminations: projection.terminations } : {}),
+    ...(hasSpans ? { rows: projection.rows } : {}),
+  };
+  if (!items.length)
+    return hasSpans || projection.terminations.size ? { w: 0, h: 0, items, ...display } : undefined;
 
   const w =
     Math.max(
-      ...items.map(({ title, contacts, artwork }) =>
+      ...items.map(({ title, contacts, artwork, quantity }) =>
         Math.max(
-          textWidth(title, FONT, true),
+          textWidth(`${title} ×${quantity}`, FONT, true),
           ...contacts.map((line) => textWidth(line, FONT)),
           artwork ? artwork.length * VIEW_WIDTH + (artwork.length - 1) * VIEW_GAP : 0,
         ),
@@ -277,8 +248,7 @@ export function layoutTableEndProtection(
     ) +
     2 * (CARD_PADDING + PADDING);
   const h = items.reduce((height, item) => height + item.h, 0) + (items.length - 1) * CARD_GAP + 2 * PADDING;
-  const terminations = terminationLabels(doc, table, node, contacts, t);
-  return { w, h, items, ...(terminations.size ? { terminations } : {}) };
+  return { w, h, items, ...display };
 }
 
 /** Embed the local drawings in the sheet so printing and raster export use the same SVG. */
@@ -337,7 +307,7 @@ export function drawTableEndProtection(
     text(
       CARD_PADDING,
       CARD_PADDING + FONT,
-      item.title,
+      `${item.title} ×${item.quantity}`,
       { "font-size": FONT, "font-weight": 600, fill: theme.text },
       card,
     );

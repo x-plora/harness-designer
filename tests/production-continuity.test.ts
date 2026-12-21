@@ -5,7 +5,12 @@ import type { ProductionReport } from "@/core/production-types";
 import type { HarnessDoc, HNode, PhysicalWire, WireContact } from "@/core/types";
 import { syncWiringFromTables } from "@/core/wiring";
 import type { Translate } from "@/i18n";
-import { completeProductionHarness } from "./fixtures/production-harness";
+import { completeProductionHarness, sharedTerminationHarness } from "./fixtures/production-harness";
+import {
+  mergeConnectorEndGroups,
+  setConnectorEndProtection,
+  splitConnectorEndGroup,
+} from "@/core/connector-end-protection";
 
 const t: Translate = (key) => key.split(".").at(-1)!;
 const rows = (report: ProductionReport, id: string) => report.tables.find((table) => table.id === id)!.rows;
@@ -81,6 +86,39 @@ function fixture(): HarnessDoc {
 }
 
 describe("production continuity report", () => {
+  it("joins W-labelled members of an explicit ring group and preserves the shared pins of C2", () => {
+    const doc = sharedTerminationHarness();
+    const node = doc.nodes.find(({ id }) => id === "E28")!;
+    const netOf = (id: string) =>
+      rows(buildContinuityReport(doc, t), "continuityNets").find((row) => row[2] === id)?.[0];
+    expect(netOf("E28.W01")).toBe(netOf("E32.W27"));
+    expect(netOf("E28.W21")).toBe(netOf("E32.W28"));
+    expect(netOf("E28.W01")).not.toBe(netOf("E28.W21"));
+    expect(netOf("E28.W07")).not.toBe(netOf("E28.W01"));
+    const merged = mergeConnectorEndGroups(doc, node.id, node.endProtection!, "E28.W01", "E28.W21")!;
+    // The draft's intended shared contact exists before a terminal article is assigned.
+    delete merged.contacts.find(({ contactId }) => contactId === merged.groups![0]!.id)!.terminalId;
+    expect(setConnectorEndProtection(doc, node.id, merged)).toBe(true);
+    expect(netOf("E28.W01")).toBe(netOf("E28.W21"));
+    expect(netOf("C2.1C")).toBe(netOf("C2.8C"));
+    expect(netOf("E28.W07")).not.toBe(netOf("E28.W01"));
+    const reopened = normalizeDoc(JSON.parse(JSON.stringify(doc)));
+    expect(buildContinuityReport(reopened, t)).toEqual(buildContinuityReport(doc, t));
+    const malformed = structuredClone(doc);
+    malformed.nodes.find(({ id }) => id === node.id)!.endProtection!.groups![0]!.contactIds.push("missing");
+    const invalid = buildContinuityReport(malformed, t);
+    expect(invalid.issues).toContainEqual(
+      expect.objectContaining({ code: "contactTargetInvalid", blocking: true }),
+    );
+    const invalidNets = rows(invalid, "continuityNets");
+    expect(invalidNets.find((row) => row[2] === "E28.W01")?.[0]).not.toBe(
+      invalidNets.find((row) => row[2] === "E28.W21")?.[0],
+    );
+    const split = splitConnectorEndGroup(doc, node.id, node.endProtection!, merged.groups![0]!.id, "W21")!;
+    expect(setConnectorEndProtection(doc, node.id, split)).toBe(true);
+    expect(netOf("E28.W01")).not.toBe(netOf("E28.W21"));
+  });
+
   it("joins contact IDs through physical wires, an actual splice and matching mated cavities without joining shared routes", () => {
     const doc = fixture();
     const report = buildContinuityReport(doc, t);

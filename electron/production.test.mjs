@@ -23,6 +23,7 @@ import {
   productionPdfDocument,
   validateProductionData,
 } from "../shared/production-export.mjs";
+import { projectProductionRows } from "../shared/production-table.mjs";
 import { canonicalJson, revisionChecksumPayload, validRevisionId } from "../shared/revision-checksum.mjs";
 
 const pdf = Buffer.from("%PDF-1.7\nFake PDF");
@@ -46,6 +47,40 @@ const table = (id = "table") => ({
     ["-danger", -3],
   ],
 });
+
+function sharedTerminalTable() {
+  return {
+    id: "groups",
+    title: "Physical terminals",
+    columns: [
+      { id: "contact", label: "Contact" },
+      { id: "terminal", label: "Terminal" },
+      { id: "wireId", label: "Wire" },
+      { id: "stripMm", label: "Strip" },
+      { id: "tool", label: "Tool" },
+      { id: "contactId", label: "Contact ID" },
+    ],
+    rows: [
+      ["E28", "RING", "W01", 3, "Tool A", "g1"],
+      ["E28", "RING", "W21", 4, "Tool A", "g1"],
+      ["E28", "RING", "W07", 5, "Tool A", "c7"],
+      ["E32", "RING", "W27", 3, "Tool A", "g2"],
+      ["E32", "RING", "W28", 6, "Tool A", "g2"],
+      ["C2 · 1C", "PIN", "W03", 2, "Tool B", "pin1"],
+      ["C2 · 1C", "PIN", "W04", 2, "Tool B", "pin1"],
+      ["C2 · 2C", null, "", null, null, "pin2"],
+      ["C2 · 8C", "PIN", "W05", 7, "Tool B", "pin8"],
+      ["C2 · 8C", "PIN", "W06", 8, "Tool B", "pin8"],
+    ],
+    sharedTerminalColumnLabel: "Общая клемма",
+    sharedTerminalGroups: [
+      { startRow: 0, rowCount: 2, columns: [0, 1, 4, 5], label: "E28 · W01 + W21" },
+      { startRow: 3, rowCount: 2, columns: [0, 1, 4, 5], label: "E32 · W27 + W28" },
+      { startRow: 5, rowCount: 2, columns: [0, 1, 4, 5], label: "C2 · 1C" },
+      { startRow: 8, rowCount: 2, columns: [0, 1, 4, 5], label: "C2 · 8C" },
+    ],
+  };
+}
 
 function reports(revision = "A", status = "approved", parentId) {
   const ids = [...RELEASE_REPORT_IDS, ...(parentId ? ["comparison"] : [])];
@@ -218,6 +253,274 @@ test("all table exports retain metadata, UTF8, numeric cells, valid XML, and ine
   );
   assert.ok(entries.get("xl/worksheets/sheet2.xml").includes('<c r="B4"><v>12.5</v></c>'));
   assert.ok(!entries.get("xl/worksheets/sheet2.xml").includes("<f>"));
+});
+
+test("shared terminals merge physical contact cells while preserving every wire in PDF, XLSX and CSV", async (t) => {
+  const { project, state, window, owner, service } = await fixture(t);
+  const data = reports("A", "draft");
+  const shared = sharedTerminalTable();
+  const singleton = {
+    ...table("singleton"),
+    title: "Single terminals",
+    sharedTerminalColumnLabel: shared.sharedTerminalColumnLabel,
+  };
+  const legacy = { ...table("legacy"), title: "Earlier report" };
+  const crimp = data.reports.find(({ id }) => id === "crimp");
+  crimp.tables = [shared, singleton, legacy];
+  const original = structuredClone(data);
+  assert.equal(validateProductionData(data), data);
+
+  const csv = path.join(project, "groups.csv");
+  state.file = csv;
+  await service.exportReport(owner, window, { data, format: "csv", reportId: "crimp" });
+  const contents = await readFile(csv, "utf8");
+  assert.ok(
+    contents.includes(
+      [
+        "Physical terminals",
+        "Contact;Terminal;Wire;Strip;Tool;Contact ID;Общая клемма",
+        "E28;RING;W01;3;Tool A;g1;E28 · W01 + W21",
+        "E28;RING;W21;4;Tool A;g1;E28 · W01 + W21",
+        "E28;RING;W07;5;Tool A;c7;",
+        "E32;RING;W27;3;Tool A;g2;E32 · W27 + W28",
+        "E32;RING;W28;6;Tool A;g2;E32 · W27 + W28",
+        "C2 · 1C;PIN;W03;2;Tool B;pin1;C2 · 1C",
+        "C2 · 1C;PIN;W04;2;Tool B;pin1;C2 · 1C",
+        "C2 · 2C;;;;;pin2;",
+        "C2 · 8C;PIN;W05;7;Tool B;pin8;C2 · 8C",
+        "C2 · 8C;PIN;W06;8;Tool B;pin8;C2 · 8C",
+      ].join("\r\n"),
+    ),
+  );
+  assert.ok(contents.includes("Single terminals\r\nText;Number;Общая клемма\r\n'=1+1;12.5;\r\n"));
+  assert.ok(contents.includes("Earlier report\r\nText;Number\r\n'=1+1;12.5\r\n"));
+
+  const xlsx = path.join(project, "groups.xlsx");
+  state.file = xlsx;
+  await service.exportReport(owner, window, { data, format: "xlsx", reportId: "crimp" });
+  const files = await archive(xlsx);
+  const worksheet = xml(files.get("xl/worksheets/sheet2.xml"));
+  const mergeCells = worksheet.getElementsByTagName("mergeCells").item(0);
+  assert.equal(mergeCells.previousSibling.nodeName, "sheetData");
+  assert.equal(mergeCells.getAttribute("count"), "16");
+  assert.deepEqual(
+    Array.from(mergeCells.getElementsByTagName("mergeCell"), (entry) => entry.getAttribute("ref")),
+    [
+      "A4:A5",
+      "B4:B5",
+      "E4:E5",
+      "F4:F5",
+      "A7:A8",
+      "B7:B8",
+      "E7:E8",
+      "F7:F8",
+      "A9:A10",
+      "B9:B10",
+      "E9:E10",
+      "F9:F10",
+      "A12:A13",
+      "B12:B13",
+      "E12:E13",
+      "F12:F13",
+    ],
+  );
+  const bodyRows = Array.from(worksheet.getElementsByTagName("row")).slice(3);
+  assert.equal(bodyRows.length, shared.rows.length);
+  assert.deepEqual(
+    bodyRows.map((row) =>
+      Object.fromEntries(
+        Array.from(row.getElementsByTagName("c"), (entry) => [entry.getAttribute("r"), entry.textContent]),
+      ),
+    ),
+    [
+      { A4: "E28", B4: "RING", C4: "W01", D4: "3", E4: "Tool A", F4: "g1" },
+      { C5: "W21", D5: "4" },
+      { A6: "E28", B6: "RING", C6: "W07", D6: "5", E6: "Tool A", F6: "c7" },
+      { A7: "E32", B7: "RING", C7: "W27", D7: "3", E7: "Tool A", F7: "g2" },
+      { C8: "W28", D8: "6" },
+      { A9: "C2 · 1C", B9: "PIN", C9: "W03", D9: "2", E9: "Tool B", F9: "pin1" },
+      { C10: "W04", D10: "2" },
+      { A11: "C2 · 2C", C11: "", F11: "pin2" },
+      { A12: "C2 · 8C", B12: "PIN", C12: "W05", D12: "7", E12: "Tool B", F12: "pin8" },
+      { C13: "W06", D13: "8" },
+    ],
+  );
+  for (const index of [1, 3, 4])
+    assert.ok(!files.get(`xl/worksheets/sheet${index}.xml`).includes("mergeCells"));
+
+  const html = productionPdfDocument(data, "crimp");
+  assert.equal((html.match(/rowspan="2"/g) ?? []).length, 16);
+  assert.ok(
+    html.includes(
+      '<tr><td rowspan="2">E28</td><td rowspan="2">RING</td><td>W01</td><td>3</td><td rowspan="2">Tool A</td><td rowspan="2">g1</td></tr><tr><td>W21</td><td>4</td></tr>',
+    ),
+  );
+  assert.ok(
+    html.includes("<tr><td>E28</td><td>RING</td><td>W07</td><td>5</td><td>Tool A</td><td>c7</td></tr>"),
+  );
+  assert.ok(html.includes("<tr><td>C2 · 2C</td><td></td><td></td><td></td><td></td><td>pin2</td></tr>"));
+  assert.ok(!productionPdfDocument(data, "bom").includes("rowspan="));
+  assert.deepEqual(data, original);
+});
+
+test("shared terminal projection accounts for hidden first members, singleton results and distinct groups", () => {
+  const source = sharedTerminalTable();
+  const projected = projectProductionRows(source, [1, 2, 4, 5, 6, 9]);
+  assert.deepEqual(
+    projected.map(({ rowIndex }) => rowIndex),
+    [1, 2, 4, 5, 6, 9],
+  );
+  assert.deepEqual(projected[0].cells, [
+    { column: 0, value: "E28", rowSpan: 1 },
+    { column: 1, value: "RING", rowSpan: 1 },
+    { column: 2, value: "W21", rowSpan: 1 },
+    { column: 3, value: 4, rowSpan: 1 },
+    { column: 4, value: "Tool A", rowSpan: 1 },
+    { column: 5, value: "g1", rowSpan: 1 },
+  ]);
+  assert.deepEqual(
+    projected[3].cells.map(({ rowSpan }) => rowSpan),
+    [2, 2, 1, 1, 2, 2],
+  );
+  assert.deepEqual(projected[4].cells, [
+    { column: 2, value: "W04", rowSpan: 1 },
+    { column: 3, value: 2, rowSpan: 1 },
+  ]);
+  assert.equal(projected[5].cells[0].value, "C2 · 8C");
+  assert.deepEqual(projectProductionRows(source, []), []);
+  assert.deepEqual(projectProductionRows(table(), [2]), [
+    {
+      rowIndex: 2,
+      cells: [
+        { column: 0, value: "-danger", rowSpan: 1 },
+        { column: 1, value: -3, rowSpan: 1 },
+      ],
+    },
+  ]);
+});
+
+test("native production validation rejects invalid shared terminal metadata", () => {
+  const data = reports();
+  assert.equal(validateProductionData(data), data);
+  const crimp = data.reports.find(({ id }) => id === "crimp");
+  crimp.tables = [sharedTerminalTable()];
+  assert.equal(validateProductionData(data), data);
+  for (const modify of [
+    (table) => {
+      delete table.sharedTerminalColumnLabel;
+    },
+    (table) => {
+      table.sharedTerminalColumnLabel = 7;
+    },
+    (table) => {
+      table.sharedTerminalGroups = null;
+    },
+    (table) => {
+      table.sharedTerminalGroups[0] = null;
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].startRow = -1;
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].startRow = 0.5;
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].rowCount = 1;
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].rowCount = 100;
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].label = "";
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].columns = [];
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].columns = [0, 0];
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].columns = [6];
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].columns = [-1];
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].columns = ["0"];
+    },
+    (table) => {
+      table.sharedTerminalGroups[0].columns = [2];
+    },
+    (table) => {
+      table.sharedTerminalGroups[1].startRow = 1;
+    },
+    (table) => {
+      table.sharedTerminalGroups.reverse();
+    },
+    (table) => {
+      table.rows[1][1] = "Different terminal";
+    },
+  ]) {
+    const invalid = structuredClone(data);
+    modify(invalid.reports.find(({ id }) => id === "crimp").tables[0]);
+    assert.throws(() => validateProductionData(invalid), /Invalid production report data/);
+  }
+  data.reports.find(({ id }) => id === "bom").tables = [sharedTerminalTable()];
+  assert.throws(() => validateProductionData(data), /Invalid production report data/);
+});
+
+test("shared terminals require stable physical identities and may not merge equal per-wire values", () => {
+  for (const [reportId, identityIds] of [
+    ["crimp", ["contactId"]],
+    ["assembly", ["connector", "cavity"]],
+  ]) {
+    const data = reports();
+    const report = data.reports.find(({ id }) => id === reportId);
+    const individualIds = ["wireId", "wireLabel", "destination", "color", "section"];
+    if (reportId === "crimp") individualIds.push("stripMm");
+    const ids = [...identityIds, "terminal", ...individualIds];
+    const values = ids.map((id) => (id === "stripMm" ? 3 : `${id}-value`));
+    const source = {
+      id: "groups",
+      title: reportId,
+      columns: ids.map((id) => ({ id, label: id })),
+      rows: [values.slice(), values.slice()],
+      sharedTerminalColumnLabel: "Shared terminal",
+      // Only the terminal cell is merged, but the physical identity must still agree.
+      sharedTerminalGroups: [{ startRow: 0, rowCount: 2, columns: [identityIds.length], label: "group" }],
+    };
+    report.tables = [source];
+    assert.equal(validateProductionData(data), data);
+    assert.equal((productionPdfDocument(data, reportId).match(/rowspan="2"/g) ?? []).length, 1);
+    const invalid = (modify) => {
+      report.tables = [structuredClone(source)];
+      modify(report.tables[0]);
+      assert.throws(() => validateProductionData(data), /Invalid production report data/);
+    };
+    for (const id of individualIds) {
+      invalid((table) => {
+        table.sharedTerminalGroups[0].columns.push(ids.indexOf(id));
+      });
+    }
+    for (const id of identityIds) {
+      const index = ids.indexOf(id);
+      invalid((table) => {
+        table.rows[1][index] = "different physical identity";
+      });
+      invalid((table) => {
+        table.rows[0][index] = table.rows[1][index] = "";
+      });
+      invalid((table) => {
+        table.rows[0][index] = table.rows[1][index] = null;
+      });
+      invalid((table) => {
+        table.columns[index].id = "missingIdentity";
+      });
+      invalid((table) => {
+        table.columns.at(-1).id = id;
+      });
+    }
+  }
 });
 
 test("SVG export retains separate physical sheets with metadata, and PDF uses structured escaped content", async (t) => {

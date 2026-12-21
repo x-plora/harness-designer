@@ -11,6 +11,7 @@ import { exportProductionReport, productionReportPayload } from "@/io/production
 import type { ProductionExportFormat } from "@/io/production-export";
 import type { Translate } from "@/i18n";
 import { artworkUrl } from "@/render/component-artwork";
+import { projectProductionRows } from "../../shared/production-table.mjs";
 import { openDialog } from "./dialogs";
 import {
   createButton,
@@ -67,7 +68,12 @@ function svgImage(source: string, description: string): HTMLImageElement {
   return image;
 }
 
-function tablePreview(table: ProductionTable, query: string, t: Translate, locale: string): HTMLElement {
+export function tablePreview(
+  table: ProductionTable,
+  query: string,
+  t: Translate,
+  locale: string,
+): HTMLElement {
   const region = document.createElement("div");
   region.className = "production-preview__table-scroll";
   region.tabIndex = 0;
@@ -82,9 +88,10 @@ function tablePreview(table: ProductionTable, query: string, t: Translate, local
     }
   };
   const search = lower(query.trim());
-  const rows = table.rows.filter(
-    (row) => !search || row.some((value) => lower(String(value ?? "")).includes(search)),
+  const rowIndices = table.rows.flatMap((row, index) =>
+    !search || row.some((value) => lower(String(value ?? "")).includes(search)) ? [index] : [],
   );
+  const rows = projectProductionRows(table, rowIndices);
   const element = document.createElement("table");
   const thead = element.createTHead();
   const header = thead.insertRow();
@@ -97,7 +104,11 @@ function tablePreview(table: ProductionTable, query: string, t: Translate, local
   const tbody = element.createTBody();
   for (const row of rows) {
     const line = tbody.insertRow();
-    for (const cell of row) line.insertCell().textContent = String(cell ?? "");
+    for (const { value, rowSpan } of row.cells) {
+      const cell = line.insertCell();
+      cell.textContent = String(value ?? "");
+      if (rowSpan > 1) cell.rowSpan = rowSpan;
+    }
   }
   if (!rows.length) {
     const cell = tbody.insertRow().insertCell();

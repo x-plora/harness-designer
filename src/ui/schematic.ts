@@ -372,7 +372,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       Math.abs(ev.clientY - lastClick.y) < 6;
     lastClick = { time: ev.button === 0 ? now : 0, x: ev.clientX, y: ev.clientY, wireId };
 
-    const boxId = boxIdOf(ev.target);
+    const boxId = wireId ? null : boxIdOf(ev.target);
     const box = boxId ? schematic.model().byName.get(boxId) : null;
 
     if (box && ev.button === 0) {

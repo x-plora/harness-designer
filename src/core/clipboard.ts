@@ -23,7 +23,7 @@
  * the fault that makes half a harness look unreachable.
  */
 
-import { copyConnectorEndProtection } from "./connector-end-protection";
+import { copyConnectorEndProtection, newConnectorEndGroupId } from "./connector-end-protection";
 import { cell, nodeForTable, tableColumns } from "./doc";
 import {
   componentKey,
@@ -110,7 +110,8 @@ export function copySelection(doc: HarnessDoc, selection: readonly Selection[]):
     clip.nodes.some(
       (node) =>
         !!contact.cavity &&
-        node.endProtection?.contacts.some((entry) => entry.contactId === contact.id) &&
+        (node.endProtection?.contacts.some((entry) => entry.contactId === contact.id) ||
+          node.endProtection?.groups?.some((group) => group.contactIds.includes(contact.id))) &&
         clip.tables.some(
           (table) =>
             table.node === node.id &&
@@ -292,14 +293,9 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
     const sourceTable = clip.tables.find((table) => table.node === original.id);
     const tableId = sourceTable && idOf.get(sourceTable.id);
     if (!copy || !tableId) continue;
-    for (const assignment of original.endProtection?.contacts ?? []) {
-      const source = clip.contacts?.find(({ id }) => id === assignment.contactId);
-      if (!source?.cavity) continue;
-      const contact = structuredCopy(assignment);
-      // Only a terminal-level shrink belongs to a copied physical contact.
-      // Wire-level shrink still needs the original wire IDs, which are outside the clipping.
-      if (contact.heatShrink?.mode === "wires") delete contact.heatShrink;
-      if (!contact.terminalId && !contact.insulatorId && !contact.heatShrink) continue;
+    const remapContact = (sourceId: string): string | undefined => {
+      const source = clip.contacts?.find(({ id }) => id === sourceId);
+      if (!source?.cavity) return undefined;
       let contactId = contactIds.get(source.id);
       if (!contactId) {
         do contactId = uid("contact-");
@@ -308,6 +304,24 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
         contactIds.set(source.id, contactId);
         (doc.contacts ??= []).push({ ...source, id: contactId, nodeId: copy.id, tableId, owner: copy.name });
       }
+      return contactId;
+    };
+    const groupIds = new Map<string, string>();
+    for (const group of original.endProtection?.groups ?? []) {
+      const members = group.contactIds.flatMap((id) => remapContact(id) ?? []);
+      if (!members.length) continue;
+      const id = newConnectorEndGroupId(doc);
+      groupIds.set(group.id, id);
+      ((copy.endProtection ??= { contacts: [] }).groups ??= []).push({ id, contactIds: members });
+    }
+    for (const assignment of original.endProtection?.contacts ?? []) {
+      const contact = structuredCopy(assignment);
+      // Only a terminal-level shrink belongs to a copied physical contact.
+      // Wire-level shrink still needs the original wire IDs, which are outside the clipping.
+      if (contact.heatShrink?.mode === "wires") delete contact.heatShrink;
+      if (!contact.terminalId && !contact.insulatorId && !contact.heatShrink) continue;
+      const contactId = groupIds.get(assignment.contactId) ?? remapContact(assignment.contactId);
+      if (!contactId) continue;
       contact.contactId = contactId;
       remapContactParts(contact);
       (copy.endProtection ??= { contacts: [] }).contacts.push(contact);

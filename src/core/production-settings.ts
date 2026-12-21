@@ -14,6 +14,7 @@ import type {
 import type { HarnessDoc, Selection } from "./types";
 import type { ProductionColumn, ProductionIssue } from "./production-types";
 import type { Translate } from "@/i18n";
+import type { ConnectorEndTarget } from "./connector-end-protection";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -184,6 +185,91 @@ export function normalizeProductionSettings(value: unknown): ProductionSettings 
 
 export function productionSettings(doc: HarnessDoc): ProductionSettings {
   return (doc.production ??= {});
+}
+
+/** One confirmed grouping action in the end-protection editor's unsaved draft. */
+export interface TerminationGroupChange {
+  before: readonly ConnectorEndTarget[];
+  after: readonly ConnectorEndTarget[];
+  activeId: string;
+}
+
+/** Transfer the physical group's settings with the same assignment used by merge/split. */
+export function reconcileTerminationProductionSettings(
+  doc: HarnessDoc,
+  nodeId: string,
+  before: readonly ConnectorEndTarget[],
+  after: readonly ConnectorEndTarget[],
+  activeId?: string,
+): void {
+  const { crimps, heatShrinkLengths } = doc.production ?? {};
+  if (!crimps && !heatShrinkLengths) return;
+  const overlaps = (a: ConnectorEndTarget, b: ConnectorEndTarget): boolean =>
+    a.contactIds.some((id) => b.contactIds.includes(id));
+  const unchanged = (a: ConnectorEndTarget, b: ConnectorEndTarget): boolean =>
+    a.contactId === b.contactId &&
+    a.contactIds.length === b.contactIds.length &&
+    a.contactIds.every((id) => b.contactIds.includes(id));
+  const changed = before.filter(
+    (old) =>
+      !after.some((next) => unchanged(old, next)) &&
+      (old.explicit || after.some((next) => next.explicit && overlaps(old, next))),
+  );
+  if (!changed.length) return;
+  const crimpKey = (target: ConnectorEndTarget): string =>
+    target.explicit ? target.contactId : (target.contactIds[0] ?? target.contactId);
+  const lengthKey = (target: ConnectorEndTarget): string => JSON.stringify([nodeId, target.contactId]);
+  const savedCrimps = new Map(changed.map((old) => [old, crimps?.[crimpKey(old)]]));
+  const savedLengths = new Map(changed.map((old) => [old, heatShrinkLengths?.[lengthKey(old)]]));
+  for (const old of changed) {
+    if (crimps) delete crimps[crimpKey(old)];
+    if (heatShrinkLengths) delete heatShrinkLengths[lengthKey(old)];
+  }
+
+  for (const next of after) {
+    const sources = changed.filter((old) => overlaps(old, next));
+    if (!sources.length) continue;
+    const source =
+      sources.find((old) => old.contactId === activeId) ??
+      sources.find((old) => old.contactIds.includes(next.contactIds[0]!));
+    const wireIds = new Set(next.wires.map(({ id }) => id));
+    const crimp = source && savedCrimps.get(source);
+    if (crimps && crimp && wireIds.size) {
+      const settings = { ...crimp };
+      delete settings.approvalBasis;
+      delete settings.stripMm;
+      const strip = Object.fromEntries(Object.entries(crimp.stripMm ?? {}).filter(([id]) => wireIds.has(id)));
+      Object.defineProperty(crimps, crimpKey(next), {
+        value: { ...settings, ...(Object.keys(strip).length ? { stripMm: strip } : {}) },
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+
+    const shrink = next.assignment?.heatShrink;
+    if (!heatShrinkLengths || !shrink) continue;
+    const matchingMaterial = (old: ConnectorEndTarget): boolean =>
+      old.assignment?.heatShrink?.mode === shrink.mode &&
+      old.assignment.heatShrink.productId === shrink.productId;
+    const lengths = source && matchingMaterial(source) ? savedLengths.get(source) : undefined;
+    if (shrink.mode === "terminal") {
+      if (lengths?.terminalMm !== undefined)
+        heatShrinkLengths[lengthKey(next)] = { terminalMm: lengths.terminalMm };
+      continue;
+    }
+    const selected = new Set(shrink.wireIds.filter((id) => wireIds.has(id)));
+    const cutLengths = Object.fromEntries(
+      sources.filter(matchingMaterial).flatMap((old) => {
+        const oldShrink = old.assignment?.heatShrink;
+        const oldSelected = new Set(oldShrink?.mode === "wires" ? oldShrink.wireIds : []);
+        return Object.entries(savedLengths.get(old)?.wires ?? {}).filter(
+          ([id]) => selected.has(id) && oldSelected.has(id),
+        );
+      }),
+    );
+    if (Object.keys(cutLengths).length) heatShrinkLengths[lengthKey(next)] = { wires: cutLengths };
+  }
 }
 
 export function normalizeRevisionInfo(value: unknown): RevisionInfo | undefined {

@@ -9,6 +9,13 @@ import {
 } from "./catalog";
 import type { LegacyHousingChoice } from "./catalog";
 import {
+  connectorEndGroupId,
+  connectorEndHasSharedGroup,
+  connectorEndTargets,
+  useConnectorPinAssignments,
+} from "./connector-end-protection";
+import { reconcileTerminationProductionSettings } from "./production-settings";
+import {
   isLibraryComponent,
   libraryComponents,
   onLibraryComponentsChanged,
@@ -443,6 +450,8 @@ export function assignCatalogueConnector(
   if (!("legacy" in choice)) return assignTypedConnector(doc, t, owner, choice, mappings);
   const target = assignmentTarget(doc, owner);
   if (!target || !legacyHousingChoices(doc).some(({ id }) => id === choice.id)) return false;
+  if (connectorEndHasSharedGroup(doc, target.node.id)) return false;
+  useConnectorPinAssignments(doc, target.node);
   const table = target.current?.table ?? cavityTableFor(t, target.node, doc.wireUnit);
   table.node = target.node.id;
   if (!target.current) {
@@ -502,6 +511,7 @@ export function placeCatalogueConnector(
 export function stripConnectorComponents(doc: HarnessDoc, nodeId: string): boolean {
   const node = findNode(doc, nodeId);
   if (!node) return false;
+  const before = node.endProtection?.groups?.length ? connectorEndTargets(doc, nodeId) : undefined;
   const table = tableForNode(doc, nodeId);
   if (table) {
     clearHousingAssignment(table);
@@ -510,9 +520,19 @@ export function stripConnectorComponents(doc: HarnessDoc, nodeId: string): boole
   }
   const contacts = (node.endProtection?.contacts ?? [])
     .filter(({ heatShrink }) => heatShrink?.mode === "wires")
-    .map(({ contactId, heatShrink }) => ({ contactId, heatShrink }));
+    .flatMap(({ contactId, heatShrink }) => {
+      const membership = node.endProtection?.groups?.find(({ id }) => id === contactId);
+      if (!membership || heatShrink?.mode !== "wires") return [{ contactId, heatShrink }];
+      const target = connectorEndTargets(doc, nodeId).find((target) => target.contactId === contactId);
+      return membership.contactIds.flatMap((id) => {
+        const live = new Set(target?.wires.filter((wire) => wire.contactId === id).map((wire) => wire.id));
+        const wireIds = heatShrink.wireIds.filter((wireId) => live.has(wireId));
+        return wireIds.length ? [{ contactId: id, heatShrink: { ...heatShrink, wireIds } }] : [];
+      });
+    });
   if (contacts.length) node.endProtection = { contacts };
   else delete node.endProtection;
+  if (before) reconcileTerminationProductionSettings(doc, nodeId, before, connectorEndTargets(doc, nodeId));
   const ids = new Set(
     doc.contacts?.filter((contact) => ownedContact(contact, node, table)).map(({ id }) => id),
   );
@@ -607,7 +627,9 @@ function collectAssignmentPins(
   if (protectedContacts.has("")) add("", true);
   for (const contact of contacts) {
     const hasWire = wireEnds.has(contact.id);
-    const hasProtection = protectedContacts.has(contact.cavity ? contact.id : "");
+    const hasProtection = protectedContacts.has(
+      contact.cavity ? connectorEndGroupId(node.endProtection, contact.id) : "",
+    );
     if (contact.cavity || hasWire || hasProtection) add(contact.cavity, hasWire || hasProtection);
     if (hasWire) live.add(contact.cavity);
   }
@@ -676,6 +698,7 @@ export function assignTypedConnector(
   const saved = doc.connectorTypes?.find((type) => type.id === definition.id);
   const snapshot = saved ?? normalizeType(definition);
   if (!target || !snapshot) return false;
+  if (connectorEndHasSharedGroup(doc, target.node.id)) return false;
   const pins = collectAssignmentPins(doc, target);
   const byLabel = new Map(pins.map((pin) => [pin.label, pin]));
   const options = new Set(snapshot.pins);
@@ -688,6 +711,7 @@ export function assignTypedConnector(
   if (pins.some(({ label, required }) => required && !mappings.has(label))) return false;
 
   const { node, current, contacts, allTables } = target;
+  useConnectorPinAssignments(doc, node);
   const table = current?.table ?? cavityTableFor(t, node, doc.wireUnit);
   const cavity = current?.cols.cavity ?? 0;
   const rows: string[][] = [];

@@ -30,16 +30,23 @@ export type EndHeatShrink =
   { mode: "terminal"; productId?: string } | { mode: "wires"; wireIds: string[]; productId?: string };
 
 export interface EndContactProtection {
-  /** Empty for the physical end of a connector with no numbered contact. */
+  /** Physical group ID, contact ID for an independent pin, or empty for a bare connector end. */
   contactId: string;
   terminalId?: string;
   insulatorId?: string;
   heatShrink?: EndHeatShrink;
 }
 
+/** An explicit shared physical termination, retaining the original electrical contact identities. */
+export interface EndTerminationGroup {
+  id: string;
+  contactIds: string[];
+}
+
 export interface ConnectorEndProtection {
   bootId?: string;
   contacts: EndContactProtection[];
+  groups?: EndTerminationGroup[];
 }
 
 export interface ProtectionSpecificationSettings {

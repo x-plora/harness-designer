@@ -6,6 +6,8 @@ import {
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
   connectorEndCanCreateTerminal,
+  connectorEndCanGroup,
+  connectorEndRangeWarning,
   connectorEndTerminalChoices,
   connectorEndTargets,
   connectorTerminalChoices,
@@ -13,11 +15,17 @@ import {
   connectorHeatShrinkChoices,
   connectorInsulatorChoices,
   connectorInsulatorMatchesTerminal,
+  mergeConnectorEndGroups,
+  removeMissingConnectorEndGroupMember,
   setConnectorEndProtection,
+  splitEmptyConnectorEndGroupMember,
+  splitConnectorEndGroup,
 } from "@/core/connector-end-protection";
-import type { ConnectorEndTarget } from "@/core/connector-end-protection";
+import type { ConnectorEndTarget, ConnectorEndWire } from "@/core/connector-end-protection";
 import { cell, findNode, nodeForTable, renameNode, tableColumns, tableForNode } from "@/core/doc";
 import { nextConnectorName } from "@/core/connector-types";
+import type { TerminationGroupChange } from "@/core/production-settings";
+import { connectorEndRowBindings } from "@/core/termination-table";
 import type {
   ConnectorEndProtection,
   DocumentComponent,
@@ -121,19 +129,38 @@ function drawPreview(
   }
 }
 
-/** Resolve a clicked cavity cell to its independent physical contact. */
-export function connectorEndTargetForRow(doc: HarnessDoc, table: Table, row: number): string | undefined {
+export interface ConnectorEndSelection {
+  contactId: string;
+  memberContactId?: string;
+  wireId?: string;
+  side?: "from" | "to";
+}
+
+/** A source row identifies the wire even when multiple rows share a contact or terminal. */
+export function connectorEndTargetForRow(
+  doc: HarnessDoc,
+  table: Table,
+  row: number,
+): ConnectorEndSelection | undefined {
   const node = nodeForTable(doc, table);
   if (!node || row < 0 || !table.rows[row]) return undefined;
+  const binding = connectorEndRowBindings(doc, table).get(row);
+  if (binding)
+    return {
+      contactId: binding.groupId,
+      ...(binding.wireId && { wireId: binding.wireId, side: binding.side }),
+      ...(!binding.wireId && binding.groupId !== binding.contactId && { memberContactId: binding.contactId }),
+    };
   const label = cell(table.rows[row], tableColumns(table).cavity);
-  return connectorEndTargets(doc, node.id).find((target) => target.label === label)?.contactId;
+  const target = connectorEndTargets(doc, node.id).find((target) => target.label === label);
+  return target && { contactId: target.contactId };
 }
 
 export async function openConnectorEndProtection(
   app: AppContext,
   id: string,
   opened: HarnessDoc,
-  initialContactId?: string,
+  initial?: ConnectorEndSelection,
 ): Promise<void> {
   const { t, store } = app;
   const node = findNode(opened, id);
@@ -182,8 +209,8 @@ export async function openConnectorEndProtection(
   const insulators = connectorInsulatorChoices(draft);
   const heatShrinkTypes = connectorHeatShrinkChoices(draft);
   let terminals = connectorTerminalChoices(draft);
-  const byId = new Map(targets.map((target) => [target.contactId, target]));
-  const contactIds = new Set([...byId.keys(), ...contacts.keys()]);
+  let groups = structuredClone(node.endProtection?.groups ?? []);
+  const groupChanges: TerminationGroupChange[] = [];
   let bootId = node.endProtection?.bootId;
 
   const value = (): ConnectorEndProtection | null => {
@@ -197,7 +224,43 @@ export async function openConnectorEndProtection(
     const populated = [...retained, ...newContacts].filter(
       (entry) => entry.terminalId || entry.insulatorId || entry.heatShrink,
     );
-    return bootId || populated.length ? { ...(bootId && { bootId }), contacts: populated } : null;
+    return bootId || populated.length || groups.length
+      ? { ...(bootId && { bootId }), contacts: populated, ...(groups.length && { groups }) }
+      : null;
+  };
+
+  const readDraftTargets = (): readonly ConnectorEndTarget[] =>
+    canEdit ? connectorEndTargets(draft, id, value()) : [];
+
+  const duplicate = (contactId: string): boolean =>
+    duplicateContacts.has(contactId) && !clearedDuplicates.has(contactId);
+
+  const applyGrouping = (
+    assignment: ConnectorEndProtection,
+    sourceId: string,
+    changedTargets: readonly ConnectorEndTarget[],
+  ): void => {
+    const inheritedLegacyShrink = unspecifiedShrink.has(sourceId);
+    const memberIds = new Set(changedTargets.flatMap(({ contactIds }) => [...contactIds]));
+    const rememberedWires = new Set(
+      changedTargets.flatMap(({ contactId }) => historicalWires.get(contactId) ?? []),
+    );
+    for (const { contactId } of changedTargets) {
+      historicalWires.delete(contactId);
+      unspecifiedShrink.delete(contactId);
+    }
+    groups = assignment.groups ?? [];
+    contacts.clear();
+    for (const entry of assignment.contacts) {
+      if (!contacts.has(entry.contactId)) contacts.set(entry.contactId, entry);
+    }
+    for (const target of readDraftTargets()) {
+      if (!target.contactIds.some((contactId) => memberIds.has(contactId))) continue;
+      const shrink = contacts.get(target.contactId)?.heatShrink;
+      const wireIds = target.wires.map(({ id }) => id).filter((id) => rememberedWires.has(id));
+      historicalWires.set(target.contactId, shrink?.mode === "wires" ? [...shrink.wireIds] : wireIds);
+      if (shrink && !shrink.productId && inheritedLegacyShrink) unspecifiedShrink.add(target.contactId);
+    }
   };
 
   const problem = (): string => {
@@ -243,23 +306,272 @@ export async function openConnectorEndProtection(
       );
       const bootPreview = document.createElement("div");
       bootPreview.className = "connector-end__previews";
-      const contactSelect = createSelect(
-        [...contactIds].map((contactId) => {
-          const target = byId.get(contactId);
-          const label = target
-            ? target.label || t("connectorEnd.bare")
-            : t("connectorEnd.missingContact", { id: contactId || t("connectorEnd.bare") });
-          return { value: contactId, label };
-        }),
-        initialContactId !== undefined && contactIds.has(initialContactId) ? initialContactId : undefined,
-      );
+      const groupable = connectorEndCanGroup(draft, id);
+      const groupList = document.createElement("fieldset");
+      groupList.className = "connector-end__groups";
+      const groupLegend = document.createElement("legend");
+      groupLegend.textContent = t("connectorEnd.groupWires");
+      groupList.append(groupLegend);
+      const groupRows = document.createElement("div");
+      groupRows.className = "connector-end__group-rows";
+      groupList.append(groupRows);
+      const pinNote = document.createElement("p");
+      pinNote.className = "small connector-end__pin-note";
+      pinNote.textContent = t("connectorEnd.pinGroup");
+      pinNote.hidden = true;
+      groupList.append(pinNote);
+
+      type GroupRow = {
+        contactId: string;
+        emptyMemberId?: string;
+        missingMemberId?: string;
+        wire?: ConnectorEndWire;
+        label: string;
+        row: HTMLElement;
+        select: HTMLButtonElement;
+        check?: HTMLInputElement;
+      };
+      const rows: GroupRow[] = [];
+      const localContacts = new Map(draft.contacts?.map(({ id, cavity }) => [id, cavity]));
+      let projectedTargets = targets;
+      const resolveTarget = (row: GroupRow | undefined): ConnectorEndTarget | undefined => {
+        if (!row || row.missingMemberId !== undefined) return undefined;
+        return projectedTargets.find((target) => {
+          if (row.wire)
+            return target.wires.some(({ id, side }) => id === row.wire?.id && side === row.wire.side);
+          if (row.emptyMemberId !== undefined) return target.contactIds.includes(row.emptyMemberId);
+          return target.contactId === row.contactId;
+        });
+      };
+      let activeRow: GroupRow | undefined;
+      let activeTarget: ConnectorEndTarget | undefined;
+      const hasMissingMember = (contactId: string): boolean =>
+        rows.some((row) => row.contactId === contactId && row.missingMemberId !== undefined);
+
+      const updateGroupRows = (): void => {
+        activeTarget = resolveTarget(activeRow);
+        const activeId = activeTarget?.contactId;
+        pinNote.hidden = groupable || !activeTarget || activeTarget.wires.length < 2;
+        for (const row of rows) {
+          const target = resolveTarget(row);
+          const member = !!target && target.contactId === activeId;
+          row.select.dataset.contactId = target?.contactId ?? row.contactId;
+          row.select.setAttribute("aria-pressed", String(row === activeRow));
+          row.row.classList.toggle("is-active", row === activeRow);
+          if (!row.check) continue;
+          row.check.checked = member;
+          const canSplit =
+            target?.explicit &&
+            target.contactIds.length > 1 &&
+            (row.emptyMemberId !== undefined ||
+              target.wires.filter(({ contactId }) => contactId === row.wire?.contactId).length === 1);
+          const canMerge = !!row.wire && !!activeTarget?.wires.length;
+          row.check.disabled =
+            !groupable ||
+            !target?.contactId ||
+            !activeTarget?.contactId ||
+            duplicate(target.contactId) ||
+            duplicate(activeTarget.contactId) ||
+            hasMissingMember(target.contactId) ||
+            hasMissingMember(activeTarget.contactId) ||
+            (member ? !canSplit : !canMerge);
+        }
+      };
+
+      const sameAssignment = (
+        a: EndContactProtection | undefined,
+        b: EndContactProtection | undefined,
+      ): boolean =>
+        a?.terminalId === b?.terminalId &&
+        a?.insulatorId === b?.insulatorId &&
+        a?.heatShrink?.mode === b?.heatShrink?.mode &&
+        a?.heatShrink?.productId === b?.heatShrink?.productId;
+
+      const changeMembership = async (row: GroupRow): Promise<void> => {
+        const target = resolveTarget(row);
+        const active = activeTarget;
+        if (!row.check || !target || !active) return;
+        const splitting = target.contactId === active.contactId;
+        // Keep the current checkmarks while the confirmation modal is open.
+        updateGroupRows();
+        if (row.check.disabled) return;
+        const needsConfirm =
+          splitting || !sameAssignment(contacts.get(active.contactId), contacts.get(target.contactId));
+        const empty = row.emptyMemberId !== undefined;
+        if (
+          needsConfirm &&
+          !(await app.dialogs.confirm({
+            title: t(
+              splitting
+                ? empty
+                  ? "connectorEnd.splitEmptyTitle"
+                  : "connectorEnd.splitTitle"
+                : "connectorEnd.mergeTitle",
+            ),
+            body: splitting
+              ? empty
+                ? t("connectorEnd.splitEmptyBody", { contact: row.label })
+                : t("connectorEnd.splitBody", { wire: row.label })
+              : t("connectorEnd.mergeBody", { active: activeRow?.label ?? active.label, other: row.label }),
+          }))
+        )
+          return;
+        if (!stillCurrent()) {
+          statusUpdate();
+          form.dispatchEvent(new Event("change", { bubbles: true }));
+          return;
+        }
+        const before = structuredClone(readDraftTargets());
+        const assignment = !splitting
+          ? mergeConnectorEndGroups(draft, id, value(), active.contactId, target.contactId)
+          : row.emptyMemberId !== undefined
+            ? splitEmptyConnectorEndGroupMember(draft, id, value(), active.contactId, row.emptyMemberId)
+            : row.wire && splitConnectorEndGroup(draft, id, value(), active.contactId, row.wire.id);
+        if (!assignment) return;
+        applyGrouping(assignment, active.contactId, splitting ? [active] : [active, target]);
+        projectedTargets = readDraftTargets();
+        groupChanges.push({ before, after: structuredClone(projectedTargets), activeId: active.contactId });
+        // If the selected member was removed, keep editing the group it left.
+        if (splitting && activeRow === row) {
+          activeRow = rows.find((candidate) => resolveTarget(candidate)?.contactId === active.contactId);
+        }
+        updateGroupRows();
+        drawContact();
+        statusUpdate();
+        form.dispatchEvent(new Event("change", { bubbles: true }));
+        void focusWhenReady(row.check.disabled ? row.select : row.check);
+      };
+
+      const addRow = (
+        contactId: string,
+        label: string,
+        options: {
+          wire?: ConnectorEndWire;
+          missingMemberId?: string;
+          emptyMemberId?: string;
+          checkMember?: boolean;
+        } = {},
+      ): void => {
+        const { wire, missingMemberId, emptyMemberId, checkMember } = options;
+        const row = document.createElement("div");
+        row.className = "connector-end__group-row";
+        const select = document.createElement("button");
+        select.type = "button";
+        select.className = "connector-end__group-select";
+        select.dataset.contactId = contactId;
+        if (missingMemberId !== undefined) select.dataset.missingContactId = missingMemberId;
+        if (emptyMemberId !== undefined) select.dataset.memberContactId = emptyMemberId;
+        select.setAttribute("aria-pressed", "false");
+        const name = document.createElement("span");
+        name.textContent = label;
+        select.append(name);
+        let check: HTMLInputElement | undefined;
+        if (wire || checkMember) {
+          check = document.createElement("input");
+          check.type = "checkbox";
+          check.className = "connector-end__group-check";
+          if (wire) {
+            select.dataset.wireId = wire.id;
+            select.dataset.side = wire.side;
+            check.dataset.wireId = wire.id;
+            check.dataset.side = wire.side;
+          } else if (emptyMemberId !== undefined) check.dataset.memberContactId = emptyMemberId;
+          check.setAttribute("aria-label", t("connectorEnd.groupMember", { wire: label }));
+          row.append(check);
+        }
+        if (wire) {
+          const details = document.createElement("small");
+          details.textContent = [wire.destination, wire.color, sizeForCell(wire.section, unit, undefined)]
+            .filter(Boolean)
+            .join(" · ");
+          if (colorsOf(wire.color)) {
+            const sample = swatch(wire.color, 22, 12);
+            sample.setAttribute("aria-hidden", "true");
+            details.prepend(sample, " ");
+          }
+          if (details.textContent) select.append(details);
+        } else if (emptyMemberId !== undefined) {
+          const details = document.createElement("small");
+          details.textContent = t("connectorEnd.noWires");
+          select.append(details);
+        }
+        const item: GroupRow = { contactId, missingMemberId, emptyMemberId, wire, label, row, select, check };
+        rows.push(item);
+        select.addEventListener("click", () => {
+          activeRow = item;
+          updateGroupRows();
+          drawContact();
+          statusUpdate();
+        });
+        check?.addEventListener("change", () => void changeMembership(item));
+        row.append(select);
+        groupRows.append(row);
+      };
+
+      for (const target of targets) {
+        if (!target.wires.length && !target.contactIds.length)
+          addRow(target.contactId, target.label || t("connectorEnd.bare"));
+        for (const memberId of target.contactIds) {
+          if (!target.wires.some(({ contactId }) => contactId === memberId)) {
+            addRow(target.contactId, localContacts.get(memberId) || t("connectorEnd.bare"), {
+              emptyMemberId: memberId,
+              checkMember: target.explicit,
+            });
+          }
+        }
+        for (const wire of target.wires) {
+          const cavity = localContacts.get(wire.contactId) ?? target.label;
+          const label = [...new Set([cavity, wire.label].filter(Boolean))].join(" · ") || wire.id;
+          addRow(target.contactId, label, { wire });
+        }
+      }
+      // Old assignments can reference deleted contacts. Keep each stale member
+      // visible as a repairable row, including a group with no surviving wires.
+      const repairTargets = canEdit ? targets : connectorEndTargets(draft, id, value());
+      for (const group of groups) {
+        const live = repairTargets.find(({ contactId }) => contactId === group.id)?.contactIds ?? [];
+        for (const memberId of group.contactIds) {
+          if (!live.includes(memberId)) {
+            addRow(group.id, t("connectorEnd.missingContact", { id: memberId }), {
+              missingMemberId: memberId,
+            });
+          }
+        }
+      }
+      for (const contactId of saved.keys()) {
+        if (!rows.some((row) => row.contactId === contactId)) {
+          addRow(contactId, t("connectorEnd.missingContact", { id: contactId || t("connectorEnd.bare") }));
+        }
+      }
+      activeRow =
+        rows.find(
+          ({ wire }) => initial?.wireId && wire?.id === initial.wireId && wire.side === initial.side,
+        ) ??
+        rows.find(
+          ({ emptyMemberId }) =>
+            initial?.memberContactId !== undefined && emptyMemberId === initial.memberContactId,
+        ) ??
+        rows.find(({ contactId }) => contactId === initial?.contactId) ??
+        rows[0];
+
       const contactFields = document.createElement("div");
       const status = document.createElement("p");
       status.className = "small connector-end__status";
       status.setAttribute("role", "status");
+      const warning = document.createElement("p");
+      warning.className = "small connector-end__warning";
+      warning.setAttribute("role", "status");
       const statusUpdate = (): void => {
         draftProblem = problem();
         status.textContent = draftProblem;
+        const active =
+          activeTarget && readDraftTargets().find(({ contactId }) => contactId === activeTarget?.contactId);
+        const range = active && connectorEndRangeWarning(draft, active, true);
+        warning.textContent = range
+          ? t("connectorEnd.totalSectionWarning", {
+              section: Number(range.area.toFixed(3)),
+            })
+          : "";
       };
 
       const wireList = (target: ConnectorEndTarget, entry: EndContactProtection): HTMLElement => {
@@ -279,7 +591,16 @@ export async function openConnectorEndProtection(
               .join(" · "),
           ]),
         );
-        const choices = new Set([...wires.keys(), ...(prior?.mode === "wires" ? prior.wireIds : [])]);
+        const moved = new Set(
+          projectedTargets
+            .filter(({ contactId }) => contactId !== entry.contactId)
+            .flatMap(({ wires }) => wires.map(({ id }) => id)),
+        );
+        const choices = new Set([
+          ...wires.keys(),
+          ...selected,
+          ...(prior?.mode === "wires" ? prior.wireIds.filter((id) => !moved.has(id)) : []),
+        ]);
         if (!choices.size) {
           const note = document.createElement("p");
           note.className = "small";
@@ -317,15 +638,68 @@ export async function openConnectorEndProtection(
         return fieldset;
       };
 
+      const drawMissingMember = (item: GroupRow, memberId: string): void => {
+        const remove = createButton(t("connectorEnd.removeMissingMember"));
+        const removeMember = async (): Promise<void> => {
+          const confirmed = await app.dialogs.confirm({
+            title: t("connectorEnd.removeMissingTitle"),
+            body: t("connectorEnd.removeMissingBody", { id: memberId }),
+          });
+          if (!confirmed) return;
+          if (!stillCurrent()) {
+            statusUpdate();
+            form.dispatchEvent(new Event("change", { bubbles: true }));
+            return;
+          }
+          const before = structuredClone(readDraftTargets());
+          const assignment = removeMissingConnectorEndGroupMember(
+            draft,
+            id,
+            value(),
+            item.contactId,
+            memberId,
+          );
+          if (!assignment) return;
+          const liveTarget = projectedTargets.find(({ contactId }) => contactId === item.contactId);
+          if (!assignment.groups?.some(({ id }) => id === item.contactId)) {
+            clearedDuplicates.add(item.contactId);
+            historicalWires.delete(item.contactId);
+            unspecifiedShrink.delete(item.contactId);
+          }
+          applyGrouping(assignment, item.contactId, liveTarget ? [liveTarget] : []);
+          projectedTargets = readDraftTargets();
+          groupChanges.push({ before, after: structuredClone(projectedTargets), activeId: item.contactId });
+          rows.splice(rows.indexOf(item), 1);
+          item.row.remove();
+          if (!rows.length) groupList.remove();
+          activeRow =
+            rows.find((row) => resolveTarget(row)?.contactId === item.contactId) ??
+            rows.find((row) => row.contactId === item.contactId) ??
+            rows[0];
+          updateGroupRows();
+          drawContact();
+          statusUpdate();
+          form.dispatchEvent(new Event("change", { bubbles: true }));
+          void focusWhenReady(activeRow?.select ?? boot);
+        };
+        remove.addEventListener("click", () => void removeMember());
+        contactFields.append(remove);
+      };
+
       function drawContact(): void {
         contactFields.replaceChildren();
-        const contactId = getSelectValue(contactSelect);
-        const target = byId.get(contactId);
+        if (!activeRow) return;
+        if (activeRow.missingMemberId !== undefined) {
+          drawMissingMember(activeRow, activeRow.missingMemberId);
+          return;
+        }
+        const target = activeTarget;
+        const contactId = target?.contactId ?? activeRow.contactId;
         const previous = saved.get(contactId);
-        const duplicate = duplicateContacts.has(contactId) && !clearedDuplicates.has(contactId);
-        if (!target || duplicate) {
+        const conflicting = duplicate(contactId);
+        if (!target || conflicting) {
           if (!previous) return;
-          if (duplicate) {
+          if (conflicting) {
             const note = document.createElement("p");
             note.className = "small";
             note.textContent = t("connectorEnd.duplicateContact");
@@ -336,9 +710,10 @@ export async function openConnectorEndProtection(
             contacts.delete(contactId);
             unspecifiedShrink.delete(contactId);
             historicalWires.delete(contactId);
-            if (duplicate) clearedDuplicates.add(contactId);
+            if (conflicting) clearedDuplicates.add(contactId);
+            updateGroupRows();
             drawContact();
-            void focusWhenReady(contactSelect);
+            void focusWhenReady(activeRow?.select ?? null);
             statusUpdate();
             contactFields.dispatchEvent(new Event("change", { bubbles: true }));
           });
@@ -502,18 +877,17 @@ export async function openConnectorEndProtection(
         drawPreview(draft, t, bootPreview, "boot", bootId);
         statusUpdate();
       });
-      contactSelect.addEventListener("change", () => {
-        drawContact();
-        statusUpdate();
-      });
-      form.append(selectField(boot, t("connectorEnd.boot")), bootPreview);
-      if (contactIds.size) form.append(selectField(contactSelect, t("connectorEnd.contact")), contactFields);
-      form.append(status);
+      const editor = document.createElement("div");
+      editor.className = "connector-end__editor";
+      editor.append(selectField(boot, t("connectorEnd.boot")), bootPreview, contactFields);
+      if (rows.length) form.append(groupList);
+      form.append(editor, warning, status);
       body.append(form);
       drawPreview(draft, t, bootPreview, "boot", bootId);
-      if (contactIds.size) drawContact();
+      updateGroupRows();
+      drawContact();
       statusUpdate();
-      return boot;
+      return activeRow?.select ?? boot;
     },
   });
 
@@ -525,7 +899,7 @@ export async function openConnectorEndProtection(
   if (
     store.edit((doc) => {
       if (createdComponents.length) (doc.components ??= []).push(...createdComponents);
-      setConnectorEndProtection(doc, id, result);
+      setConnectorEndProtection(doc, id, result, groupChanges);
       const target = findNode(doc, id);
       if (
         target?.kind === "connector" &&

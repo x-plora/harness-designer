@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDoc } from "@/core/doc";
+import { findTable, normalizeDoc } from "@/core/doc";
+import { connectorEndRowBindings } from "@/core/termination-table";
 import { connectorTypeChoices } from "@/core/connector-types";
 import {
   boardHighlight,
@@ -18,6 +19,7 @@ import { connectEnds, moveWireEnd } from "@/core/rewire";
 import { Store } from "@/core/store";
 import type { HarnessDoc, Point } from "@/core/types";
 import { schematicDropTarget, schematicEndAt } from "@/render/schematic";
+import { sharedTerminationHarness } from "./fixtures/production-harness";
 
 const HEAD = ["Cavità", "Verso", "Funzione", "Colore", "Sezione"];
 
@@ -324,6 +326,53 @@ describe("arrangement", () => {
 });
 
 describe("wires", () => {
+  it("binds canonical-only wires by their destinations at shared housing pins", () => {
+    const store = new Store();
+    store.load(sharedTerminationHarness());
+    const doc = store.doc;
+    const table = findTable(doc, "C2-table")!;
+    const rows = connectorEndRowBindings(doc, table);
+    expect([...rows.values()].map(({ wireId, side }) => [wireId, side])).toEqual([
+      ["W01", "to"],
+      ["W21", "to"],
+      ["W27", "to"],
+      ["W28", "to"],
+    ]);
+    const model = buildSchematic(doc);
+    const c2 = model.byName.get("C2")!;
+    expect(c2.pins.map(({ row, wireId }) => [row, wireId])).toEqual([
+      [0, "W01"],
+      [2, "W27"],
+      [1, "W21"],
+      [3, "W28"],
+    ]);
+    expect(model.wires.filter(({ to }) => to.box === "C2").map(({ id, to }) => [id, to.pin])).toEqual([
+      ["W01", 0],
+      ["W21", 2],
+      ["W27", 1],
+      ["W28", 3],
+    ]);
+  });
+
+  it("uses explicit source rows first and leaves identical canonical declarations ambiguous", () => {
+    const store = new Store();
+    store.load(sharedTerminationHarness());
+    const doc = structuredClone(store.doc);
+    const table = findTable(doc, "C2-table")!;
+    const first = doc.wires!.find(({ id }) => id === "W01")!;
+    const second = doc.wires!.find(({ id }) => id === "W27")!;
+    second.from = first.from;
+    table.rows[2] = [...table.rows[0]!];
+    const binding = (row: number) => connectorEndRowBindings(doc, table).get(row)?.wireId;
+    expect(binding(0)).toBeUndefined();
+    expect(binding(2)).toBeUndefined();
+    first.sources = [{ tableId: table.id, row: 0 }];
+    expect(binding(0)).toBe("W01");
+    expect(binding(2)).toBe("W27");
+    second.sources = [{ tableId: table.id, row: 0 }];
+    expect(binding(0)).toBeUndefined();
+    expect(binding(2)).toBeUndefined();
+  });
   it("draws one line per wire, mirrored rows collapsed", () => {
     const model = buildSchematic(wired());
     expect(model.wires).toHaveLength(2);
@@ -336,7 +385,7 @@ describe("wires", () => {
     expect(wire?.to).toEqual({ box: "B", pin: 0 });
   });
 
-  it("draws parallel physical wires separately on one port per contact", () => {
+  it("draws parallel physical wires on separate rows with one shared contact", () => {
     const doc = tHarness({
       a: [
         ["2", "", "Reserve", "", ""],
@@ -365,16 +414,17 @@ describe("wires", () => {
       y: 80,
       pins: [
         { contactId: "a2", row: 0 },
-        { contactId: "a1", row: 1 },
+        { contactId: "a1", row: 1, cavitySpan: 2, terminationSpan: 2, wireId: "w1" },
+        { contactId: "a1", row: 2, cavitySpan: 0, terminationSpan: 0, wireId: "w2" },
       ],
     });
-    expect(model.byName.get("B")?.pins.map((pin) => pin.contactId)).toEqual(["b1"]);
+    expect(model.byName.get("B")?.pins.map((pin) => pin.contactId)).toEqual(["b1", "b1"]);
     expect(model.wires.map((wire) => [wire.id, wire.from.pin, wire.to.pin])).toEqual([
       ["w1", 1, 0],
-      ["w2", 1, 0],
+      ["w2", 2, 1],
     ]);
     expect(model.wires[0]?.points[0]).not.toEqual(model.wires[1]?.points[0]);
-    expect(Math.abs(model.wires[0]!.points[0]!.y - model.wires[1]!.points[0]!.y)).toBe(9);
+    expect(Math.abs(model.wires[0]!.points[0]!.y - model.wires[1]!.points[0]!.y)).toBe(PIN_H);
     expect([...boardHighlight(model, "w2").segments]).toEqual(["s1", "s2"]);
   });
 
@@ -419,13 +469,13 @@ describe("wires", () => {
       expect(schematicDropTarget(model, point)).toEqual({ box: a, pin });
     }
 
-    // The nearest handles on the two neighboring cavities share much of
-    // their SVG hit areas. Both must still select their own physical wire.
+    // The last wire on one cavity and the first on the next have separate
+    // rows. Both must still select their own physical wire.
     const upper = ends[count - 1]!;
     const lower = ends[count]!;
-    expect([upper.pin, lower.pin]).toEqual([0, 1]);
+    expect([upper.pin, lower.pin]).toEqual([count - 1, count]);
     const gap = lower.point.y - upper.point.y;
-    expect(gap).toBeLessThan(10);
+    expect(gap).toBe(PIN_H);
     for (const [expected, fraction] of [
       [upper, 0.25],
       [lower, 0.75],

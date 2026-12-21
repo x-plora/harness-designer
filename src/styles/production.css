@@ -154,6 +154,11 @@
   background: var(--surface-2);
 }
 
+.production-preview__table-scroll td[rowspan] {
+  vertical-align: middle;
+  background: var(--surface);
+}
+
 .production-preview__image {
   display: block;
   background: #fff;

@@ -1,4 +1,5 @@
 import type { Translate } from "@/i18n";
+import { SHARED_TERMINAL_COLUMNS } from "../../shared/production-table.mjs";
 import { cell, tableColumns, tableForNode } from "./doc";
 import { documentConnectorTypes } from "./document-components";
 import { connectorTypeConflicts } from "./connector-types";
@@ -14,11 +15,14 @@ import {
   type CrimpWireEnd,
 } from "./production-crimp";
 import { normalizeProductionSettings, productionColumns, productionIssue } from "./production-settings";
+import { appendSharedTerminalRows } from "./production-table-groups";
 import type {
   AssemblyPart,
   CavityAssemblySetting,
   ConnectorAssemblySetting,
+  ProductionCell,
   ProductionReport,
+  ProductionSharedTerminalGroup,
 } from "./production-types";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, HNode, WireContact } from "./types";
 
@@ -324,11 +328,21 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
         setting?.source ?? null,
         t(target.confirmed ? "production.status.approved" : "production.status.draft"),
       ];
-      const rows = cavities.flatMap(({ cavity, terminal, seal, plug, setting }) =>
-        (cavity.wires.length ? cavity.wires : [undefined]).map((wire) =>
+      const rows: ProductionCell[][] = [];
+      const sharedTerminalGroups: ProductionSharedTerminalGroup[] = [];
+      for (const { cavity, terminal, seal, plug, setting } of cavities) {
+        const memberRows = (cavity.wires.length ? cavity.wires : [undefined]).map((wire) =>
           row(cavity.pin, cavity.occupied, cavity.contactIds, wire, terminal, setting, seal, plug),
-        ),
-      );
+        );
+        appendSharedTerminalRows(
+          rows,
+          sharedTerminalGroups,
+          columns,
+          SHARED_TERMINAL_COLUMNS.assembly,
+          memberRows,
+          `${target.label} · ${cavity.pin}`,
+        );
+      }
       // Keep invalid/inferred ends visible in the draft map; never turn them into
       // genuine pins by adding them to the housing's saved pin list.
       for (const contact of unmatched) {
@@ -344,6 +358,8 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
         title: [target.label, target.partNumber].filter(Boolean).join(" · "),
         columns,
         rows,
+        ...(sharedTerminalGroups.length ? { sharedTerminalGroups } : {}),
+        sharedTerminalColumnLabel: t("production.column.sharedTerminal"),
         ...(geometry ? { connectorNodeId: target.nodeId } : {}),
       };
     }),

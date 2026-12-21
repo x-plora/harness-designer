@@ -7,7 +7,7 @@ import {
   findComponentChoice,
 } from "./document-components";
 import { builtInConnectorTypes, connectorTypeChoices } from "./connector-types";
-import { activeConnectorEndProtection } from "./connector-end-protection";
+import { activeConnectorEndProtection, connectorEndGroupId } from "./connector-end-protection";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, HNode, Table } from "./types";
 
 /**
@@ -625,6 +625,7 @@ function terminalPart(doc: HarnessDoc, name: string, known: Map<string, string> 
 
 function addMigratedTerminal(node: HNode, contactId: string, terminalId: string): void {
   const protection = (node.endProtection ??= { contacts: [] });
+  contactId = connectorEndGroupId(protection, contactId);
   const sameContact = protection.contacts.filter((entry) => entry.contactId === contactId);
   if (sameContact.some((entry) => entry.terminalId === terminalId)) return;
   const incomplete = sameContact.find((entry) => !entry.terminalId);
@@ -1025,7 +1026,10 @@ function syncComponentCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
       if (oldNodes.has(node.id)) continue;
       const contactIds = (node.endProtection?.contacts ?? [])
         .filter(({ terminalId }) => !!terminalId)
-        .map(({ contactId }) => contactId);
+        .flatMap(
+          ({ contactId }) =>
+            node.endProtection?.groups?.find(({ id }) => id === contactId)?.contactIds ?? [contactId],
+        );
       if (contactIds.length) authoritativeContacts.set(node.id, new Set(contactIds));
     }
     reconcileWireTerminals(doc, previous, undefined, changedNodes, authoritativeContacts);
@@ -1051,7 +1055,7 @@ function syncComponentCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
     const active = activeConnectorEndProtection(doc, node);
     for (const contact of doc.contacts ?? []) {
       if (owners.get(contact.id)?.id !== node.id) continue;
-      const id = contact.cavity ? contact.id : "";
+      const id = contact.cavity ? connectorEndGroupId(node.endProtection, contact.id) : "";
       if (active.conflictingContactIds.has(id)) continue;
       const terminal = active.contacts.find((entry) => entry.contactId === id)?.terminal;
       if (

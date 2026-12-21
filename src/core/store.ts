@@ -1,5 +1,6 @@
 import { migrateLegacyComponents, syncCatalogs } from "./catalog";
 import { standardizeCavityTables } from "./cavity-table";
+import { reconcileRemovedConnectorEndGroupMembers } from "./connector-end-protection";
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
 import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
@@ -149,6 +150,7 @@ export class Store {
       if (JSON.stringify(previous.wires) !== JSON.stringify(this.doc.wires)) {
         projectWiringToTables(this.doc);
       }
+      reconcileRemovedConnectorEndGroupMembers(this.doc, previous);
     }
     migrateLegacyComponents(this.doc);
     if (previous) captureDocumentComponents(this.doc, previous);

@@ -85,11 +85,24 @@ export interface ProductionColumn {
   label: string;
 }
 
+/** Contiguous rows belonging to one physical termination; indices are zero-based. */
+export interface ProductionSharedTerminalGroup {
+  startRow: number;
+  rowCount: number;
+  /** Shared columns with equal values in every member row. */
+  columns: number[];
+  label: string;
+}
+
 export interface ProductionTable {
   id: string;
   title: string;
   columns: ProductionColumn[];
   rows: ProductionCell[][];
+  /** Optional presentation metadata; every row retains its original values. */
+  sharedTerminalGroups?: ProductionSharedTerminalGroup[];
+  /** Localized heading of the group label column in CSV. */
+  sharedTerminalColumnLabel?: string;
   /** Renderer resolves the exact saved projection for this connector. */
   connectorNodeId?: string;
   /** Self-contained SVG rendered from the saved geometry for preview and printing. */

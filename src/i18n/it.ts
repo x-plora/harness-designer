@@ -424,6 +424,8 @@ export const it = {
     "Scegli un pin di catalogo diverso per ciascun contatto e associa tutti i contatti obbligatori.",
   "connectorTypes.assignmentUnavailable":
     "Il connettore è cambiato prima che fosse possibile assegnare il tipo.",
+  "connectorTypes.assignmentSharedTermination":
+    "Prima di assegnare un alloggiamento, separa i fili del terminale ad anello comune nella finestra Terminale.",
   "connectorTypes.pinMismatch": "Verifica il contatto {pin} nella piedinatura di {name} ({part}).",
   "connectorTypes.housingMismatch":
     "I dati di catalogo per {name} differiscono da quelli dell’alloggiamento assegnato {part}.",
@@ -484,6 +486,8 @@ export const it = {
     "Connettore {name}, contatto {contact}. Il terminale {part} è assegnato a un contatto con alloggiamento.",
   "connectorEnd.checkInsulator":
     "Connettore {name}, contatto {contact}. L’isolante {part} richiede un terminale compatibile.",
+  "connectorEnd.checkSection":
+    "Connettore {name}, contatto {contact}. La sezione totale dei fili ({area} mm²) è fuori dall’intervallo del terminale {part}.",
   "connectorEnd.checkWire":
     "Connettore {name}, contatto {contact}. Il filo {wire} risulta scollegato da questo contatto. Controlla la guaina termorestringente assegnata.",
   "connectorEnd.checkDuplicate":
@@ -514,9 +518,28 @@ export const it = {
   "connectorEnd.wholeTerminal": "Intero terminale",
   "connectorEnd.selectedWires": "Fili selezionati",
   "connectorEnd.wires": "Fili su questo contatto",
+  "connectorEnd.groupWires": "Fili dell’estremità",
+  "connectorEnd.groupMember": "Includi {wire} nel terminale comune",
+  "connectorEnd.mergeTitle": "Unire i terminali?",
+  "connectorEnd.mergeBody":
+    "Spostare i fili di {other} sul terminale comune di {active} e sostituire le loro assegnazioni attuali?",
+  "connectorEnd.splitTitle": "Separare il filo?",
+  "connectorEnd.splitEmptyTitle": "Separare il contatto senza fili?",
+  "connectorEnd.splitEmptyBody":
+    "Separare soltanto il contatto senza fili {contact} dal terminale comune e copiare le assegnazioni del terminale e della guaina termorestringente applicabili?",
+  "connectorEnd.splitBody":
+    "Separare solo {wire} dal terminale comune e copiare le assegnazioni del terminale e della guaina termorestringente?",
+  "connectorEnd.pinGroup":
+    "I fili sullo stesso pin condividono un terminale. Modifica i collegamenti per cambiare il gruppo.",
+  "connectorEnd.totalSectionWarning":
+    "La sezione totale dei fili ({section} mm²) è fuori dall’intervallo del terminale selezionato.",
   "connectorEnd.noWires": "Nessun filo su questo contatto.",
   "connectorEnd.unknown": "Componente sconosciuto {id}",
   "connectorEnd.missingContact": "Contatto non disponibile {id}",
+  "connectorEnd.removeMissingMember": "Rimuovi contatto non disponibile",
+  "connectorEnd.removeMissingTitle": "Rimuovere il contatto non disponibile?",
+  "connectorEnd.removeMissingBody":
+    "Rimuovere il riferimento salvato al contatto non disponibile {id} dal terminale comune? Se è l’ultimo del gruppo, verranno rimossi anche il terminale e le sue assegnazioni.",
   "connectorEnd.missingWire": "Filo non disponibile {id}",
   "connectorEnd.stale": "Il connettore o i suoi fili sono cambiati. Riapri la finestra.",
   "protectionSpec.title": "Materiali di protezione (CSV)",
@@ -1398,6 +1421,7 @@ export const it = {
   "production.part.included": "Incluso",
   "production.part.open": "Aperta",
   "production.column.terminal": "Terminale",
+  "production.column.sharedTerminal": "Terminale comune",
   "production.column.wireId": "ID filo",
   "production.column.wireLabel": "Etichetta filo",
   "production.column.destination": "Destinazione",
@@ -1428,6 +1452,8 @@ export const it = {
   "production.issue.crimpStaleStrip": "{ref}: la lunghezza di spelatura si riferisce a un filo scollegato.",
   "production.issue.crimpRange":
     "{ref}: la sezione del filo è fuori dall’intervallo salvato per il terminale.",
+  "production.issue.crimpSharedRange":
+    "{ref}: la sezione totale dei fili ({area} mm²) è fuori dall’intervallo salvato per il terminale.",
   "production.issue.crimpStale": "{ref}: conferma di nuovo la crimpatura.",
   "production.issue.crimpMultiWire": "{ref}: conferma la tecnologia per più fili nello stesso contatto.",
   "production.issue.crimpUnconfirmed": "{ref}: crimpatura da confermare.",

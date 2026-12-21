@@ -10,6 +10,7 @@ import {
   END_TERMINAL_CATALOGUE,
 } from "@/core/connector-end-protection";
 import { emptyDoc } from "@/core/doc";
+import { buildSchematic, portOffset } from "@/core/schematic";
 import { Store } from "@/core/store";
 import { cavityTableFor } from "@/core/factories";
 import type { HNode, PhysicalWire } from "@/core/types";
@@ -19,7 +20,7 @@ import {
   layoutConnectorEndBoot,
   layoutTableEndProtection,
 } from "@/render/connector-end-protection";
-import { drawTable } from "@/render/tables";
+import { cellAt, cellRect, drawTable, ROW_H, tableRowsBounds } from "@/render/tables";
 import { withPaper } from "@/render/palette";
 import { SVGNS } from "@/render/svg";
 
@@ -44,6 +45,156 @@ const wire = (id: string, from: string, to: string): PhysicalWire => ({
 });
 
 describe("connector end protection artwork", () => {
+  it("keeps explicit ring groups together, counts physical parts and maps every displayed row to its source", () => {
+    const doc = emptyDoc();
+    const ring = END_TERMINAL_CATALOGUE.find(({ kind }) => kind === "ring")!;
+    const shrink = "heat-shrink-adhesive-black-4-1";
+    const e28: HNode = { ...connector("E28", 0), style: "ring" };
+    const e32: HNode = { ...connector("E32", 100), style: "ring" };
+    const table = cavityTableFor(t, e28);
+    const peer = cavityTableFor(t, e32);
+    table.head = peer.head = ["cavity", "termination", "dest", "pin", "color"];
+    table.rows = [
+      ["W01", "", "E32", "W27", "rosso"],
+      ["W07", "", "E32", "W27", "nero"],
+      ["W21", "", "E32", "W28", "blu"],
+    ];
+    peer.rows = [
+      ["W27", "", "E28", "W01", "rosso"],
+      ["W27", "", "E28", "W07", "nero"],
+      ["W28", "", "E28", "W21", "blu"],
+    ];
+    doc.nodes = [e28, e32];
+    doc.tables = [table, peer];
+    doc.contacts = [
+      ...["W01", "W07", "W21"].map((cavity) => ({ id: cavity, owner: e28.name, nodeId: e28.id, cavity })),
+      ...["W27", "W28"].map((cavity) => ({ id: cavity, owner: e32.name, nodeId: e32.id, cavity })),
+    ];
+    doc.wires = [
+      {
+        ...wire("w01", "W01", "W27"),
+        sources: [
+          { tableId: table.id, row: 0 },
+          { tableId: peer.id, row: 0 },
+        ],
+      },
+      {
+        ...wire("w07", "W07", "W27"),
+        sources: [
+          { tableId: table.id, row: 1 },
+          { tableId: peer.id, row: 1 },
+        ],
+      },
+      {
+        ...wire("w21", "W21", "W28"),
+        sources: [
+          { tableId: table.id, row: 2 },
+          { tableId: peer.id, row: 2 },
+        ],
+      },
+    ];
+    const assignment = (contactId: string) => ({
+      contactId,
+      terminalId: ring.id,
+      heatShrink: { mode: "terminal" as const, productId: shrink },
+    });
+    e28.endProtection = {
+      groups: [{ id: "shared-e28", contactIds: ["W01", "W21"] }],
+      contacts: [assignment("shared-e28"), assignment("W07")],
+    };
+    e32.endProtection = {
+      groups: [{ id: "shared-e32", contactIds: ["W27", "W28"] }],
+      contacts: [assignment("shared-e32")],
+    };
+
+    const before = JSON.stringify(doc);
+    const layout = layoutTableEndProtection(doc, table, t)!;
+    expect(
+      layout.rows?.map(({ row, cavitySpan, terminationSpan }) => [row, cavitySpan, terminationSpan]),
+    ).toEqual([
+      [0, 1, 2],
+      [2, 1, 0],
+      [1, 1, 1],
+    ]);
+    expect(layout.items.map(({ quantity, contacts }) => ({ quantity, contacts }))).toEqual([
+      { quantity: 2, contacts: ["W01 + W21, W07"] },
+      { quantity: 2, contacts: ["W01 + W21, W07"] },
+    ]);
+    expect(layoutTableEndProtection(doc, peer, t)?.items.map(({ quantity }) => quantity)).toEqual([1, 1]);
+    const first = cellRect(table, 0, 1, undefined, layout)!;
+    const member = cellRect(table, 2, 1, undefined, layout)!;
+    const separate = cellRect(table, 1, 1, undefined, layout)!;
+    expect(member.y).toBe(first.y + ROW_H);
+    expect(separate.y).toBe(member.y + ROW_H);
+    expect(cellAt(table, { x: member.x + 1, y: member.y + 1 }, undefined, layout)).toEqual({
+      row: 2,
+      col: 1,
+    });
+    expect(tableRowsBounds(table, [0, 2], undefined, layout)).toMatchObject({ y: first.y, h: 2 * ROW_H });
+
+    const model = buildSchematic(doc);
+    const box = model.byName.get("E28")!;
+    expect(box.terminationWidth).toBeGreaterThan(0);
+    expect(
+      box.pins.map(({ row, cavity, wireId, terminationSpan }) => [row, cavity, wireId, terminationSpan]),
+    ).toEqual([
+      [0, "W01", "w01", 2],
+      [2, "W21", "w21", 0],
+      [1, "W07", "w07", 1],
+    ]);
+    expect(model.wires.find(({ id }) => id === "w21")?.from).toEqual({ box: "E28", pin: 1 });
+    expect(JSON.stringify(doc)).toBe(before);
+  });
+
+  it("retains vacant housing pins and individual rows when a physical contact has two wires", () => {
+    const doc = emptyDoc();
+    const body = connector("C2", 0);
+    const remote = connector("C3", 100);
+    const table = cavityTableFor(t, body);
+    table.head = ["cavity", "termination", "dest", "pin", "color"];
+    table.rows = [
+      ["1C", "", "C3", "1", "rosso"],
+      ["2C", "", "", "", ""],
+      ["8C", "", "C3", "1", "blu"],
+      ["1C", "", "C3", "1", "nero"],
+      ["8C", "", "C3", "1", "verde"],
+      ["9C", "", "", "", ""],
+    ];
+    doc.nodes = [body, remote];
+    doc.tables = [table];
+    doc.contacts = [
+      ...["1C", "2C", "8C", "9C"].map((cavity) => ({
+        id: cavity,
+        owner: body.name,
+        nodeId: body.id,
+        cavity,
+      })),
+      { id: "peer", owner: remote.name, nodeId: remote.id, cavity: "1" },
+    ];
+    doc.wires = [0, 2, 3, 4].map((row) => ({
+      ...wire(`wire-${row}`, table.rows[row]![0]!, "peer"),
+      sources: [{ tableId: table.id, row }],
+    }));
+    const layout = layoutTableEndProtection(doc, table, t)!;
+    expect(
+      layout.rows?.map(({ row, cavitySpan, terminationSpan }) => [row, cavitySpan, terminationSpan]),
+    ).toEqual([
+      [0, 2, 2],
+      [3, 0, 0],
+      [1, 1, 1],
+      [2, 2, 2],
+      [4, 0, 0],
+      [5, 1, 1],
+    ]);
+    const model = buildSchematic(doc);
+    const box = model.byName.get("C2")!;
+    expect(box.pins.map(({ row }) => row)).toEqual([0, 3, 1, 2, 4, 5]);
+    for (const w of model.wires) {
+      const source = doc.wires.find(({ id }) => id === w.id)?.sources?.[0]?.row;
+      expect(box.pins[w.from.pin]?.row).toBe(source);
+      expect(w.points[0]?.y).toBe(box.y + portOffset(box, w.from.pin));
+    }
+  });
   it("embeds the available projections for catalogue product IDs", () => {
     for (const { id, kind } of END_TERMINAL_CATALOGUE) {
       expect(connectorEndProtectionPreview(id)?.length).toBe(kind === "ferrule" ? 1 : 2);
@@ -504,7 +655,8 @@ describe("connector end protection artwork", () => {
           ),
         );
         const exported = new XMLSerializer().serializeToString(svg);
-        expect(exported.match(new RegExp(`>${name}<`, "g"))).toHaveLength(3);
+        expect(exported.match(new RegExp(`>${name}<`, "g"))).toHaveLength(2);
+        expect(exported).toContain(`${name} (selected)`);
         expect(exported).not.toContain(">heat-shrink<");
         expect(JSON.stringify(loaded)).toBe(before);
       }

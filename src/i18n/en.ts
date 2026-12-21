@@ -418,6 +418,8 @@ export const en = {
   "connectorTypes.assignmentConflict":
     "Choose a different catalogue pin for each contact and match every required contact.",
   "connectorTypes.assignmentUnavailable": "This connector changed before the type could be assigned.",
+  "connectorTypes.assignmentSharedTermination":
+    "Separate the wires sharing a ring terminal in the termination editor before assigning a connector housing.",
   "connectorTypes.pinMismatch": "Check contact {pin} against the pinout of {name} ({part}).",
   "connectorTypes.housingMismatch":
     "The catalogue details differ from the assigned housing {part} for {name}.",
@@ -476,6 +478,8 @@ export const en = {
     "Connector {name}, contact {contact}. terminal {part} is assigned to a contact with a housing.",
   "connectorEnd.checkInsulator":
     "Connector {name}, contact {contact}. insulator {part} requires a compatible terminal.",
+  "connectorEnd.checkSection":
+    "Connector {name}, contact {contact}. Total wire cross-section ({area} mm²) is outside the range of terminal {part}.",
   "connectorEnd.checkWire":
     "Connector {name}, contact {contact}. wire {wire} is now disconnected from this contact. Review the heat shrink assignment.",
   "connectorEnd.checkDuplicate":
@@ -503,9 +507,27 @@ export const en = {
   "connectorEnd.wholeTerminal": "Entire terminal",
   "connectorEnd.selectedWires": "Selected wires",
   "connectorEnd.wires": "Wires on this contact",
+  "connectorEnd.groupWires": "Wires at this termination",
+  "connectorEnd.groupMember": "Include {wire} in the shared termination",
+  "connectorEnd.mergeTitle": "Merge terminations?",
+  "connectorEnd.mergeBody":
+    "Move the wires from {other} to the shared terminal of {active} and replace their current termination settings?",
+  "connectorEnd.splitTitle": "Separate wire?",
+  "connectorEnd.splitEmptyTitle": "Separate empty contact?",
+  "connectorEnd.splitEmptyBody":
+    "Separate only empty contact {contact} from the shared termination and copy its terminal and applicable heat-shrink settings?",
+  "connectorEnd.splitBody":
+    "Separate only {wire} from the shared termination and copy its terminal and heat-shrink settings?",
+  "connectorEnd.pinGroup": "Wires on the same pin share a termination. Edit connections to change the group.",
+  "connectorEnd.totalSectionWarning":
+    "The total wire cross-section ({section} mm²) is outside the range of the selected terminal.",
   "connectorEnd.noWires": "No wires on this contact.",
   "connectorEnd.unknown": "Unknown part {id}",
   "connectorEnd.missingContact": "Unavailable contact {id}",
+  "connectorEnd.removeMissingMember": "Remove unavailable contact",
+  "connectorEnd.removeMissingTitle": "Remove unavailable contact?",
+  "connectorEnd.removeMissingBody":
+    "Remove the saved reference to unavailable contact {id} from the shared termination? If it is the last member, the termination and its settings will be removed.",
   "connectorEnd.missingWire": "Unavailable wire {id}",
   "connectorEnd.stale": "The connector or its wires changed. Open the dialog again.",
   "protectionSpec.title": "Protection materials (CSV)",
@@ -1377,6 +1399,7 @@ export const en = {
   "production.part.included": "Included",
   "production.part.open": "Open",
   "production.column.terminal": "Terminal",
+  "production.column.sharedTerminal": "Shared terminal",
   "production.column.wireId": "Wire ID",
   "production.column.wireLabel": "Wire label",
   "production.column.destination": "Destination",
@@ -1406,6 +1429,8 @@ export const en = {
   "production.issue.crimpStrip": "{ref}: strip length missing.",
   "production.issue.crimpStaleStrip": "{ref}: strip length refers to a disconnected wire.",
   "production.issue.crimpRange": "{ref}: wire cross-section is outside the saved terminal range.",
+  "production.issue.crimpSharedRange":
+    "{ref}: total wire cross-section ({area} mm²) is outside the saved terminal range.",
   "production.issue.crimpStale": "{ref}: crimping needs reconfirmation.",
   "production.issue.crimpMultiWire": "{ref}: confirm the technology for multiple wires in one contact.",
   "production.issue.crimpUnconfirmed": "{ref}: crimping has not been confirmed.",

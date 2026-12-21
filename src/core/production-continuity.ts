@@ -1,5 +1,7 @@
 import type { Translate } from "@/i18n";
+import { connectorEndTargets } from "./connector-end-protection";
 import { cavityTables, cell, nodeForTable } from "./doc";
+import { validProductionTerminationGroup } from "./production-crimp";
 import { productionColumns, productionIssue } from "./production-settings";
 import type { ProductionCell, ProductionReport, ProductionTable } from "./production-types";
 import type { HarnessDoc, HNode, PhysicalWire, WireContact } from "./types";
@@ -103,6 +105,7 @@ export function buildContinuityReport(doc: HarnessDoc, t: Translate): Production
   const contactNodes = new Map<string, HNode>();
   const displayLabels = new Map<string, WireContact[]>();
   const wireEndpoints = new Set(doc.wires.flatMap(({ from, to }) => [from, to]));
+  const endTargets = new Map(doc.nodes.map((node) => [node.id, connectorEndTargets(doc, node.id)]));
   const present = new Set<string>();
   for (const contact of contacts.values()) {
     const label = contactLabel(contact);
@@ -113,11 +116,16 @@ export function buildContinuityReport(doc: HarnessDoc, t: Translate): Production
     // A row naming a cavity is not an installed electrical contact. Match the
     // assembly report's occupancy rule: a physical wire end or an explicitly
     // assigned terminal. Bare terminals use the empty assignment target.
-    const targetId = contact.cavity ? contact.id : "";
     if (
       wireEndpoints.has(contact.id) ||
+      (node &&
+        endTargets
+          .get(node.id)
+          ?.some(
+            ({ contactIds, assignment }) => contactIds.includes(contact.id) && !!assignment?.terminalId,
+          )) ||
       node?.endProtection?.contacts.some(
-        ({ contactId, terminalId }) => contactId === targetId && !!terminalId,
+        ({ contactId, terminalId }) => contactId === (contact.cavity ? contact.id : "") && !!terminalId,
       )
     ) {
       present.add(contact.id);
@@ -167,6 +175,21 @@ export function buildContinuityReport(doc: HarnessDoc, t: Translate): Production
         const installed = entries.filter(({ id }) => present.has(id));
         for (const other of installed.slice(1)) join(installed[0]!.id, other.id);
       }
+    }
+  }
+  // An explicitly shared terminal connects the separate W-labelled contacts
+  // without changing their physical wires or their addresses in the drawing.
+  for (const node of doc.nodes) {
+    for (const group of node.endProtection?.groups ?? []) {
+      const target = endTargets.get(node.id)?.find(({ contactId }) => contactId === group.id);
+      if (!target?.explicit || !validProductionTerminationGroup(doc, node, target)) {
+        issue("contactTargetInvalid", `${node.name || node.id}.${target?.label ?? group.id}`, node);
+        continue;
+      }
+      const installed = target.contactIds.filter(
+        (id) => present.has(id) && contactNodes.get(id)?.id === node.id,
+      );
+      for (const id of installed.slice(1)) join(installed[0]!, id);
     }
   }
   const degree = new Map<string, number>();

@@ -23,6 +23,13 @@ import { Store } from "@/core/store";
 import type { HarnessDoc, PhysicalWire } from "@/core/types";
 import { serializeDoc } from "@/io/file";
 import { t } from "@/i18n";
+import {
+  mergeConnectorEndGroups,
+  setConnectorEndProtection,
+  splitConnectorEndGroup,
+} from "@/core/connector-end-protection";
+import { buildProtectionSpecification } from "@/core/protection-specification";
+import { sharedTerminationHarness } from "./fixtures/production-harness";
 
 const { components: original } = await readLibrarySource(
   fileURLToPath(new URL("../libs/x-components/", import.meta.url)),
@@ -76,6 +83,118 @@ function row(doc: HarnessDoc, id: string) {
 }
 
 describe("production BOM", () => {
+  it("counts E28 and E32 by explicit physical groups, preserving independent legacy assignments and shrink lengths", () => {
+    const store = new Store();
+    store.load(sharedTerminationHarness());
+    const quantities = () =>
+      Object.fromEntries(
+        buildProtectionSpecification(store.doc).map(({ productId, quantity }) => [productId, quantity]),
+      );
+    expect(quantities()).toMatchObject({
+      "4573738526": 3,
+      "heat-shrink-adhesive-black-4-1:terminal": 3,
+      "4573738527": 2,
+      "heat-shrink-adhesive-black-6-1p5:terminal": 2,
+      "c2-terminal": 2,
+    });
+    store.edit((doc) => {
+      doc.production = {
+        heatShrinkLengths: Object.fromEntries(
+          heatShrinkTargets(doc).map((target, index) => [target.key, { terminalMm: (index + 1) * 10 }]),
+        ),
+      };
+      for (const [nodeId, a, b] of [
+        ["E28", "W01", "W21"],
+        ["E32", "W27", "W28"],
+      ] as const) {
+        const node = doc.nodes.find(({ id }) => id === nodeId)!;
+        const grouping = mergeConnectorEndGroups(
+          doc,
+          nodeId,
+          node.endProtection!,
+          `${nodeId}.${a}`,
+          `${nodeId}.${b}`,
+        )!;
+        expect(grouping).not.toBeNull();
+        expect(setConnectorEndProtection(doc, nodeId, grouping)).toBe(true);
+      }
+    });
+    expect(quantities()).toMatchObject({
+      "4573738526": 2,
+      "heat-shrink-adhesive-black-4-1:terminal": 2,
+      "4573738527": 1,
+      "heat-shrink-adhesive-black-6-1p5:terminal": 1,
+      "c2-terminal": 2,
+    });
+    expect(row(store.doc, "4573738526")).toMatchObject({ consumption: 2 });
+    expect(row(store.doc, "4573738527")).toMatchObject({ consumption: 1 });
+    expect(row(store.doc, "c2-terminal")).toMatchObject({ consumption: 2 });
+    const lengths = () =>
+      Object.values(store.doc.production?.heatShrinkLengths ?? {})
+        .map(({ terminalMm }) => terminalMm)
+        .sort();
+    expect(lengths()).toEqual([10, 30, 40]);
+    expect(row(store.doc, "heat-shrink-adhesive-black-4-1")).toMatchObject({ consumption: 0.04 });
+    expect(row(store.doc, "heat-shrink-adhesive-black-6-1p5")).toMatchObject({ consumption: 0.04 });
+    expect(buildBomReport(store.doc, t).issues.some(({ code }) => code === "bomStaleAssignment")).toBe(false);
+
+    const serialized = serializeDoc(store.doc);
+    store.load(JSON.parse(serialized));
+    expect(JSON.parse(serializeDoc(store.doc))).toEqual(JSON.parse(serialized));
+    const groupId = store.doc.nodes.find(({ id }) => id === "E28")!.endProtection!.groups![0]!.id;
+    store.edit((doc) => {
+      const node = doc.nodes.find(({ id }) => id === "E28")!;
+      const split = splitConnectorEndGroup(doc, node.id, node.endProtection!, groupId, "W21")!;
+      expect(split).not.toBeNull();
+      expect(setConnectorEndProtection(doc, node.id, split)).toBe(true);
+    });
+    expect(quantities()).toMatchObject({ "4573738526": 3, "heat-shrink-adhesive-black-4-1:terminal": 3 });
+    expect(lengths()).toEqual([10, 10, 30, 40]);
+    expect(row(store.doc, "heat-shrink-adhesive-black-4-1")).toMatchObject({ consumption: 0.05 });
+    expect(store.undo()).toBe(true);
+    expect(JSON.parse(serializeDoc(store.doc))).toEqual(JSON.parse(serialized));
+    expect(store.redo()).toBe(true);
+    expect(quantities()["4573738526"]).toBe(3);
+  });
+
+  it("preserves individual wire shrink pieces and cut lengths through merge and split", () => {
+    const doc = sharedTerminationHarness();
+    const node = doc.nodes.find(({ id }) => id === "E28")!;
+    for (const assignment of node.endProtection!.contacts) {
+      assignment.heatShrink = {
+        mode: "wires",
+        productId: assignment.heatShrink!.productId,
+        wireIds: [assignment.contactId.split(".")[1]!],
+      };
+    }
+    doc.production = {
+      heatShrinkLengths: Object.fromEntries(
+        heatShrinkTargets(doc)
+          .filter(({ nodeId }) => nodeId === "E28")
+          .map((target, index) => [target.key, { wires: { [target.wireIds[0]!]: (index + 1) * 10 } }]),
+      ),
+    };
+    const merge = mergeConnectorEndGroups(doc, node.id, node.endProtection!, "E28.W01", "E28.W21")!;
+    expect(setConnectorEndProtection(doc, node.id, merge)).toBe(true);
+    const group = merge.groups![0]!;
+    const groupKey = JSON.stringify([node.id, group.id]);
+    expect(doc.production.heatShrinkLengths![groupKey]).toEqual({ wires: { W01: 10, W21: 20 } });
+    expect(row(doc, "heat-shrink-adhesive-black-4-1")).toMatchObject({ consumption: 0.06 });
+    const count = () =>
+      buildProtectionSpecification(doc).find(
+        ({ productId }) => productId === "heat-shrink-adhesive-black-4-1:wire",
+      )?.quantity;
+    expect(count()).toBe(3);
+    const split = splitConnectorEndGroup(doc, node.id, node.endProtection!, group.id, "W21")!;
+    expect(setConnectorEndProtection(doc, node.id, split)).toBe(true);
+    expect(doc.production.heatShrinkLengths![groupKey]).toEqual({ wires: { W01: 10 } });
+    expect(doc.production.heatShrinkLengths![JSON.stringify([node.id, "E28.W21"])]).toEqual({
+      wires: { W21: 20 },
+    });
+    expect(count()).toBe(3);
+    expect(row(doc, "heat-shrink-adhesive-black-4-1")).toMatchObject({ consumption: 0.06 });
+  });
+
   it("counts each parallel wire once using approved cuts, then rounds the grouped purchase quantity", () => {
     const doc = harness();
     const id = createProductionComponent(doc, wireMaterial)!;

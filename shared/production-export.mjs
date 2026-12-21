@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import yazl from "yazl";
 import { assertSafeComponentSvg } from "./component-svg.mjs";
+import { projectProductionRows, SHARED_TERMINAL_COLUMNS } from "./production-table.mjs";
 
 export const RELEASE_REPORT_IDS = Object.freeze(["bom", "crimp", "marking", "continuity", "assembly"]);
 const REPORT_IDS = new Set([...RELEASE_REPORT_IDS, "comparison"]);
@@ -73,6 +74,56 @@ function labelDocument(page) {
   return doc;
 }
 
+function validateSharedTerminalGroups(table, reportId) {
+  const { sharedTerminalGroups: groups, sharedTerminalColumnLabel: label } = table;
+  if (groups === undefined && label === undefined) return;
+  if (reportId !== "crimp" && reportId !== "assembly") fail();
+  if (label !== undefined && (!text(label) || !label.trim())) fail();
+  if (groups === undefined) return;
+  if (!Array.isArray(groups) || (groups.length && label === undefined)) fail();
+  if (!groups.length) return;
+
+  const identityIds = reportId === "crimp" ? ["contactId"] : ["connector", "cavity"];
+  const identityColumns = identityIds.map((id) => {
+    const matches = table.columns.flatMap((column, index) => (column.id === id ? [index] : []));
+    if (matches.length !== 1) fail();
+    return matches[0];
+  });
+  const commonColumns = SHARED_TERMINAL_COLUMNS[reportId];
+
+  let end = 0;
+  for (const group of groups) {
+    if (
+      !object(group) ||
+      !Number.isInteger(group.startRow) ||
+      group.startRow < end ||
+      !Number.isInteger(group.rowCount) ||
+      group.rowCount < 2 ||
+      group.startRow + group.rowCount > table.rows.length ||
+      !text(group.label) ||
+      !group.label.trim() ||
+      !Array.isArray(group.columns) ||
+      !group.columns.length ||
+      new Set(group.columns).size !== group.columns.length
+    )
+      fail();
+
+    end = group.startRow + group.rowCount;
+    for (const column of group.columns) {
+      if (!Number.isInteger(column) || column < 0 || column >= table.columns.length) fail();
+      if (!commonColumns.includes(table.columns[column]?.id)) fail();
+    }
+    for (const column of new Set([...identityColumns, ...group.columns])) {
+      const value = table.rows[group.startRow]?.[column];
+      if (!cell(value)) fail();
+      if (identityColumns.includes(column) && (!text(value) || !value.trim())) fail();
+      for (let row = group.startRow + 1; row < end; row++) {
+        if (table.rows[row]?.[column] !== value) fail();
+      }
+    }
+  }
+}
+
 /** Validate the renderer payload before it is used by a native export or publication. */
 export function validateProductionData(data) {
   if (
@@ -121,6 +172,7 @@ export function validateProductionData(data) {
       tableIds.add(table.id);
       if (table.connectorNodeId !== undefined && !text(table.connectorNodeId)) fail();
       if (table.graphicSvg !== undefined) assertSafeComponentSvg(table.graphicSvg);
+      validateSharedTerminalGroups(table, report.id);
     }
     if (report.labelPages !== undefined) {
       if (report.id !== "marking" || !Array.isArray(report.labelPages)) fail();
@@ -162,6 +214,18 @@ function tableRows(table) {
   return [[table.title], table.columns.map(({ label }) => label), ...table.rows];
 }
 
+function csvTableRows(table) {
+  if (table.sharedTerminalColumnLabel === undefined) return tableRows(table);
+  const labels = Array(table.rows.length).fill("");
+  for (const group of table.sharedTerminalGroups ?? [])
+    labels.fill(group.label, group.startRow, group.startRow + group.rowCount);
+  return [
+    [table.title],
+    [...table.columns.map(({ label }) => label), table.sharedTerminalColumnLabel],
+    ...table.rows.map((row, index) => [...row, labels[index]]),
+  ];
+}
+
 function csvCell(value) {
   let content = value === null ? "" : String(value);
   // Quoting alone does not stop spreadsheets from evaluating formula-looking text.
@@ -174,7 +238,7 @@ export function productionCsv(data, reports, table) {
   const rows = metadataRows(data, reports);
   for (const report of reports) {
     rows.push([], [report.title]);
-    for (const entry of table ? [table] : report.tables) rows.push([], ...tableRows(entry));
+    for (const entry of table ? [table] : report.tables) rows.push([], ...csvTableRows(entry));
   }
   return Buffer.from("\uFEFF" + rows.map((row) => row.map(csvCell).join(";")).join("\r\n"), "utf8");
 }
@@ -227,8 +291,18 @@ function sheetName(title, index) {
   return `${index + 1} ${safe}`.slice(0, 31).replace(/'+$/, "");
 }
 
-function worksheet(rows) {
+function cellAddress(row, column) {
+  let name = "";
+  for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26))
+    name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+  return `${name}${row + 1}`;
+}
+
+function worksheet(rows, merges = []) {
   if (rows.length > MAX_ROWS) throw new Error("Production Excel sheet exceeds its row limit");
+  const mergeXml = merges.length
+    ? `<mergeCells count="${merges.length}">${merges.map((ref) => `<mergeCell ref="${ref}"/>`).join("")}</mergeCells>`
+    : "";
   // Inline strings keep every textual cell inert, including strings beginning with '='.
   return `${XML_HEADER}<worksheet xmlns="${SHEET_NS}"><sheetData>${rows
     .map(
@@ -236,17 +310,32 @@ function worksheet(rows) {
         `<row r="${i + 1}">${row
           .map((value, j) => {
             if (value === null) return "";
-            let column = "";
-            for (let n = j + 1; n > 0; n = Math.floor((n - 1) / 26))
-              column = String.fromCharCode(65 + ((n - 1) % 26)) + column;
-            const address = `${column}${i + 1}`;
+            const address = cellAddress(i, j);
             return typeof value === "number"
               ? `<c r="${address}"><v>${value}</v></c>`
               : `<c r="${address}" t="inlineStr"><is><t xml:space="preserve">${excelText(value)}</t></is></c>`;
           })
           .join("")}</row>`,
     )
-    .join("")}</sheetData></worksheet>`;
+    .join("")}</sheetData>${mergeXml}</worksheet>`;
+}
+
+function tableSheet(report, table) {
+  const rows = [[report.title], ...tableRows(table)];
+  const offset = rows.length - table.rows.length;
+  const merges = [];
+  for (const group of table.sharedTerminalGroups ?? []) {
+    const start = offset + group.startRow;
+    const end = start + group.rowCount - 1;
+    for (const column of group.columns)
+      merges.push(`${cellAddress(start, column)}:${cellAddress(end, column)}`);
+    for (let index = start + 1; index <= end; index++) {
+      const row = [...rows[index]];
+      for (const column of group.columns) row[column] = null;
+      rows[index] = row;
+    }
+  }
+  return { name: table.title, rows, merges };
 }
 
 /** Existing ZIP writer packages deterministic entries for workbook and SVG sets. */
@@ -268,8 +357,7 @@ export async function zipFiles(entries) {
 export async function productionXlsx(data, reports) {
   const sheets = [{ name: words(data.locale)[3], rows: metadataRows(data, reports) }];
   for (const report of reports) {
-    for (const table of report.tables)
-      sheets.push({ name: table.title, rows: [[report.title], ...tableRows(table)] });
+    for (const table of report.tables) sheets.push(tableSheet(report, table));
   }
   const entries = new Map();
   const sheetPaths = sheets.map((_sheet, i) => `worksheets/sheet${i + 1}.xml`);
@@ -289,7 +377,7 @@ export async function productionXlsx(data, reports) {
     "xl/_rels/workbook.xml.rels",
     `${XML_HEADER}<Relationships xmlns="${REL_NS}">${sheetPaths.map((file, i) => `<Relationship Id="rId${i + 1}" Type="${OFFICE_REL_NS}/worksheet" Target="${file}"/>`).join("")}</Relationships>`,
   );
-  sheets.forEach(({ rows }, i) => entries.set(`xl/${sheetPaths[i]}`, worksheet(rows)));
+  sheets.forEach(({ rows, merges }, i) => entries.set(`xl/${sheetPaths[i]}`, worksheet(rows, merges)));
   return zipFiles(entries);
 }
 
@@ -367,7 +455,14 @@ function image(source, className) {
 }
 
 function htmlTable(table) {
-  return `<section class="table"><h3>${xmlText(table.title)}</h3>${table.graphicSvg ? image(table.graphicSvg, "connector") : ""}<table><thead><tr>${table.columns.map(({ label }) => `<th>${xmlText(label)}</th>`).join("")}</tr></thead><tbody>${table.rows.map((row) => `<tr>${row.map((value) => `<td>${xmlText(value ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></section>`;
+  return `<section class="table"><h3>${xmlText(table.title)}</h3>${table.graphicSvg ? image(table.graphicSvg, "connector") : ""}<table><thead><tr>${table.columns.map(({ label }) => `<th>${xmlText(label)}</th>`).join("")}</tr></thead><tbody>${projectProductionRows(
+    table,
+  )
+    .map(
+      ({ cells }) =>
+        `<tr>${cells.map(({ value, rowSpan }) => `<td${rowSpan > 1 ? ` rowspan="${rowSpan}"` : ""}>${xmlText(value ?? "")}</td>`).join("")}</tr>`,
+    )
+    .join("")}</tbody></table></section>`;
 }
 
 function htmlMetadata(data, report) {

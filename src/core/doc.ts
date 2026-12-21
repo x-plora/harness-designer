@@ -1105,6 +1105,9 @@ export function mergeNodes(
     survivor.kind = donor.kind;
     survivor.style = donor.style;
     if (!survivor.refs.trim()) survivor.refs = donor.refs;
+    // The named connector is moving to the surviving drawing node. Keep the
+    // canonical identities used by its physical termination groups and wires.
+    for (const contact of doc.contacts ?? []) if (contact.nodeId === donor.id) contact.nodeId = intoId;
   }
 
   // A cavity table follows its connector, unless the survivor already has one:

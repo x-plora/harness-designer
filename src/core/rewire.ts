@@ -608,16 +608,28 @@ export function linkCavityTable(doc: HarnessDoc, tableId: string, nodeId: string
     return false;
 
   const protection = previousNode?.endProtection;
-  const movingProtection = protection?.contacts.filter(({ contactId }) => moved.has(contactId)) ?? [];
-  if (node.endProtection?.contacts.some(({ contactId }) => moved.has(contactId)) && previousNode)
+  const movingGroups =
+    protection?.groups?.filter((group) => group.contactIds.some((id) => moved.has(id))) ?? [];
+  // A group cannot be installed on two connectors. A table transfer includes all its numbered ends.
+  if (movingGroups.some((group) => group.contactIds.some((id) => !moved.has(id)))) return false;
+  const movedAssignments = new Set([...moved, ...movingGroups.map(({ id }) => id)]);
+  const movingProtection =
+    protection?.contacts.filter(({ contactId }) => movedAssignments.has(contactId)) ?? [];
+  if (node.endProtection?.contacts.some(({ contactId }) => movedAssignments.has(contactId)) && previousNode)
     return false;
 
   node.name = name;
   table.node = nodeId;
   if (previousNode && protection) {
-    protection.contacts = protection.contacts.filter(({ contactId }) => !moved.has(contactId));
-    if (!protection.contacts.length && !protection.bootId) delete previousNode.endProtection;
+    protection.contacts = protection.contacts.filter(({ contactId }) => !movedAssignments.has(contactId));
+    if (protection.groups) {
+      protection.groups = protection.groups.filter((group) => !movedAssignments.has(group.id));
+      if (!protection.groups.length) delete protection.groups;
+    }
+    if (!protection.contacts.length && !protection.bootId && !protection.groups?.length)
+      delete previousNode.endProtection;
     if (movingProtection.length) (node.endProtection ??= { contacts: [] }).contacts.push(...movingProtection);
+    if (movingGroups.length) ((node.endProtection ??= { contacts: [] }).groups ??= []).push(...movingGroups);
   }
   if (
     previousNode &&

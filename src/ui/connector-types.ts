@@ -1,5 +1,6 @@
 import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
+import { connectorEndHasSharedGroup } from "@/core/connector-end-protection";
 import {
   assignCatalogueConnector,
   clearConnectorHousing,
@@ -397,6 +398,10 @@ export async function assignConnectorFromCatalogue(
   if (choice === "none") {
     assigned = clearConnectorHousing(prepared, nodeId);
   } else {
+    if (connectorEndHasSharedGroup(opened, nodeId)) {
+      app.toast.error(app.t("connectorTypes.assignmentSharedTermination"));
+      return;
+    }
     const chosenPins = new Set("legacy" in choice ? pins.map(({ label }) => label) : choice.pins);
     const direct = new Map<string, string>();
     for (const { label } of pins) if (chosenPins.has(label)) direct.set(label, label);

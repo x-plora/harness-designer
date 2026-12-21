@@ -18,6 +18,18 @@ export const FONT = 11;
 const MIN_COL = 30;
 const MAX_COL = 360;
 
+function displayRows(table: Table, endProtection?: ConnectorEndProtectionTableLayout) {
+  return (
+    endProtection?.rows ??
+    table.rows.map((_, row) => ({
+      row,
+      cavitySpan: 1,
+      terminationSpan: 1,
+      termination: endProtection?.terminations?.get(row),
+    }))
+  );
+}
+
 /**
  * Index of the column holding wire colours. Swatches are drawn only there: a
  * cell reading "rosso" in a prose column stays prose.
@@ -39,9 +51,9 @@ export function tableColumnWidths(
   for (let c = 0; c < columns; c++) {
     const heading = tableHeadingLabel(table, c, t);
     let width = heading ? textWidth(heading, FONT, true) + 14 : MIN_COL;
-    for (const [index, row] of table.rows.entries()) {
-      const value =
-        (c === terminationCol ? endProtection?.terminations?.get(index) : undefined) ?? row[c] ?? "";
+    for (const projected of displayRows(table, endProtection)) {
+      const row = table.rows[projected.row]!;
+      const value = (c === terminationCol ? projected.termination : undefined) ?? row[c] ?? "";
       const bands = c === colorCol ? colorsOf(value) : null;
       width = Math.max(width, bands ? Math.max(34, bands.length * 13 + 8) : textWidth(value, FONT) + 14);
     }
@@ -144,8 +156,15 @@ export function tableRowsBounds(
   )
     return null;
   const { w, bodyY } = cellLayout(table, connectorType, endProtection, t);
-  const first = Math.min(...rows);
-  return { x: table.x, y: table.y + bodyY + first * ROW_H, w, h: (Math.max(...rows) - first + 1) * ROW_H };
+  const positions = displayRows(table, endProtection).map(({ row }) => row);
+  const displayed = rows.map((row) => positions.indexOf(row));
+  const first = Math.min(...displayed);
+  return {
+    x: table.x,
+    y: table.y + bodyY + first * ROW_H,
+    w,
+    h: (Math.max(...displayed) - first + 1) * ROW_H,
+  };
 }
 
 export function drawTable(
@@ -192,7 +211,7 @@ export function drawTable(
     projections,
   } = cellLayout(table, connectorType, endProtection, t);
   const colorCol = colorColumn(table);
-  const terminationCol = tableColumns(table).termination;
+  const { termination: terminationCol, cavity: cavityCol } = tableColumns(table);
 
   /** Marks one cell Find matched; behind the text, so the text stays readable. */
   const mark = (key: string, x: number, top: number, w: number): void => {
@@ -294,7 +313,7 @@ export function drawTable(
       componentAssignments,
     });
   }
-  if (endProtection) {
+  if (endProtection?.items.length) {
     drawTableEndProtection(g, endProtection, headerX + projections.w, titleHeight);
   }
 
@@ -334,20 +353,37 @@ export function drawTable(
   const cellHits: { x: number; y: number; w: number; r: number; c: number }[] = [];
   let y = bodyY;
 
-  table.rows.forEach((row, rowIndex) => {
+  const projectedRows = displayRows(table, endProtection);
+  // All row-specific backgrounds and Find marks precede merged cell text.
+  projectedRows.forEach(({ row }, index) => {
+    const top = bodyY + index * ROW_H;
+    if (warningRows?.has(row))
+      el("rect", { x: 0, y: top, width: W, height: ROW_H, fill: palette().warningFill }, g);
+    let x = 0;
+    widths.forEach((w, c) => {
+      mark(`r:${row}:${c}`, x, top, w);
+      x += w;
+    });
+  });
+
+  projectedRows.forEach((projected) => {
+    const rowIndex = projected.row;
+    const row = table.rows[rowIndex]!;
     let x = 0;
     // same colour across more than two connectors: the row has to stand out
     const hasWarning = warningRows?.has(rowIndex) ?? false;
-    if (hasWarning) {
-      el("rect", { x: 0, y, width: W, height: ROW_H, fill: palette().warningFill }, g);
-    }
     for (let c = 0; c < widths.length; c++) {
       cellHits.push({ x, y, w: widths[c] ?? MIN_COL, r: rowIndex, c });
       const w = widths[c] ?? MIN_COL;
-      const value =
-        (c === terminationCol ? endProtection?.terminations?.get(rowIndex) : undefined) ?? row[c] ?? "";
+      const span =
+        c === cavityCol ? projected.cavitySpan : c === terminationCol ? projected.terminationSpan : 1;
+      if (!span) {
+        x += w;
+        continue;
+      }
+      el("line", { x1: x, y1: y, x2: x + w, y2: y, stroke: palette().tableLine, "stroke-width": "0.7" }, g);
+      const value = (c === terminationCol ? projected.termination : undefined) ?? row[c] ?? "";
       const bands = c === colorCol ? colorsOf(value) : null;
-      mark(`r:${rowIndex}:${c}`, x, y, w);
       if (bands) {
         const x0 = x + 4;
         const y0 = y + 3.5;
@@ -379,7 +415,7 @@ export function drawTable(
       } else if (value !== "") {
         text(
           x + 5,
-          y + ROW_H - 5,
+          y + ((span + 1) * ROW_H) / 2 - 5,
           ellipsize(value, FONT, w - 9),
           { "font-size": FONT, fill: palette().text },
           g,
@@ -404,7 +440,6 @@ export function drawTable(
         g,
       );
     }
-    el("line", { x1: 0, y1: y, x2: W, y2: y, stroke: palette().tableLine, "stroke-width": 0.7 }, g);
     y += ROW_H;
   });
 
@@ -517,8 +552,9 @@ export function cellAt(
   if (local.y < titleHeight) return { row: TITLE_ROW, col };
   if (local.y < headY) return null;
   if (local.y < bodyY) return { row: HEAD_ROW, col };
-  const row = Math.floor((local.y - bodyY) / ROW_H);
-  return row >= 0 && row < table.rows.length ? { row, col } : null;
+  const index = Math.floor((local.y - bodyY) / ROW_H);
+  const row = displayRows(table, endProtection)[index]?.row;
+  return row === undefined ? null : { row, col };
 }
 
 /**
@@ -544,7 +580,8 @@ export function cellRect(
   if (row === TITLE_ROW) return { x: table.x, y: table.y, w, h: ROW_H };
   if (row === HEAD_ROW) return { x: table.x + x, y: table.y + headY, w: width, h: ROW_H };
 
-  return { x: table.x + x, y: table.y + bodyY + row * ROW_H, w: width, h: ROW_H };
+  const index = displayRows(table, endProtection).findIndex((projected) => projected.row === row);
+  return index < 0 ? null : { x: table.x + x, y: table.y + bodyY + index * ROW_H, w: width, h: ROW_H };
 }
 
 export function drawTitleBlock(meta: DocMeta, t: Translate, g: Element): void {

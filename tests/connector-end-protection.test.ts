@@ -1,18 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { copySelection, pasteClipping } from "@/core/clipboard";
-import { catalogOf, componentTerminalName } from "@/core/catalog";
+import { catalogOf, componentTerminalName, fieldColumn, legacyHousingChoices } from "@/core/catalog";
 import {
   activeConnectorEndProtection,
   canSetConnectorEndProtection,
   connectorEndCanAssignTerminal,
   connectorEndCanCreateTerminal,
+  connectorEndHasSharedGroup,
   connectorEndTerminalChoices,
   connectorEndProtectionProblems,
+  connectorEndRangeWarning,
   connectorEndTargets,
   hasConnectorEndMergeConflict,
+  mergeConnectorEndGroups,
+  removeMissingConnectorEndGroupMember,
   setConnectorEndProtection,
+  splitEmptyConnectorEndGroupMember,
+  splitConnectorEndGroup,
 } from "@/core/connector-end-protection";
-import { assignTypedConnector, connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
+import {
+  assignCatalogueConnector,
+  assignTypedConnector,
+  connectorTypeChoices,
+  placeTypedConnector,
+  stripConnectorComponents,
+} from "@/core/connector-types";
 import { findNode, findTable, mergeNodes, normalizeDoc, tableColumns } from "@/core/doc";
 import { buildProtectionSpecification } from "@/core/protection-specification";
 import { Store } from "@/core/store";
@@ -20,7 +32,8 @@ import type { ConnectorEndProtection, HarnessDoc } from "@/core/types";
 import { validateDoc } from "@/core/validate";
 import { serializeDoc } from "@/io/file";
 import { t } from "@/i18n";
-import { createPhysicalWire } from "@/core/wire-edit";
+import { createPhysicalWire, removePhysicalWire } from "@/core/wire-edit";
+import { linkCavityTable } from "@/core/rewire";
 
 function harness() {
   return normalizeDoc({
@@ -102,7 +115,7 @@ describe("connector end protection", () => {
       ],
     };
     expect(findNode(store.doc, "e12")?.endProtection).toEqual(original);
-    expect(connectorEndTargets(store.doc, "e12")).toEqual([
+    expect(connectorEndTargets(store.doc, "e12")).toMatchObject([
       {
         contactId: w05.id,
         label: "W05",
@@ -289,7 +302,7 @@ describe("connector end protection", () => {
   it("uses an unchanged bare target when a physical wire is added, and stores selected wires by ID", () => {
     const store = new Store();
     store.load(harness());
-    expect(connectorEndTargets(store.doc, "bare")).toEqual([{ contactId: "", label: "", wires: [] }]);
+    expect(connectorEndTargets(store.doc, "bare")).toMatchObject([{ contactId: "", label: "", wires: [] }]);
     expect(store.edit((doc) => setConnectorEndProtection(doc, "bare", bare))).toBe(true);
     expect(
       store.edit((doc) => {
@@ -305,7 +318,7 @@ describe("connector end protection", () => {
         });
       }),
     ).toBe(true);
-    expect(connectorEndTargets(store.doc, "bare")).toEqual([
+    expect(connectorEndTargets(store.doc, "bare")).toMatchObject([
       {
         contactId: "",
         label: "",
@@ -330,7 +343,7 @@ describe("connector end protection", () => {
 
   it("distinguishes shared wires by ID and diagnoses a wire moved to a different contact", () => {
     const doc = harness();
-    expect(connectorEndTargets(doc, "pinned")).toEqual([
+    expect(connectorEndTargets(doc, "pinned")).toMatchObject([
       {
         contactId: "one",
         label: "1",
@@ -590,5 +603,467 @@ describe("connector end protection", () => {
     expect(mergeNodes(doc, ids, "pinned")).toBe(1);
     expect(findNode(doc, "pinned")?.endProtection).toEqual(bare);
     expect(check(doc).map(({ message }) => message)).toEqual(["connectorEnd.checkContact"]);
+  });
+});
+
+describe("shared physical terminations", () => {
+  const ringPart = "4573738529";
+  const otherRing = "4573738536";
+  const shrinkPart = "heat-shrink-adhesive-black-4-1";
+
+  function ringStore(): Store {
+    const store = new Store();
+    store.load({
+      nodes: ["E28", "E32", "C2", "Spare"].map((name) => ({ id: name, name, kind: "connector" })),
+      tables: [
+        { id: "terminations", kind: "terminations", head: ["Name", "Part number"], rows: [] },
+        {
+          id: "t28",
+          kind: "table",
+          node: "E28",
+          title: "E28",
+          head: ["Cavity", "Wire", "Color", "Section:mm2", "Termination", "Dest", "PIN"],
+          rows: [
+            ["W01", "W01", "Red", "1", ringPart, "C2", "1C"],
+            ["W07", "W07", "Black", "1", ringPart, "C2", "2C"],
+            ["W21", "W21", "Blue", "1", ringPart, "C2", "1C"],
+          ],
+        },
+        {
+          id: "t32",
+          kind: "table",
+          node: "E32",
+          title: "E32",
+          head: ["Cavity", "Wire", "Color", "Section:mm2", "Termination", "Dest", "PIN"],
+          rows: [
+            ["W27", "W27", "Red", "1.5", otherRing, "C2", "8C"],
+            ["W28", "W28", "Black", "1.5", ringPart, "C2", "8C"],
+          ],
+        },
+        {
+          id: "t2",
+          kind: "table",
+          node: "C2",
+          title: "C2",
+          connectorTypeId: "aptiv-33504115-black",
+          head: ["Cavity", "Wire", "Color", "Section:mm2", "Termination", "Dest", "PIN"],
+          rows: [
+            ["1C", "W01", "Red", "1", "", "E28", "W01"],
+            ["1C", "W21", "Blue", "1", "", "E28", "W21"],
+            ["2C", "W07", "Black", "1", "", "E28", "W07"],
+            ["8C", "W27", "Red", "1.5", "", "E32", "W27"],
+            ["8C", "W28", "Black", "1.5", "", "E32", "W28"],
+          ],
+        },
+      ],
+    });
+    return store;
+  }
+
+  it("keeps independent legacy W labels, persists a shared ring and warns about its combined section", () => {
+    const store = ringStore();
+    const e28 = () => findNode(store.doc, "E28")!;
+    const targets = connectorEndTargets(store.doc, "E28");
+    expect(targets.map(({ label, explicit }) => [label, explicit])).toEqual([
+      ["W01", false],
+      ["W07", false],
+      ["W21", false],
+    ]);
+    const [active, independent, other] = targets;
+    const contactIds = store.doc.contacts!.map(({ id }) => id);
+    const wires = structuredClone(store.doc.wires);
+    const before = structuredClone(e28().endProtection!);
+    before.contacts[0]!.heatShrink = { mode: "terminal", productId: shrinkPart };
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", before))).toBe(true);
+    const draft = mergeConnectorEndGroups(store.doc, "E28", before, active!.contactId, other!.contactId)!;
+    const groupId = draft.groups![0]!.id;
+    expect(draft.groups).toEqual([{ id: groupId, contactIds: [active!.contactId, other!.contactId] }]);
+    expect(e28().endProtection).toEqual(before); // Editing or cancelling a draft leaves the document intact.
+    expect(canSetConnectorEndProtection(store.doc, "E28", draft)).toBe(true);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", draft))).toBe(true);
+    const shared = connectorEndTargets(store.doc, "E28").find(({ contactId }) => contactId === groupId)!;
+    expect(shared.wires.map(({ label }) => label)).toEqual(["W01", "W21"]);
+    expect(shared.assignment).toMatchObject({
+      terminalId: ringPart,
+      heatShrink: { mode: "terminal", productId: shrinkPart },
+    });
+    expect(connectorEndRangeWarning(store.doc, shared)).toMatchObject({ area: 2, max: 1.5 });
+    expect(connectorEndProtectionProblems(store.doc)).toContainEqual(
+      expect.objectContaining({ code: "checkSection", nodeId: "E28" }),
+    );
+    expect(store.doc.contacts!.map(({ id }) => id)).toEqual(contactIds);
+    expect(store.doc.wires).toEqual(wires);
+    expect(activeConnectorEndProtection(store.doc, e28()).contacts.map(({ contactId }) => contactId)).toEqual(
+      [independent!.contactId, groupId],
+    );
+    expect(
+      catalogOf(store.doc, "terminations")!.rows.find((row) => row.includes(ringPart))?.[
+        fieldColumn("terminations", "quantity")
+      ],
+    ).toBe("3");
+    expect(store.undo()).toBe(true);
+    expect(e28().endProtection).toEqual(before);
+    expect(store.redo()).toBe(true);
+    expect(e28().endProtection).toEqual(draft);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(e28().endProtection).toEqual(draft);
+    const split = splitConnectorEndGroup(store.doc, "E28", draft, groupId, shared.wires[0]!.id)!;
+    expect(split.groups).toEqual([{ id: groupId, contactIds: [other!.contactId] }]);
+    expect(split.contacts).toEqual(
+      expect.arrayContaining([
+        { contactId: groupId, terminalId: ringPart, heatShrink: { mode: "terminal", productId: shrinkPart } },
+        {
+          contactId: active!.contactId,
+          terminalId: ringPart,
+          heatShrink: { mode: "terminal", productId: shrinkPart },
+        },
+      ]),
+    );
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", split))).toBe(true);
+    expect(check(store.doc)).toEqual([]);
+  });
+
+  it("retains the active assignment and per-wire shrink selection through grouping and splitting", () => {
+    const store = ringStore();
+    const [active, other] = connectorEndTargets(store.doc, "E32");
+    const protection: ConnectorEndProtection = {
+      contacts: [
+        {
+          contactId: active!.contactId,
+          terminalId: otherRing,
+          heatShrink: { mode: "wires", productId: shrinkPart, wireIds: [active!.wires[0]!.id] },
+        },
+        {
+          contactId: other!.contactId,
+          terminalId: ringPart,
+          heatShrink: { mode: "wires", productId: shrinkPart, wireIds: [other!.wires[0]!.id] },
+        },
+      ],
+    };
+    const merged = mergeConnectorEndGroups(
+      store.doc,
+      "E32",
+      protection,
+      active!.contactId,
+      other!.contactId,
+    )!;
+    const groupId = merged.groups![0]!.id;
+    expect(merged.contacts).toEqual([
+      {
+        contactId: groupId,
+        terminalId: otherRing,
+        heatShrink: {
+          mode: "wires",
+          productId: shrinkPart,
+          wireIds: [active!.wires[0]!.id, other!.wires[0]!.id],
+        },
+      },
+    ]);
+    const split = splitConnectorEndGroup(store.doc, "E32", merged, groupId, other!.wires[0]!.id)!;
+    expect(split.contacts).toEqual([
+      { ...protection.contacts[0], contactId: groupId },
+      { ...protection.contacts[1], terminalId: otherRing },
+    ]);
+    const c2 = connectorEndTargets(store.doc, "C2");
+    const first = c2.find(({ label }) => label === "1C")!;
+    const last = c2.find(({ label }) => label === "8C")!;
+    expect(first.wires).toHaveLength(2);
+    expect(first.contactIds).toHaveLength(1);
+    expect(last.wires).toHaveLength(2);
+    expect(mergeConnectorEndGroups(store.doc, "C2", null, first.contactId, last.contactId)).toBeNull();
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "E32", merged))).toBe(true);
+    expect(store.edit((doc) => stripConnectorComponents(doc, "E32"))).toBe(true);
+    expect(findNode(store.doc, "E32")!.endProtection).toEqual({
+      contacts: protection.contacts.map(({ contactId, heatShrink }) => ({ contactId, heatShrink })),
+    });
+  });
+
+  it("remaps copied numbered groups and transfers a whole contact table with its original group identity", () => {
+    const store = ringStore();
+    const node = findNode(store.doc, "E28")!;
+    const [active, , other] = connectorEndTargets(store.doc, "E28");
+    const draft = mergeConnectorEndGroups(
+      store.doc,
+      "E28",
+      node.endProtection!,
+      active!.contactId,
+      other!.contactId,
+    )!;
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", draft))).toBe(true);
+    const clip = copySelection(store.doc, [
+      { type: "node", id: "E28" },
+      { type: "table", id: "t28" },
+    ]);
+    const destination = new Store();
+    expect(destination.edit((doc) => pasteClipping(doc, clip, { x: 0, y: 0 }, false))).toBe(true);
+    const copy = destination.doc.nodes.find(({ endProtection }) => !!endProtection?.groups?.length)!;
+    const copied = copy.endProtection!.groups![0]!;
+    expect(copied.id).not.toBe(draft.groups![0]!.id);
+    expect(copied.contactIds).toHaveLength(2);
+    expect(copied.contactIds.every((id) => !draft.groups![0]!.contactIds.includes(id))).toBe(true);
+    expect(
+      activeConnectorEndProtection(destination.doc, copy).contacts.find(
+        ({ contactId }) => contactId === copied.id,
+      )?.terminal?.id,
+    ).toBe(ringPart);
+    expect(store.edit((doc) => linkCavityTable(doc, "t28", "Spare"))).toBe(true);
+    expect(findNode(store.doc, "Spare")!.endProtection).toEqual(draft);
+    expect(findNode(store.doc, "E28")!.endProtection).toBeUndefined();
+    expect(check(store.doc).filter(({ message }) => message !== "connectorEnd.checkSection")).toEqual([]);
+  });
+
+  it("keeps the original canonical group when the connector takes the place of an unnamed junction", () => {
+    const store = ringStore();
+    const node = findNode(store.doc, "E28")!;
+    const [active, , other] = connectorEndTargets(store.doc, "E28");
+    const draft = mergeConnectorEndGroups(
+      store.doc,
+      "E28",
+      node.endProtection!,
+      active!.contactId,
+      other!.contactId,
+    )!;
+    store.edit((doc) => {
+      setConnectorEndProtection(doc, "E28", draft);
+      doc.nodes.push({ id: "junction", name: "", kind: "junction", style: "none", x: 0, y: 0, refs: "" });
+    });
+    const wires = structuredClone(store.doc.wires);
+    expect(store.edit((doc) => mergeNodes(doc, ["E28", "junction"], "junction"))).toBe(true);
+    expect(findNode(store.doc, "junction")!.endProtection).toEqual(draft);
+    expect(store.doc.wires).toEqual(wires);
+    expect(
+      connectorEndTargets(store.doc, "junction").find(({ contactId }) => contactId === draft.groups![0]!.id)
+        ?.contactIds,
+    ).toEqual(draft.groups![0]!.contactIds);
+  });
+
+  it("reconciles membership only when an ordinary edit truly deletes a canonical contact", () => {
+    const store = ringStore();
+    const node = () => findNode(store.doc, "E28")!;
+    const [active, , other] = connectorEndTargets(store.doc, "E28");
+    const assignment = structuredClone(node().endProtection!);
+    assignment.contacts[0]!.heatShrink = { mode: "terminal", productId: shrinkPart };
+    const draft = mergeConnectorEndGroups(store.doc, "E28", assignment, active!.contactId, other!.contactId)!;
+    const groupId = draft.groups![0]!.id;
+    const lengthKey = JSON.stringify(["E28", groupId]);
+    const activeWire = active!.wires[0]!.id;
+    const otherWire = other!.wires[0]!.id;
+    store.edit((doc) => {
+      setConnectorEndProtection(doc, "E28", draft);
+      doc.production = {
+        crimps: {
+          [groupId]: {
+            method: "crimp",
+            source: "spec",
+            stripMm: { [activeWire]: 4, [otherWire]: 6 },
+            approvalBasis: "previous",
+          },
+        },
+        heatShrinkLengths: { [lengthKey]: { terminalMm: 25 } },
+      };
+    });
+    expect(store.edit((doc) => removePhysicalWire(doc, otherWire))).toBe(true);
+    expect(node().endProtection?.groups).toEqual(draft.groups);
+    const previous = store.snapshot();
+    expect(
+      store.edit((doc) => {
+        const table = findTable(doc, "t28")!;
+        table.rows = table.rows.filter((row) => row[0] !== "W21");
+      }),
+    ).toBe(true);
+    expect(store.doc.contacts!.some(({ id }) => id === other!.contactId)).toBe(false);
+    expect(node().endProtection?.groups).toEqual([{ id: groupId, contactIds: [active!.contactId] }]);
+    expect(node().endProtection?.contacts.find(({ contactId }) => contactId === groupId)).toEqual(
+      draft.contacts.find(({ contactId }) => contactId === groupId),
+    );
+    expect(store.doc.production?.crimps?.[groupId]).toEqual({
+      method: "crimp",
+      source: "spec",
+      stripMm: { [activeWire]: 4 },
+    });
+    expect(store.doc.production?.heatShrinkLengths?.[lengthKey]).toEqual({ terminalMm: 25 });
+    expect(check(store.doc)).toEqual([]);
+    const after = store.snapshot();
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(previous);
+    expect(store.redo()).toBe(true);
+    expect(store.doc).toEqual(after);
+    expect(store.edit((doc) => removePhysicalWire(doc, activeWire))).toBe(true);
+    expect(
+      store.edit((doc) => {
+        const table = findTable(doc, "t28")!;
+        table.rows = table.rows.filter((row) => row[0] !== "W01");
+      }),
+    ).toBe(true);
+    expect(node().endProtection?.groups).toBeUndefined();
+    expect(node().endProtection?.contacts.some(({ contactId }) => contactId === groupId)).toBe(false);
+    expect(store.doc.production?.crimps?.[groupId]).toBeUndefined();
+    expect(store.doc.production?.heatShrinkLengths?.[lengthKey]).toBeUndefined();
+  });
+
+  it("retains missing saved group members for deliberate repair, including an entirely orphaned group", () => {
+    const store = ringStore();
+    const active = connectorEndTargets(store.doc, "E28")[0]!;
+    const groupId = "old-group";
+    const orphanId = "old-orphan";
+    const doc = store.snapshot();
+    findNode(doc, "E28")!.endProtection = {
+      groups: [
+        { id: groupId, contactIds: [active.contactId, "missing-a", "missing-b"] },
+        { id: orphanId, contactIds: ["missing-c"] },
+      ],
+      contacts: [
+        { contactId: groupId, terminalId: ringPart },
+        { contactId: orphanId, terminalId: ringPart },
+      ],
+    };
+    doc.production = { crimps: { [orphanId]: { method: "crimp", source: "spec" } } };
+    store.load(doc);
+    const saved = () => findNode(store.doc, "E28")!.endProtection!;
+    expect(saved().groups).toEqual(findNode(doc, "E28")!.endProtection!.groups);
+    expect(check(store.doc)).toHaveLength(4);
+    store.edit((doc) => {
+      doc.meta.title = "Unrelated";
+    });
+    expect(saved().groups).toEqual(findNode(doc, "E28")!.endProtection!.groups);
+    expect(
+      removeMissingConnectorEndGroupMember(store.doc, "E28", saved(), groupId, active.contactId),
+    ).toBeNull();
+    const first = removeMissingConnectorEndGroupMember(store.doc, "E28", saved(), groupId, "missing-a")!;
+    expect(canSetConnectorEndProtection(store.doc, "E28", first)).toBe(true);
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", first))).toBe(true);
+    const second = removeMissingConnectorEndGroupMember(store.doc, "E28", saved(), groupId, "missing-b")!;
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", second))).toBe(true);
+    const final = removeMissingConnectorEndGroupMember(store.doc, "E28", saved(), orphanId, "missing-c")!;
+    expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", final))).toBe(true);
+    expect(saved()).toEqual({
+      groups: [{ id: groupId, contactIds: [active.contactId] }],
+      contacts: [{ contactId: groupId, terminalId: ringPart }],
+    });
+    expect(store.doc.production?.crimps?.[orphanId]).toBeUndefined();
+    expect(check(store.doc)).toEqual([]);
+  });
+
+  it("requires manual ring separation before either housing assignment and converts a remaining singleton", () => {
+    for (const useLegacy of [false, true]) {
+      const store = ringStore();
+      const node = () => findNode(store.doc, "E28")!;
+      const [active, , other] = connectorEndTargets(store.doc, "E28");
+      const value = structuredClone(node().endProtection!);
+      value.contacts[0]!.heatShrink = { mode: "terminal", productId: shrinkPart };
+      const draft = mergeConnectorEndGroups(store.doc, "E28", value, active!.contactId, other!.contactId)!;
+      const groupId = draft.groups![0]!.id;
+      const key = JSON.stringify(["E28", groupId]);
+      store.edit((doc) => {
+        setConnectorEndProtection(doc, "E28", draft);
+        doc.production = {
+          crimps: { [groupId]: { method: "crimp", source: "spec" } },
+          heatShrinkLengths: { [key]: { terminalMm: 25 } },
+        };
+        (doc.components ??= []).push({
+          id: "legacy-test-housing",
+          type: "connector",
+          properties: { legacyCatalogRow: ["Legacy", "3", "H"] },
+        });
+      });
+      const choice = connectorTypeChoices(store.doc).find(({ id }) => id === "aptiv-33504115-black")!;
+      const legacy = legacyHousingChoices(store.doc).find(({ id }) => id === "legacy-test-housing")!;
+      const map = new Map([
+        ["W01", "1A"],
+        ["W07", "2A"],
+        ["W21", "3A"],
+      ]);
+      const assign = (doc: HarnessDoc) =>
+        useLegacy
+          ? assignCatalogueConnector(doc, t, "E28", legacy, map)
+          : assignTypedConnector(doc, t, "E28", choice, map);
+      expect(connectorEndHasSharedGroup(store.doc, "E28")).toBe(true);
+      const previous = store.snapshot();
+      expect(assign(store.doc)).toBe(false);
+      expect(store.doc).toEqual(previous);
+      const separated = splitConnectorEndGroup(store.doc, "E28", draft, groupId, other!.wires[0]!.id)!;
+      expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", separated))).toBe(true);
+      expect(connectorEndHasSharedGroup(store.doc, "E28")).toBe(false);
+      expect(
+        store.edit((doc) => {
+          expect(assign(doc)).toBe(true);
+        }),
+      ).toBe(true);
+      expect(node().endProtection?.groups).toBeUndefined();
+      expect(
+        node().endProtection?.contacts.find(({ contactId }) => contactId === active!.contactId),
+      ).toMatchObject({ terminalId: ringPart, heatShrink: { mode: "terminal", productId: shrinkPart } });
+      expect(store.doc.production?.crimps?.[groupId]).toBeUndefined();
+      expect(store.doc.production?.crimps?.[active!.contactId]).toMatchObject({
+        method: "crimp",
+        source: "spec",
+      });
+      expect(store.doc.production?.heatShrinkLengths?.[key]).toBeUndefined();
+      expect(store.doc.production?.heatShrinkLengths?.[JSON.stringify(["E28", active!.contactId])]).toEqual({
+        terminalMm: 25,
+      });
+      expect(
+        connectorEndTargets(store.doc, "E28").find(({ contactId }) => contactId === active!.contactId)
+          ?.explicit,
+      ).toBe(false);
+    }
+  });
+
+  it("can separate an existing empty member even when every wire in the shared group was disconnected", () => {
+    for (const disconnectBoth of [false, true]) {
+      const store = ringStore();
+      const node = () => findNode(store.doc, "E28")!;
+      const [active, , empty] = connectorEndTargets(store.doc, "E28");
+      const assignment = structuredClone(node().endProtection!);
+      assignment.contacts[0]!.heatShrink = { mode: "terminal", productId: shrinkPart };
+      const draft = mergeConnectorEndGroups(
+        store.doc,
+        "E28",
+        assignment,
+        active!.contactId,
+        empty!.contactId,
+      )!;
+      const id = draft.groups![0]!.id;
+      expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", draft))).toBe(true);
+      expect(splitEmptyConnectorEndGroupMember(store.doc, "E28", draft, id, empty!.contactId)).toBeNull();
+      expect(store.edit((doc) => removePhysicalWire(doc, empty!.wires[0]!.id))).toBe(true);
+      if (disconnectBoth)
+        expect(store.edit((doc) => removePhysicalWire(doc, active!.wires[0]!.id))).toBe(true);
+      const existing = connectorEndTargets(store.doc, "E28").find(({ contactId }) => contactId === id)!;
+      expect(existing.contactIds).toEqual([active!.contactId, empty!.contactId]);
+      expect(existing.wires).toHaveLength(disconnectBoth ? 0 : 1);
+      expect(connectorEndHasSharedGroup(store.doc, "E28")).toBe(true);
+      const separated = splitEmptyConnectorEndGroupMember(
+        store.doc,
+        "E28",
+        node().endProtection!,
+        id,
+        empty!.contactId,
+      )!;
+      expect(separated.groups).toEqual([{ id, contactIds: [active!.contactId] }]);
+      expect(separated.contacts.find(({ contactId }) => contactId === empty!.contactId)).toEqual({
+        contactId: empty!.contactId,
+        terminalId: ringPart,
+        heatShrink: { mode: "terminal", productId: shrinkPart },
+      });
+      expect(store.edit((doc) => setConnectorEndProtection(doc, "E28", separated))).toBe(true);
+      expect(connectorEndHasSharedGroup(store.doc, "E28")).toBe(false);
+      const type = connectorTypeChoices(store.doc).find(({ id }) => id === "aptiv-33504115-black")!;
+      const mappings = new Map([
+        ["W01", "1A"],
+        ["W07", "2A"],
+        ["W21", "3A"],
+      ]);
+      expect(
+        store.edit((doc) => {
+          expect(assignTypedConnector(doc, t, "E28", type, mappings)).toBe(true);
+        }),
+      ).toBe(true);
+      expect(node().endProtection?.groups).toBeUndefined();
+      expect(
+        node().endProtection?.contacts.find(({ contactId }) => contactId === empty!.contactId)?.terminalId,
+      ).toBe(ringPart);
+      expect(store.doc.contacts!.find(({ id }) => id === empty!.contactId)?.cavity).toBe("3A");
+    }
   });
 });

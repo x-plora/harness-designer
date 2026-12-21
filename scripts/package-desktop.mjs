@@ -104,6 +104,7 @@ async function stageApp(stage, project, pkg) {
     "component-library.mjs",
     "component-svg.mjs",
     "production-export.mjs",
+    "production-table.mjs",
     "revision-checksum.mjs",
   ]) {
     await copyFile(path.join(project, "shared", file), path.join(stage, "shared", file));
@@ -135,6 +136,7 @@ async function stageApp(stage, project, pkg) {
     "shared/component-library.mjs",
     "shared/component-svg.mjs",
     "shared/production-export.mjs",
+    "shared/production-table.mjs",
     "shared/revision-checksum.mjs",
     "dist-native/production-native.mjs",
     schema,

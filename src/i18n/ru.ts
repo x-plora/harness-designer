@@ -411,6 +411,8 @@ export const ru = {
   "connectorTypes.assignmentConflict":
     "Выберите отдельный пин из каталога для каждого контакта и сопоставьте все обязательные контакты.",
   "connectorTypes.assignmentUnavailable": "Разъём изменился до назначения типа.",
+  "connectorTypes.assignmentSharedTermination":
+    "Перед назначением корпуса разъёма разъедините провода общей кольцевой клеммы в редакторе оконцевания.",
   "connectorTypes.pinMismatch": "Проверьте контакт {pin} по распиновке {name} ({part}).",
   "connectorTypes.housingMismatch": "Данные каталога для {name} отличаются от назначенного корпуса {part}.",
   "connectorTypes.catalogueBody": "Выберите тип разъёма для размещения на схеме.",
@@ -471,6 +473,8 @@ export const ru = {
     "Разъём {name}, контакт {contact}. Клемма {part} назначена контакту с корпусом разъёма.",
   "connectorEnd.checkInsulator":
     "Разъём {name}, контакт {contact}. Для изолятора {part} нужна совместимая клемма.",
+  "connectorEnd.checkSection":
+    "Разъём {name}, контакт {contact}. Суммарное сечение проводов ({area} мм²) выходит за диапазон клеммы {part}.",
   "connectorEnd.checkWire":
     "Разъём {name}, контакт {contact}. Провод {wire} отсоединён от этого контакта. Проверьте назначение термоусадки.",
   "connectorEnd.checkDuplicate":
@@ -500,9 +504,28 @@ export const ru = {
   "connectorEnd.wholeTerminal": "Вся клемма",
   "connectorEnd.selectedWires": "Выбранные провода",
   "connectorEnd.wires": "Провода на этом контакте",
+  "connectorEnd.groupWires": "Провода оконцевания",
+  "connectorEnd.groupMember": "Включить {wire} в общее оконцевание",
+  "connectorEnd.mergeTitle": "Объединить оконцевания?",
+  "connectorEnd.mergeBody":
+    "Перенести провода из группы {other} на общую клемму {active} и заменить их текущие назначения?",
+  "connectorEnd.splitTitle": "Отделить провод?",
+  "connectorEnd.splitEmptyTitle": "Отделить контакт без проводов?",
+  "connectorEnd.splitEmptyBody":
+    "Отделить только контакт {contact} без проводов от общего оконцевания и скопировать ему назначение клеммы и применимые настройки термоусадки?",
+  "connectorEnd.splitBody":
+    "Отделить только {wire} от общего оконцевания и скопировать ему назначения клеммы и термоусадки?",
+  "connectorEnd.pinGroup":
+    "У проводов на одном пине общее оконцевание. Измените соединения, чтобы изменить группу.",
+  "connectorEnd.totalSectionWarning":
+    "Суммарное сечение проводов ({section} мм²) выходит за диапазон выбранной клеммы.",
   "connectorEnd.noWires": "К этому контакту провода не подключены.",
   "connectorEnd.unknown": "Неизвестный компонент {id}",
   "connectorEnd.missingContact": "Недоступный контакт {id}",
+  "connectorEnd.removeMissingMember": "Удалить недоступный контакт",
+  "connectorEnd.removeMissingTitle": "Удалить недоступный контакт?",
+  "connectorEnd.removeMissingBody":
+    "Удалить сохранённую ссылку на недоступный контакт {id} из общего оконцевания? Если это последний участник группы, оконцевание и его назначения будут удалены.",
   "connectorEnd.missingWire": "Недоступный провод {id}",
   "connectorEnd.stale": "Разъём или его провода изменились. Откройте диалог снова.",
   "protectionSpec.title": "Материалы защиты (CSV)",
@@ -1374,6 +1397,7 @@ export const ru = {
   "production.part.included": "В комплекте",
   "production.part.open": "Открыта",
   "production.column.terminal": "Клемма",
+  "production.column.sharedTerminal": "Общая клемма",
   "production.column.wireId": "ID провода",
   "production.column.wireLabel": "Маркировка провода",
   "production.column.destination": "Назначение",
@@ -1403,6 +1427,8 @@ export const ru = {
   "production.issue.crimpStrip": "{ref}: не указана длина зачистки.",
   "production.issue.crimpStaleStrip": "{ref}: длина зачистки задана для отсоединённого провода.",
   "production.issue.crimpRange": "{ref}: сечение провода выходит за сохранённый диапазон клеммы.",
+  "production.issue.crimpSharedRange":
+    "{ref}: суммарное сечение проводов ({area} мм²) выходит за сохранённый диапазон клеммы.",
   "production.issue.crimpStale": "{ref}: требуется повторное подтверждение обжима.",
   "production.issue.crimpMultiWire":
     "{ref}: подтвердите технологию для нескольких проводов в одном контакте.",
