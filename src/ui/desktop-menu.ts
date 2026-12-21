@@ -9,10 +9,12 @@ import { onClipboardChange } from "@/ui/clipboard";
 import { isDialogOpen } from "@/ui/dialogs";
 import { isTypingTarget } from "@/ui/focus";
 import type { MenuItem } from "@/ui/menu";
+import { focusedPopupDocument } from "@/ui/popup-host";
 import {
   commandMenuItem,
   fileMenuItems,
   insertMenuItems,
+  productionMenuItems,
   languageMenuItems,
   themeMenuItems,
   unitMenuItems,
@@ -81,6 +83,10 @@ export function buildDesktopMenu(app: AppContext): ApplicationMenu {
         separator,
         item("app.palette"),
       ],
+    },
+    {
+      label: t("production.title"),
+      items: productionMenuItems(app),
     },
     {
       label: t("desktop.menu.settings"),
@@ -162,7 +168,8 @@ export function installDesktopMenu(
     onClipboardChange(refresh),
     bridge.onAction((action) => {
       if (disposed || action.epoch !== epoch || inputBlocked() || isDialogOpen()) return;
-      if (action.accelerator && isTypingTarget(document.activeElement)) return;
+      const focusedDocument = focusedPopupDocument() ?? document;
+      if (action.accelerator && isTypingTarget(focusedDocument.activeElement)) return;
       const entry = actions.get(action.id);
       if (!entry || entry.disabled) return;
       try {

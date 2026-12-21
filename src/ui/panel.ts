@@ -1,8 +1,10 @@
 import { t } from "@/i18n";
+import { isDesktop } from "@/app/desktop";
 import type WaButton from "@awesome.me/webawesome/dist/components/button/button.js";
-import { createButton } from "./form-controls";
+import { createButton, withControlDocument } from "./form-controls";
 import { isComposingKey } from "./focus";
 import { icon } from "./icons";
+import { openPopup, type PopupHost } from "./popup-host";
 
 /**
  * Floating panels.
@@ -26,18 +28,31 @@ interface OpenPanel {
   resize?: HTMLButtonElement;
   titleText: PanelOptions["title"];
   refresh: PanelOptions["refresh"];
+  preserveScroll?: boolean;
   onClose: (() => void) | undefined;
 }
 
 const panels = new Map<string, OpenPanel>();
+interface NativePanel {
+  options: PanelOptions;
+  popup?: PopupHost;
+  body?: HTMLElement;
+  ready: boolean;
+  cancelled: boolean;
+}
+
+const nativePanels = new Map<string, NativePanel>();
+const cancelledOpen = new Error("Panel closed before loading");
 const positions = new Map<string, { x: number; y: number }>();
 const sizes = new Map<string, { width: number; height: number }>();
 const PANEL_MARGIN = 8;
 let host: HTMLElement | null = null;
+let reportOpenError: ((error: unknown) => void) | undefined;
 let offsetSeed = 0;
 
-export function initPanels(container: HTMLElement): void {
+export function initPanels(container: HTMLElement, onOpenError?: (error: unknown) => void): void {
   host = container;
+  reportOpenError = onOpenError;
   window.addEventListener("resize", () => {
     for (const [id, { root }] of panels) keepOnScreen(id, root);
   });
@@ -51,10 +66,14 @@ export interface PanelOptions {
   render: (body: HTMLElement) => void;
   /** Update mounted controls in place when the document or language changes. */
   refresh?: (body: HTMLElement) => void;
+  /** Called after mounting and activating the window, including on reopen. */
+  onOpen?: (body: HTMLElement) => void;
   /** preferred width in pixels */
   width?: number;
   /** allow the user to resize this panel for the current session */
   resizable?: boolean;
+  /** Keep the section of a long report the user has scrolled to when it refreshes. */
+  preserveScroll?: boolean;
   /** called once when the panel is closed, by whatever means */
   onClose?: () => void;
   /**
@@ -66,10 +85,15 @@ export interface PanelOptions {
 }
 
 export function isPanelOpen(id: string): boolean {
-  return panels.has(id);
+  return panels.has(id) || nativePanels.has(id);
 }
 
 export function closePanel(id: string): void {
+  const native = nativePanels.get(id);
+  if (native) {
+    closeNativePanel(id, native);
+    return;
+  }
   const panel = panels.get(id);
   if (!panel) return;
   panel.root.remove();
@@ -78,26 +102,148 @@ export function closePanel(id: string): void {
 }
 
 export function closeAllPanels(): void {
-  for (const id of [...panels.keys()]) closePanel(id);
+  for (const id of [...panels.keys(), ...nativePanels.keys()]) closePanel(id);
 }
 
 /** Redraws the contents of the open panels: language change, document edit. */
 export function refreshPanels(): void {
-  for (const [id, panel] of panels) {
-    const render = renderers.get(id);
-    if (!render) continue;
-    try {
-      refreshPanelLabels(panel);
-      if (panel.refresh) panel.refresh(panel.body);
-      else {
-        panel.body.replaceChildren();
-        render(panel.body);
-      }
-      requestAnimationFrame(() => keepOnScreen(id, panel.root));
-    } catch (err) {
-      console.error(`[harness] panel "${id}" threw`, err);
-    }
+  for (const id of panels.keys()) refreshPanel(id);
+  for (const id of nativePanels.keys()) refreshPanel(id);
+}
+
+export function refreshPanel(id: string): void {
+  const native = nativePanels.get(id);
+  if (native) {
+    refreshNativePanel(native);
+    return;
   }
+  const panel = panels.get(id);
+  const render = renderers.get(id);
+  if (!panel || !render) return;
+  const scroll = panel.body.scrollTop;
+  try {
+    refreshPanelLabels(panel);
+    if (panel.refresh) panel.refresh(panel.body);
+    else {
+      panel.body.replaceChildren();
+      render(panel.body);
+    }
+    if (panel.preserveScroll) panel.body.scrollTop = scroll;
+    requestAnimationFrame(() => keepOnScreen(id, panel.root));
+  } catch (err) {
+    console.error(`[harness] panel "${id}" threw`, err);
+  }
+}
+
+function panelTitle(options: PanelOptions): string {
+  return typeof options.title === "function" ? options.title() : options.title;
+}
+
+function logPanelError(id: string, err: unknown): void {
+  if (err !== cancelledOpen) console.error(`[harness] panel "${id}" threw`, err);
+}
+
+function closeNativePanel(id: string, panel: NativePanel, alreadyClosed = false): void {
+  if (nativePanels.get(id) !== panel) return;
+  nativePanels.delete(id);
+  if (!alreadyClosed) panel.cancelled = true;
+  panel.body?.remove();
+  if (!alreadyClosed && panel.popup) {
+    void panel.popup.close().catch((err) => logPanelError(id, err));
+  }
+  panel.options.onClose?.();
+}
+
+function refreshNativePanel(panel: NativePanel, reopen = false): void {
+  const { options, body, popup } = panel;
+  if (!body || !popup) return;
+  const scroll = body.scrollTop;
+  try {
+    const title = panelTitle(options);
+    popup.root.setAttribute("aria-label", title);
+    void popup.setTitle(title).catch((err) => logPanelError(options.id, err));
+    withControlDocument(popup.document, () => {
+      if (!reopen && options.refresh) options.refresh(body);
+      else {
+        body.replaceChildren();
+        options.render(body);
+      }
+    });
+    if (options.preserveScroll) body.scrollTop = scroll;
+  } catch (err) {
+    logPanelError(options.id, err);
+  }
+}
+
+function activateNativePanel(panel: NativePanel, alreadyShown = false): void {
+  const { options, popup, body } = panel;
+  if (!popup || !body || !panel.ready || nativePanels.get(options.id) !== panel) return;
+  void (alreadyShown ? Promise.resolve() : popup.focus())
+    .then(() => {
+      if (nativePanels.get(options.id) === panel && panel.options === options)
+        withControlDocument(popup.document, () => options.onOpen?.(body));
+    })
+    .catch((err) => logPanelError(options.id, err));
+}
+
+function openNativePanel(options: PanelOptions): void {
+  const { id } = options;
+  const existing = nativePanels.get(id);
+  if (existing) {
+    existing.options = options;
+    refreshNativePanel(existing, true);
+    activateNativePanel(existing);
+    return;
+  }
+  const panel: NativePanel = { options, ready: false, cancelled: false };
+  nativePanels.set(id, panel);
+
+  void openPopup(
+    {
+      kind: "panel",
+      panelId: id,
+      title: panelTitle(options),
+      width: options.width,
+      resizable: true,
+      dock: options.dock,
+    },
+    {
+      closeRequested: () => {
+        if (!panel.popup?.root.inert) closeNativePanel(id, panel);
+      },
+      closed: () => closeNativePanel(id, panel, true),
+    },
+    (popup) => {
+      if (nativePanels.get(id) !== panel) throw cancelledOpen;
+      panel.popup = popup;
+      const body = popup.document.createElement("div");
+      body.className = "panel__body";
+      popup.root.append(body);
+      panel.body = body;
+      popup.root.setAttribute("aria-label", panelTitle(panel.options));
+      popup.root.setAttribute("role", "dialog");
+      popup.root.addEventListener("keydown", (ev) => {
+        if (canCloseWithEscape(ev, popup.root)) {
+          ev.stopPropagation();
+          closeNativePanel(id, panel);
+        }
+      });
+      withControlDocument(popup.document, () => panel.options.render(body));
+    },
+  )
+    .then((popup) => {
+      if (nativePanels.get(id) !== panel) return;
+      panel.ready = true;
+      void popup.setTitle(panelTitle(panel.options)).catch((err) => logPanelError(id, err));
+      activateNativePanel(panel, true);
+    })
+    .catch((err) => {
+      closeNativePanel(id, panel, true);
+      if (!panel.cancelled && err !== cancelledOpen) {
+        logPanelError(id, err);
+        reportOpenError?.(err);
+      }
+    });
 }
 
 const renderers = new Map<string, (body: HTMLElement) => void>();
@@ -118,6 +264,10 @@ function refreshPanelLabels(panel: OpenPanel): void {
 
 /** Opens a panel, or brings it to the front and refreshes it if already open. */
 export function openPanel(options: PanelOptions): void {
+  if (isDesktop) {
+    openNativePanel(options);
+    return;
+  }
   if (!host) return;
   renderers.set(options.id, options.render);
 
@@ -126,11 +276,15 @@ export function openPanel(options: PanelOptions): void {
     existing.onClose = options.onClose;
     existing.titleText = options.title;
     existing.refresh = options.refresh;
+    existing.preserveScroll = options.preserveScroll;
     refreshPanelLabels(existing);
+    const scroll = existing.body.scrollTop;
     existing.body.replaceChildren();
     options.render(existing.body);
+    if (existing.preserveScroll) existing.body.scrollTop = scroll;
     if (host.lastElementChild !== existing.root) host.appendChild(existing.root); // in primo piano
     requestAnimationFrame(() => keepOnScreen(options.id, existing.root));
+    options.onOpen?.(existing.body);
     return;
   }
 
@@ -161,6 +315,8 @@ export function openPanel(options: PanelOptions): void {
   let resize: HTMLButtonElement | undefined;
   if (options.resizable) {
     root.classList.add("panel--resizable");
+    const fromLeft = options.dock === "top-right";
+    if (fromLeft) root.classList.add("panel--resize-left");
     const footer = document.createElement("div");
     footer.className = "panel__resize-bar";
     resize = document.createElement("button");
@@ -170,7 +326,7 @@ export function openPanel(options: PanelOptions): void {
     root.append(footer);
     const savedSize = sizes.get(options.id);
     if (savedSize) applySize(root, savedSize);
-    makeResizable(options.id, root, resize);
+    makeResizable(options.id, root, resize, fromLeft);
   }
   const panel: OpenPanel = {
     root,
@@ -181,6 +337,7 @@ export function openPanel(options: PanelOptions): void {
     ...(resize ? { resize } : {}),
     titleText: options.title,
     refresh: options.refresh,
+    preserveScroll: options.preserveScroll,
     onClose: options.onClose,
   };
   refreshPanelLabels(panel);
@@ -207,16 +364,21 @@ export function openPanel(options: PanelOptions): void {
 
   root.addEventListener("keydown", (ev) => {
     // Let an open WA select dismiss its own popup before closing the panel.
-    if (
-      ev.key === "Escape" &&
-      !ev.defaultPrevented &&
-      !isComposingKey(ev) &&
-      !root.querySelector("wa-select[open]")
-    ) {
+    if (canCloseWithEscape(ev, root)) {
       ev.stopPropagation();
       closePanel(options.id);
     }
   });
+  options.onOpen?.(body);
+}
+
+function canCloseWithEscape(ev: KeyboardEvent, root: HTMLElement): boolean {
+  return (
+    ev.key === "Escape" &&
+    !ev.defaultPrevented &&
+    !isComposingKey(ev) &&
+    !root.querySelector("wa-select[open]")
+  );
 }
 
 function keepOnScreen(id: string, root: HTMLElement): void {
@@ -245,11 +407,17 @@ function applySize(root: HTMLElement, size: { width: number; height: number }): 
   root.style.height = `${fitSize(size.height, 200, window.innerHeight - 2 * PANEL_MARGIN)}px`;
 }
 
-function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement): void {
+function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement, fromLeft: boolean): void {
   const resizeTo = (width: number, height: number): void => {
     const box = root.getBoundingClientRect();
     const nextWidth =
-      width === box.width ? box.width : fitSize(width, 320, window.innerWidth - box.left - PANEL_MARGIN);
+      width === box.width
+        ? box.width
+        : fitSize(
+            width,
+            320,
+            fromLeft ? box.right - PANEL_MARGIN : window.innerWidth - box.left - PANEL_MARGIN,
+          );
     const nextHeight =
       height === box.height ? box.height : fitSize(height, 200, window.innerHeight - box.top - PANEL_MARGIN);
     const widthChanged = nextWidth !== box.width;
@@ -265,7 +433,9 @@ function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement)
     };
     sizes.set(id, size);
     applySize(root, size);
-    place(root, box.left, box.top);
+    place(root, fromLeft ? box.right - root.getBoundingClientRect().width : box.left, box.top);
+    if (fromLeft)
+      positions.set(id, { x: Number.parseFloat(root.style.left), y: Number.parseFloat(root.style.top) });
   };
 
   handle.addEventListener("pointerdown", (event) => {
@@ -275,7 +445,10 @@ function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement)
     handle.setPointerCapture(event.pointerId);
     const move = (e: PointerEvent): void => {
       if (e.pointerId !== event.pointerId) return;
-      resizeTo(box.width + e.clientX - event.clientX, box.height + e.clientY - event.clientY);
+      resizeTo(
+        box.width + (fromLeft ? -1 : 1) * (e.clientX - event.clientX),
+        box.height + e.clientY - event.clientY,
+      );
     };
     const stop = (e: PointerEvent): void => {
       if (e.pointerId !== event.pointerId) return;
@@ -295,7 +468,7 @@ function makeResizable(id: string, root: HTMLElement, handle: HTMLButtonElement)
     ev.preventDefault();
     ev.stopPropagation();
     const box = root.getBoundingClientRect();
-    resizeTo(box.width + dx, box.height + dy);
+    resizeTo(box.width + (fromLeft ? -dx : dx), box.height + dy);
   });
 }
 

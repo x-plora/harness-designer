@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "heat-shrink-adhesive-black-4-1",
+  "type": "heat-shrink",
+  "partNumber": "",
+  "order": 2,
+  "name": {
+    "ru": "Термоусадочная трубка с клеевым слоем 4/1 мм, 4:1, чёрная",
+    "en": "Adhesive-lined heat-shrink tubing 4/1 mm, 4:1, black",
+    "it": "Guaina termorestringente con adesivo 4/1 mm, 4:1, nera"
+  },
+  "shortName": {
+    "ru": "ТУТсК 4/1 чёрная",
+    "en": "Heat shrink + glue 4/1 black",
+    "it": "Termorestr. adesiva 4/1 nera"
+  },
+  "unit": "piece",
+  "properties": {
+    "adhesiveLined": true,
+    "expandedDiameterMm": 4,
+    "recoveredDiameterMm": 1,
+    "shrinkRatio": 4,
+    "color": "black",
+    "orderMultipleM": 1
+  },
+  "views": {
+    "preview": "Heat_shrink_adhesive_lined_heated.svg"
+  }
+}

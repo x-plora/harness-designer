@@ -14,6 +14,8 @@
  * handle made of plain objects.
  */
 
+import { hasRevisionRelease } from "../../shared/revision-checksum.mjs";
+
 /** What is used of a writable stream: the real one has far more. */
 interface WritableLike {
   write(data: string): Promise<void>;
@@ -246,7 +248,7 @@ export class DiskFile {
 
   /** A save-file picker can truncate an existing file before returning its handle. */
   async pickFolderToSaveCopy(suggestedName: string, getText: () => string): Promise<boolean> {
-    const source = this.requireHandle();
+    const source = this.handle;
     const revision = this.revision;
     const w = this.platform;
     if (!w.showDirectoryPicker) throw new DiskFileError("folder-unavailable");
@@ -282,7 +284,11 @@ export class DiskFile {
         }
         let linked = false;
         try {
-          if (copy === source || (await (copy.isSameEntry?.(source) ?? source.isSameEntry?.(copy)))) continue;
+          if (
+            source &&
+            (copy === source || (await (copy.isSameEntry?.(source) ?? source.isSameEntry?.(copy))))
+          )
+            continue;
           const before = await copy.getFile();
           if (before.size !== 0) continue;
           if (revision !== this.revision) return false;
@@ -629,6 +635,18 @@ export class DiskFile {
     text: string,
     expectedRevision?: string,
   ): Promise<FileSnapshot | undefined> {
+    // The main process protects native targets independently. Browser handles
+    // can still point at an approved snapshot selected for a draft's Save As.
+    if (handle.capability === undefined) {
+      const current = await handle.getFile();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(await current.text());
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+      if (hasRevisionRelease(parsed)) throw new DiskFileError("permission");
+    }
     const out = await handle.createWritable(
       expectedRevision === undefined ? undefined : { expectedRevision },
     );

@@ -8,10 +8,12 @@
  * keyboard or a screen reader would end up navigating the page underneath.
  */
 import type { ChooseOptions, ConfirmOptions, DialogsApi, PromptOptions } from "@/app/context";
+import { desktopBridge, type DesktopMessageRequest } from "@/app/desktop";
 import type { Translate } from "@/i18n";
 import type WaInput from "@awesome.me/webawesome/dist/components/input/input.js";
-import { createButton, createInput, focusWhenReady, textValue } from "./form-controls";
-import { deepActiveElement, isActivationEvent, isComposingKey } from "./focus";
+import { createButton, createInput, focusWhenReady, textValue, withControlDocument } from "./form-controls";
+import { deepActiveElement, isActivationEvent, isComposingKey, isHTMLInputElement } from "./focus";
+import { focusedPopupDocument, openPopup, type PopupHost } from "./popup-host";
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
@@ -33,6 +35,9 @@ let idSeed = 0;
 export interface DialogConfig<T> {
   title: string;
   confirmLabel: string;
+  /** Initial native window size for forms that need a wider or taller layout. */
+  width?: number;
+  height?: number;
   /** Optional form validity, reevaluated on input and change. */
   canConfirm?(): boolean;
   /** For bodies that provide their own actions and keep the title as an accessible label. */
@@ -63,7 +68,8 @@ const closingDialogs = new Set<Promise<void>>();
 export const isDialogOpen = (): boolean => openDialogs > 0;
 
 /** A desktop close must let an accepted action finish hiding and apply its
- * result before flushing the document. An open, uncommitted form never waits. */
+ * result before flushing the document. An open, uncommitted custom form never
+ * waits. Native message boxes remain tracked until their IPC reply arrives. */
 export async function waitForClosingDialogs(): Promise<void> {
   while (closingDialogs.size) {
     await Promise.all([...closingDialogs]);
@@ -73,10 +79,270 @@ export async function waitForClosingDialogs(): Promise<void> {
   }
 }
 
+function trackClosing(): () => void {
+  let finish!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  closingDialogs.add(closed);
+  return () => {
+    closingDialogs.delete(closed);
+    finish();
+  };
+}
+
+/** Both hosts use the same form callbacks, validity checks and initial focus. */
+function buildDialogContent<T>(
+  config: DialogConfig<T>,
+  root: HTMLElement,
+  close: (value: T) => void,
+  unavailable: () => boolean,
+) {
+  const doc = root.ownerDocument;
+  const body = doc.createElement("div");
+  body.className = "dialog__body";
+  body.id = `dialog-body-${++idSeed}`;
+  const actions = doc.createElement("div");
+  actions.className = "dialog__actions";
+  actions.slot = "footer";
+  const cancel = (): void => {
+    if (!unavailable()) close(config.cancelValue());
+  };
+  const submit = (): void => {
+    if (!unavailable() && config.canConfirm?.() !== false) close(config.confirmValue());
+  };
+  const initialFocus = config.fillBody(body, submit, cancel);
+  let confirmButton: ReturnType<typeof createButton> | undefined;
+  if (!config.bodyOnly) {
+    if (config.cancelLabel !== undefined) {
+      const cancelButton = createButton(config.cancelLabel, { variant: "neutral", appearance: "plain" }, doc);
+      cancelButton.addEventListener("click", cancel);
+      actions.append(cancelButton);
+    }
+
+    for (const alternative of config.extra ?? []) {
+      const button = createButton(alternative.label, { variant: "neutral", appearance: "plain" }, doc);
+      button.addEventListener("click", () => close(alternative.value));
+      actions.append(button);
+    }
+    const confirm = createButton(
+      config.confirmLabel,
+      {
+        variant: config.danger ? "danger" : "brand",
+        appearance: config.danger ? "plain" : "accent",
+      },
+      doc,
+    );
+    confirm.addEventListener("click", submit);
+    if (config.canConfirm) {
+      const updateConfirm = (): void => {
+        confirm.disabled = config.canConfirm?.() === false;
+      };
+      body.addEventListener("input", updateConfirm);
+      body.addEventListener("change", updateConfirm);
+      updateConfirm();
+    }
+    actions.append(confirm);
+    confirmButton = confirm;
+  }
+  root.append(body);
+  if (!config.bodyOnly) root.append(actions);
+
+  // Select options may use document-level keyboard handling. Leave their Escape
+  // to the host unless a control has already handled it or is composing text.
+  root.addEventListener("keydown", (ev: KeyboardEvent) => {
+    if (unavailable()) {
+      ev.stopPropagation();
+      ev.preventDefault();
+      return;
+    }
+    if (isComposingKey(ev) || ev.defaultPrevented) {
+      if (ev.key === "Escape" || isComposingKey(ev)) ev.stopPropagation();
+      return;
+    }
+    if (
+      ev.key === "Enter" &&
+      !ev.altKey &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      !isActivationEvent(ev) &&
+      ev.composedPath().some(isHTMLInputElement)
+    ) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      submit();
+    }
+  });
+
+  const firstEnabled = (): HTMLElement | undefined =>
+    Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
+      (element) =>
+        !element.closest("[hidden]") &&
+        !element.hasAttribute("disabled") &&
+        (element.tabIndex >= 0 || element.localName.startsWith("wa-")),
+    );
+  const toFocus = initialFocus ?? (!confirmButton || confirmButton.disabled ? firstEnabled() : confirmButton);
+  return { body, initialFocus, toFocus, cancel };
+}
+
+async function focusDialogControl(element: HTMLElement, unavailable: () => boolean): Promise<void> {
+  await focusWhenReady(element, { preventScroll: true }, () => !unavailable());
+  if (!unavailable() && (isHTMLInputElement(element) || element.localName === "wa-input")) {
+    (element as HTMLInputElement | WaInput).select();
+  }
+}
+
+/** Mount the original form in the child document and settle only after Main
+ * has closed the native window. A native window failure rejects the caller. */
+function openDesktopDialog<T>(config: DialogConfig<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const previous = deepActiveElement(focusedPopupDocument() ?? document);
+    let host: PopupHost | undefined;
+    let result: { value: T } | undefined;
+    let settled = false;
+    let shown = false;
+    let closing = false;
+    let finishClosing: (() => void) | undefined;
+    let toFocus: HTMLElement | undefined;
+    let cancel = (): void => undefined;
+    const unavailable = (): boolean => settled || !!result || host?.root.inert === true;
+    openDialogs++;
+
+    const finish = (): void => {
+      settled = true;
+      openDialogs--;
+      try {
+        if (previous?.isConnected && !previous.closest("[inert]")) {
+          previous.focus({ preventScroll: true });
+        }
+      } catch (error) {
+        console.error("[harness] failed to restore dialog focus", error);
+      } finally {
+        finishClosing?.();
+      }
+    };
+    const failed = (error: unknown): void => {
+      if (settled) return;
+      finish();
+      reject(error instanceof Error ? error : new Error(String(error)));
+    };
+    const closeAccepted = (): void => {
+      if (!host || !shown || !result || closing || settled) return;
+      const accepted = result.value;
+      closing = true;
+      void host.close().then(() => {
+        if (settled) return;
+        finish();
+        resolve(accepted);
+      }, failed);
+    };
+    const close = (value: T): void => {
+      if (unavailable()) return;
+      result = { value };
+      finishClosing = trackClosing();
+      if (host) host.root.inert = true;
+      closeAccepted();
+    };
+
+    void openPopup(
+      {
+        kind: "dialog",
+        title: config.title,
+        width: config.width ?? 560,
+        ...(config.height !== undefined && { height: config.height }),
+        resizable: true,
+      },
+      {
+        closeRequested: () => {
+          // A previous IPC close failure has already rejected the form. X
+          // can remove its unusable window without replaying the result.
+          if (settled && host) {
+            void host
+              .close()
+              .catch((error: unknown) => console.error("[harness] failed to close native dialog", error));
+          } else {
+            cancel();
+          }
+        },
+        closed: () => {
+          // openPopup reports the actual error for a window that never showed.
+          if (shown && !closing) failed(new Error("Native dialog closed unexpectedly"));
+        },
+      },
+      (popup) => {
+        host = popup;
+        popup.root.setAttribute("role", "dialog");
+        popup.root.setAttribute("aria-label", config.title);
+        popup.root.setAttribute("aria-modal", "true");
+        const content = withControlDocument(popup.document, () =>
+          buildDialogContent(config, popup.root, close, unavailable),
+        );
+        cancel = content.cancel;
+        toFocus = content.toFocus;
+        if (!content.initialFocus && (content.body.textContent ?? "").trim()) {
+          popup.root.setAttribute("aria-describedby", content.body.id);
+        }
+        // WA select and dropdown controls dismiss at the document level. Only
+        // an Escape that reaches the window unhandled dismisses the form.
+        popup.window.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
+          if (!unavailable()) {
+            event.preventDefault();
+            cancel();
+          }
+        });
+      },
+    )
+      .then(async () => {
+        shown = true;
+        closeAccepted();
+        if (toFocus && !unavailable()) await focusDialogControl(toFocus, unavailable);
+      })
+      .catch(async (error: unknown) => {
+        // openPopup cleans up an unsuccessful mount. If initial focus failed
+        // after mounting, close the already visible child as well.
+        if (shown && host && !closing) {
+          closing = true;
+          try {
+            await host.close();
+          } catch (cleanupError) {
+            failed(new AggregateError([error, cleanupError], "Native dialog failed to focus and close"));
+            return;
+          }
+        }
+        failed(error);
+      });
+  });
+}
+
+async function nativeMessage<T>(request: DesktopMessageRequest, values: readonly T[]): Promise<T> {
+  const bridge = desktopBridge?.popups;
+  if (!bridge) throw new Error("Missing native popup bridge");
+  openDialogs++;
+  // Main keeps the owner blocked during the native message. When the OS
+  // releases it, a close request may reach this renderer before the reply.
+  const finishClosing = trackClosing();
+  try {
+    const index = await bridge.message(request);
+    if (!Number.isInteger(index) || index < 0 || index >= values.length) {
+      throw new Error("Invalid native dialog response");
+    }
+    // The native box cannot report a choice until its IPC response arrives.
+    // Retain accepted replies through the caller's Promise continuations.
+    setTimeout(finishClosing, 0);
+    return values[index]!;
+  } catch (error) {
+    finishClosing();
+    throw error;
+  } finally {
+    openDialogs--;
+  }
+}
+
 export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
+  if (desktopBridge) return openDesktopDialog(config);
   return new Promise<T>((resolve, reject) => {
     const previous = deepActiveElement();
-    const seq = ++idSeed;
     const dialog = document.createElement("wa-dialog");
     dialog.className = "app-dialog";
     dialog.label = config.title;
@@ -89,98 +355,23 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
     title.slot = "label";
     title.textContent = config.title;
 
-    const body = document.createElement("div");
-    body.className = "dialog__body";
-    body.id = `dialog-body-${seq}`;
-
-    const actions = document.createElement("div");
-    actions.className = "dialog__actions";
-    actions.slot = "footer";
-
     let result: { value: T } | undefined;
     let settled = false;
     let finishClosing: (() => void) | undefined;
-    const closed = new Promise<void>((done) => {
-      finishClosing = done;
-    });
     const blocked = (): boolean => dialog.inert || dialog.dialog?.inert === true;
 
     const accept = (value: T): void => {
       result = { value };
-      closingDialogs.add(closed);
+      finishClosing = trackClosing();
     };
     const close = (value: T): void => {
       if (result || settled || blocked()) return;
       accept(value);
       dialog.open = false;
     };
-    const cancel = (): void => {
-      if (!result && !settled && !blocked()) close(config.cancelValue());
-    };
-
-    function submit(): void {
-      if (result || settled || blocked() || config.canConfirm?.() === false) return;
-      close(config.confirmValue());
-    }
-
-    const initialFocus = config.fillBody(body, submit, cancel);
-
-    let confirmButton: ReturnType<typeof createButton> | undefined;
-    if (!config.bodyOnly) {
-      if (config.cancelLabel !== undefined) {
-        const cancelButton = createButton(config.cancelLabel, { variant: "neutral", appearance: "plain" });
-        cancelButton.addEventListener("click", cancel);
-        actions.append(cancelButton);
-      }
-
-      for (const alternative of config.extra ?? []) {
-        const button = createButton(alternative.label, { variant: "neutral", appearance: "plain" });
-        button.addEventListener("click", () => close(alternative.value));
-        actions.append(button);
-      }
-
-      const confirm = createButton(config.confirmLabel, {
-        variant: config.danger ? "danger" : "brand",
-        appearance: config.danger ? "plain" : "accent",
-      });
-      confirm.addEventListener("click", submit);
-      if (config.canConfirm) {
-        const updateConfirm = (): void => {
-          confirm.disabled = config.canConfirm?.() === false;
-        };
-        body.addEventListener("input", updateConfirm);
-        body.addEventListener("change", updateConfirm);
-        updateConfirm();
-      }
-      actions.append(confirm);
-      confirmButton = confirm;
-    }
-
-    // WA's native dialog owns the focus trap and Escape. Its select options
-    // may use a document-level keyboard listener, so their events can bubble.
-    dialog.addEventListener("keydown", (ev: KeyboardEvent) => {
-      if (blocked() || result) {
-        ev.stopPropagation();
-        ev.preventDefault();
-        return;
-      }
-      if (isComposingKey(ev) || ev.defaultPrevented) {
-        if (ev.key === "Escape" || isComposingKey(ev)) ev.stopPropagation();
-        return;
-      }
-      if (
-        ev.key === "Enter" &&
-        !ev.altKey &&
-        !ev.ctrlKey &&
-        !ev.metaKey &&
-        !isActivationEvent(ev) &&
-        ev.composedPath().some((target) => target instanceof HTMLInputElement)
-      ) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        submit();
-      }
-    });
+    const unavailable = (): boolean => settled || !!result || blocked();
+    const { body, initialFocus, toFocus, cancel } = buildDialogContent(config, dialog, close, unavailable);
+    if (!config.bodyOnly) dialog.prepend(title);
 
     dialog.addEventListener("wa-hide", (event) => {
       // Select menus and other WA controls emit events with the same names.
@@ -199,7 +390,6 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
     const finish = (): void => {
-      closingDialogs.delete(closed);
       finishClosing?.();
     };
     const settle = (): void => {
@@ -213,17 +403,6 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
       if (event.target === dialog) settle();
     });
 
-    if (config.bodyOnly) dialog.append(body);
-    else dialog.append(title, body, actions);
-    const firstEnabled = (): HTMLElement | undefined =>
-      Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
-        (element) =>
-          !element.closest("[hidden]") &&
-          !element.hasAttribute("disabled") &&
-          (element.tabIndex >= 0 || element.localName.startsWith("wa-")),
-      );
-    const toFocus =
-      initialFocus ?? (!confirmButton || confirmButton.disabled ? firstEnabled() : confirmButton);
     toFocus?.setAttribute("autofocus", "");
     openDialogs++;
     document.body.append(dialog);
@@ -286,10 +465,7 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
         return;
       }
       if (!toFocus || result || blocked()) return;
-      await focusWhenReady(toFocus);
-      if (toFocus instanceof HTMLInputElement || toFocus.localName === "wa-input") {
-        (toFocus as HTMLInputElement | WaInput).select();
-      }
+      await focusDialogControl(toFocus, unavailable);
     })().catch((err: unknown) => {
       if (settled) return;
       remove();
@@ -300,13 +476,13 @@ export function openDialog<T>(config: DialogConfig<T>): Promise<T> {
 }
 
 /** A small table of words, the first row being the heading. */
-function compareTable(rows: string[][]): HTMLTableElement {
-  const table = document.createElement("table");
+function compareTable(rows: string[][], doc: Document): HTMLTableElement {
+  const table = doc.createElement("table");
   table.className = "dialog__compare";
   rows.forEach((cells, r) => {
     const tr = table.insertRow();
     for (const text of cells) {
-      const td = document.createElement(r === 0 ? "th" : "td");
+      const td = doc.createElement(r === 0 ? "th" : "td");
       td.textContent = text;
       tr.append(td);
     }
@@ -317,10 +493,25 @@ function compareTable(rows: string[][]): HTMLTableElement {
 export function createDialogs(t: Translate): DialogsApi {
   return {
     confirm(options: ConfirmOptions): Promise<boolean> {
+      const confirmLabel = options.confirmLabel ?? t("dialog.confirm");
+      const cancelLabel = options.cancelLabel ?? t("dialog.cancel");
+      if (desktopBridge) {
+        return nativeMessage(
+          {
+            title: options.title,
+            message: options.body,
+            buttons: [confirmLabel, cancelLabel],
+            type: options.danger ? "warning" : "question",
+            defaultId: 0,
+            cancelId: 1,
+          },
+          [true, false],
+        );
+      }
       return openDialog<boolean>({
         title: options.title,
-        confirmLabel: options.confirmLabel ?? t("dialog.confirm"),
-        cancelLabel: options.cancelLabel ?? t("dialog.cancel"),
+        confirmLabel,
+        cancelLabel,
         danger: options.danger === true,
         fillBody: (body) => {
           body.textContent = options.body;
@@ -334,16 +525,30 @@ export function createDialogs(t: Translate): DialogsApi {
     choose<T>(options: ChooseOptions<T>): Promise<T | null> {
       const [first, ...others] = options.choices;
       if (!first) return Promise.resolve(null);
+      const cancelLabel = options.cancelLabel ?? t("dialog.cancel");
+      if (desktopBridge && !options.rows?.length) {
+        return nativeMessage<T | null>(
+          {
+            title: options.title,
+            message: options.body,
+            buttons: [...options.choices.map((choice) => choice.label), cancelLabel],
+            type: "question",
+            defaultId: 0,
+            cancelId: options.choices.length,
+          },
+          [...options.choices.map((choice) => choice.value), null],
+        );
+      }
       return openDialog<T | null>({
         title: options.title,
         confirmLabel: first.label,
-        cancelLabel: options.cancelLabel ?? t("dialog.cancel"),
+        cancelLabel,
         extra: others,
         fillBody: (body) => {
-          const text = document.createElement("p");
+          const text = body.ownerDocument.createElement("p");
           text.textContent = options.body;
           body.append(text);
-          if (options.rows?.length) body.append(compareTable(options.rows));
+          if (options.rows?.length) body.append(compareTable(options.rows, body.ownerDocument));
           return null;
         },
         confirmValue: () => first.value,
@@ -358,12 +563,15 @@ export function createDialogs(t: Translate): DialogsApi {
         confirmLabel: t("dialog.ok"),
         cancelLabel: t("dialog.cancel"),
         fillBody: (body) => {
-          input = createInput({
-            label: options.label,
-            value: options.value ?? "",
-            autocomplete: "off",
-            ...(options.placeholder !== undefined && { placeholder: options.placeholder }),
-          });
+          input = createInput(
+            {
+              label: options.label,
+              value: options.value ?? "",
+              autocomplete: "off",
+              ...(options.placeholder !== undefined && { placeholder: options.placeholder }),
+            },
+            body.ownerDocument,
+          );
           body.append(input);
           return input;
         },
@@ -373,10 +581,24 @@ export function createDialogs(t: Translate): DialogsApi {
       });
     },
 
-    alert(options: { title: string; body: string }): Promise<void> {
+    alert(options: { title: string; body: string; scrollable?: boolean }): Promise<void> {
+      const confirmLabel = t("dialog.ok");
+      if (desktopBridge && !options.scrollable) {
+        return nativeMessage(
+          {
+            title: options.title,
+            message: options.body,
+            buttons: [confirmLabel],
+            type: "info",
+            defaultId: 0,
+            cancelId: 0,
+          },
+          [undefined],
+        );
+      }
       return openDialog<void>({
         title: options.title,
-        confirmLabel: t("dialog.ok"),
+        confirmLabel,
         fillBody: (body) => {
           body.textContent = options.body;
           return null;

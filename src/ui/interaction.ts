@@ -192,7 +192,7 @@ export function attachInteraction(opts: {
     }
     const world = worldAt(screen);
     notePointer(world);
-    if (store.tool === "branch") updateBranchPreview(world);
+    if (!store.readOnly && store.tool === "branch") updateBranchPreview(world);
     else if (!drag && !pinch) {
       hoverScreen = screen;
       if (hoverFrame !== null) return;
@@ -378,7 +378,7 @@ export function attachInteraction(opts: {
       Math.abs(ev.clientX - lastClick.x) < 6 &&
       Math.abs(ev.clientY - lastClick.y) < 6;
     lastClick = { time: now, x: ev.clientX, y: ev.clientY };
-    if (isSecondClick && store.tool === "select") {
+    if (!store.readOnly && isSecondClick && store.tool === "select") {
       lastClick.time = 0; // un terzo clic non riapre l'editor
       opts.onEdit?.(ev);
       return;
@@ -386,7 +386,7 @@ export function attachInteraction(opts: {
 
     const world = renderer.screenToWorld(ev);
 
-    if (store.tool === "branch") {
+    if (!store.readOnly && store.tool === "branch") {
       branchStep(world);
       return;
     }
@@ -396,7 +396,7 @@ export function attachInteraction(opts: {
     // already pointing puts it back to following its branch, so the same button
     // both sets and clears.
     const face = facingFromTarget(ev.target);
-    if (face) {
+    if (!store.readOnly && face) {
       store.edit((doc) => {
         const node = findNode(doc, face.id);
         if (!node) return;
@@ -411,7 +411,7 @@ export function attachInteraction(opts: {
     // change the selection: dragging one is an edit to the branch already in
     // hand, not the picking of something else.
     const handle = bendFromTarget(ev.target);
-    if (handle) {
+    if (!store.readOnly && handle) {
       const bend = findSegment(store.doc, handle.seg)?.points?.[handle.index];
       drag = {
         pointerId: ev.pointerId,
@@ -447,6 +447,7 @@ export function attachInteraction(opts: {
     }
 
     store.select(target);
+    if (store.readOnly) return;
     const base = { pointerId: ev.pointerId, id: target.id, sx: ev.clientX, sy: ev.clientY, live: false };
     if (target.type === "node") {
       const n = findNode(store.doc, target.id);
@@ -505,7 +506,7 @@ export function attachInteraction(opts: {
   };
 
   const updateHover = (ev: PointerEvent, world: Point): void => {
-    if (store.tool === "branch") {
+    if (!store.readOnly && store.tool === "branch") {
       updateBranchPreview(world);
       return;
     }
@@ -577,6 +578,7 @@ export function attachInteraction(opts: {
   };
 
   const onDoubleClick = (ev: MouseEvent): void => {
+    if (store.readOnly) return;
     if (store.tool === "branch") {
       store.setTool("select");
       return;
@@ -587,7 +589,7 @@ export function attachInteraction(opts: {
 
   const onContextMenu = (ev: MouseEvent): void => {
     ev.preventDefault();
-    if (store.tool === "branch") {
+    if (!store.readOnly && store.tool === "branch") {
       store.setTool("select"); // il tasto destro chiude il disegno del ramo
       return;
     }
@@ -617,12 +619,13 @@ export function attachInteraction(opts: {
   /* ---------------- strumento ---------------- */
 
   const syncTool = (): void => {
-    const branching = store.tool === "branch";
+    const branching = !store.readOnly && store.tool === "branch";
     svg.classList.toggle("is-drawing", branching);
+    svg.classList.toggle("is-readonly", store.readOnly);
   };
 
   const offTool = store.on("tool", ({ tool }) => {
-    if (tool === "branch") startBranch();
+    if (tool === "branch" && !store.readOnly) startBranch();
     else finishBranch();
     syncTool();
     renderer.requestRedraw();
@@ -630,11 +633,14 @@ export function attachInteraction(opts: {
 
   const offLoad = store.on("load", () => {
     navigation.reset();
+    lastClick.time = 0;
     branchPrev = null;
     branchNew = null;
     renderer.branchPreviewTo = null;
     setHover(null);
     cancelGestures();
+    if (store.readOnly) store.setTool("select");
+    syncTool();
   });
 
   /* ---------------- collegamento ---------------- */
@@ -666,7 +672,7 @@ export function attachInteraction(opts: {
   document.addEventListener("pointerup", onPointerUp);
   document.addEventListener("pointercancel", onPointerCancel);
 
-  if (store.tool === "branch") startBranch();
+  if (!store.readOnly && store.tool === "branch") startBranch();
   syncTool();
 
   return () => {

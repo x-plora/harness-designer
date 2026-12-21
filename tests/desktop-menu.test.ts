@@ -7,6 +7,12 @@ import { buildDesktopMenu, installDesktopMenu } from "@/ui/desktop-menu";
 import type { MenuItem } from "@/ui/menu";
 import { fileMenuItems, insertMenuItems } from "@/ui/topbar";
 
+const popup = vi.hoisted(() => ({ focused: undefined as Document | undefined }));
+vi.mock("@/ui/popup-host", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ui/popup-host")>()),
+  focusedPopupDocument: () => popup.focused,
+}));
+
 function fixture() {
   const commands = createCommandRegistry();
   const store = new Store();
@@ -41,7 +47,10 @@ function findAction(snapshot: Pick<DesktopMenuSnapshot, "groups">, label: string
 }
 
 describe("desktop application menu", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    popup.focused = undefined;
+    vi.unstubAllGlobals();
+  });
 
   it("preserves the web File and Insert menu ordering", () => {
     const { app, pluginExport } = fixture();
@@ -172,6 +181,12 @@ describe("desktop application menu", () => {
     click(current, true);
     expect(save).not.toHaveBeenCalled();
     page.activeElement = null;
+    // The action is dispatched to the owning editor even when a
+    // separate panel owns the real keyboard focus.
+    popup.focused = { activeElement: new Field("WA-INPUT") } as unknown as Document;
+    click(current, true);
+    expect(save).not.toHaveBeenCalled();
+    popup.focused = undefined;
     click(current, true);
     expect(save).toHaveBeenCalledOnce();
 

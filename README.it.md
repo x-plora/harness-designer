@@ -137,6 +137,10 @@ Verso = "C3"  +  PIN = "3"    divisa in due
 Compili un capo e l'altro si compila da sé. Se la cavità di arrivo punta già altrove il conflitto viene
 segnalato e non si sovrascrive nulla: perdere un collegamento in silenzio è peggio che non crearlo.
 
+## Produzione e revisioni
+
+La sezione **Produzione** raccoglie i documenti di fabbricazione, le etichette dei fili e la gestione delle revisioni. La [guida alla produzione e alle revisioni](docs/PRODUCTION.it.md) descrive preparazione, esportazione e pubblicazione.
+
 ## API dei plugin
 
 L’applicazione è distribuita senza plugin e non consente il caricamento di plugin esterni. Il simbolo del connettore circolare DIN è integrato nel renderer. I disegni esistenti con lo stile `round` usano il simbolo integrato e la tavolozza standard riconosce le sigle colore DIN 47002.

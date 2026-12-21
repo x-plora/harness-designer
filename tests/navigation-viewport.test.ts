@@ -366,7 +366,7 @@ describe("retaining the drawn SVG during navigation", () => {
 
   it("preserves paint order when some bands disappear and re-enter before another strand", () => {
     store.edit((doc) => {
-      doc.tables[0]!.rows.push(["2", "B.2", "Second", "giallo/verde", "1.5"]);
+      doc.tables[0]!.rows.push(["2", "giallo/verde", "1.5", "", "", "B", "2", "Second", ""]);
     });
     store.select({ type: "segment", id: "s1" });
     flushFrame();

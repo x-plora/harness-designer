@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { readLibrarySource } from "../shared/component-library.mjs";
 import { copySelection, pasteClipping } from "@/core/clipboard";
+import { setLibraryComponents } from "@/core/component-library";
 import { deleteEntity, findNode, findSegment, mergeNodes, normalizeDoc, splitSegment } from "@/core/doc";
 import {
   hasJunctionFittingMergeConflict,
   inferJunctionOutlets,
+  JUNCTION_FITTING_CATALOGUE,
+  junctionFittingChoices,
   junctionFittingProblems,
   junctionRoutes,
   setJunctionProtection,
@@ -39,14 +44,14 @@ const check = (doc: HarnessDoc) =>
   validateDoc(doc, (key) => key).filter(({ rule }) => rule === "junction-fittings");
 
 describe("junction fittings", () => {
-  it("uses the nearest segment and outermost conduit nominal size, filling only forced outlets", () => {
+  it("uses the nearest segment and outermost conduit nominal size before matching directions", () => {
     const doc = fork();
     expect(junctionRoutes(doc, "j")).toEqual([
       { segmentId: "ja", endId: "end-a", conduitNw: 10 },
       { segmentId: "bj", endId: "end-b", conduitNw: 4.5 },
       { segmentId: "jc", endId: "end-c", conduitNw: 10 },
     ]);
-    expect(inferJunctionOutlets(doc, "j", assignment.productId)).toEqual({ B: "bj" });
+    expect(inferJunctionOutlets(doc, "j", assignment.productId)).toEqual(assignment.outletSegments);
     expect(inferJunctionOutlets(doc, "j", assignment.productId, { A: "ja" })).toEqual(
       assignment.outletSegments,
     );
@@ -55,6 +60,124 @@ describe("junction fittings", () => {
     expect(setJunctionProtection(doc, "j", assignment)).toBe(true);
     expect(check(doc)).toEqual([]);
     expect(setJunctionProtection(doc, "j", assignment)).toBe(false);
+  });
+
+  it("matches an equal-sized T in the front-view order regardless of rotation or segment order", () => {
+    const doc = fork();
+    findSegment(doc, "bj")!.protection = ["4P910"];
+    // Rotate the drawing around the origin; the branch B now points diagonally.
+    const rotation = (Math.PI * 3) / 4;
+    for (const node of doc.nodes) {
+      const { x, y } = node;
+      node.x = x * Math.cos(rotation) - y * Math.sin(rotation);
+      node.y = x * Math.sin(rotation) + y * Math.cos(rotation);
+    }
+    doc.segments.reverse();
+    expect(inferJunctionOutlets(doc, "j", "9806138")).toEqual(assignment.outletSegments);
+  });
+
+  it("matches the Y branch by its initial direction, including a bend in a reversed segment", () => {
+    const doc = fork();
+    findSegment(doc, "ja")!.protection = ["4P907"];
+    findSegment(doc, "bj")!.points = [{ x: 140, y: 40 }];
+    findSegment(doc, "jc")!.protection = ["4P904"];
+    expect(inferJunctionOutlets(doc, "j", "9817080")).toEqual(assignment.outletSegments);
+    expect(inferJunctionOutlets(doc, "j", "9817080", { A: "ja" })).toEqual(assignment.outletSegments);
+
+    findSegment(doc, "ja")!.protection = ["4P904"];
+    expect(inferJunctionOutlets(doc, "j", "9817050")).toEqual(assignment.outletSegments);
+  });
+
+  it("leaves rotationally equivalent assignments unresolved and respects a manual outlet", () => {
+    const doc = fork();
+    findSegment(doc, "bj")!.protection = ["4P910"];
+    const angles = [Math.PI, Math.PI / 3, -Math.PI / 3];
+    ["mid", "end-b", "end-c"].forEach((id, index) => {
+      const angle = angles[index]!;
+      const node = findNode(doc, id)!;
+      node.x = 100 + 50 * Math.cos(angle);
+      node.y = 50 * Math.sin(angle);
+    });
+    expect(inferJunctionOutlets(doc, "j", "9806138")).toEqual({});
+    expect(inferJunctionOutlets(doc, "j", "9806138", { A: "ja" })).toEqual(assignment.outletSegments);
+  });
+
+  it("keeps unique NW assignments when a direction is missing or indistinguishable", () => {
+    const doc = fork();
+    const mid = findNode(doc, "mid")!;
+    mid.x = 100;
+    mid.y = 0;
+    expect(inferJunctionOutlets(doc, "j", assignment.productId)).toEqual({ B: "bj" });
+
+    mid.x = 150;
+    expect(inferJunctionOutlets(doc, "j", assignment.productId)).toEqual({ B: "bj" });
+  });
+
+  it("uses unambiguous geometry for a branch without known NW and preserves size diagnostics", () => {
+    const doc = fork();
+    findSegment(doc, "ja")!.protection = ["tape"];
+    expect(inferJunctionOutlets(doc, "j", assignment.productId)).toEqual(assignment.outletSegments);
+    expect(setJunctionProtection(doc, "j", assignment)).toBe(true);
+    expect(junctionFittingProblems(doc)).toEqual([
+      { code: "noConduit", nodeId: "j", part: assignment.productId, outlet: "A" },
+    ]);
+
+    findSegment(doc, "ja")!.protection = ["4P907"];
+    expect(inferJunctionOutlets(doc, "j", assignment.productId)).toEqual({ B: "bj" });
+  });
+
+  it("uses a manually assigned mismatched outlet to orient remaining compatible branches", () => {
+    const doc = fork();
+    findSegment(doc, "bj")!.protection = ["4P910"];
+    expect(inferJunctionOutlets(doc, "j", assignment.productId)).toEqual({});
+
+    const outlets = inferJunctionOutlets(doc, "j", assignment.productId, { B: "bj" });
+    expect(outlets).toEqual(assignment.outletSegments);
+    expect(setJunctionProtection(doc, "j", { ...assignment, outletSegments: outlets })).toBe(true);
+    expect(junctionFittingProblems(doc)).toEqual([
+      { code: "nwMismatch", nodeId: "j", part: assignment.productId, outlet: "B", nw: 10, expected: 4.5 },
+    ]);
+  });
+
+  it("infers from saved fitting and conduit versions after a library update or removal", async () => {
+    const { components: original } = await readLibrarySource(
+      fileURLToPath(new URL("../libs/x-components/", import.meta.url)),
+    );
+    const store = new Store();
+    store.load(fork());
+    expect(store.edit((doc) => setJunctionProtection(doc, "j", assignment))).toBe(true);
+    const saved = store.snapshot();
+    const revised = structuredClone(original);
+    for (const { descriptor } of revised) {
+      if (descriptor.type === "conduit" && descriptor.id === "4P910") {
+        descriptor.properties.nominalNw = 7.5;
+      }
+      if (descriptor.type === "fitting" && descriptor.id === assignment.productId) {
+        for (const outlet of descriptor.properties.outlets) if (outlet.nw === 10) outlet.nw = 7.5;
+      }
+    }
+    try {
+      setLibraryComponents(revised);
+      expect(JUNCTION_FITTING_CATALOGUE.find(({ id }) => id === assignment.productId)?.outlets).toEqual([
+        { id: "A", nw: 7.5 },
+        { id: "B", nw: 4.5 },
+        { id: "C", nw: 7.5 },
+      ]);
+      expect(inferJunctionOutlets(store.doc, "j", assignment.productId)).toEqual(assignment.outletSegments);
+      const current = junctionFittingChoices(store.doc).find(({ id }) => id === `${assignment.productId}~2`)!;
+      expect(current).toBeDefined();
+      expect(inferJunctionOutlets(store.doc, "j", current.id)).toEqual({ B: "bj" });
+      expect(inferJunctionOutlets(fork(), "j", assignment.productId)).toEqual(assignment.outletSegments);
+      expect(store.snapshot()).toEqual(saved);
+
+      setLibraryComponents([]);
+      store.load(JSON.parse(JSON.stringify(saved)));
+      expect(JUNCTION_FITTING_CATALOGUE).toEqual([]);
+      expect(inferJunctionOutlets(store.doc, "j", assignment.productId)).toEqual(assignment.outletSegments);
+      expect(junctionFittingProblems(store.doc)).toEqual([]);
+    } finally {
+      setLibraryComponents(original);
+    }
   });
 
   it("stores manual choices before selecting conduit and reports missing sizes and mismatches", () => {

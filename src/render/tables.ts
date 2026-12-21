@@ -1,6 +1,9 @@
 import { tableColumns } from "@/core/doc";
 import { colorsOf } from "@/core/colors";
+import { tableHeadingLabel } from "@/core/cavity-table";
 import type { ConnectorTypeDefinition, DocMeta, DocumentComponent, Table } from "@/core/types";
+import type { Rect } from "@/core/types";
+import { t as translate } from "@/i18n";
 import type { Translate } from "@/i18n";
 import { connectorProjectionsSize } from "@/core/schematic";
 import { drawConnectorProjections } from "./connector-projections";
@@ -15,6 +18,18 @@ export const FONT = 11;
 const MIN_COL = 30;
 const MAX_COL = 360;
 
+function displayRows(table: Table, endProtection?: ConnectorEndProtectionTableLayout) {
+  return (
+    endProtection?.rows ??
+    table.rows.map((_, row) => ({
+      row,
+      cavitySpan: 1,
+      terminationSpan: 1,
+      termination: endProtection?.terminations?.get(row),
+    }))
+  );
+}
+
 /**
  * Index of the column holding wire colours. Swatches are drawn only there: a
  * cell reading "rosso" in a prose column stays prose.
@@ -23,16 +38,22 @@ function colorColumn(t: Table): number | undefined {
   return tableColumns(t).color;
 }
 
-export function tableColumnWidths(t: Table): number[] {
-  const columns = Math.max(t.head?.length ?? 0, ...t.rows.map((r) => r.length), 1);
-  const colorCol = colorColumn(t);
+export function tableColumnWidths(
+  table: Table,
+  t: Translate = translate,
+  endProtection?: ConnectorEndProtectionTableLayout,
+): number[] {
+  const columns = Math.max(table.head?.length ?? 0, ...table.rows.map((r) => r.length), 1);
+  const colorCol = colorColumn(table);
+  const terminationCol = tableColumns(table).termination;
   const widths: number[] = [];
 
   for (let c = 0; c < columns; c++) {
-    const heading = t.head?.[c];
+    const heading = tableHeadingLabel(table, c, t);
     let width = heading ? textWidth(heading, FONT, true) + 14 : MIN_COL;
-    for (const row of t.rows) {
-      const value = row[c] ?? "";
+    for (const projected of displayRows(table, endProtection)) {
+      const row = table.rows[projected.row]!;
+      const value = (c === terminationCol ? projected.termination : undefined) ?? row[c] ?? "";
       const bands = c === colorCol ? colorsOf(value) : null;
       width = Math.max(width, bands ? Math.max(34, bands.length * 13 + 8) : textWidth(value, FONT) + 14);
     }
@@ -66,8 +87,9 @@ function cellLayout(
   table: Table,
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
+  t: Translate = translate,
 ) {
-  let widths = tableColumnWidths(table);
+  let widths = tableColumnWidths(table, t, endProtection);
   let w = widths.reduce((a, b) => a + b, 0);
   const projections = connectorType ? connectorProjectionsSize(connectorType) : { w: 0, h: 0 };
   const headerWidth = projections.w + (endProtection?.w ?? 0);
@@ -103,7 +125,7 @@ export function tableSize(
     const layout = titleBlockLayout(meta, t);
     return { w: layout.W, h: layout.H };
   }
-  const { w, h } = cellLayout(table, connectorType, endProtection);
+  const { w, h } = cellLayout(table, connectorType, endProtection, t);
   return { w, h };
 }
 
@@ -117,6 +139,32 @@ export function tableSize(
 export interface FoundMarks {
   tables: ReadonlyMap<string, ReadonlySet<string>>;
   current: string | null;
+}
+
+/** Use the same body offset as painting and hit-testing, including both projection headers. */
+export function tableRowsBounds(
+  table: Table,
+  rows: readonly number[],
+  connectorType?: ConnectorTypeDefinition,
+  endProtection?: ConnectorEndProtectionTableLayout,
+  t: Translate = translate,
+): Rect | null {
+  if (
+    table.kind === "title" ||
+    !rows.length ||
+    rows.some((row) => !Number.isInteger(row) || row < 0 || row >= table.rows.length)
+  )
+    return null;
+  const { w, bodyY } = cellLayout(table, connectorType, endProtection, t);
+  const positions = displayRows(table, endProtection).map(({ row }) => row);
+  const displayed = rows.map((row) => positions.indexOf(row));
+  const first = Math.min(...displayed);
+  return {
+    x: table.x,
+    y: table.y + bodyY + first * ROW_H,
+    w,
+    h: (Math.max(...displayed) - first + 1) * ROW_H,
+  };
 }
 
 export function drawTable(
@@ -135,6 +183,7 @@ export function drawTable(
   endProtection?: ConnectorEndProtectionTableLayout,
   components?: readonly DocumentComponent[],
   componentAssignments = false,
+  reportRows?: ReadonlySet<number>,
 ): void {
   const g = el(
     "g",
@@ -160,8 +209,9 @@ export function drawTable(
     bodyY,
     headerWidth,
     projections,
-  } = cellLayout(table, connectorType, endProtection);
+  } = cellLayout(table, connectorType, endProtection, t);
   const colorCol = colorColumn(table);
+  const { termination: terminationCol, cavity: cavityCol } = tableColumns(table);
 
   /** Marks one cell Find matched; behind the text, so the text stays readable. */
   const mark = (key: string, x: number, top: number, w: number): void => {
@@ -263,7 +313,7 @@ export function drawTable(
       componentAssignments,
     });
   }
-  if (endProtection) {
+  if (endProtection?.items.length) {
     drawTableEndProtection(g, endProtection, headerX + projections.w, titleHeight);
   }
 
@@ -282,13 +332,13 @@ export function drawTable(
       g,
     );
     let x = 0;
-    table.head.forEach((heading, c) => {
+    table.head.forEach((_heading, c) => {
       const w = widths[c] ?? MIN_COL;
       mark(`h:${c}`, x, headY, w);
       text(
         x + 5,
         headY + ROW_H - 5,
-        ellipsize(heading, FONT, w - 9, true),
+        ellipsize(tableHeadingLabel(table, c, t), FONT, w - 9, true),
         {
           "font-size": FONT,
           "font-weight": 600,
@@ -303,19 +353,37 @@ export function drawTable(
   const cellHits: { x: number; y: number; w: number; r: number; c: number }[] = [];
   let y = bodyY;
 
-  table.rows.forEach((row, rowIndex) => {
+  const projectedRows = displayRows(table, endProtection);
+  // All row-specific backgrounds and Find marks precede merged cell text.
+  projectedRows.forEach(({ row }, index) => {
+    const top = bodyY + index * ROW_H;
+    if (warningRows?.has(row))
+      el("rect", { x: 0, y: top, width: W, height: ROW_H, fill: palette().warningFill }, g);
+    let x = 0;
+    widths.forEach((w, c) => {
+      mark(`r:${row}:${c}`, x, top, w);
+      x += w;
+    });
+  });
+
+  projectedRows.forEach((projected) => {
+    const rowIndex = projected.row;
+    const row = table.rows[rowIndex]!;
     let x = 0;
     // same colour across more than two connectors: the row has to stand out
     const hasWarning = warningRows?.has(rowIndex) ?? false;
-    if (hasWarning) {
-      el("rect", { x: 0, y, width: W, height: ROW_H, fill: palette().warningFill }, g);
-    }
     for (let c = 0; c < widths.length; c++) {
       cellHits.push({ x, y, w: widths[c] ?? MIN_COL, r: rowIndex, c });
       const w = widths[c] ?? MIN_COL;
-      const value = row[c] ?? "";
+      const span =
+        c === cavityCol ? projected.cavitySpan : c === terminationCol ? projected.terminationSpan : 1;
+      if (!span) {
+        x += w;
+        continue;
+      }
+      el("line", { x1: x, y1: y, x2: x + w, y2: y, stroke: palette().tableLine, "stroke-width": "0.7" }, g);
+      const value = (c === terminationCol ? projected.termination : undefined) ?? row[c] ?? "";
       const bands = c === colorCol ? colorsOf(value) : null;
-      mark(`r:${rowIndex}:${c}`, x, y, w);
       if (bands) {
         const x0 = x + 4;
         const y0 = y + 3.5;
@@ -347,7 +415,7 @@ export function drawTable(
       } else if (value !== "") {
         text(
           x + 5,
-          y + ROW_H - 5,
+          y + ((span + 1) * ROW_H) / 2 - 5,
           ellipsize(value, FONT, w - 9),
           { "font-size": FONT, fill: palette().text },
           g,
@@ -355,7 +423,23 @@ export function drawTable(
       }
       x += w;
     }
-    el("line", { x1: 0, y1: y, x2: W, y2: y, stroke: palette().tableLine, "stroke-width": 0.7 }, g);
+    if (reportRows?.has(rowIndex)) {
+      el(
+        "rect",
+        {
+          x: 1,
+          y: y + 1,
+          width: W - 2,
+          height: ROW_H - 2,
+          fill: "none",
+          stroke: palette().selection,
+          "stroke-width": 2,
+          "pointer-events": "none",
+          "data-report-row": rowIndex,
+        },
+        g,
+      );
+    }
     y += ROW_H;
   });
 
@@ -447,9 +531,10 @@ export function cellAt(
   point: { x: number; y: number },
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
+  t: Translate = translate,
 ): { row: number; col: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, titleHeight, headY, bodyY } = cellLayout(table, connectorType, endProtection);
+  const { widths, w, titleHeight, headY, bodyY } = cellLayout(table, connectorType, endProtection, t);
   const local = { x: point.x - table.x, y: point.y - table.y };
   if (local.x < 0 || local.x > w || local.y < 0) return null;
 
@@ -467,8 +552,9 @@ export function cellAt(
   if (local.y < titleHeight) return { row: TITLE_ROW, col };
   if (local.y < headY) return null;
   if (local.y < bodyY) return { row: HEAD_ROW, col };
-  const row = Math.floor((local.y - bodyY) / ROW_H);
-  return row >= 0 && row < table.rows.length ? { row, col } : null;
+  const index = Math.floor((local.y - bodyY) / ROW_H);
+  const row = displayRows(table, endProtection)[index]?.row;
+  return row === undefined ? null : { row, col };
 }
 
 /**
@@ -481,9 +567,10 @@ export function cellRect(
   col: number,
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
+  t: Translate = translate,
 ): { x: number; y: number; w: number; h: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, headY, bodyY } = cellLayout(table, connectorType, endProtection);
+  const { widths, w, headY, bodyY } = cellLayout(table, connectorType, endProtection, t);
   const width = widths[col];
   if (width === undefined) return null;
 
@@ -493,7 +580,8 @@ export function cellRect(
   if (row === TITLE_ROW) return { x: table.x, y: table.y, w, h: ROW_H };
   if (row === HEAD_ROW) return { x: table.x + x, y: table.y + headY, w: width, h: ROW_H };
 
-  return { x: table.x + x, y: table.y + bodyY + row * ROW_H, w: width, h: ROW_H };
+  const index = displayRows(table, endProtection).findIndex((projected) => projected.row === row);
+  return index < 0 ? null : { x: table.x + x, y: table.y + bodyY + index * ROW_H, w: width, h: ROW_H };
 }
 
 export function drawTitleBlock(meta: DocMeta, t: Translate, g: Element): void {

@@ -23,6 +23,7 @@
   "unit": "piece",
   "properties": {
     "catalogName": "DC SM 4P (latch)",
+    "compatibleTerminalIds": ["SYM-001T-P0.6(N)"],
     "pins": ["1", "2", "3", "4"],
     "wireSide": {
       "outlines": [

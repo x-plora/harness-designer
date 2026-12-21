@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "snabcable-pvam-0p35-wh-bk",
+  "type": "wire",
+  "order": 7,
+  "partNumber": "Провод ПВАМ 0,35 мм² (бело-черный)",
+  "manufacturer": "Чувашкабель / ЭКЗ",
+  "series": "ПВАМ",
+  "name": {
+    "ru": "Провод ПВАМ 0,35 мм² (бело-черный)",
+    "en": "ПВАМ 0.35 mm² wire (white/black)",
+    "it": "Filo ПВАМ 0,35 mm² (bianco/nero)"
+  },
+  "shortName": {
+    "ru": "ПВАМ 0,35 мм² (бело-черный)",
+    "en": "ПВАМ 0.35 mm² (white/black)",
+    "it": "ПВАМ 0,35 mm² (bianco/nero)"
+  },
+  "description": {
+    "ru": "Поставщик указывает два завода-изготовителя без привязки к конкретной позиции.",
+    "en": "The supplier lists two manufacturers without identifying the manufacturer of this product.",
+    "it": "Il fornitore indica due produttori senza specificare quello del singolo prodotto."
+  },
+  "unit": "m",
+  "properties": {
+    "wireType": "ПВАМ",
+    "color": "WH/BK",
+    "section": 0.35,
+    "sectionUnit": "mm2",
+    "supplier": "Снабкабель",
+    "supplierUrl": "https://snabcable.ru/car/pvam-pvame-pvamde/pvam/",
+    "standard": "ТУ 16.К19-12-2003",
+    "conductorMaterial": "copper",
+    "conductorConstruction": "stranded",
+    "conductorFlexibilityClass": 5,
+    "insulationMaterial": "PVC",
+    "oilFuelResistant": true,
+    "maxOuterDiameterMm": 1.4,
+    "massGPerM": 5,
+    "minTemperatureC": -40,
+    "maxTemperatureC": 105,
+    "ratedVoltageV": 48,
+    "testVoltageV": 1000,
+    "testVoltageFrequencyHz": 50,
+    "serviceLifeYears": 10
+  },
+  "views": {}
+}

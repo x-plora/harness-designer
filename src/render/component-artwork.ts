@@ -61,23 +61,29 @@ export function artworkUrl(source: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
 }
 
-/** Clone a verified SVG and scope its IDs and fragment references to this drawing instance. */
-export function inlineComponentArtwork(source: string): Element | undefined {
+interface StandaloneArtworkScope {
+  parse(source: string): Document;
+  prefix: string;
+}
+
+/** Clone a verified SVG and scope its IDs and fragment references to this drawing instance.
+ * Standalone images supply their own parser and deterministic prefix. */
+export function inlineComponentArtwork(source: string, scope?: StandaloneArtworkScope): Element | undefined {
   if (!safeComponentArtwork(source)) return undefined;
-  let template = artworkTemplates.get(source);
+  let template = scope ? undefined : artworkTemplates.get(source);
   if (!template) {
-    const parsed = new DOMParser().parseFromString(source, "image/svg+xml");
+    const parsed = scope ? scope.parse(source) : new DOMParser().parseFromString(source, "image/svg+xml");
     try {
       assertSafeSvgDocument(parsed);
     } catch {
       return undefined;
     }
-    template = remember(artworkTemplates, source, parsed.documentElement);
+    template = scope ? parsed.documentElement : remember(artworkTemplates, source, parsed.documentElement);
   }
   const image = template.cloneNode(true) as Element;
   const elements = [image, ...Array.from(image.getElementsByTagName("*"))];
   const ids = new Map<string, string>();
-  const prefix = `component-artwork-${++artworkId}-`;
+  const prefix = scope?.prefix ?? `component-artwork-${++artworkId}-`;
   for (const element of elements) {
     const id = element.getAttribute("id");
     if (id) {

@@ -12,6 +12,7 @@ import {
 } from "@/core/find";
 import type { FindOptions } from "@/core/find";
 import type { HarnessDoc } from "@/core/types";
+import { getLocale, setLocale, t } from "@/i18n";
 
 const HEAD = ["Cavity", "To", "Function", "Colour"];
 
@@ -115,6 +116,30 @@ describe("findAll", () => {
   it("does not list junctions, which have no name", () => {
     expect(findAll(harness(), "", opt())).toEqual([]);
     expect(findAll(harness(), "j", opt({ whole: true })).filter((h) => h.kind === "connector")).toEqual([]);
+  });
+
+  it("finds the visible standard heading in the current locale and still replaces custom headings", () => {
+    const doc = harness();
+    const table = doc.tables.find(({ id }) => id === "ta")!;
+    table.head = ["cavity", "wire-type", "termination", "dest", "pin", "Custom header"];
+    const target = { kind: "head", table: "ta", col: 1 } as const;
+    const custom = { kind: "head", table: "ta", col: 5 } as const;
+    const locale = getLocale();
+    try {
+      for (const language of ["ru", "en", "it"] as const) {
+        setLocale(language);
+        const label = t("table.head.type");
+        expect(findAll(doc, label, opt({ whole: true }))).toContainEqual(target);
+        expect(findAll(doc, "wire-type", opt({ whole: true }))).not.toContainEqual(target);
+        expect(textOf(doc, target)).toBe(label);
+        expect(table.head[1]).toBe("wire-type");
+      }
+      expect(replaceAt(doc, custom, "Custom", "New", opt())).toBe(true);
+      expect(table.head[5]).toBe("New header");
+      expect(table.head[1]).toBe("wire-type");
+    } finally {
+      setLocale(locale);
+    }
   });
 
   it("keys the targets that sit in a table", () => {

@@ -134,6 +134,10 @@ To = "C3"  +  PIN = "3"    split across two
 Fill one end in and the other fills itself. If the target cavity already points somewhere else the
 conflict is reported and nothing is overwritten: silently losing a link is worse than not creating one.
 
+## Production and revisions
+
+The **Production** section provides manufacturing reports, wire labels and revision management. See the [production and revision guide](docs/PRODUCTION.md) for preparation, export and publication.
+
 ## Plugin API
 
 No plugins are included in the application, and loading external plugins is unavailable. The round DIN connector symbol is built into the renderer. Existing drawings with the `round` style use the built-in symbol, and the standard palette recognizes DIN 47002 colour codes.

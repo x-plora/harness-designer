@@ -5,16 +5,20 @@ import { normalizeDoc } from "@/core/doc";
 import { t } from "@/i18n";
 import { schematicMenuItems } from "@/ui/contextmenu";
 
-const app = (): AppContext =>
-  ({
+const app = (): AppContext => {
+  const store = new Store();
+  store.load({
+    nodes: [
+      { id: "c", x: 0, y: 0, kind: "connector", name: "C1" },
+      { id: "s", x: 100, y: 0, kind: "connector", name: "S1", style: "splice" },
+    ],
+  });
+  return {
     t,
-    doc: normalizeDoc({
-      nodes: [
-        { id: "c", x: 0, y: 0, kind: "connector", name: "C1" },
-        { id: "s", x: 100, y: 0, kind: "connector", name: "S1", style: "splice" },
-      ],
-    }),
-  }) as unknown as AppContext;
+    doc: store.doc,
+    store,
+  } as unknown as AppContext;
+};
 
 const labelOf = (target: Parameters<typeof schematicMenuItems>[1]): string | undefined => {
   const item = schematicMenuItems(app(), target)[1];

@@ -71,6 +71,8 @@ function button(options: ButtonOptions): WaButton {
   // the drawer prints this instead of the icon alone; the shortcut is dropped
   // because a phone has no keyboard to press it on
   el.dataset["label"] = labelWithoutShortcut(options.tip);
+  if ("commandId" in options.onClick && typeof options.onClick.commandId === "string")
+    el.dataset["commandId"] = options.onClick.commandId;
   buttonAria(el, { "aria-label": options.label ? `${options.label} · ${options.tip}` : options.tip });
 
   if (options.iconName) {
@@ -226,7 +228,8 @@ function dropdown(anchor: WaButton, items: MenuItem[]): void {
   openMenu(box.left, box.bottom + 6, items);
 }
 
-const run = (app: AppContext, id: string) => (): void => app.commands.run(id);
+const run = (app: AppContext, id: string) =>
+  Object.assign((): void => app.commands.run(id), { commandId: id });
 
 type MenuAction = Extract<MenuItem, { label: string }>;
 export type CheckedMenuAction = MenuAction & { checked: boolean };
@@ -289,6 +292,17 @@ export function fileMenuItems(app: AppContext, native = false): MenuItem[] {
     }
   }
   return items;
+}
+
+export function productionMenuItems(app: AppContext): MenuItem[] {
+  return [
+    commandMenuItem(app, "production.open"),
+    commandMenuItem(app, "production.settings"),
+    { separator: true },
+    commandMenuItem(app, "production.revisions"),
+    commandMenuItem(app, "production.publish"),
+    commandMenuItem(app, "production.newRevision"),
+  ];
 }
 
 export function insertMenuItems(app: AppContext): MenuItem[] {
@@ -698,6 +712,14 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
     plainGroup(
       t("topbar.section.tools"),
       button({
+        label: t("production.title"),
+        iconName: "table",
+        tip: t("production.title"),
+        onClick: (ev) => dropdown(ev.currentTarget as WaButton, productionMenuItems(app)),
+        menu: true,
+        collapsible: true,
+      }),
+      button({
         iconName: "table",
         tip: t("wire.editor.title"),
         onClick: run(app, "wire.editor"),
@@ -716,8 +738,13 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
   /* ---------------- state updated without rebuilding the bar ---------------- */
 
   const syncEdit = (): void => {
+    for (const control of host.querySelectorAll<WaButton>("[data-command-id]")) {
+      const command = app.commands.get(control.dataset["commandId"] ?? "");
+      control.disabled = !command || command.enabled?.(app) === false;
+    }
     undo.disabled = !store.canUndo;
     redo.disabled = !store.canRedo;
+    unitButton.disabled = store.readOnly;
   };
   const syncSnap = (): void => {
     snap.classList.toggle("is-on", store.snapEnabled);
@@ -760,20 +787,22 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
     setTip(reload, tip);
     buttonAria(reload, { "aria-label": tip });
 
-    fileTag.textContent = file.name ?? t("topbar.file.none");
+    fileTag.textContent = `${file.name ?? t("topbar.file.none")}${store.readOnly ? ` · ${t("production.status.approved")}` : ""}`;
     fileTag.classList.toggle("is-off", !file.attached || !file.autosaving);
     fileTag.classList.toggle("is-stale", file.stale);
     setTip(
       fileTag,
-      !file.attached
-        ? t("topbar.file.none.tip")
-        : file.stale
-          ? t("topbar.reload.stale")
-          : file.requiresNewCopy
-            ? t("file.error.migratedSaveAs")
-            : file.autosaving
-              ? t("topbar.file.linked.tip", { name: file.name ?? "" })
-              : t("topbar.file.readonly.tip", { name: file.name ?? "" }),
+      store.readOnly
+        ? t("file.error.revisionReadOnly")
+        : !file.attached
+          ? t("topbar.file.none.tip")
+          : file.stale
+            ? t("topbar.reload.stale")
+            : file.requiresNewCopy
+              ? t("file.error.migratedSaveAs")
+              : file.autosaving
+                ? t("topbar.file.linked.tip", { name: file.name ?? "" })
+                : t("topbar.file.readonly.tip", { name: file.name ?? "" }),
     );
   };
 
@@ -791,6 +820,7 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
     store.on("doc", () => {
       syncEdit();
       syncUnit();
+      syncFile();
       window.clearTimeout(pending);
       pending = window.setTimeout(syncCheck, 400);
     }),

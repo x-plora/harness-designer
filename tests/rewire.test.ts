@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDoc } from "@/core/doc";
+import { applyBirthDefaults, autoLinkRow } from "@/core/autolink";
+import { componentTerminalName } from "@/core/catalog";
+import { connectorEndProtectionProblems, setConnectorEndProtection } from "@/core/connector-end-protection";
+import { cell, normalizeDoc, tableColumns } from "@/core/doc";
 import { HEAD_H, PIN_H, buildSchematic, targetAt, targetLabel } from "@/core/schematic";
 import {
   connectEnds,
@@ -16,9 +19,13 @@ import {
 } from "@/core/rewire";
 import { routeWires } from "@/core/routing";
 import { Store } from "@/core/store";
+import { connectorEndRowBindings, projectTerminationTable } from "@/core/termination-table";
 import type { HarnessDoc } from "@/core/types";
+import { updatePhysicalWire } from "@/core/wire-edit";
 import { syncWiringFromTables } from "@/core/wiring";
 import { serializeDoc } from "@/io/file";
+import { t } from "@/i18n";
+import { sharedTerminationHarness } from "./fixtures/production-harness";
 
 const HEAD = ["Cavity", "To", "Function", "Colour", "Section", "Wire type"];
 const SPLIT = ["Cavity", "Dest", "PIN", "Function", "Colour", "Section", "Wire type"];
@@ -136,24 +143,34 @@ describe("connectEnds", () => {
     expect(rowOf(doc, "ta", "2")[1]).toBe("S1");
   });
 
-  it("refuses a cavity that already has a wire, and changes nothing", () => {
+  it("adds a separate row at an occupied destination without copying its wire properties", () => {
     const doc = harness();
-    const before = JSON.stringify(doc);
-    expect(connectEnds(doc, "A.2", "B.1")).toEqual({ ok: false, reason: "occupied", other: "A.1" });
-    expect(JSON.stringify(doc)).toBe(before);
+    const original = [...rowOf(doc, "tb", "1")];
+    expect(connectEnds(doc, "A.2", "B.1")).toEqual({ ok: true });
+    expect(rowOf(doc, "tb", "1")).toEqual(original);
+    expect(doc.tables[1]!.rows.at(-1)).toEqual(["1", "A.2", "", "", "", ""]);
+    expect(rowOf(doc, "ta", "2")).toEqual(["2", "B.1", "", "", "", ""]);
   });
 
-  it("refuses a cavity that another one sends its wire to, though its own row is blank", () => {
+  it.each([
+    ["B.2", "C.2"],
+    ["C.2", "B.2"],
+  ] as const)("adds a new row when connecting %s to %s despite a one-way incoming wire", (from, to) => {
     const doc = harness();
-    rowOf(doc, "ta", "3")[1] = "C.2"; // a wire written on one side only
+    rowOf(doc, "ta", "3")[1] = "C.2";
+    rowOf(doc, "tc", "2")[3] = "Green";
+    const prepared = [...rowOf(doc, "tc", "2")];
+    expect(detailsConflict(doc, { kind: "new", from }, to)).toBeNull();
+    expect(connectEnds(doc, from, to)).toEqual({ ok: true });
+    expect(rowOf(doc, "ta", "3")[1]).toBe("C.2");
+    expect(rowOf(doc, "tc", "2")).toEqual(prepared);
+    expect(doc.tables[2]!.rows.at(-1)).toEqual(["2", "B.2", "", "", "", ""]);
+  });
+
+  it("keeps the existing refusal for explicit splicing onto an occupied contact", () => {
+    const doc = harness();
+    rowOf(doc, "ta", "3")[1] = "C.2";
     const before = JSON.stringify(doc);
-    expect(connectEnds(doc, "B.2", "C.2")).toEqual({ ok: false, reason: "occupied", other: "A.3" });
-    expect(connectEnds(doc, "C.2", "B.2")).toEqual({ ok: false, reason: "occupied", other: "A.3" });
-    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.2")).toEqual({
-      ok: false,
-      reason: "occupied",
-      other: "A.3",
-    });
     expect(connectViaSplice(doc, { kind: "move", ends: ["A.1", "B.1"], moving: 1 }, "C.2")).toEqual({
       ok: false,
       reason: "occupied",
@@ -162,10 +179,11 @@ describe("connectEnds", () => {
     expect(JSON.stringify(doc)).toBe(before);
   });
 
-  it("still lets the cavity be joined to the very cavity that points at it", () => {
+  it("adds an independent wire even to the cavity that already points at it", () => {
     const doc = harness();
     rowOf(doc, "ta", "3")[1] = "C.2";
     expect(connectEnds(doc, "A.3", "C.2")).toEqual({ ok: true });
+    expect(doc.tables[0]!.rows.filter((row) => row[0] === "3" && row[1] === "C.2")).toHaveLength(2);
   });
 
   it("refuses a connector wired to itself", () => {
@@ -183,9 +201,547 @@ describe("connectEnds", () => {
     expect(connectEnds(doc, "A.2", "C.9")).toEqual({ ok: true });
     expect(rowOf(doc, "tc", "9")[1]).toBe("A.2");
   });
+
+  it("keeps a one-sided wire and a new parallel wire independent through undo, redo and reopening", () => {
+    const doc = harness();
+    rowOf(doc, "tb", "1")[1] = "";
+    rowOf(doc, "tb", "1")[3] = "Green";
+    doc.defaults = { color: "Blue", size: "0.75", type: "TXL" };
+    const store = new Store();
+    store.load(doc);
+    const original = structuredClone(store.doc.wires![0]!);
+    const start = store.snapshot();
+    let newId: string | undefined;
+    expect(
+      store.edit((drawing) => {
+        const outcome = connectEnds(drawing, "B.1", "A.1");
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok) newId = outcome.wireId;
+      }),
+    ).toBe(true);
+    expect(newId).toBeTruthy();
+    expect(store.doc.wires).toHaveLength(2);
+    expect(store.doc.wires!.find(({ id }) => id === original.id)).toEqual(original);
+    const added = store.doc.wires!.find(({ id }) => id === newId)!;
+    expect(added).toMatchObject({ color: "Blue", section: "0.75 mm²", type: "TXL", func: "" });
+    expect(added.sources).toHaveLength(2);
+    expect(rowOf(store.doc, "tb", "1")).toEqual(rowOf(start, "tb", "1"));
+    expect(rowOf(store.doc, "ta", "1")).toEqual(rowOf(start, "ta", "1"));
+    expect(buildSchematic(store.doc).wires.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([original.id, newId]),
+    );
+    const saved = store.snapshot();
+    expect(store.undo()).toBe(true);
+    expect(store.doc.wires).toEqual(start.wires);
+    expect(store.redo()).toBe(true);
+    expect(store.doc.wires).toEqual(saved.wires);
+    const reopened = normalizeDoc(JSON.parse(serializeDoc(store.doc)));
+    expect(reopened.wires).toEqual(saved.wires);
+    expect(reopened.tables).toEqual(saved.tables);
+  });
+
+  it("creates an identical parallel wire with its own ID and source rows", () => {
+    const doc = harness();
+    for (const tableId of ["ta", "tb"]) rowOf(doc, tableId, "1")[2] = "";
+    doc.defaults = { color: "Red", size: "1.5", type: "GXL" };
+    const store = new Store();
+    store.load(doc);
+    const first = structuredClone(store.doc.wires![0]!);
+    let created: string | undefined;
+    expect(
+      store.edit((drawing) => {
+        const result = connectEnds(drawing, "A.1", "B.1");
+        if (result.ok) created = result.wireId;
+      }),
+    ).toBe(true);
+    expect(store.doc.wires).toHaveLength(2);
+    expect(store.doc.wires!.find(({ id }) => id === first.id)).toEqual(first);
+    const second = store.doc.wires!.find(({ id }) => id === created)!;
+    expect(second).toMatchObject({
+      from: first.from,
+      to: first.to,
+      color: first.color,
+      section: first.section,
+      func: first.func,
+    });
+    expect(second.sources).toEqual([
+      { tableId: "ta", row: 3 },
+      { tableId: "tb", row: 3 },
+    ]);
+    expect(second.ambiguous).toBeUndefined();
+    const parallelId = second.id;
+    // Both rows point to the same contact. Later table edits still have to
+    // target the mirror belonging to the selected physical wire.
+    expect(
+      store.edit((drawing) => {
+        drawing.tables[0]!.rows[3]![1] = "Blue";
+        drawing.tables[0]!.rows[3]![2] = "0.75";
+        expect(autoLinkRow(drawing, "ta", 3).status).toBe("updated");
+      }),
+    ).toBe(true);
+    expect(rowOf(store.doc, "tb", "1").slice(1, 3)).toEqual(["Red", "1.5"]);
+    expect(store.doc.tables[1]!.rows[3]!.slice(1, 3)).toEqual(["Blue", "0.75 mm²"]);
+    expect(store.doc.wires!.find(({ id }) => id === parallelId)).toMatchObject({
+      color: "Blue",
+      section: "0.75 mm²",
+    });
+    expect(store.doc.wires!.find(({ id }) => id === first.id)).toEqual(first);
+    expect(
+      store.edit((drawing) => {
+        drawing.tables[1]!.rows[0]![1] = "Yellow";
+        drawing.tables[1]!.rows[0]![2] = "2.5";
+        expect(autoLinkRow(drawing, "tb", 0).status).toBe("updated");
+      }),
+    ).toBe(true);
+    expect(rowOf(store.doc, "ta", "1").slice(1, 3)).toEqual(["Yellow", "2.5 mm²"]);
+    expect(store.doc.tables[0]!.rows[3]!.slice(1, 3)).toEqual(["Blue", "0.75"]);
+    expect(store.doc.wires!.find(({ id }) => id === first.id)).toMatchObject({
+      color: "Yellow",
+      section: "2.5 mm²",
+    });
+    expect(store.doc.wires!.find(({ id }) => id === parallelId)).toMatchObject({
+      color: "Blue",
+      section: "0.75 mm²",
+    });
+  });
+
+  it("keeps a new one-sided wire separate from unresolved legacy declarations", () => {
+    const doc = harness();
+    for (const [table, marking] of [
+      [doc.tables[0]!, "W1"],
+      [doc.tables[1]!, "W2"],
+    ] as const) {
+      table.head = [...HEAD, "Wire label"];
+      table.rows[0]!.push(marking);
+    }
+    doc.defaults = { color: "Red", size: "1.5", type: "GXL" };
+    doc.tables[0]!.autoLink = false;
+    const store = new Store();
+    store.load(doc);
+    const before = store.snapshot();
+    expect(before.wires).toHaveLength(2);
+    expect(before.wires!.every(({ ambiguous }) => ambiguous)).toBe(true);
+    let id: string | undefined;
+    expect(
+      store.edit((drawing) => {
+        const outcome = connectEnds(drawing, "A.1", "B.1");
+        if (outcome.ok) id = outcome.wireId;
+      }),
+    ).toBe(true);
+    expect(id).toBeTruthy();
+    expect(store.doc.wires).toHaveLength(3);
+    for (const original of before.wires!) {
+      expect(store.doc.wires!.find((candidate) => candidate.id === original.id)).toEqual(original);
+    }
+    expect(store.doc.wires!.find((candidate) => candidate.id === id)?.sources).toEqual([
+      { tableId: "ta", row: 3 },
+    ]);
+  });
+
+  it("preserves disabled tracking when adding a wire from an occupied source", () => {
+    const doc = harness();
+    doc.tables[0]!.autoLink = false;
+    doc.defaults = { color: "Blue", size: "0.75", type: "TXL" };
+    const store = new Store();
+    store.load(doc);
+    const first = structuredClone(store.doc.wires![0]!);
+    expect(
+      store.edit((drawing) => {
+        expect(connectEnds(drawing, "A.1", "C.1").ok).toBe(true);
+      }),
+    ).toBe(true);
+    expect(store.doc.wires).toHaveLength(2);
+    expect(store.doc.wires!.find(({ id }) => id === first.id)).toEqual(first);
+    expect(store.doc.wires!.find(({ id }) => id !== first.id)).toMatchObject({
+      color: "Blue",
+      sources: [{ tableId: "ta", row: 3 }],
+    });
+    expect(rowOf(store.doc, "tc", "1").slice(5, 7)).toEqual(["", ""]);
+  });
+
+  it("does not mistake an inserted mirror row for the old source at that index", () => {
+    const doc = harness();
+    doc.tables[2]!.rows.shift();
+    rowOf(doc, "tc", "2").splice(1, 5, "S1", "Ground", "Black", "2.5", "GXL");
+    const store = new Store();
+    store.load(doc);
+    const other = structuredClone(store.doc.wires!.find(({ color }) => color === "Black")!);
+    expect(
+      store.edit((drawing) => {
+        rowOf(drawing, "ta", "1").splice(5, 2, "C", "1");
+        expect(autoLinkRow(drawing, "ta", 0)).toMatchObject({ status: "linked", rowCreated: true });
+      }),
+    ).toBe(true);
+    expect(rowOf(store.doc, "tc", "1")).toEqual(["1", "Red", "1.5 mm²", "GXL", "", "A", "1", "Power", ""]);
+    expect(rowOf(store.doc, "tc", "2")).toEqual(["2", "Black", "2.5", "GXL", "", "S1", "", "Ground", ""]);
+    expect(store.doc.wires!.find(({ id }) => id === other.id)).toMatchObject({
+      color: "Black",
+      func: "Ground",
+    });
+  });
+
+  it("keeps mirror identities when linking inserts a row before shared contacts in the same edit", () => {
+    const store = new Store();
+    store.load(parallel());
+    const red = store.doc.wires!.find(({ color }) => color === "Red")!;
+    const blue = structuredClone(store.doc.wires!.find(({ color }) => color === "Blue")!);
+    expect(
+      store.edit((drawing) => {
+        drawing.tables[2]!.rows[0]!.splice(5, 2, "A", "0");
+        expect(autoLinkRow(drawing, "tc", 0)).toMatchObject({ status: "linked", rowCreated: true });
+        drawing.tables[0]!.rows[1]![1] = "Green";
+        expect(autoLinkRow(drawing, "ta", 1).status).toBe("updated");
+      }),
+    ).toBe(true);
+    expect(store.doc.tables[1]!.rows[0]![1]).toBe("Green");
+    expect(store.doc.tables[1]!.rows[3]![1]).toBe("Blue");
+    expect(store.doc.wires!.find(({ id }) => id === red.id)).toMatchObject({ color: "Green" });
+    expect(store.doc.wires!.find(({ id }) => id === blue.id)).toEqual({
+      ...blue,
+      sources: [
+        { tableId: "ta", row: 4 },
+        { tableId: "tb", row: 3 },
+      ],
+    });
+  });
+
+  it("protects the first physical wire from autolink and defaults in a new duplicate table row", () => {
+    const doc = harness();
+    doc.defaults = { color: "Green", size: "0.75", type: "TXL" };
+    const store = new Store();
+    store.load(doc);
+    const original = structuredClone(store.doc.wires![0]!);
+    const oldTarget = [...rowOf(store.doc, "tb", "1")];
+    expect(
+      store.edit((drawing) => {
+        drawing.tables[0]!.rows.push(["1", "Blue", "", "", "", "B", "1", "Sense", ""]);
+      }),
+    ).toBe(true);
+    expect(
+      store.edit((drawing) => {
+        expect(autoLinkRow(drawing, "ta", 3).status).toBe("conflict");
+        applyBirthDefaults(drawing, "ta", 3);
+      }),
+    ).toBe(true);
+    expect(rowOf(store.doc, "tb", "1")).toEqual(oldTarget);
+    expect(store.doc.tables[0]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.wires!.find(({ id }) => id === original.id)).toEqual(original);
+    expect(store.doc.wires!.find(({ id }) => id !== original.id)).toMatchObject({
+      color: "Blue",
+      type: "TXL",
+    });
+  });
+
+  it("applies defaults to the selected parallel mirror instead of the first matching contact row", () => {
+    const store = new Store();
+    store.load(harness());
+    expect(
+      store.edit((drawing) => {
+        expect(connectEnds(drawing, "A.1", "B.1").ok).toBe(true);
+      }),
+    ).toBe(true);
+    const original = structuredClone(store.doc.wires![0]!);
+    expect(
+      store.edit((drawing) => {
+        drawing.defaults = { color: "Blue", size: "0.75", type: "TXL" };
+        applyBirthDefaults(drawing, "ta", 3);
+      }),
+    ).toBe(true);
+    expect(store.doc.tables[0]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.tables[1]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.wires!.find(({ id }) => id === original.id)).toEqual(original);
+  });
+});
+
+function sourcedSharedPins(): HarnessDoc {
+  const input = sharedTerminationHarness();
+  for (const table of input.tables) table.head?.push("Wire");
+  for (const wire of input.wires!) {
+    wire.sources = [wire.from, wire.to].flatMap((id) => {
+      const contact = input.contacts!.find((candidate) => candidate.id === id)!;
+      const table = input.tables.find(({ id }) => id === contact.tableId);
+      const peer = input.contacts!.find(({ id }) => id === (contact.id === wire.from ? wire.to : wire.from))!;
+      const destination = [peer.owner, peer.cavity].filter(Boolean).join(".");
+      const row = table?.rows.findIndex((row) => row[0] === contact.cavity && row[1] === destination) ?? -1;
+      if (table && row >= 0) table.rows[row]!.push(wire.label);
+      return table && row >= 0 ? [{ tableId: table.id, row }] : [];
+    });
+  }
+  return input;
+}
+
+describe("shared contact row cleanup on opening", () => {
+  it("removes only redundant rows, remaps all live sources and keeps distinct declarations", () => {
+    const original = new Store();
+    original.load(sourcedSharedPins());
+    const input = original.snapshot();
+    const table = input.tables.find(({ id }) => id === "C2-table")!;
+    table.head!.push("Custom");
+    const cols = tableColumns(table);
+    const term = cell(table.rows[0], cols.termination);
+    const spare = (cavity: string, label = "", termination = term, func = "", note = "", custom = "") => [
+      cavity,
+      "",
+      "",
+      "",
+      termination,
+      "",
+      "",
+      func,
+      note,
+      label,
+      custom,
+    ];
+    // Shift every live source row as in a legacy drawing with accumulated blanks between wires.
+    const insert = [spare("1C", "W27"), spare("8C", "W28"), spare("1C")];
+    table.rows.splice(0, 0, ...insert);
+    for (const wire of input.wires!)
+      for (const source of wire.sources ?? []) if (source.tableId === table.id) source.row += insert.length;
+    const retained = [
+      spare("1C", "custom label"),
+      spare("1C", "", "Different historical declaration"),
+      spare("1C", "W27", term, "User function"),
+      spare("1C", "W27", term, "", "User note"),
+      spare("1C", "W27", term, "", "", "Custom value"),
+    ];
+    table.rows.push(...retained);
+    const store = new Store();
+    store.load(input);
+    const loaded = () => store.doc.tables.find(({ id }) => id === table.id)!;
+    const check = () => {
+      expect(loaded().rows).toHaveLength(4 + retained.length);
+      expect(loaded().rows.slice(-retained.length)).toEqual(retained);
+      expect(store.doc.wires).toEqual(original.doc.wires);
+      const bindings = connectorEndRowBindings(store.doc, loaded());
+      for (const wire of store.doc.wires!)
+        for (const source of wire.sources ?? [])
+          if (source.tableId === table.id) expect(bindings.get(source.row)?.wireId).toBe(wire.id);
+    };
+    check();
+    expect(
+      store.edit((doc) => {
+        doc.meta.title = "Unrelated";
+      }),
+    ).toBe(true);
+    check();
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    check();
+    // Changing the actual terminal updates known former projections on live and vacant rows.
+    const protection = structuredClone(store.doc.nodes.find(({ id }) => id === "C2")!.endProtection!);
+    protection.contacts.find(({ contactId }) => contactId === "C2.1C")!.terminalId = "G155";
+    expect(
+      store.edit((doc) => {
+        expect(setConnectorEndProtection(doc, "C2", protection)).toBe(true);
+      }),
+    ).toBe(true);
+    const replacement = componentTerminalName(store.doc, "G155");
+    const historical = retained[1]!;
+    const expected = retained.map((row) =>
+      row === historical
+        ? row
+        : row.map((value, index) => (index === cols.termination ? replacement : value)),
+    );
+    expect(loaded().rows.slice(-retained.length)).toEqual(expected);
+    const live = loaded().rows.filter((row) => row[0] === "1C" && cell(row, cols.dest));
+    expect(live).toHaveLength(2);
+    expect(live.map((row) => cell(row, cols.termination))).toEqual([replacement, replacement]);
+    expect(
+      store.doc.wires!.filter(({ to }) => to === "C2.1C").map(({ toTermination }) => toTermination),
+    ).toEqual([replacement, replacement]);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(loaded().rows.slice(-retained.length)).toEqual(expected);
+    expect(
+      store.edit((doc) => {
+        expect(moveWireEnd(doc, ["E32.W27", "C2.1C"], 1, "C2.8C", undefined, "W27").ok).toBe(true);
+      }),
+    ).toBe(true);
+    expect(loaded().rows).toContainEqual(historical);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(loaded().rows).toContainEqual(historical);
+  });
+
+  it("keeps one row of a vacant legacy pin, preserves unresolved declarations, and skips unrelated edits", () => {
+    const store = new Store();
+    store.load({
+      nodes: [{ id: "A", kind: "connector", name: "A" }],
+      tables: [
+        {
+          id: "ta",
+          kind: "table",
+          node: "A",
+          head: ["Cavity", "To", "Termination"],
+          rows: [["1"], ["1"], ["2"], ["2", "", "Old terminal"]],
+        },
+      ],
+    });
+    const rows = () => store.doc.tables.find(({ id }) => id === "ta")!.rows;
+    expect(rows().map((row) => row[0])).toEqual(["1", "2"]);
+    expect(cell(rows()[1], 4)).toBe("Old terminal");
+    expect(store.edit(() => rows().push(["1", "", "", "", "", "", "", "", ""]))).toBe(true);
+    expect(
+      store.edit((doc) => {
+        doc.meta.title = "Unrelated";
+      }),
+    ).toBe(true);
+    expect(rows().map((row) => row[0])).toEqual(["1", "2", "1"]);
+  });
+
+  it("preserves a lone historical declaration after the last redundant projection is released", () => {
+    const input = sourcedSharedPins();
+    for (const wire of input.wires!.filter(({ id }) => id === "W01" || id === "W27")) {
+      wire.label = "";
+      wire.color = "";
+      wire.section = "";
+      for (const source of wire.sources ?? []) {
+        const row = input.tables.find(({ id }) => id === source.tableId)!.rows[source.row]!;
+        row[2] = row[3] = row[4] = "";
+      }
+    }
+    const store = new Store();
+    store.load(input);
+    const historical = ["1C", "", "", "", "Different historical declaration", "", "", "", "", ""];
+    const saved = store.snapshot();
+    saved.tables.find(({ id }) => id === "C2-table")!.rows.push(historical);
+    store.load(saved);
+    const rows = () =>
+      store.doc.tables.find(({ id }) => id === "C2-table")!.rows.filter((row) => row[0] === "1C");
+    expect(rows()).toHaveLength(3);
+    for (const [wireId, from] of [
+      ["W27", "E32.W27"],
+      ["W01", "E28.W01"],
+    ] as const) {
+      expect(
+        store.edit((doc) => {
+          expect(disconnectWire(doc, [from, "C2.1C"], wireId)).toBe(2);
+        }),
+      ).toBe(true);
+    }
+    expect(rows()).toEqual([historical]);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(rows()).toEqual([historical]);
+    expect(
+      store.edit((doc) => {
+        doc.meta.title = "Different title";
+      }),
+    ).toBe(true);
+    store.load(JSON.parse(serializeDoc(store.doc)));
+    expect(rows()).toEqual([historical]);
+  });
+
+  it("updates a known terminal projection at a single vacant contact when its assigned part changes", () => {
+    const store = new Store();
+    store.load(harness());
+    const contactId = store.doc.contacts!.find(({ owner, cavity }) => owner === "C" && cavity === "1")!.id;
+    for (const terminalId of ["1/02497-06", "1/20608"]) {
+      expect(
+        store.edit((doc) => {
+          expect(setConnectorEndProtection(doc, "c", { contacts: [{ contactId, terminalId }] })).toBe(true);
+        }),
+      ).toBe(true);
+      expect(rowOf(store.doc, "tc", "1")[4]).toBe(componentTerminalName(store.doc, terminalId));
+      store.load(JSON.parse(serializeDoc(store.doc)));
+      expect(rowOf(store.doc, "tc", "1")[4]).toBe(componentTerminalName(store.doc, terminalId));
+    }
+  });
+
+  it("preserves ambiguous blank rows when a canonical-only wire has no source binding", () => {
+    const input = sourcedSharedPins();
+    const table = input.tables.find(({ id }) => id === "C2-table")!;
+    const wire = input.wires!.find(({ id }) => id === "W27")!;
+    delete wire.sources;
+    table.rows.push(["1C", "", "", "", "W27"], ["1C", "", "", "", ""]);
+    const store = new Store();
+    store.load(input);
+    expect(
+      store.doc.tables.find(({ id }) => id === table.id)!.rows.filter((row) => row[0] === "1C"),
+    ).toHaveLength(4);
+    expect(store.doc.wires!.find(({ id }) => id === wire.id)?.sources).toBeUndefined();
+  });
 });
 
 describe("moveWireEnd", () => {
+  it.each([false, true])(
+    "keeps exactly one row per wire through repeated C2 shared-pin moves (direct edit: %s)",
+    (direct) => {
+      const input = sourcedSharedPins();
+      const store = new Store();
+      store.load(input);
+      function check(one: number, eight: number): void {
+        const table = store.doc.tables.find(({ id }) => id === "C2-table")!;
+        const cols = tableColumns(table);
+        expect(table.rows.filter((row) => cell(row, cols.cavity) === "1C")).toHaveLength(one);
+        expect(table.rows.filter((row) => cell(row, cols.cavity) === "8C")).toHaveLength(eight);
+        expect(projectTerminationTable(store.doc, table, t).rows).toHaveLength(one + eight);
+        const bindings = connectorEndRowBindings(store.doc, table);
+        for (const wire of store.doc.wires!) {
+          for (const source of wire.sources ?? []) {
+            if (source.tableId !== table.id) continue;
+            const local = store.doc.contacts!.find(
+              ({ id }) => id === (wire.from.startsWith("C2.") ? wire.from : wire.to),
+            )!;
+            expect(cell(table.rows[source.row], cols.cavity)).toBe(local.cavity);
+            expect(cell(table.rows[source.row], cols.dest)).not.toBe("");
+            expect(bindings.get(source.row)?.wireId).toBe(wire.id);
+          }
+        }
+        expect(
+          buildSchematic(store.doc)
+            .wires.map(({ id }) => id)
+            .sort(),
+        ).toEqual(["W01", "W07", "W21", "W27", "W28"]);
+      }
+      const move = (from: string, to: string) =>
+        store.edit((doc) => {
+          if (direct) expect(updatePhysicalWire(doc, "W27", { to: `C2.${to}` })).toBe(true);
+          else
+            expect(moveWireEnd(doc, ["E32.W27", `C2.${from}`], 1, `C2.${to}`, undefined, "W27")).toEqual({
+              ok: true,
+            });
+        });
+      check(2, 2);
+      const before = store.snapshot();
+      for (let turn = 0; turn < 3; turn++) {
+        expect(move("1C", "8C")).toBe(true);
+        check(1, 3);
+        expect(move("8C", "1C")).toBe(true);
+        check(2, 2);
+      }
+      expect(store.undo()).toBe(true);
+      check(1, 3);
+      expect(store.redo()).toBe(true);
+      check(2, 2);
+      store.load(before);
+      check(2, 2);
+    },
+  );
+
+  it("reuses the compatible shared row when reconnecting the exact disconnected wire", () => {
+    const store = new Store();
+    store.load(sourcedSharedPins());
+    const table = () => store.doc.tables.find(({ id }) => id === "C2-table")!;
+    const source = store.doc
+      .wires!.find(({ id }) => id === "W27")!
+      .sources!.find(({ tableId }) => tableId === table().id)!;
+    store.edit(() => {
+      table().rows[source.row]![8] = "Keep this note";
+    });
+    expect(
+      store.edit((doc) => {
+        expect(disconnectWire(doc, ["E32.W27", "C2.1C"], "W27")).toBe(2);
+      }),
+    ).toBe(true);
+    expect(table().rows).toHaveLength(4);
+    expect(
+      store.edit((doc) => {
+        expect(connectEnds(doc, "E32.W27", "C2.1C").ok).toBe(true);
+      }),
+    ).toBe(true);
+    expect(table().rows).toHaveLength(4);
+    expect(table().rows[source.row]![8]).toBe("Keep this note");
+    expect(store.doc.wires).toHaveLength(5);
+    expect(buildSchematic(store.doc).wires).toHaveLength(5);
+  });
+
   const loadModelOnlyWire = (): Store => {
     const doc = harness();
     syncWiringFromTables(doc);
@@ -216,23 +772,61 @@ describe("moveWireEnd", () => {
     expect(store.doc.wires).toEqual([{ ...wire, to: contact.id }]);
   });
 
-  it("keeps a model-only wire unchanged when the target is unknown or occupied", () => {
+  it("can move a model-only wire onto an occupied contact, but rejects an unknown target", () => {
     const { doc } = loadModelOnlyWire();
     const wire = doc.wires![0]!;
     const contact = doc.contacts!.find((c) => c.owner === "C" && c.cavity === "1")!;
     doc.wires!.push({ ...wire, id: "another-wire", to: contact.id });
     const before = structuredClone(doc);
 
-    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, wire.id)).toEqual({
-      ok: false,
-      reason: "occupied",
-      other: "A.1",
-    });
-    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.99", undefined, wire.id)).toEqual({
+    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, wire.id)).toEqual({ ok: true });
+    expect(doc.wires).toEqual([{ ...before.wires![0], to: contact.id }, before.wires![1]]);
+    expect(doc.tables).toEqual(before.tables);
+    const moved = structuredClone(doc);
+    expect(moveWireEnd(doc, ["A.1", "C.1"], 1, "C.99", undefined, wire.id)).toEqual({
       ok: false,
       reason: "no-end",
     });
-    expect(doc).toEqual(before);
+    expect(doc).toEqual(moved);
+  });
+
+  it("takes the target contact terminal when moving a model-only wire", () => {
+    const store = loadModelOnlyWire();
+    const wire = store.doc.wires![0]!;
+    const old = store.doc.contacts!.find(({ id }) => id === wire.to)!;
+    const target = store.doc.contacts!.find(({ owner, cavity }) => owner === "C" && cavity === "1")!;
+    expect(
+      store.edit((doc) => {
+        doc.wires!.push({ ...wire, id: "another-model-wire", to: target.id, color: "Blue" });
+        expect(
+          setConnectorEndProtection(doc, "b", {
+            contacts: [{ contactId: old.id, terminalId: "1/02497-06" }],
+          }),
+        ).toBe(true);
+        expect(
+          setConnectorEndProtection(doc, "c", {
+            contacts: [{ contactId: target.id, terminalId: "1/20608" }],
+          }),
+        ).toBe(true);
+      }),
+    ).toBe(true);
+    const before = store.snapshot();
+    expect(connectorEndProtectionProblems(before)).toEqual([]);
+    expect(
+      store.edit((doc) => {
+        expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, wire.id)).toEqual({ ok: true });
+      }),
+    ).toBe(true);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+    expect(store.doc.wires).toEqual([
+      { ...before.wires![0], to: target.id, toTermination: componentTerminalName(before, "1/20608") },
+      before.wires![1],
+    ]);
+    expect(store.doc.tables).toEqual(before.tables);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
+    expect(store.redo()).toBe(true);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
   });
 
   it("moves only the selected parallel wire and carries its own details", () => {
@@ -257,18 +851,20 @@ describe("moveWireEnd", () => {
     expect(doc.wires!.map((w) => w.id)).toEqual(expect.arrayContaining([red.id, blue.id]));
   });
 
-  it("does not move into a shared target with an occupied row after a blank one", () => {
+  it("reuses an empty row at a shared target and preserves its other occupied row", () => {
     const doc = parallel();
     doc.tables[2]!.rows.push(["1", "S1", "Earth", "Black", "1.5", "GXL"]);
     syncWiringFromTables(doc, structuredClone(doc));
     const blue = doc.wires!.find((w) => w.color === "Blue")!;
     const before = structuredClone(doc);
-    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, blue.id)).toEqual({
-      ok: false,
-      reason: "occupied",
-      other: "S1",
-    });
-    expect(doc).toEqual(before);
+    expect(
+      detailsConflict(doc, { kind: "move", ends: ["A.1", "B.1"], moving: 1, wireId: blue.id }, "C.1"),
+    ).toBeNull();
+    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, blue.id)).toEqual({ ok: true });
+    expect(doc.tables[2]!.rows.slice(1)).toEqual(before.tables[2]!.rows.slice(1));
+    expect(doc.tables[2]!.rows[0]?.slice(0, 4)).toEqual(["1", "A.1", "Sense", "Blue"]);
+    syncWiringFromTables(doc, before);
+    expect(doc.wires!.find(({ id }) => id === blue.id)).toMatchObject({ color: "Blue", func: "Sense" });
   });
 
   it("keeps the ID when a one-way wire changes its only source row", () => {
@@ -288,6 +884,207 @@ describe("moveWireEnd", () => {
       color: "Blue",
       sources: [{ tableId: "tc", row: 0 }],
     });
+  });
+
+  it("preserves a one-way wire's canonical fields when moving its source onto a shared contact", () => {
+    const doc = harness();
+    rowOf(doc, "tb", "1")[1] = "";
+    rowOf(doc, "tc", "1").splice(1, 5, "S1", "Ground", "Black", "2.5", "GXL");
+    const store = new Store();
+    store.load(doc);
+    const moved = structuredClone(store.doc.wires!.find(({ color }) => color === "Red")!);
+    const other = structuredClone(store.doc.wires!.find(({ color }) => color === "Black")!);
+    const target = store.doc.contacts!.find(({ owner, cavity }) => owner === "C" && cavity === "1")!;
+    expect(
+      store.edit((drawing) => {
+        expect(moveWireEnd(drawing, ["A.1", "B.1"], 0, "C.1", undefined, moved.id)).toEqual({ ok: true });
+      }),
+    ).toBe(true);
+    expect(store.doc.wires).toHaveLength(2);
+    expect(store.doc.wires!.find(({ id }) => id === other.id)).toEqual(other);
+    expect(store.doc.wires!.find(({ id }) => id === moved.id)).toEqual({
+      ...moved,
+      from: target.id,
+      sources: [{ tableId: "tc", row: 3 }],
+    });
+    expect(rowOf(store.doc, "tc", "1")).toEqual(["1", "Black", "2.5", "GXL", "", "S1", "", "Ground", ""]);
+    expect(store.doc.tables[2]!.rows.at(-1)).toEqual([
+      "1",
+      "Red",
+      "1.5 mm²",
+      "GXL",
+      "",
+      "B",
+      "1",
+      "Power",
+      "",
+    ]);
+  });
+
+  it.each([
+    { occupied: true, assigned: true, moving: 1 },
+    { occupied: true, assigned: false, moving: 1 },
+    { occupied: true, assigned: true, moving: 0 },
+    { occupied: false, assigned: true, moving: 1 },
+    { occupied: false, assigned: false, moving: 1 },
+    { occupied: false, assigned: true, moving: 0 },
+  ] as const)(
+    "preserves contact terminals when moving end $moving to a contact (occupied: $occupied, assigned: $assigned)",
+    ({ occupied, assigned, moving }) => {
+      const doc = harness();
+      if (occupied) rowOf(doc, "tc", "1").splice(1, 5, "S1", "Ground", "Blue", "0.75", "TXL");
+      const store = new Store();
+      store.load(doc);
+      const oldOwner = moving === 0 ? "A" : "B";
+      const oldNode = oldOwner.toLowerCase();
+      const old = store.doc.contacts!.find(({ owner, cavity }) => owner === oldOwner && cavity === "1")!;
+      const target = store.doc.contacts!.find(({ owner, cavity }) => owner === "C" && cavity === "1")!;
+      expect(
+        store.edit((drawing) => {
+          expect(
+            setConnectorEndProtection(drawing, oldNode, {
+              contacts: [{ contactId: old.id, terminalId: "1/02497-06" }],
+            }),
+          ).toBe(true);
+          if (assigned)
+            expect(
+              setConnectorEndProtection(drawing, "c", {
+                contacts: [{ contactId: target.id, terminalId: "1/20608" }],
+              }),
+            ).toBe(true);
+        }),
+      ).toBe(true);
+      const before = store.snapshot();
+      expect(connectorEndProtectionProblems(before)).toEqual([]);
+      const wire = before.wires!.find(({ color }) => color === "Red")!;
+      const others = before.wires!.filter(({ id }) => id !== wire.id);
+      const targetTerminal = assigned ? componentTerminalName(before, "1/20608") : undefined;
+      const originalTerminal = componentTerminalName(before, "1/02497-06");
+      expect(
+        store.edit((drawing) => {
+          expect(moveWireEnd(drawing, ["A.1", "B.1"], moving, "C.1", undefined, wire.id)).toEqual({
+            ok: true,
+          });
+        }),
+      ).toBe(true);
+      const check = () => {
+        expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+        expect(store.doc.nodes.find(({ id }) => id === oldNode)?.endProtection).toEqual(
+          before.nodes.find(({ id }) => id === oldNode)?.endProtection,
+        );
+        expect(store.doc.nodes.find(({ id }) => id === "c")?.endProtection).toEqual(
+          before.nodes.find(({ id }) => id === "c")?.endProtection,
+        );
+        const moved = store.doc.wires!.find(({ id }) => id === wire.id)!;
+        expect(moved).toMatchObject({
+          id: wire.id,
+          color: wire.color,
+          section: wire.section,
+          type: wire.type,
+          func: wire.func,
+          [moving === 0 ? "from" : "to"]: target.id,
+        });
+        expect(moved[moving === 0 ? "fromTermination" : "toTermination"]).toBe(targetTerminal);
+        expect(store.doc.wires!.filter(({ id }) => id !== wire.id)).toEqual(others);
+        expect(rowOf(store.doc, "t" + oldNode, "1")[4]).toBe(originalTerminal);
+        const destinationRows = store.doc.tables
+          .find(({ id }) => id === "tc")!
+          .rows.filter((row) => row[0] === "1");
+        expect(destinationRows).toHaveLength(occupied ? 2 : 1);
+        expect(destinationRows.map((row) => row[4])).toEqual(
+          Array(occupied ? 2 : 1).fill(targetTerminal ?? ""),
+        );
+      };
+      check();
+      const after = store.snapshot();
+      expect(store.undo()).toBe(true);
+      expect(store.doc).toEqual(before);
+      expect(store.redo()).toBe(true);
+      expect(store.doc).toEqual(after);
+      check();
+    },
+  );
+
+  it("does not copy the terminal of a newly connected W-labelled wire to an unassigned shared contact", () => {
+    const store = new Store();
+    store.load({
+      nodes: ["E29", "E1", "C2", "D"].map((name) => ({ id: name, name, kind: "connector" })),
+      tables: [
+        {
+          id: "t29",
+          node: "E29",
+          kind: "table",
+          head: [...HEAD, "Termination"],
+          rows: [["W20", "", "", "", "", "", "D5"]],
+        },
+        {
+          id: "t1",
+          node: "E1",
+          kind: "table",
+          head: HEAD,
+          rows: [
+            ["W01", "D.1", "Power", "Red", "1.5", "GXL"],
+            ["W02", "C2.1C", "Signal", "Green", "0.5", "TXL"],
+          ],
+        },
+        {
+          id: "t2",
+          node: "C2",
+          kind: "table",
+          head: HEAD,
+          rows: [
+            ["1C", "E1.W02", "Signal", "Green", "0.5", "TXL"],
+            ["1C", "D.2", "Ground", "Black", "0.75", "TXL"],
+          ],
+        },
+        {
+          id: "td",
+          node: "D",
+          kind: "table",
+          head: HEAD,
+          rows: [
+            ["1", "E1.W01", "Power", "Red", "1.5", "GXL"],
+            ["2", "C2.1C", "Ground", "Black", "0.75", "TXL"],
+          ],
+        },
+      ],
+      defaults: { color: "Blue", size: "1.5", type: "GXL" },
+    });
+    const originals = structuredClone(store.doc.wires!);
+    let id: string | undefined;
+    expect(
+      store.edit((doc) => {
+        const outcome = connectEnds(doc, "E1.W01", "E29.W20");
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok) id = outcome.wireId;
+      }),
+    ).toBe(true);
+    expect(id).toBeTruthy();
+    const before = store.snapshot();
+    const wire = before.wires!.find((candidate) => candidate.id === id)!;
+    expect(wire.fromTermination).toBe("D5");
+    expect(
+      store.edit((doc) => {
+        expect(moveWireEnd(doc, ["E29.W20", "E1.W01"], 0, "C2.1C", undefined, id)).toEqual({ ok: true });
+      }),
+    ).toBe(true);
+    expect(store.doc.wires!.filter((candidate) => candidate.id !== id)).toEqual(originals);
+    const target = store.doc.contacts!.find(({ owner, cavity }) => owner === "C2" && cavity === "1C")!;
+    expect(store.doc.wires!.find((candidate) => candidate.id === id)).toEqual({
+      ...wire,
+      from: target.id,
+      fromTermination: undefined,
+      sources: [
+        { tableId: "t1", row: 2 },
+        { tableId: "t2", row: 2 },
+      ],
+    });
+    expect(store.doc.nodes.find(({ name }) => name === "C2")?.endProtection).toBeUndefined();
+    expect(rowOf(store.doc, "t29", "W20")[4]).toBe("D5");
+    expect(store.doc.tables.find(({ id }) => id === "t2")!.rows.map((row) => row[4])).toEqual(["", "", ""]);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+    expect(store.undo()).toBe(true);
+    expect(store.doc).toEqual(before);
   });
 
   it("moves the far end to another cavity", () => {
@@ -374,16 +1171,14 @@ describe("moveWireEnd", () => {
     expect(rowOf(doc, "tc", "2").slice(3)).toEqual(["Blue", "1.5 mm²", "GXL"]);
   });
 
-  it("refuses a cavity that already has a wire, and changes nothing", () => {
+  it("moves a wire onto an occupied cavity without modifying the other wire", () => {
     const doc = harness();
     connectEnds(doc, "C.1", "B.3");
-    const before = JSON.stringify(doc);
-    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "B.3")).toEqual({
-      ok: false,
-      reason: "occupied",
-      other: "C.1",
-    });
-    expect(JSON.stringify(doc)).toBe(before);
+    const original = [...rowOf(doc, "tb", "3")];
+    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "B.3")).toEqual({ ok: true });
+    expect(rowOf(doc, "tb", "3")).toEqual(original);
+    expect(rowOf(doc, "tc", "1")[1]).toBe("B.3");
+    expect(doc.tables[1]!.rows.at(-1)?.slice(0, 4)).toEqual(["3", "A.1", "Power", "Red"]);
   });
 
   it("does nothing when the end is dropped where it was", () => {
@@ -509,6 +1304,17 @@ describe("a wire joining cavities that disagree about it", () => {
         { label: "Section", start: "2.5 mm²", target: "1.5 mm²" },
       ],
     });
+  });
+
+  it("shows localized headings when the tables were standardized on load", () => {
+    const doc = unlike();
+    doc.tables[0]!.head = HEAD.map((heading) => (heading === "Section" ? "Section (mm²)" : heading));
+    const store = new Store();
+    store.load(doc);
+    expect(detailsConflict(store.doc, made, "C.1")?.differences.map(({ label }) => label)).toEqual([
+      t("table.head.color"),
+      `${t("table.head.section")} (mm²)`,
+    ]);
   });
 
   it("is not a disagreement when one has nothing to say, or the same in other words", () => {
@@ -717,7 +1523,7 @@ describe("linkCavityTable", () => {
         node: "d",
         title: "D terminals",
       });
-      expect(rowOf(store.doc, "ta", "1")[1]).toBe("D.1");
+      expect(rowOf(store.doc, "ta", "1").slice(5, 7)).toEqual(["D", "1"]);
       expect(store.doc.contacts!.find(({ id }) => id === original.id)).toMatchObject({
         nodeId: "d",
         tableId: "tb",
@@ -734,7 +1540,7 @@ describe("linkCavityTable", () => {
         .find(({ id }) => id === "d")
         ?.endProtection?.contacts.find(({ contactId }) => contactId === original.id);
       expect(terminal?.terminalId).toBeTruthy();
-      expect(rowOf(store.doc, "tb", "1").at(-1)).toBe("Legacy blade");
+      expect(rowOf(store.doc, "tb", "1")[4]).toBe("Legacy blade");
     };
     check();
     expect(store.undo()).toBe(true);
@@ -786,7 +1592,7 @@ describe("linkCavityTable", () => {
       });
       expect(store.doc.wires?.map(({ id }) => id)).toEqual([wireId]);
       expect(store.doc.tables.find(({ id }) => id === "tb")?.node).toBe("d");
-      expect(rowOf(store.doc, "ta", "1")[1]).toBe("D.1");
+      expect(rowOf(store.doc, "ta", "1").slice(5, 7)).toEqual(["D", "1"]);
     };
     check();
     expect(store.undo()).toBe(true);
@@ -855,7 +1661,7 @@ describe("deleteConnector", () => {
       expect(store.doc.tables.some(({ id }) => id === "tb")).toBe(false);
       expect(store.doc.nodes.some(({ id }) => id === "b")).toBe(false);
       expect(store.doc.segments.some(({ id }) => id === "s2")).toBe(false);
-      expect(rowOf(store.doc, "ta", "1").slice(1)).toEqual(["", "Power", "Red", "1.5", "GXL"]);
+      expect(rowOf(store.doc, "ta", "1")).toEqual(["1", "Red", "1.5", "GXL", "", "", "", "Power", ""]);
       expect(buildSchematic(store.doc).wires.map(({ id }) => id)).toEqual(["survivor"]);
       expect(buildSchematic(store.doc).byName.has("B")).toBe(false);
     };

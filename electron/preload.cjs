@@ -55,12 +55,28 @@ if (process.isMainFrame) {
     setApplicationMenu: (snapshot) => ipcRenderer.invoke("harness:menus:set-application-menu", snapshot),
     onAction: (callback) => subscribe("harness:menus:action", callback),
   });
+  const popups = Object.freeze({
+    prepare: (request) => ipcRenderer.invoke("harness:popups:prepare", request),
+    show: (id) => ipcRenderer.invoke("harness:popups:show", id),
+    focus: (id) => ipcRenderer.invoke("harness:popups:focus", id),
+    setTitle: (id, title) => ipcRenderer.invoke("harness:popups:set-title", id, title),
+    close: (id) => ipcRenderer.invoke("harness:popups:close", id),
+    message: (request) => ipcRenderer.invoke("harness:popups:message", request),
+    onCloseRequested: (callback) => subscribe("harness:popups:close-requested", callback),
+    onClosed: (callback) => subscribe("harness:popups:closed", callback),
+  });
   const print = Object.freeze({
     run: (request) => ipcRenderer.invoke("harness:print:run", request),
   });
   const libraries = Object.freeze({
     getSnapshot: () => ipcRenderer.invoke("harness:libraries:snapshot"),
     onChanged: (callback) => subscribe("harness:libraries:changed", callback),
+  });
+  const production = Object.freeze({
+    exportReport: (request) => ipcRenderer.invoke("harness:production:export", request),
+    browse: (projectId) => ipcRenderer.invoke("harness:production:browse", projectId),
+    publish: (request) => ipcRenderer.invoke("harness:production:publish", request),
+    openRevision: (token) => ipcRenderer.invoke("harness:production:open", token),
   });
   contextBridge.exposeInMainWorld(
     "harnessDesktop",
@@ -72,8 +88,10 @@ if (process.isMainFrame) {
       files,
       tabs,
       menus,
+      popups,
       print,
       libraries,
+      production,
     }),
   );
 }

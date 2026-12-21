@@ -1,5 +1,6 @@
 import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
+import { connectorEndHasSharedGroup } from "@/core/connector-end-protection";
 import {
   assignCatalogueConnector,
   clearConnectorHousing,
@@ -14,7 +15,13 @@ import { findNode, isTerminalNode, renameNode, tableForNode } from "@/core/doc";
 import { GRID, snapTo } from "@/core/geometry";
 import { linkCavityTable } from "@/core/rewire";
 import { freeSpot } from "@/core/overlap";
-import { buildSchematic, connectorProjectionsSize } from "@/core/schematic";
+import {
+  buildSchematic,
+  CONNECTOR_PROJECTION_MARGIN,
+  CONNECTOR_PROJECTIONS_HEIGHT,
+  connectorProjectionPanel,
+  connectorProjectionsSize,
+} from "@/core/schematic";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, Point, WireUnit } from "@/core/types";
 import { nearestSize, parseSize, sizeForCell, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { componentChoiceLabel, findComponentChoice } from "@/core/document-components";
@@ -29,9 +36,15 @@ import { viewCenter } from "./insert";
 import { settleNewTable } from "./separate";
 import { setViewMode, showsSchematic } from "./viewmode";
 
-function previewSvg(app: AppContext): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("width", "100%");
+const thirdPanel = connectorProjectionPanel(2);
+const PREVIEW_WIDTH = thirdPanel.x + thirdPanel.w + CONNECTOR_PROJECTION_MARGIN;
+
+function previewSvg(app: AppContext, ownerDocument: Document): SVGSVGElement {
+  const svg = ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("connector-type-preview");
+  svg.setAttribute("width", String(PREVIEW_WIDTH));
+  svg.setAttribute("height", String(CONNECTOR_PROJECTIONS_HEIGHT));
+  svg.setAttribute("viewBox", `0 0 ${PREVIEW_WIDTH} ${CONNECTOR_PROJECTIONS_HEIGHT}`);
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", app.t("connectorTypes.preview"));
   return svg;
@@ -45,9 +58,11 @@ function drawPreview(
   componentAssignments = false,
 ): void {
   const size = connectorProjectionsSize(type);
-  svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
-  svg.setAttribute("height", String(size.h));
-  drawConnectorProjections(svg, type, t, { components, componentAssignments });
+  drawConnectorProjections(svg, type, t, {
+    x: (PREVIEW_WIDTH - size.w) / 2,
+    components,
+    componentAssignments,
+  });
 }
 
 async function chooseType(
@@ -110,13 +125,14 @@ async function chooseType(
     confirmValue: () => visible[selected]?.type ?? null,
     cancelValue: () => null,
     fillBody: (body) => {
-      const intro = document.createElement("p");
+      const doc = body.ownerDocument;
+      const intro = doc.createElement("p");
       intro.textContent = t(
         assign ? "connectorTypes.assignmentCatalogueBody" : "connectorTypes.catalogueBody",
       );
-      const field = document.createElement("div");
+      const field = doc.createElement("div");
       field.className = "field";
-      const list = document.createElement("div");
+      const list = doc.createElement("div");
       list.id = `${body.id}-connector-types`;
       list.className = "picker__list";
       list.setAttribute("role", "listbox");
@@ -124,17 +140,17 @@ async function chooseType(
       const { search, updateSelection } = createCatalogueSearch(t("catalog.search"), list);
       field.append(search);
 
-      const preview = document.createElement("div");
-      const svg = previewSvg(app);
+      const preview = doc.createElement("div");
+      const svg = previewSvg(app, doc);
       preview.append(svg);
 
       const draw = (): void => {
         list.replaceChildren();
         svg.replaceChildren();
         const type = visible[selected]?.type;
-        preview.hidden = !type || type === "none" || "legacy" in type;
+        svg.setAttribute("aria-hidden", String(!type || type === "none" || "legacy" in type));
         if (!type) {
-          const empty = document.createElement("div");
+          const empty = doc.createElement("div");
           empty.className = "picker__empty";
           empty.textContent = t("catalog.noMatch");
           list.append(empty);
@@ -142,7 +158,7 @@ async function chooseType(
           return;
         }
         visible.forEach(({ type, name, detail }, index) => {
-          const row = document.createElement("button");
+          const row = doc.createElement("button");
           row.type = "button";
           row.id = `${list.id}-${index}`;
           row.tabIndex = -1;
@@ -150,11 +166,11 @@ async function chooseType(
           row.setAttribute("role", "option");
           row.setAttribute("aria-selected", String(index === selected));
           row.title = detail;
-          const label = document.createElement("span");
+          const label = doc.createElement("span");
           label.textContent = name;
           row.append(label);
           if (type !== "none") {
-            const article = document.createElement("small");
+            const article = doc.createElement("small");
             article.className = "picker__article";
             article.textContent = type.partNumber;
             row.append(article);
@@ -181,7 +197,7 @@ async function chooseType(
       });
       search.addEventListener("keydown", (event) => {
         if (
-          !(event instanceof KeyboardEvent) ||
+          !(event instanceof doc.defaultView!.KeyboardEvent) ||
           isComposingKey(event) ||
           (event.key !== "ArrowDown" && event.key !== "ArrowUp")
         )
@@ -237,9 +253,10 @@ function choosePinMapping(
     confirmValue: () => choices,
     cancelValue: () => null,
     fillBody: (body) => {
-      const intro = document.createElement("p");
+      const doc = body.ownerDocument;
+      const intro = doc.createElement("p");
       intro.textContent = t("connectorTypes.assignmentBody");
-      const preview = previewSvg(app);
+      const preview = previewSvg(app, doc);
       preview.classList.add("connector-assignment__preview");
       const choice = findComponentChoice(app.doc, definition.id, "connector");
       drawPreview(
@@ -249,17 +266,17 @@ function choosePinMapping(
         choice ? [choice] : app.doc.components,
         app.doc.componentAssignments,
       );
-      const table = document.createElement("table");
+      const table = doc.createElement("table");
       table.className = "dialog__compare connector-assignment";
       const header = table.createTHead().insertRow();
       for (const key of ["connectorTypes.assignmentSource", "connectorTypes.assignmentPin"]) {
-        const heading = document.createElement("th");
+        const heading = doc.createElement("th");
         heading.scope = "col";
         heading.textContent = t(key);
         header.append(heading);
       }
 
-      const note = document.createElement("p");
+      const note = doc.createElement("p");
       note.className = "small";
       note.setAttribute("role", "status");
       const update = (): void => {
@@ -275,7 +292,7 @@ function choosePinMapping(
         const row = rows.insertRow();
         const source = label || t("connectorTypes.assignmentUnnamed");
         const name = required || fixed ? t("connectorTypes.assignmentRequired", { label: source }) : source;
-        const heading = document.createElement("th");
+        const heading = doc.createElement("th");
         heading.scope = "row";
         heading.textContent = name;
         row.append(heading);
@@ -286,19 +303,19 @@ function choosePinMapping(
         select.classList.add("connector-assignment__pin");
         const wires = wiresByCavity.get(label);
         if (wires?.length) {
-          const list = document.createElement("ul");
+          const list = doc.createElement("ul");
           list.className = "connector-assignment__wires";
           list.id = `${body.id}-wires-${row.rowIndex}`;
           list.setAttribute("role", "list");
           for (const wire of wires) {
-            const item = document.createElement("li");
+            const item = doc.createElement("li");
             item.dataset.wireId = wire.id;
             if (colorsOf(wire.color)) {
-              const sample = swatch(wire.color, 22, 12);
+              const sample = swatch(wire.color, 22, 12, doc);
               sample.setAttribute("aria-hidden", "true");
               item.append(sample);
             }
-            const details = document.createElement("span");
+            const details = doc.createElement("span");
             const wireLabel = wire.label === label ? "" : wire.label;
             details.textContent =
               [wireLabel, wire.color, assignmentSection(wire.section, unit)].filter(Boolean).join(" · ") ||
@@ -307,7 +324,7 @@ function choosePinMapping(
             list.append(item);
           }
           heading.append(list);
-          if ("ariaDescribedByElements" in Element.prototype) {
+          if ("ariaDescribedByElements" in doc.defaultView!.Element.prototype) {
             void select.updateComplete.then(() => {
               if (select.isConnected) select.displayInput.ariaDescribedByElements = [list];
             });
@@ -329,7 +346,7 @@ function choosePinMapping(
       update();
       body.append(intro, preview, table);
       if (pins.some(({ fixed }) => fixed)) {
-        const mate = document.createElement("p");
+        const mate = doc.createElement("p");
         mate.className = "small";
         mate.textContent = t("connectorTypes.assignmentMate");
         body.append(mate);
@@ -383,6 +400,10 @@ export async function assignConnectorFromCatalogue(
   if (choice === "none") {
     assigned = clearConnectorHousing(prepared, nodeId);
   } else {
+    if (connectorEndHasSharedGroup(opened, nodeId)) {
+      app.toast.error(app.t("connectorTypes.assignmentSharedTermination"));
+      return;
+    }
     const chosenPins = new Set("legacy" in choice ? pins.map(({ label }) => label) : choice.pins);
     const direct = new Map<string, string>();
     for (const { label } of pins) if (chosenPins.has(label)) direct.set(label, label);

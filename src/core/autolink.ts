@@ -10,7 +10,7 @@ import {
   writeDest,
 } from "./doc";
 import type { CavityTable } from "./doc";
-import type { HarnessDoc, Table, WireUnit } from "./types";
+import type { HarnessDoc, PhysicalWire, Table, WireUnit } from "./types";
 
 /**
  * Automatic mutual linking between cavity tables.
@@ -79,7 +79,7 @@ const tableWidth = (table: Table): number =>
  * Inserts a row for a missing cavity while keeping numeric order, so the table
  * does not fall out of sequence when pins are filled in at random.
  */
-export function insertCavityRow(target: CavityTable, cavity: string): string[] {
+export function insertCavityRow(doc: HarnessDoc, target: CavityTable, cavity: string): string[] {
   const row = padRow([], tableWidth(target.table));
   row[target.cols.cavity] = cavity;
 
@@ -93,6 +93,12 @@ export function insertCavityRow(target: CavityTable, cavity: string): string[] {
     if (index >= 0) at = index;
   }
   target.table.rows.splice(at, 0, row);
+  // Linking several rows in one edit must see the current projection indices.
+  for (const wire of doc.wires ?? []) {
+    for (const source of wire.sources ?? []) {
+      if (source.tableId === target.table.id && source.row >= at) source.row++;
+    }
+  }
   return row;
 }
 
@@ -135,11 +141,59 @@ function alignField(
 const headingOf = (ct: CavityTable, col: number | undefined): string | undefined =>
   col === undefined ? undefined : ct.table.head?.[col];
 
+/** A source index may be temporarily stale while a row is inserted or a
+ * destination is edited. Verify the declaration against the physical ends. */
+function projectedWire(doc: HarnessDoc, ct: CavityTable, index: number): PhysicalWire | undefined {
+  const row = ct.table.rows[index];
+  if (!row) return undefined;
+  const cavity = cell(row, ct.cols.cavity);
+  const dest = resolveDest(row, ct.cols);
+  if (!cavity || !dest) return undefined;
+  const from = doc.contacts?.find((contact) => contact.owner === ct.owner && contact.cavity === cavity);
+  const to = doc.contacts?.find(
+    (contact) => contact.owner === dest.connector && contact.cavity === dest.cavity,
+  );
+  if (!from || !to) return undefined;
+  return doc.wires?.find(
+    (wire) =>
+      ((wire.from === from.id && wire.to === to.id) || (wire.from === to.id && wire.to === from.id)) &&
+      wire.sources?.some(({ tableId, row }) => tableId === ct.table.id && row === index),
+  );
+}
+
+/** Find the confirmed mirror first, and never adopt a row owned by another
+ * wire even when its written destination is identical. */
+function mirrorCandidate(
+  doc: HarnessDoc,
+  source: CavityTable,
+  rowIndex: number,
+  target: CavityTable,
+  cavity: string,
+): { row?: string[]; foreign: boolean } {
+  const wire = projectedWire(doc, source, rowIndex);
+  const linked =
+    !wire?.ambiguous &&
+    wire?.sources?.find(
+      ({ tableId, row }) => tableId === target.table.id && projectedWire(doc, target, row)?.id === wire.id,
+    );
+  const row =
+    (linked ? target.table.rows[linked.row] : undefined) ??
+    target.table.rows.find((candidate) => cell(candidate, target.cols.cavity) === cavity);
+  const owner = row ? projectedWire(doc, target, target.table.rows.indexOf(row)) : undefined;
+  return { row, foreign: !!owner && owner.id !== wire?.id };
+}
+
 /**
  * Applies mutual linking for one row. Mutates the document, so it must be
  * called from inside a store edit.
  */
-export function autoLinkRow(doc: HarnessDoc, tableId: string, rowIndex: number): AutoLinkResult {
+export function autoLinkRow(
+  doc: HarnessDoc,
+  tableId: string,
+  rowIndex: number,
+  /** Explicit mirror row for a schematic operation on a shared contact. */
+  mirror?: string[],
+): AutoLinkResult {
   const tables = cavityTables(doc);
   const source = tables.find((c) => c.table.id === tableId);
   if (!source) return { status: "no-owner" };
@@ -160,27 +214,48 @@ export function autoLinkRow(doc: HarnessDoc, tableId: string, rowIndex: number):
   if (target.table.id === source.table.id) return { status: "no-destination", from, to };
   if (!isAutoLinkEnabled(target.table)) return { status: "target-disabled", from, to };
 
+  const candidate = mirror
+    ? { row: mirror, foreign: false }
+    : mirrorCandidate(doc, source, rowIndex, target, dest.cavity);
   let created = false;
-  let targetRow = target.table.rows.find((r) => cell(r, target.cols.cavity) === dest.cavity);
+  let targetRow = candidate.row;
   if (!targetRow) {
-    targetRow = insertCavityRow(target, dest.cavity);
+    targetRow = insertCavityRow(doc, target, dest.cavity);
     created = true;
   }
 
   const existing = resolveDest(targetRow, target.cols);
-  if (existing && (existing.connector !== source.owner || existing.cavity !== cavity)) {
+  const raw = cell(targetRow, target.cols.dest);
+  if (
+    candidate.foreign ||
+    (existing && (existing.connector !== source.owner || existing.cavity !== cavity)) ||
+    (!existing && raw && !NOT_CONNECTED_RE.test(raw))
+  ) {
     return {
       status: "conflict",
       from,
       to,
       targetTableId: target.table.id,
-      conflictWith: label(existing.connector, existing.cavity),
+      conflictWith: existing ? label(existing.connector, existing.cavity) : raw || to,
     };
   }
 
   // link confirmed by both ends: from here on they describe the same wire
   const already = !!existing;
   if (!already) writeDest(targetRow, target.cols, { connector: source.owner, cavity });
+
+  // A newly linked projection belongs to this physical wire immediately,
+  // including when AutoLinkAll visits the mirror later in the same edit.
+  const wire = projectedWire(doc, source, rowIndex);
+  const targetIndex = target.table.rows.indexOf(targetRow);
+  if (
+    wire &&
+    !wire.ambiguous &&
+    targetIndex >= 0 &&
+    !wire.sources?.some(({ tableId, row }) => tableId === target.table.id && row === targetIndex)
+  ) {
+    (wire.sources ??= []).push({ tableId: target.table.id, row: targetIndex });
+  }
 
   const updatedFields: ("color" | "section" | "type")[] = [];
   if (alignField(row, targetRow, source.cols.color, target.cols.color, already)) updatedFields.push("color");
@@ -248,10 +323,17 @@ export function applyBirthDefaults(doc: HarnessDoc, tableId: string, rowIndex: n
   if (!source || !row) return;
   const dest = resolveDest(row, source.cols);
   const target = dest ? tables.find((c) => c.owner === dest.connector) : undefined;
-  const farRow = dest && target?.table.rows.find((r) => cell(r, target.cols.cavity) === dest.cavity);
+  const candidate = dest && target ? mirrorCandidate(doc, source, rowIndex, target, dest.cavity) : undefined;
+  const farRow = candidate && !candidate.foreign ? candidate.row : undefined;
+  const reverse = target && farRow ? resolveDest(farRow, target.cols) : null;
   applyWireDefaults(
     { row, cols: source.cols, head: source.table.head },
-    target && farRow ? { row: farRow, cols: target.cols, head: target.table.head } : null,
+    target &&
+      farRow &&
+      reverse?.connector === source.owner &&
+      reverse.cavity === cell(row, source.cols.cavity)
+      ? { row: farRow, cols: target.cols, head: target.table.head }
+      : null,
     doc.defaults,
     wireUnitOf(doc),
   );

@@ -19,6 +19,36 @@ Check the key orientation and contact numbering of each СЦНК housing on the 
 
 [TE drawing 282191](https://www.corsa-technic.com/item_dwg/C-282191_P4.pdf#page=1) · [Atlant catalogue](https://cdn.promelec.ru/upload/items/2023/07/27/%D0%9A%D0%B0%D1%82%D0%B0%D0%BB%D0%BE%D0%B3_%D0%90%D1%82%D0%BB%D0%B0%D0%BD%D1%82_%D0%BC%D0%B0%D0%BB%D1%8B%D0%B9_2020_.pdf#page=7) · [Delphi 12162279 catalogue entry](https://www.verical.com/datasheet/aptiv-hand-tools-%26-accessories-12070947-14010315.pdf#page=77) · [GS1012 mating part drawing](https://www.mouser.com/catalog/specsheets/gs1012.pdf#page=1) · [Delphi drawing 12129929](https://www.corsa-technic.com/item_dwg/12129929_04.pdf) · [JST SM drawings](https://www.jst-mfg.com/product/pdf/eng/eSM.pdf#page=3) · [Supplier’s DC SM listing](https://klemma505.ru/category/connectors/razyomy-4-h-kontaktnye/?orderby=popularity)
 
+## Connector terminal compatibility
+
+The library restricts terminal selection for the housings listed below. Wire cross-sections are in mm². For SICMA 33504115, the contacts have tin plating and use clean-body terminals with a mat seal.
+
+| Housing                                  | Contact positions                        | Terminal part numbers and wire cross-sections                                                                                                           |
+| ---------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bosch 3334485008, with and without diode | All                                      | 1/02505-02 (1.25–2.5), 6.3 mm socket terminal with locking tab                                                                                          |
+| TE 282191-1                              | All                                      | 929939-1, 929939-3 (0.5–1.0)<br>929937-1, 929937-3 (1.0–2.5)                                                                                            |
+| Delphi 15300027                          | A, B                                     | 12084201, 12176390 (0.35–0.5)<br>12077411 (0.5–1)<br>12176389 (0.8–1)<br>12077412, 33231919 (1–2)<br>12129493, 12176388 (2–3)<br>12077413, 12176387 (3) |
+| Delphi 12162279                          | A, B, C                                  | 12124076 (0.35–0.5)<br>12124075, 12161184 (0.8–1)                                                                                                       |
+| SICMA 33504115                           | Rows A, B, C, positions 2–7 (1.5 mm)     | 10863984 (0.35–0.70)<br>10865152 (0.75–1.30)<br>10863985 (1.35–2.0)                                                                                     |
+| SICMA 33504115                           | Rows A, B, C, positions 1 and 8 (2.8 mm) | 10781041 (0.35–0.70)<br>15522621 (0.75–1.30)<br>10726549 (1.35–2.5)                                                                                     |
+
+**Sources for TE 282191-1** — [housing drawing](https://www.corsa-technic.com/item_dwg/C-282191_P4.pdf) · [929939-1](https://www.te.com/en/product-929939-1.html) · [929939-3](https://www.te.com/en/product-929939-3.html) · [929937-1](https://www.te.com/en/product-929937-1.html) · [929937-3](https://www.te.com/en/product-929937-3.html).
+
+**Sources for Delphi** — [Aptiv drawing 12089195, rev. 10 (15300027)](https://productdata.aptiv.com/api/assetstorage/2949_76a87363-de22-4076-ba8b-55557d6f712c#page=1) · [Aptiv catalogue (12162279)](https://www.spbnek.ru/netcat_files/1814/1826/Aptiv_Obschiy_katalog.pdf#page=12) · [Metri-Pack 150 catalogue, housing](https://www.rbracing-rsr.com/downloads/wiring_pdfs/metri_pack_series_150.pdf#page=22) · [Metri-Pack 150 terminals](https://www.rbracing-rsr.com/downloads/wiring_pdfs/metri_pack_series_150.pdf#page=12) · [Terminal 12161184 drawing](https://productdata.aptiv.com/api/assetstorage/2949_016e64c9-05dd-427c-9b98-dd922a04cfe2#page=1).
+
+**Sources for SICMA** — Aptiv catalogue, [1.5 mm terminals](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=77), [2.8 mm terminals](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=78), [housing configuration](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=79), [seal type](https://downloads.aptiv.com/libraries/docs/default-source/ecat-large-files/low-voltage-catalog.pdf#page=87) · [SICMA brochure, terminal 10726549](https://productdata.aptiv.com/api/assetstorage/2949_3bd841f9-c349-43a3-8e39-538cb941f4da/Sicma%20Brochure#page=40) · [Aptiv SICMA part search](https://www.aptiv.com/en/solutions/connection-systems/item-search?keyword=SICMA&type=child) · [FCI drawing FSC309602, rev. 07](https://www.delphi-connect.com/download/24w-492973.pdf#page=1).
+
+The following library entries allow free terminal selection because their compatible terminal part numbers are unconfirmed.
+
+| Housing                              | Information still needed                                                   |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| DC SM 2.54, latch and panel versions | Exact manufacturer and model. The JST SM series has a pitch of 2.50 mm.    |
+| DIN C, 8 mm                          | Exact model and termination method.                                        |
+| SB202-L, with and without diode      | Exact version, termination method and ferrule dimensions where applicable. |
+| ISO 1724, 7-pin plug                 | Exact model, termination method and ferrule dimensions where applicable.   |
+
+[JST SM catalogue](https://www.jst-mfg.com/product/pdf/eng/eSM.pdf) · [SB202 series](https://www.xyelectron.com/din-connectors/sb201-202-din43650a-connector.html) · [ISO 1724 scope](https://www.erich-jaeger.com/en-US/products/standards/iso-1724-type-n/iso-1724-type-n-scope-and-application)
+
 ## Contacts, insulators and ferrules
 
 | Part number or reference    | Description                                                          | Pack    |
@@ -29,7 +59,7 @@ Check the key orientation and contact numbering of each СЦНК housing on the 
 | G156                        | Insulator for the socket contact.                                    | —       |
 | `1/02497-06`                | 6.3 mm socket terminal without a locking tab, for 1.25–2.5 mm² wire. | 10 pcs  |
 | `1/02505-02` / `4573738008` | 6.3 mm socket terminal with a retaining tang, for 1.25–2.5 mm² wire. | 10 pcs  |
-| `1/20608` / `Ф57.732.091`   | Right-angle 6.3 mm socket terminal with a retaining feature.         | 10 pcs  |
+| `1/20608` / `Ф57.732.091`   | Right-angle 6.3 mm socket terminal without a locking tab.            | 10 pcs  |
 | `НШВИ 1,0-8`                | Insulated single-wire ferrule, 1.0 mm², 8 mm sleeve.                 | 100 pcs |
 | `НШВИ 2,5-8`                | Insulated single-wire ferrule, 2.5 mm², 8 mm sleeve.                 | 100 pcs |
 

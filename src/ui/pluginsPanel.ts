@@ -22,6 +22,7 @@ const panelStates = new WeakMap<HTMLElement, PluginPanelState>();
 
 export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
   const { t } = app;
+  const document = host.ownerDocument;
   const state = panelStates.get(host) ?? { changed: false };
   panelStates.set(host, state);
 
@@ -128,10 +129,14 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
   }
 
   function namedAction(label: string, pluginName: string, danger = false): ReturnType<typeof createButton> {
-    const button = createButton(label, {
-      variant: danger ? "danger" : "neutral",
-      appearance: danger ? "plain" : "outlined",
-    });
+    const button = createButton(
+      label,
+      {
+        variant: danger ? "danger" : "neutral",
+        appearance: danger ? "plain" : "outlined",
+      },
+      document,
+    );
     const accessibleName = `${label} · ${pluginName}`;
     button.setAttribute("aria-label", accessibleName);
     void button.updateComplete.then(() => {
@@ -179,9 +184,17 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
 
     if (!isDesktop) {
       const tools = make("div", "stack");
-      const urlBtn = createButton(t("plugins.addFromUrl"), { variant: "neutral", appearance: "outlined" });
+      const urlBtn = createButton(
+        t("plugins.addFromUrl"),
+        { variant: "neutral", appearance: "outlined" },
+        document,
+      );
       urlBtn.addEventListener("click", () => void installFromUrl());
-      const fileBtn = createButton(t("plugins.addFromFile"), { variant: "neutral", appearance: "outlined" });
+      const fileBtn = createButton(
+        t("plugins.addFromFile"),
+        { variant: "neutral", appearance: "outlined" },
+        document,
+      );
       fileBtn.addEventListener("click", () => fileInput.click());
       tools.append(urlBtn, fileBtn, fileInput);
       content.append(tools);
@@ -200,7 +213,11 @@ export function renderPluginsPanel(app: AppContext, host: HTMLElement): void {
     if (state.changed) content.append(make("p", "muted", t("plugins.reloadHint")));
 
     // The guide is available directly from the plugin panel.
-    const docs = createButton(t("plugins.docsLink"), { variant: "neutral", appearance: "outlined" });
+    const docs = createButton(
+      t("plugins.docsLink"),
+      { variant: "neutral", appearance: "outlined" },
+      document,
+    );
     docs.addEventListener("click", () => app.showPluginGuide());
     content.append(docs);
   }

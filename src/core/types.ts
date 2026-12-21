@@ -4,6 +4,8 @@
  * stay serializable with `JSON.stringify`.
  */
 
+import type { ProductionSettings, RevisionInfo } from "./production-types";
+
 /** Format version. Documents without the field are accepted as they are. */
 export const DOC_VERSION = 2;
 
@@ -28,16 +30,23 @@ export type EndHeatShrink =
   { mode: "terminal"; productId?: string } | { mode: "wires"; wireIds: string[]; productId?: string };
 
 export interface EndContactProtection {
-  /** Empty for the physical end of a connector with no numbered contact. */
+  /** Physical group ID, contact ID for an independent pin, or empty for a bare connector end. */
   contactId: string;
   terminalId?: string;
   insulatorId?: string;
   heatShrink?: EndHeatShrink;
 }
 
+/** An explicit shared physical termination, retaining the original electrical contact identities. */
+export interface EndTerminationGroup {
+  id: string;
+  contactIds: string[];
+}
+
 export interface ConnectorEndProtection {
   bootId?: string;
   contacts: EndContactProtection[];
+  groups?: EndTerminationGroup[];
 }
 
 export interface ProtectionSpecificationSettings {
@@ -282,6 +291,10 @@ export interface HarnessDoc {
   /** Connector geometry adapter, rebuilt from components when loading a new-format drawing. */
   connectorTypes?: ConnectorTypeDefinition[];
   protectionSpecification?: ProtectionSpecificationSettings;
+  /** Document-local production preparation, linked by stable wire/contact/node IDs. */
+  production?: ProductionSettings;
+  /** Optional lineage and approval metadata for separately saved revisions. */
+  revisionInfo?: RevisionInfo;
   /** Canonical wiring in v2. Absent on table-only drawings before migration. */
   contacts?: WireContact[];
   wires?: PhysicalWire[];
@@ -371,6 +384,8 @@ export interface Issue {
   message: string;
   /** element to select when the problem is clicked */
   target?: Selection;
+  /** Zero-based row indices in the target table, when the problem identifies specific rows. */
+  rows?: readonly number[];
   /** the wire colour the problem is about, when it is about one */
   color?: string;
 }

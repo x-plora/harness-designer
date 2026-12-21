@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cavityHeadings } from "@/core/cavity-table";
 import { Store } from "@/core/store";
 import {
   applyWireImport,
@@ -270,12 +271,12 @@ describe("contact-table CSV in the wire importer", () => {
       }),
     ).toBe(true);
     const table = store.doc.tables.find(({ id }) => id === "ta");
-    expect(table?.head).toEqual(["Cavity", "To", "Color", "Existing custom", "Notes"]);
+    expect(table?.head).toEqual([...cavityHeadings(), "Existing custom"]);
     expect(table?.rows).toEqual([
-      ["1", "B.2", "RD", "preserve", "connected"],
-      ["2", "", "BL", "note", "no connection"],
-      ["3", "B.3", "BK", "", "added"],
-      ["4", "", "", "", "new unwired"],
+      ["1", "RD", "", "", "", "B", "2", "", "connected", "preserve"],
+      ["2", "BL", "", "", "", "", "", "", "no connection", "note"],
+      ["3", "BK", "", "", "", "B", "3", "", "added", ""],
+      ["4", "", "", "", "", "", "", "", "new unwired", ""],
     ]);
     expect(store.doc.wires).toHaveLength(2);
     expect(store.doc.wires?.find(({ id }) => id === existing)?.color).toBe("RD");
@@ -293,8 +294,8 @@ describe("contact-table CSV in the wire importer", () => {
     store.edit((doc) => void applyWireImport(doc, rows));
     const table = store.doc.tables.find(({ id }) => id === "ta");
     expect(table?.rows.filter((row) => row[0] === "2")).toEqual([
-      ["2", "", "", "note"],
-      ["2", "B.3", "BK", "connected"],
+      ["2", "", "", "", "", "", "", "", "", "note"],
+      ["2", "BK", "", "", "", "B", "3", "", "", "connected"],
     ]);
     expect(preview(store, csv).map(({ status }) => status)).toEqual(["same", "same"]);
   });
@@ -328,9 +329,41 @@ describe("contact-table CSV in the wire importer", () => {
     const table = store.doc.tables.find(({ id }) => id === "ta");
     expect(table?.head).toContain("Description");
     expect(table?.head).toContain("Type");
-    expect(table?.rows[0]).toEqual(["1", "B.2", "RD", "preserve", "data saved", "custom type"]);
+    expect(table?.rows[0]).toEqual([
+      "1",
+      "RD",
+      "",
+      "custom type",
+      "",
+      "B",
+      "2",
+      "data saved",
+      "",
+      "preserve",
+      "data saved",
+      "custom type",
+    ]);
     expect(store.doc.wires?.[0]).toMatchObject({ func: "data saved", type: "custom type" });
     expect(preview(store, csv).map(({ status }) => status)).toEqual(["same"]);
+  });
+
+  it("imports localized notes into the same standard column and keeps custom data", () => {
+    const store = targetStore();
+    const head = [...cavityHeadings(), "Existing custom"];
+    for (const [heading, value] of [
+      ["Note", "italian"],
+      ["Примечания", "russian"],
+      ["Notes", "english"],
+    ]) {
+      const csv = `Cavity;To;Color;${heading}\n1;B.2;BK;${value}`;
+      const rows = preview(store, csv);
+      expect(rows.map(({ status }) => status)).toEqual(["update"]);
+      store.edit((doc) => void applyWireImport(doc, rows));
+      const table = store.doc.tables.find(({ id }) => id === "ta");
+      expect(table?.head).toEqual(head);
+      expect(table?.rows[0]?.slice(8)).toEqual([value, "preserve"]);
+      expect(preview(store, csv).map(({ status }) => status)).toEqual(["same"]);
+    }
   });
 
   it("uses distinct wire labels to update or add parallel wires on the same pair", () => {

@@ -20,6 +20,7 @@ const PANEL_ID = "defaults";
 let watching = false;
 
 function field(label: string, control: HTMLElement): { wrap: HTMLElement; caption: HTMLElement } {
+  const document = control.ownerDocument;
   const wrap = document.createElement("div");
   wrap.className = "field";
   const text = document.createElement("span");
@@ -29,15 +30,27 @@ function field(label: string, control: HTMLElement): { wrap: HTMLElement; captio
   return { wrap, caption: text };
 }
 
-function datalist(id: string, values: readonly string[]): HTMLDataListElement {
+function option(document: Document, value: string): HTMLOptionElement {
+  const item = document.createElement("option");
+  item.value = value;
+  item.textContent = value;
+  return item;
+}
+
+function datalist(id: string, values: readonly string[], document: Document): HTMLDataListElement {
   const el = document.createElement("datalist");
   el.id = id;
-  for (const value of values) el.append(new Option(value, value));
+  for (const value of values) el.append(option(document, value));
   return el;
 }
 
-function small(label: string, onClick: () => void, disabled = false): ReturnType<typeof createButton> {
-  const b = createButton(label, { variant: "neutral", appearance: "outlined", disabled });
+function small(
+  label: string,
+  onClick: () => void,
+  document: Document,
+  disabled = false,
+): ReturnType<typeof createButton> {
+  const b = createButton(label, { variant: "neutral", appearance: "outlined", disabled }, document);
   b.addEventListener("click", onClick);
   return b;
 }
@@ -48,6 +61,7 @@ function suggested(
   list: string,
   label: string,
   commit: (value: string) => void,
+  document: Document,
 ): HTMLInputElement {
   const el = document.createElement("input");
   el.type = "text";
@@ -68,7 +82,7 @@ function suggested(
 }
 
 /** A colour as the swatch the sheet would draw for it, with its name beside it. */
-function colourChip(value: string, none: string): HTMLElement {
+function colourChip(value: string, none: string, document: Document): HTMLElement {
   const chip = document.createElement("span");
   chip.className = "defaults__chip";
   const bands = colorsOf(value);
@@ -87,6 +101,7 @@ function colourChip(value: string, none: string): HTMLElement {
 
 function render(app: AppContext, body: HTMLElement): () => void {
   const { t } = app;
+  const document = body.ownerDocument;
   body.replaceChildren();
   body.classList.add("defaults");
   let doc = app.doc;
@@ -106,8 +121,9 @@ function render(app: AppContext, body: HTMLElement): () => void {
   const sizeList = datalist(
     "defaults-sizes",
     sizesFor(unit).map((s) => s.label),
+    document,
   );
-  const typeList = datalist("defaults-types", WIRE_TYPES);
+  const typeList = datalist("defaults-types", WIRE_TYPES, document);
   // These native datalists offer standard values and also accept arbitrary text.
   const sizeInput = suggested(
     savedSize,
@@ -117,26 +133,37 @@ function render(app: AppContext, body: HTMLElement): () => void {
       set({ size });
       sizeInput.value = app.doc.defaults?.size ?? "";
     },
+    document,
   );
-  const typeInput = suggested(savedType, typeList.id, t("defaults.type"), (type) => {
-    set({ type });
-    typeInput.value = app.doc.defaults?.type ?? "";
-  });
+  const typeInput = suggested(
+    savedType,
+    typeList.id,
+    t("defaults.type"),
+    (type) => {
+      set({ type });
+      typeInput.value = app.doc.defaults?.type ?? "";
+    },
+    document,
+  );
   const sizeField = field(t("defaults.size", { unit: unitLabel(unit) }), sizeInput);
   const typeField = field(t("defaults.type"), typeInput);
   body.append(sizeList, typeList, sizeField.wrap, typeField.wrap);
 
   const colour = document.createElement("div");
   colour.className = "stack";
-  let chip = colourChip(doc.defaults?.color ?? "", t("defaults.none"));
-  const choose = small(t("defaults.choose"), () => {
-    openColorPicker({
-      anchor: choose,
-      value: app.doc.defaults?.color ?? "",
-      onPick: (color) => set({ color }),
-    });
-  });
-  const clear = small(t("defaults.clear"), () => set({ color: "" }), !doc.defaults?.color);
+  let chip = colourChip(doc.defaults?.color ?? "", t("defaults.none"), document);
+  const choose = small(
+    t("defaults.choose"),
+    () => {
+      openColorPicker({
+        anchor: choose,
+        value: app.doc.defaults?.color ?? "",
+        onPick: (color) => set({ color }),
+      });
+    },
+    document,
+  );
+  const clear = small(t("defaults.clear"), () => set({ color: "" }), document, !doc.defaults?.color);
   colour.append(chip, choose, clear);
   const colorField = field(t("defaults.color"), colour);
   body.append(colorField.wrap);
@@ -152,7 +179,7 @@ function render(app: AppContext, body: HTMLElement): () => void {
     if (next !== doc || nextUnit !== unit || nextSize !== savedSize) sizeInput.value = nextSize;
     if (next !== doc || nextType !== savedType) typeInput.value = nextType;
     if (nextUnit !== unit) {
-      sizeList.replaceChildren(...sizesFor(nextUnit).map((size) => new Option(size.label, size.label)));
+      sizeList.replaceChildren(...sizesFor(nextUnit).map((size) => option(document, size.label)));
     }
     doc = next;
     unit = nextUnit;
@@ -164,7 +191,7 @@ function render(app: AppContext, body: HTMLElement): () => void {
     typeField.caption.textContent = t("defaults.type");
     typeInput.setAttribute("aria-label", typeField.caption.textContent);
     colorField.caption.textContent = t("defaults.color");
-    const nextChip = colourChip(doc.defaults?.color ?? "", t("defaults.none"));
+    const nextChip = colourChip(doc.defaults?.color ?? "", t("defaults.none"), document);
     chip.replaceWith(nextChip);
     chip = nextChip;
     choose.textContent = t("defaults.choose");

@@ -49,6 +49,9 @@ import { openFind } from "@/ui/find";
 import { openDefaults } from "@/ui/defaults";
 import { openCommandPalette } from "@/ui/palette";
 import { openProtectionSpecification } from "@/ui/protection-specification";
+import { openProduction } from "@/ui/production";
+import { openProductionSettings } from "@/ui/production-settings";
+import { newRevisionDraft, openRevisions, publishRevision } from "@/ui/revisions";
 import { matchesShortcutKey, normalizeKey } from "@/ui/shortcut-keys";
 import { separateOverlaps, widenTables } from "@/ui/separate";
 import { cycleViewMode, setViewMode, showsBoard, showsSchematic } from "@/ui/viewmode";
@@ -118,6 +121,27 @@ export interface AppBindableRegistry extends CommandRegistry {
   bindApp(app: AppContext): void;
 }
 
+/** An approved drawing remains available for inspection, export and a new revision. */
+function readOnlyCommand(id: string): boolean {
+  return (
+    id.startsWith("view.") ||
+    id.startsWith("export.") ||
+    id.startsWith("app.") ||
+    [
+      "doc.new",
+      "doc.sample",
+      "doc.open",
+      "doc.reload",
+      "doc.check",
+      "edit.find",
+      "edit.copy",
+      "production.open",
+      "production.revisions",
+      "production.newRevision",
+    ].includes(id)
+  );
+}
+
 class Registry implements AppBindableRegistry {
   private commands = new Map<string, Command>();
   private combos = new Map<string, Combo | null>();
@@ -128,10 +152,15 @@ class Registry implements AppBindableRegistry {
   }
 
   register(command: Command): () => void {
-    this.commands.set(command.id, command);
+    const registered: Command = {
+      ...command,
+      enabled: (app) =>
+        (!app.store?.readOnly || readOnlyCommand(command.id)) && command.enabled?.(app) !== false,
+    };
+    this.commands.set(command.id, registered);
     return () => {
       // only if nobody replaced the command under the same id in the meantime
-      if (this.commands.get(command.id) === command) this.commands.delete(command.id);
+      if (this.commands.get(command.id) === registered) this.commands.delete(command.id);
     };
   }
 
@@ -703,6 +732,27 @@ export function registerBuiltinCommands(app: AppContext): void {
       run: openProtectionSpecification,
     },
     { id: "export.print", titleKey: "cmd.print", shortcut: "Ctrl+P", run: (a) => printDrawing(a) },
+
+    { id: "production.open", titleKey: "production.title", run: openProduction },
+    { id: "production.settings", titleKey: "production.settings.title", run: openProductionSettings },
+    {
+      id: "production.revisions",
+      titleKey: "production.revisions",
+      enabled: () => !!desktopBridge?.production,
+      run: openRevisions,
+    },
+    {
+      id: "production.publish",
+      titleKey: "production.publish",
+      enabled: () => !!desktopBridge?.production,
+      run: publishRevision,
+    },
+    {
+      id: "production.newRevision",
+      titleKey: "production.newRevision",
+      enabled: (a) => !!a.store.readOnly,
+      run: newRevisionDraft,
+    },
 
     /* ---- applicazione ---- */
     {

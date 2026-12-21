@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "SYM-001T-P0.6(N)",
+  "type": "terminal",
+  "partNumber": "SYM-001T-P0.6(N)",
+  "manufacturer": "JST",
+  "series": "SM",
+  "name": {
+    "ru": "Клемма штыревая JST SM, 0,08–0,33 мм²",
+    "en": "Male terminal JST SM, 0.08–0.33 mm²",
+    "it": "Contatto maschio JST SM, 0,08–0,33 mm²"
+  },
+  "shortName": {
+    "ru": "SM штырь",
+    "en": "SM pin",
+    "it": "SM maschio"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "male",
+    "wireSectionMinMm2": 0.08,
+    "wireSectionMaxMm2": 0.33,
+    "alternatePartNumbers": ["SYM-001T-P0.6"]
+  },
+  "views": {
+    "side": "JST_SYM-001T-P0.6(N)_side.svg",
+    "top": "JST_SYM-001T-P0.6(N)_top.svg"
+  }
+}

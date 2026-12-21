@@ -8,7 +8,7 @@ export function el<K extends keyof SVGElementTagNameMap>(
   attrs: Attrs = {},
   parent?: Element,
 ): SVGElementTagNameMap[K] {
-  const node = document.createElementNS(SVGNS, tag);
+  const node = (parent?.ownerDocument ?? document).createElementNS(SVGNS, tag);
   for (const k in attrs) node.setAttribute(k, String(attrs[k]));
   parent?.appendChild(node);
   return node;
@@ -35,6 +35,11 @@ const cache = new Map<string, number>();
 const CACHE_LIMIT = 4000;
 let ctx: CanvasRenderingContext2D | null | undefined;
 
+/** Stable proportional measurement for standalone SVGs generated in both Node and browsers. */
+export function estimatedTextWidth(value: unknown, fontSize: number): number {
+  return String(value ?? "").length * fontSize * 0.54;
+}
+
 function measurer(): CanvasRenderingContext2D | null {
   if (ctx === undefined) {
     ctx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
@@ -59,7 +64,7 @@ export function textWidth(value: unknown, fontSize: number, bold = false): numbe
     c.font = `${bold ? "600 " : ""}${fontSize}px ${FONT_STACK}`;
     width = c.measureText(str).width;
   } else {
-    width = str.length * fontSize * 0.54;
+    width = estimatedTextWidth(str, fontSize);
   }
 
   if (cache.size > CACHE_LIMIT) cache.clear();
@@ -68,13 +73,19 @@ export function textWidth(value: unknown, fontSize: number, bold = false): numbe
 }
 
 /** Shortens a text to fit the given width, adding an ellipsis. */
-export function ellipsize(value: string, fontSize: number, maxWidth: number, bold = false): string {
-  if (textWidth(value, fontSize, bold) <= maxWidth) return value;
+export function ellipsize(
+  value: string,
+  fontSize: number,
+  maxWidth: number,
+  bold = false,
+  measure = textWidth,
+): string {
+  if (measure(value, fontSize, bold) <= maxWidth) return value;
   let lo = 0;
   let hi = value.length;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (textWidth(value.slice(0, mid) + "…", fontSize, bold) <= maxWidth) lo = mid;
+    if (measure(value.slice(0, mid) + "…", fontSize, bold) <= maxWidth) lo = mid;
     else hi = mid - 1;
   }
   return lo > 0 ? value.slice(0, lo) + "…" : "";

@@ -3,13 +3,16 @@ import { fileURLToPath } from "node:url";
 import { readLibrarySource } from "../shared/component-library.mjs";
 import type { ToastApi } from "@/app/context";
 import { setLibraryComponents } from "@/core/component-library";
+import { connectorEndTargets, connectorEndTerminalChoices } from "@/core/connector-end-protection";
 import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
 import { emptyDoc } from "@/core/doc";
 import { Store } from "@/core/store";
+import { draftFromRevision, prepareReleaseSnapshot } from "@/core/production-revision";
 import { DOC_VERSION, type HarnessDoc } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { DiskFileError } from "@/io/diskfile";
 import type { DiskFileProblem, FileHandleLike } from "@/io/diskfile";
+import { serializeDoc } from "@/io/file";
 import { createFileSession, describeFileError } from "@/io/filesession";
 import type { FileSession } from "@/io/filesession";
 
@@ -201,6 +204,94 @@ describe("localized file picker filters", () => {
   });
 });
 
+describe("approved revision files", () => {
+  it("opens the signed revision without saving it, blocks editing and both Save commands", async () => {
+    const s = setup();
+    await s.session.open();
+    const release = await prepareReleaseSnapshot(s.store.doc, "B", "Engineer", "en");
+    s.file.outside(release.text);
+    await s.session.reload();
+    expect(s.store.readOnly).toBe(true);
+    expect(s.session.autosaving).toBe(false);
+    expect(s.session.captureCheckpoint().dirty).toBe(false);
+    s.edit("cannot change");
+    await s.pass();
+    await s.session.save();
+    await s.session.saveAs();
+    expect(s.toast.error).toHaveBeenCalledWith("file.error.revisionReadOnly");
+    expect(s.file.state.writes).toBe(0);
+    expect(s.file.state.text).toBe(release.text);
+    expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(s.showDirectoryPicker).not.toHaveBeenCalled();
+    // The newly numbered draft is detached. Its browser Save As creates an exclusive new file.
+    const draft = draftFromRevision(s.store.doc, "C");
+    s.session.detach();
+    s.store.load(draft);
+    s.pickers.save = s.file.handle;
+    await s.session.saveAs();
+    expect(s.store.readOnly).toBe(false);
+    expect(s.session.attached).toBe(true);
+    expect(s.file.state.text).toBe(release.text);
+    expect(s.file.state.writes).toBe(0);
+    expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(s.showDirectoryPicker).toHaveBeenCalledOnce();
+    const copy = [...s.folder.values()][0]!;
+    expect((JSON.parse(copy.state.text) as HarnessDoc).revisionInfo).toEqual({
+      projectId: release.doc.revisionInfo!.projectId,
+      parentId: "B",
+    });
+  });
+
+  it("keeps a detached revision draft and reports failure if safe browser folder selection is unavailable", async () => {
+    const s = setup();
+    await s.session.open();
+    const release = await prepareReleaseSnapshot(s.store.doc, "B", "Engineer", "en");
+    s.file.outside(release.text);
+    await s.session.reload();
+    const draft = draftFromRevision(s.store.doc, "C");
+    s.session.detach();
+    s.store.load(draft);
+    Object.defineProperty(window, "showDirectoryPicker", { value: undefined });
+    await s.session.saveAs();
+    expect(s.toast.error).toHaveBeenCalledWith("toast.saveFailed");
+    expect(s.showSaveFilePicker).not.toHaveBeenCalled();
+    expect(s.session.attached).toBe(false);
+    expect(s.store.doc.meta.revision).toBe("C");
+    expect(s.file.state.text).toBe(release.text);
+  });
+
+  it("keeps the approved drawing when Reload reads a checksum mismatch", async () => {
+    const s = setup();
+    await s.session.open();
+    const release = await prepareReleaseSnapshot(s.store.doc, "B", "Engineer", "en");
+    s.file.outside(release.text);
+    await s.session.reload();
+    const tampered = structuredClone(release.doc);
+    tampered.meta.title = "tampered";
+    s.file.outside(JSON.stringify(tampered));
+    await s.session.reload();
+    expect(s.dialogs.alert).toHaveBeenCalledWith(expect.objectContaining({ body: "dialog.invalidFile" }));
+    expect(s.store.doc.meta.title).toBe("mine");
+    expect(s.store.readOnly).toBe(true);
+    expect(s.session.stale).toBe(true);
+    await s.session.save();
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("refuses an explicit browser overwrite when a draft target became an approved snapshot", async () => {
+    const s = setup();
+    await s.session.open();
+    const release = await prepareReleaseSnapshot(s.store.doc, "B", "Engineer", "en");
+    s.edit("local draft edit");
+    s.file.outside(release.text);
+    await s.session.save();
+    expect(s.dialogs.confirm).toHaveBeenCalled();
+    expect(s.toast.error).toHaveBeenCalledWith("toast.saveFailed");
+    expect(s.file.state.text).toBe(release.text);
+    expect(s.file.state.writes).toBe(0);
+  });
+});
+
 describe("component definition migration on disk", () => {
   it.each(["save", "saveAs", "autosave"] as const)(
     "writes the new component section through %s",
@@ -227,6 +318,159 @@ describe("component definition migration on disk", () => {
       if (action === "saveAs") expect(s.file.state.text).toBe(legacy);
     },
   );
+});
+
+const aptivHousing = "aptiv-33504115-black";
+const previousTerminalIds = ["10781041"];
+const currentTerminalIds = ["10863984", "10865152", "10863985"];
+
+function pinTerminalIds(doc: HarnessDoc): string[] {
+  const nodeId = doc.nodes[0]!.id;
+  const contactId = connectorEndTargets(doc, nodeId).find(({ label }) => label === "5A")!.contactId;
+  return connectorEndTerminalChoices(doc, nodeId, contactId)
+    .map(({ id }) => id)
+    .sort();
+}
+
+function drawingWithPreviousHousingRule(): HarnessDoc {
+  const store = new Store();
+  store.edit((doc) => {
+    const connector = connectorTypeChoices(doc).find(({ id }) => id === aptivHousing)!;
+    placeTypedConnector(doc, t, connector, { x: 0, y: 0 }, { x: 0, y: 0 });
+    doc.meta.title = "On disk";
+  });
+  const doc = store.snapshot();
+  const component = doc.components!.find(({ id }) => id === aptivHousing)!;
+  const properties = component.properties as { compatibleTerminalIdsByPin: Record<string, string[]> };
+  properties.compatibleTerminalIdsByPin["5A"] = previousTerminalIds;
+  store.load(doc);
+  expect(pinTerminalIds(store.doc)).toEqual(previousTerminalIds);
+  return store.snapshot();
+}
+
+describe("refreshing connector snapshots from the library", () => {
+  it.each([
+    ["open", "save"],
+    ["open", "autosave"],
+    ["reload", "save"],
+    ["reload", "autosave"],
+    ["restore", "save"],
+    ["restore", "autosave"],
+  ] as const)("keeps %s clean and persists the current rule through %s", async (load, save) => {
+    const s = setup();
+    const doc = drawingWithPreviousHousingRule();
+    const previousText = serializeDoc(doc);
+    if (load === "reload") await s.session.open();
+    s.file.outside(previousText);
+    if (load === "restore") {
+      const recovery = { ...doc, meta: { ...doc.meta, title: "Earlier recovery" } };
+      expect(
+        await s.session.restoreHandle(s.file.handle, recovery, {
+          attached: true,
+          dirty: false,
+          stale: false,
+          requiresNewCopy: false,
+        }),
+      ).toBe(true);
+    } else if (load === "reload") {
+      await s.session.reload();
+    } else {
+      await s.session.openHandle(s.file.handle);
+    }
+    expect(s.screen()).toBe("On disk");
+    expect(pinTerminalIds(s.store.doc)).toEqual([...currentTerminalIds].sort());
+    expect(s.session.captureCheckpoint()).toMatchObject({ attached: true, dirty: false, stale: false });
+    await s.pass(4000);
+    await s.session.flush();
+    expect(s.file.state.writes).toBe(0);
+    expect(s.file.state.text).toBe(previousText);
+
+    if (save === "autosave") {
+      s.edit("Edited title");
+      await s.pass();
+      expect(s.file.title()).toBe("Edited title");
+    } else {
+      await s.session.save();
+    }
+    expect(s.file.state.writes).toBe(1);
+    const saved = JSON.parse(s.file.state.text) as HarnessDoc;
+    expect(
+      saved.components?.find(({ id, type }) => id === aptivHousing && type === "connector"),
+    ).toMatchObject({
+      properties: { compatibleTerminalIdsByPin: { "5A": currentTerminalIds } },
+    });
+    expect(s.session.captureCheckpoint().dirty).toBe(false);
+    await s.session.openHandle(s.file.handle);
+    expect(pinTerminalIds(s.store.doc)).toEqual([...currentTerminalIds].sort());
+    await s.pass();
+    expect(s.file.state.writes).toBe(1);
+  });
+
+  it("recognizes a completed write from dirty recovery using the saved rule", async () => {
+    const s = setup();
+    const doc = drawingWithPreviousHousingRule();
+    s.file.outside(serializeDoc(doc));
+    expect(
+      await s.session.restoreHandle(s.file.handle, doc, {
+        attached: true,
+        dirty: true,
+        stale: false,
+        requiresNewCopy: false,
+        acceptedRevision: "previous-revision",
+      }),
+    ).toBe(true);
+    expect(s.session.captureCheckpoint()).toMatchObject({ attached: true, dirty: false, stale: false });
+    expect(pinTerminalIds(s.store.doc)).toEqual(previousTerminalIds);
+    await s.pass(4000);
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("preserves unsaved recovery and its old rule in a stale tab", async () => {
+    const s = setup();
+    const doc = drawingWithPreviousHousingRule();
+    s.file.outside(serializeDoc(doc));
+    const recovery = { ...doc, meta: { ...doc.meta, title: "Unsaved work" } };
+    expect(
+      await s.session.restoreHandle(s.file.handle, recovery, {
+        attached: true,
+        dirty: true,
+        stale: true,
+        requiresNewCopy: false,
+      }),
+    ).toBe(true);
+    expect(s.screen()).toBe("Unsaved work");
+    expect(pinTerminalIds(s.store.doc)).toEqual(previousTerminalIds);
+    expect(s.session.captureCheckpoint()).toMatchObject({ dirty: true, stale: true });
+    await s.pass(4000);
+    expect(s.file.state.writes).toBe(0);
+  });
+
+  it("keeps an approved drawing's saved rule on Open, Reload and clean restore", async () => {
+    const s = setup();
+    const doc = drawingWithPreviousHousingRule();
+    const release = await prepareReleaseSnapshot(doc, "B", "Engineer", "en");
+    s.file.outside(release.text);
+    await s.session.openHandle(s.file.handle);
+    expect(s.store.readOnly).toBe(true);
+    expect(pinTerminalIds(s.store.doc)).toEqual(previousTerminalIds);
+    await s.session.reload();
+    expect(pinTerminalIds(s.store.doc)).toEqual(previousTerminalIds);
+    s.session.detach();
+    expect(
+      await s.session.restoreHandle(s.file.handle, undefined, {
+        attached: true,
+        dirty: false,
+        stale: false,
+        requiresNewCopy: true,
+      }),
+    ).toBe(true);
+    expect(s.store.readOnly).toBe(true);
+    expect(pinTerminalIds(s.store.doc)).toEqual(previousTerminalIds);
+    expect(s.session.captureCheckpoint()).toMatchObject({ dirty: false, stale: false });
+    await s.pass(4000);
+    expect(s.file.state.writes).toBe(0);
+    expect(s.file.state.text).toBe(release.text);
+  });
 });
 
 /** Opens the file and lets whatever that raised settle. */

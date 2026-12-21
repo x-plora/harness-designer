@@ -7,7 +7,8 @@
 import type WaTooltip from "@awesome.me/webawesome/dist/components/tooltip/tooltip.js";
 
 const DELAY = 340;
-const SUPPRESSED_MEDIA = "(hover: none), (pointer: coarse), (max-width: 860px)";
+const TOUCH_MEDIA = "(hover: none), (pointer: coarse)";
+let suppressedMedia = TOUCH_MEDIA + ", (max-width: 860px)";
 let tip: WaTooltip | null = null;
 let timer: number | undefined;
 let anchor: Element | null = null;
@@ -15,21 +16,31 @@ let pending: Element | null = null;
 let valueShown = "";
 let observer: MutationObserver | undefined;
 
+/** Adopted nodes retain the constructors of their original window. */
+function isElement(target: EventTarget): target is Element {
+  return target instanceof Element || (target as Node).nodeType === 1;
+}
+
+function shadowHost(root: Node): Element | null {
+  return root instanceof ShadowRoot || (root.nodeType === 11 && "host" in root)
+    ? (root as ShadowRoot).host
+    : null;
+}
+
 /** Follow hosts as well as light DOM, including data-tip inside a shadow root. */
 function closestInTree(target: Element, selector: string): Element | null {
   let at: Element | null = target;
   while (at) {
     const match = at.closest(selector);
     if (match) return match;
-    const root = at.getRootNode();
-    at = root instanceof ShadowRoot ? root.host : null;
+    at = shadowHost(at.getRootNode());
   }
   return null;
 }
 
 function ensure(target: Element): WaTooltip {
   if (!tip) {
-    tip = document.createElement("wa-tooltip");
+    tip = target.ownerDocument.createElement("wa-tooltip");
     tip.className = "app-tooltip";
     tip.trigger = "manual";
     tip.placement = "top";
@@ -43,7 +54,7 @@ function ensure(target: Element): WaTooltip {
   }
   // Native modal dialogs occupy the top layer; keep the popup inside
   // the dialog when the anchor is in that dialog.
-  const parent = closestInTree(target, "wa-dialog") ?? document.body;
+  const parent = closestInTree(target, "wa-dialog") ?? target.ownerDocument.body;
   if (tip.parentNode !== parent) parent.appendChild(tip);
   return tip;
 }
@@ -67,8 +78,8 @@ function fill(box: HTMLElement, value: string): void {
   box.replaceChildren();
   const match = SHORTCUT_RE.exec(value);
   if (match?.[1] && match[2]) {
-    box.appendChild(document.createTextNode(match[1]));
-    const kbd = document.createElement("kbd");
+    box.appendChild(box.ownerDocument.createTextNode(match[1]));
+    const kbd = box.ownerDocument.createElement("kbd");
     kbd.textContent = match[2];
     box.appendChild(kbd);
   } else {
@@ -78,11 +89,16 @@ function fill(box: HTMLElement, value: string): void {
 
 /** Touch and small screens print the labels instead of relying on tooltips. */
 function suppressed(): boolean {
-  return window.matchMedia(SUPPRESSED_MEDIA).matches;
+  return window.matchMedia(suppressedMedia).matches;
 }
 
 function eligible(target: Element): boolean {
-  return target.isConnected && !closestInTree(target, "[hidden], [inert]") && !suppressed();
+  return (
+    target.ownerDocument === document &&
+    target.isConnected &&
+    !closestInTree(target, "[hidden], [inert]") &&
+    !suppressed()
+  );
 }
 
 /** Check deferred hover and visible tooltips when the drawing is rebuilt. */
@@ -142,21 +158,24 @@ function hide(): void {
 }
 
 function relatedInside(target: Element, related: EventTarget | null): boolean {
-  if (!(related instanceof Node)) return false;
-  let node: Node | null = related;
+  if (!related || (!(related instanceof Node) && typeof (related as Node).nodeType !== "number"))
+    return false;
+  let node: Node | null = related as Node;
   while (node) {
     if (target.contains(node)) return true;
-    const root = node.getRootNode();
-    node = root instanceof ShadowRoot ? root.host : null;
+    node = shadowHost(node.getRootNode());
   }
   return false;
 }
 
 /** Hooks tooltips onto the document. Call once at startup. */
-export function initTooltips(): void {
+export function initTooltips(popup = false): void {
+  // The compact editor shows labels in place of tooltips. A small desktop
+  // popup has a different layout and still needs hover help.
+  if (popup) suppressedMedia = TOUCH_MEDIA;
   const targetOf = (event: Event): Element | null => {
     for (const target of event.composedPath()) {
-      if (target instanceof Element && target.hasAttribute("data-tip")) return target;
+      if (isElement(target) && target.hasAttribute("data-tip")) return target;
     }
     return null;
   };
@@ -213,7 +232,7 @@ export function initTooltips(): void {
     },
     true,
   );
-  window.matchMedia(SUPPRESSED_MEDIA).addEventListener("change", (ev) => {
+  window.matchMedia(suppressedMedia).addEventListener("change", (ev) => {
     if (ev.matches) hide();
   });
 }

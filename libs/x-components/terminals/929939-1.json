@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "929939-1",
+  "type": "terminal",
+  "partNumber": "929939-1",
+  "manufacturer": "TE Connectivity",
+  "series": "Junior Power Timer",
+  "name": {
+    "ru": "Клемма гнездовая Junior Power Timer 2,8 мм, SWS, CuFe/Sn, 0,5–1 мм²",
+    "en": "Female terminal Junior Power Timer 2.8 mm, SWS, CuFe/Sn, 0.5–1 mm²",
+    "it": "Contatto femmina Junior Power Timer 2,8 mm, SWS, CuFe/Sn, 0,5–1 mm²"
+  },
+  "shortName": {
+    "ru": "JPT CuFe/Sn 0,5–1",
+    "en": "JPT CuFe/Sn 0.5–1",
+    "it": "JPT CuFe/Sn 0,5–1"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 2.8,
+    "retainingTab": true,
+    "wireSectionMinMm2": 0.5,
+    "wireSectionMaxMm2": 1
+  },
+  "views": {
+    "side": "929939-1_side.svg",
+    "top": "929939-1_top.svg"
+  }
+}

@@ -28,6 +28,8 @@ export interface RendererApi {
   highlight: { nodes: ReadonlySet<string>; segments: ReadonlySet<string> } | null;
   /** cells Find matched, marked on the tables; null when nothing is being searched for */
   found: FoundMarks | null;
+  /** Exact rows selected from the open consistency report, independent of Find. */
+  reportRows: { tableId: string; rows: ReadonlySet<number> } | null;
   /** redraw deferred to the next frame: safe to call on every event */
   requestRedraw(): void;
   /** refresh the transient hover, highlight and branch-preview layer */
@@ -38,10 +40,12 @@ export interface RendererApi {
   contentBBox(): Rect;
   /** box of one element, in document coordinates */
   entityBBox(selection: Selection): Rect | null;
+  /** Bounding rectangle of the requested table body rows, in document coordinates. */
+  tableRowsBBox(tableId: string, rows: readonly number[]): Rect | null;
   selectionBBox(): Rect | null;
   fitView(): void;
-  /** brings the given box to the centre of the view, leaving zoom alone */
-  centerOn(rect: Rect): void;
+  /** Centres the box, optionally avoiding an overlapping floating panel in window coordinates. */
+  centerOn(rect: Rect, avoid?: Rect, fallback?: Rect): void;
   zoomBy(factor: number, pivotScreen?: Point): void;
   screenToWorld(ev: { clientX: number; clientY: number }): Point;
   /** the reverse conversion, to place the in-place editor over an element */
@@ -125,7 +129,7 @@ export interface DialogsApi {
   /** Which of the choices, or null when the window is cancelled. */
   choose<T>(options: ChooseOptions<T>): Promise<T | null>;
   prompt(options: PromptOptions): Promise<string | null>;
-  alert(options: { title: string; body: string }): Promise<void>;
+  alert(options: { title: string; body: string; scrollable?: boolean }): Promise<void>;
 }
 
 /* ---------------- commands ---------------- */
@@ -271,8 +275,8 @@ export interface AppContext {
   showPluginGuide(): void;
   /** opens the file picker to load a document */
   openFilePicker(): void;
-  /** asks for a CSV file or, for the wire importer, a TSV file */
-  pickCsv(allowTsv?: boolean): Promise<string | null>;
+  /** asks for a CSV or TSV file in the window that initiated the import */
+  pickCsv(allowTsv?: boolean, ownerDocument?: Document): Promise<string | null>;
   /** current document, a shorthand for `store.doc` */
   readonly doc: HarnessDoc;
   /** opens the plugin management panel */

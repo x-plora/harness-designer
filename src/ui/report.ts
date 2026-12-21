@@ -4,9 +4,14 @@ import { validateDoc } from "@/core/validate";
 import type { Issue } from "@/core/types";
 import { openColorPicker, swatch } from "./colorpicker";
 import { createButton, createCheckbox, focusWhenReady } from "./form-controls";
+import { setViewMode, showsBoard } from "./viewmode";
 
-function smallButton(label: string, onClick: () => void): ReturnType<typeof createButton> {
-  const b = createButton(label, { appearance: "outlined", variant: "neutral" });
+function smallButton(
+  label: string,
+  onClick: () => void,
+  ownerDocument: Document,
+): ReturnType<typeof createButton> {
+  const b = createButton(label, { appearance: "outlined", variant: "neutral" }, ownerDocument);
   b.addEventListener("click", (ev) => {
     ev.stopPropagation();
     onClick();
@@ -17,25 +22,31 @@ function smallButton(label: string, onClick: () => void): ReturnType<typeof crea
 /** Puts a colour on the list or takes it off, and checks the drawing again. */
 function exempt(app: AppContext, color: string, on: boolean): void {
   app.store.edit((doc) => setColorExempt(doc, color, on), "exempt-colors");
-  app.showReport(validateDoc(app.store.doc, app.t));
 }
 
 /** Keep the rule's settings available even when it reports nothing. */
 function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
   const { t } = app;
+  const document = host.ownerDocument;
   const box = document.createElement("div");
   box.className = "exempt";
   host.appendChild(box);
 
-  const checkbox = createCheckbox(t("validate.wireEndsWarning"), app.store.doc.wireEndsWarning === true);
+  const checkbox = createCheckbox(
+    t("validate.wireEndsWarning"),
+    app.store.doc.wireEndsWarning === true,
+    {},
+    document,
+  );
   checkbox.className = "exempt__toggle";
+  checkbox.disabled = app.store.readOnly;
   checkbox.addEventListener("change", () => {
+    if (app.store.readOnly) return;
     const hadFocus = document.activeElement === checkbox;
     app.store.edit((doc) => {
       if (checkbox.checked) doc.wireEndsWarning = true;
       else delete doc.wireEndsWarning;
     }, "wire-ends-warning");
-    app.showReport(validateDoc(app.store.doc, t));
     if (hadFocus) void focusWhenReady(host.querySelector<HTMLElement>(".exempt__toggle"));
   });
   box.appendChild(checkbox);
@@ -60,8 +71,9 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
     list.append(none);
   }
   for (const color of colors) {
-    const chip = createButton(`${color} ×`, { appearance: "outlined", variant: "neutral" });
+    const chip = createButton(`${color} ×`, { appearance: "outlined", variant: "neutral" }, document);
     chip.className = "exempt__chip";
+    chip.disabled = app.store.readOnly;
     const label = t("validate.exempt.remove", { color });
     chip.title = label;
     chip.setAttribute("aria-label", label);
@@ -69,31 +81,94 @@ function renderWireEndsOptions(app: AppContext, host: HTMLElement): void {
     void chip.updateComplete.then(() => {
       if (chip.isConnected) chip.button.setAttribute("aria-label", label);
     });
-    const sample = swatch(color, 22, 11);
+    const sample = swatch(color, 22, 11, document);
     sample.slot = "start";
     sample.setAttribute("aria-hidden", "true");
     chip.append(sample);
-    chip.addEventListener("click", () => exempt(app, color, false));
+    chip.addEventListener("click", () => {
+      if (!app.store.readOnly) exempt(app, color, false);
+    });
     list.append(chip);
   }
-  const add = smallButton(t("validate.exempt.add"), () =>
-    openColorPicker({ anchor: add, value: "", onPick: (color) => color && exempt(app, color, true) }),
-  );
-  list.append(add);
+  if (!app.store.readOnly) {
+    const add = smallButton(
+      t("validate.exempt.add"),
+      () => openColorPicker({ anchor: add, value: "", onPick: (color) => color && exempt(app, color, true) }),
+      document,
+    );
+    list.append(add);
+  }
   box.append(list);
 }
 
-/**
- * Check report in its floating panel. Every entry is clickable and brings the
- * offending element to the centre of the view.
- */
-export function renderReport(app: AppContext, host: HTMLElement, precomputed?: Issue[]): void {
+export interface ReportFocus {
+  key: string | null;
+  row: HTMLElement | null;
+  revision: number;
+}
+
+export function clearReportFocus(app: AppContext, focus: ReportFocus): void {
+  focus.row?.classList.remove("issue--selected");
+  focus.key = null;
+  focus.row = null;
+  focus.revision++;
+  if (app.renderer.reportRows) {
+    app.renderer.reportRows = null;
+    app.renderer.requestRedraw();
+  }
+}
+
+/** Reveals one current issue without rebuilding the report or moving the panel. */
+function revealIssue(app: AppContext, issue: Issue, host: HTMLElement, focus: ReportFocus): void {
+  const target = issue.target;
+  if (!target || !app.renderer.entityBBox(target)) return;
+  const precise =
+    target.type === "table" && issue.rows?.length && app.renderer.tableRowsBBox(target.id, issue.rows);
+  app.renderer.reportRows = precise ? { tableId: target.id, rows: new Set(issue.rows) } : null;
+  app.store.select(target);
+  app.renderer.requestRedraw();
+  const key = focus.key;
+  // On narrow screens the two canvases stack vertically: the top-right report
+  // would otherwise cover the entire board in split view.
+  if (window.matchMedia("(max-width: 860px)").matches) setViewMode("board");
+  else if (!showsBoard()) setViewMode("split");
+  if (focus.key !== key) return;
+  const revision = ++focus.revision;
+  requestAnimationFrame(() => {
+    if (revision !== focus.revision || !host.isConnected || !showsBoard()) return;
+    const box =
+      (precise && issue.rows && app.renderer.tableRowsBBox(target.id, issue.rows)) ||
+      app.renderer.entityBBox(target);
+    const firstRow =
+      precise && issue.rows ? app.renderer.tableRowsBBox(target.id, [Math.min(...issue.rows)]) : null;
+    const panel =
+      host.ownerDocument === document ? host.closest(".panel")?.getBoundingClientRect() : undefined;
+    if (box)
+      app.renderer.centerOn(
+        box,
+        panel && { x: panel.left, y: panel.top, w: panel.width, h: panel.height },
+        firstRow ?? undefined,
+      );
+  });
+}
+
+/** Check report with a selectable row for each issue that identifies a drawing element. */
+export function renderReport(
+  app: AppContext,
+  host: HTMLElement,
+  focus: ReportFocus,
+  precomputed?: Issue[],
+): void {
   const { t } = app;
+  const document = host.ownerDocument;
   const issues = precomputed ?? validateDoc(app.store.doc, t);
+  host.classList.add("report");
+  focus.row = null;
   host.replaceChildren();
 
   // the title is already in the panel header, so only the outcome goes here
   if (!issues.length) {
+    if (focus.key) clearReportFocus(app, focus);
     const ok = document.createElement("div");
     ok.className = "ok";
     ok.textContent = t("validate.ok");
@@ -102,7 +177,7 @@ export function renderReport(app: AppContext, host: HTMLElement, precomputed?: I
     return;
   }
 
-  for (const issue of issues) {
+  for (const [index, issue] of issues.entries()) {
     const row = document.createElement("div");
     row.className = "issue" + (issue.severity === "warning" ? " issue--warning" : "");
     // the message is the control that goes to the element, and the buttons sit
@@ -110,16 +185,25 @@ export function renderReport(app: AppContext, host: HTMLElement, precomputed?: I
     const message = (issue.severity === "warning" ? "▲ " : "⚠ ") + issue.message;
     const target = issue.target;
     if (target) {
-      const text = createButton(message, { appearance: "plain", variant: "neutral" });
+      const key = JSON.stringify([index, issue.rule, issue.severity, target, issue.rows, issue.color]);
+      row.classList.add("issue--target");
+      const text = createButton(message, { appearance: "plain", variant: "neutral" }, document);
       text.className = "issue__message";
       row.append(text);
+      if (key === focus.key) {
+        row.classList.add("issue--selected");
+        focus.row = row;
+      }
       const go = (): void => {
-        app.store.select(target);
-        const box = app.renderer.entityBBox(target);
-        if (box) app.renderer.centerOn(box);
-        // selecting used to send the sidebar back to the properties; here the
-        // list has to stay put so the next problem is one click away
-        app.showReport(issues);
+        if (!app.renderer.entityBBox(target)) return;
+        const hadFocus = row.contains(document.activeElement);
+        focus.row?.classList.remove("issue--selected");
+        focus.key = key;
+        focus.row = row;
+        row.classList.add("issue--selected");
+        revealIssue(app, issue, host, focus);
+        if (hadFocus && !text.isConnected)
+          void focusWhenReady(focus.row?.querySelector<HTMLElement>(".issue__message") ?? null);
       };
       // the whole box takes the click, the buttons in it stop their own
       row.addEventListener("click", go);
@@ -132,11 +216,14 @@ export function renderReport(app: AppContext, host: HTMLElement, precomputed?: I
     if (color) {
       const actions = document.createElement("div");
       actions.className = "stack";
-      actions.append(smallButton(t("validate.exempt.this", { color }), () => exempt(app, color, true)));
+      actions.append(
+        smallButton(t("validate.exempt.this", { color }), () => exempt(app, color, true), document),
+      );
       row.append(actions);
     }
     host.appendChild(row);
   }
+  if (focus.key && !focus.row) clearReportFocus(app, focus);
 
   const footer = document.createElement("div");
   footer.className = "small";

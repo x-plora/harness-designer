@@ -27,7 +27,9 @@
         "boot",
         "insulator",
         "fuse",
-        "heat-shrink"
+        "heat-shrink",
+        "wire",
+        "accessory"
       ]
     },
     "partNumber": { "type": "string" },
@@ -38,7 +40,10 @@
     "shortName": { "$ref": "#/definitions/localizedText" },
     "description": { "$ref": "#/definitions/localizedText" },
     "unit": { "enum": ["piece", "m"] },
-    "properties": { "type": "object" },
+    "properties": {
+      "type": "object",
+      "properties": { "orderMultiple": { "$ref": "#/definitions/positiveNumber" } }
+    },
     "views": {
       "type": "object",
       "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },
@@ -79,9 +84,32 @@
       "then": { "properties": { "properties": { "$ref": "#/definitions/heatShrinkProperties" } } }
     },
     {
-      "if": { "properties": { "type": { "enum": ["conduit", "tape"] } } },
+      "if": { "properties": { "type": { "const": "wire" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/wireProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "accessory" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/accessoryProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "enum": ["conduit", "tape", "wire"] } } },
       "then": { "properties": { "unit": { "const": "m" } } },
-      "else": { "properties": { "unit": { "const": "piece" } } }
+      "else": {
+        "if": { "properties": { "type": { "not": { "const": "accessory" } } } },
+        "then": { "properties": { "unit": { "const": "piece" } } }
+      }
+    },
+    {
+      "if": { "properties": { "unit": { "const": "piece" } } },
+      "then": {
+        "properties": {
+          "properties": {
+            "properties": {
+              "orderMultiple": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+            }
+          }
+        }
+      }
     }
   ],
   "definitions": {
@@ -151,6 +179,23 @@
         "latchSide": { "$ref": "#/definitions/projection" },
         "topSide": { "$ref": "#/definitions/projection" },
         "terminalViews": { "type": "boolean" },
+        "thirdView": { "const": "side" },
+        "terminalSelection": {
+          "type": "object",
+          "required": ["kind", "widthMm"],
+          "properties": {
+            "kind": { "const": "female" },
+            "widthMm": { "$ref": "#/definitions/positiveNumber" }
+          }
+        },
+        "compatibleTerminalIds": { "$ref": "#/definitions/terminalIds" },
+        "compatibleTerminalIdsByPin": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/nonemptyText" },
+          "additionalProperties": { "$ref": "#/definitions/terminalIds" }
+        },
+        "terminalWidthMm": { "$ref": "#/definitions/positiveNumber" },
+        "okpCode": { "$ref": "#/definitions/nonemptyText" },
         "gender": { "enum": ["male", "female"] },
         "sealed": { "type": "boolean" },
         "color": { "$ref": "#/definitions/nonemptyText" },
@@ -166,7 +211,14 @@
             "width": { "$ref": "#/definitions/positiveNumber" }
           }
         }
-      }
+      },
+      "dependencies": { "thirdView": ["topSide"] }
+    },
+    "terminalIds": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/definitions/nonemptyText" }
     },
     "terminalProperties": {
       "type": "object",
@@ -250,8 +302,27 @@
     "heatShrinkProperties": {
       "type": "object",
       "properties": {
-        "adhesiveLined": { "type": "boolean" }
+        "adhesiveLined": { "type": "boolean" },
+        "orderMultipleM": { "$ref": "#/definitions/positiveNumber" }
       }
+    },
+    "wireProperties": {
+      "type": "object",
+      "required": ["wireType", "color", "section", "sectionUnit"],
+      "properties": {
+        "wireType": { "$ref": "#/definitions/nonemptyText" },
+        "color": { "$ref": "#/definitions/nonemptyText" },
+        "section": { "type": "number" },
+        "sectionUnit": { "enum": ["mm2", "awg"] }
+      },
+      "if": { "properties": { "sectionUnit": { "const": "mm2" } } },
+      "then": { "properties": { "section": { "$ref": "#/definitions/positiveNumber" } } },
+      "else": { "properties": { "section": { "type": "integer", "minimum": -3, "maximum": 40 } } }
+    },
+    "accessoryProperties": {
+      "type": "object",
+      "required": ["role"],
+      "properties": { "role": { "enum": ["seal", "plug", "secondary-lock", "other"] } }
     }
   }
 }

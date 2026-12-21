@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="498" height="132" viewBox="0 0 498 132">
+<g transform="translate(12 66.0) scale(30)" stroke="#20252a" stroke-width=".0933" stroke-linecap="round" stroke-linejoin="round" fill="#eff2f4">
+
+<path d="M0 -.30 L.18 -.55 H8.37 L8.60 -.94 H9.60 L9.78 -.60 H11.42 V-.80 Q11.42 -.92 11.55 -.92 H13.10 Q13.22 -.92 13.22 -.80 V-.52 Q13.38 -.42 13.78 -.46 V-.95 Q13.78 -1.12 13.95 -1.12 H15.57 L15.78 -.96 V.96 L15.57 1.12 H13.95 Q13.78 1.12 13.78 .95 V.46 Q13.38 .42 13.22 .52 V.80 Q13.22 .92 13.10 .92 H11.55 Q11.42 .92 11.42 .80 V.60 H9.78 L9.60 .94 H8.60 L8.37 .55 H.18 L0 .30 Z"/>
+<path d="M.18 -.55 V.55 M8.37 -.55 V.55 M8.69 -.67 H9.58 M8.69 .67 H9.58" fill="none" stroke-width=".06"/>
+<path d="M9.6 -.58 L11.42 -.38 V.38 L9.6 .58 Z" fill="#dce2e6" stroke-width=".06"/>
+<path d="M11.42 -.92 H13.22 V-.38 H11.42 Z M11.42 .92 H13.22 V.38 H11.42 Z" fill="#fff" stroke-width=".06"/>
+<path d="M11.86 -.33 V.33 M12.30 -.33 V.33 M12.74 -.33 V.33" fill="none" stroke-width=".06"/>
+<path d="M13.22 -.38 Q13.50 -.34 13.78 -.48 V.48 Q13.50 .34 13.22 .38 Z" fill="#dce2e6" stroke-width=".06"/>
+<path d="M13.78 -.95 Q13.78 -1.12 13.95 -1.12 H15.57 L15.78 -.96 V-.48 H13.78 Z M13.78 .95 Q13.78 1.12 13.95 1.12 H15.57 L15.78 .96 V.48 H13.78 Z" fill="#fff" stroke-width=".06"/>
+<path d="M9.83 0 H11.22 M14.05 -.22 H15.48 M14.05 .22 H15.48" fill="none" stroke-width=".06"/>
+
+</g>
+</svg>

@@ -1,7 +1,12 @@
 import { getLocale } from "@/i18n";
-import type { DocumentComponent, JunctionOutlet } from "./types";
+import type { DocumentComponent, JunctionOutlet, WireUnit } from "./types";
 
 type LocalizedText = Record<"ru" | "en" | "it", string>;
+
+export interface ConnectorTerminalSelection {
+  kind: "female";
+  widthMm: number;
+}
 
 interface ComponentProperties {
   connector: {
@@ -11,6 +16,12 @@ interface ComponentProperties {
     latchSide: unknown;
     topSide?: unknown;
     terminalViews?: boolean;
+    thirdView?: "side";
+    terminalSelection?: ConnectorTerminalSelection;
+    compatibleTerminalIds?: string[];
+    compatibleTerminalIdsByPin?: Record<string, string[]>;
+    terminalWidthMm?: number;
+    okpCode?: string;
   };
   terminal: { kind: "male" | "female" | "ring" | "ferrule" };
   conduit: { nominalNw: number; innerDiameterMm: number; outerDiameterMm: number };
@@ -20,6 +31,8 @@ interface ComponentProperties {
   tape: Record<string, unknown>;
   fuse: Record<string, unknown>;
   "heat-shrink": { adhesiveLined?: boolean };
+  wire: { wireType: string; color: string; section: number; sectionUnit: WireUnit };
+  accessory: { role: "seal" | "plug" | "secondary-lock" | "other" };
 }
 
 export type LibraryComponentType = keyof ComponentProperties;
@@ -52,7 +65,33 @@ const positive = (value: unknown): value is number =>
 const localized = (value: unknown): value is LocalizedText =>
   record(value) && nonempty(value.ru) && nonempty(value.en) && nonempty(value.it);
 
+function validTerminalIds(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((id) => nonempty(id) && id === id.trim()) &&
+    new Set(value).size === value.length
+  );
+}
+
+function validTerminalIdsByPin(value: unknown, pins: readonly unknown[]): boolean {
+  return (
+    record(value) && Object.entries(value).every(([pin, ids]) => pins.includes(pin) && validTerminalIds(ids))
+  );
+}
+
+function validSection(section: unknown, unit: unknown): boolean {
+  return unit === "mm2"
+    ? positive(section)
+    : unit === "awg" &&
+        typeof section === "number" &&
+        Number.isInteger(section) &&
+        section >= -3 &&
+        section <= 40;
+}
+
 function validProperties(type: unknown, props: Record<string, unknown>): boolean {
+  if (props.orderMultiple !== undefined && !positive(props.orderMultiple)) return false;
   switch (type) {
     case "connector":
       // Connector projections are checked by normalizeConnectorTypes.
@@ -64,7 +103,17 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
         record(props.wireSide) &&
         record(props.latchSide) &&
         (props.topSide === undefined || record(props.topSide)) &&
-        (props.terminalViews === undefined || typeof props.terminalViews === "boolean")
+        (props.terminalViews === undefined || typeof props.terminalViews === "boolean") &&
+        (props.thirdView === undefined || (props.thirdView === "side" && record(props.topSide))) &&
+        (props.terminalSelection === undefined ||
+          (record(props.terminalSelection) &&
+            props.terminalSelection.kind === "female" &&
+            positive(props.terminalSelection.widthMm))) &&
+        (props.compatibleTerminalIds === undefined || validTerminalIds(props.compatibleTerminalIds)) &&
+        (props.compatibleTerminalIdsByPin === undefined ||
+          validTerminalIdsByPin(props.compatibleTerminalIdsByPin, props.pins)) &&
+        (props.terminalWidthMm === undefined || positive(props.terminalWidthMm)) &&
+        (props.okpCode === undefined || nonempty(props.okpCode))
       );
     case "terminal":
       return ["male", "female", "ring", "ferrule"].some((kind) => props.kind === kind);
@@ -92,7 +141,16 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
     case "fuse":
       return true;
     case "heat-shrink":
-      return props.adhesiveLined === undefined || typeof props.adhesiveLined === "boolean";
+      return (
+        (props.adhesiveLined === undefined || typeof props.adhesiveLined === "boolean") &&
+        (props.orderMultipleM === undefined || positive(props.orderMultipleM))
+      );
+    case "wire":
+      return (
+        nonempty(props.wireType) && nonempty(props.color) && validSection(props.section, props.sectionUnit)
+      );
+    case "accessory":
+      return ["seal", "plug", "secondary-lock", "other"].some((role) => props.role === role);
     default:
       return false;
   }
@@ -111,9 +169,14 @@ export function isLibraryComponent(raw: unknown): raw is LibraryComponent {
     localized(raw.name) &&
     localized(raw.shortName) &&
     (description === undefined || localized(description)) &&
-    unit === (type === "conduit" || type === "tape" ? "m" : "piece") &&
+    (type === "accessory"
+      ? unit === "m" || unit === "piece"
+      : unit === (type === "conduit" || type === "tape" || type === "wire" ? "m" : "piece")) &&
     record(properties) &&
     validProperties(type, properties) &&
+    (unit !== "piece" ||
+      properties.orderMultiple === undefined ||
+      Number.isSafeInteger(properties.orderMultiple)) &&
     record(views) &&
     Object.values(views).every((file) => nonempty(file) && /^[^/\\]+\.svg$/i.test(file))
   );
@@ -169,9 +232,9 @@ export function componentSnapshot(id: string): DocumentComponent | undefined {
   return entry && structuredClone({ ...entry.descriptor, artwork: entry.artwork });
 }
 
-function localizedText(text: LocalizedText): string {
-  const locale = getLocale().toLowerCase().split("-")[0];
-  return locale === "it" || locale === "ru" ? text[locale] : text.en;
+function localizedText(text: LocalizedText, locale = getLocale()): string {
+  const language = locale.toLowerCase().split("-")[0];
+  return language === "it" || language === "ru" ? text[language] : text.en;
 }
 
 export function componentName(id: string, fallback = id): string {
@@ -190,9 +253,10 @@ export function documentComponentLabel(
   id: string,
   type: LibraryComponentType,
   field: "name" | "shortName",
+  locale = getLocale(),
 ): string | undefined {
   const label = components?.find((component) => component.id === id && component.type === type)?.[field];
-  return localized(label) ? localizedText(label) : undefined;
+  return localized(label) ? localizedText(label, locale) : undefined;
 }
 
 /** Path relative to the source library root. */

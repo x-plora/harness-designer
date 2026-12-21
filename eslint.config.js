@@ -14,6 +14,7 @@ export default tseslint.config(
   {
     ignores: [
       "dist/",
+      "dist-native/",
       "dist-standalone/",
       "dist-desktop/",
       "dist-library/",

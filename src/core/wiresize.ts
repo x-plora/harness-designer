@@ -1,4 +1,4 @@
-import { tableColumns } from "./doc";
+import { isCavityTable, tableColumns } from "./doc";
 import type { HarnessDoc, Table, WireUnit } from "./types";
 
 /**
@@ -148,7 +148,7 @@ export function wireUnitOf(doc: HarnessDoc): WireUnit {
 }
 
 /** The unit a heading names ("AWG", "Gauge", "mm²"), or nothing when it is just "Section". */
-function headingUnit(heading: string | undefined): WireUnit | undefined {
+export function headingUnit(heading: string | undefined): WireUnit | undefined {
   const h = (heading ?? "").toLowerCase();
   if (/awg|gauge/.test(h)) return "awg";
   if (/mm|мм/.test(h)) return "mm2";
@@ -267,7 +267,10 @@ export function setWireUnit(doc: HarnessDoc, unit: WireUnit, read?: WireUnit): U
     if (!table.head || col === undefined) continue;
 
     const from = headingUnit(table.head[col]) ?? current;
-    table.head[col] = unitLabel(unit);
+    table.head[col] =
+      isCavityTable(table) && /^section(?::(?:mm2|awg))?$/.test(table.head[col] ?? "")
+        ? `section:${unit}`
+        : unitLabel(unit);
     for (const row of table.rows) {
       const text = row[col] ?? "";
       if (!text.trim()) continue;

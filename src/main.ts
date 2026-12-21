@@ -1,4 +1,7 @@
 import "./styles/app.css";
+import "./styles/production.css";
+import "./styles/production-settings.css";
+import "./styles/revisions.css";
 import "./ui/webawesome";
 
 import { APP_VERSION } from "./app/version";
@@ -9,7 +12,9 @@ import { Store } from "./core/store";
 import { setLibraryComponents } from "./core/component-library";
 import { createLibraryUpdates } from "./ui/library-updates";
 import { normalizeDoc } from "./core/doc";
+import { hasRevisionRelease, verifyRevisionSnapshot } from "./core/production-revision";
 import { sampleDoc } from "./core/sample";
+import { validateDoc } from "./core/validate";
 import type { HarnessDoc, Issue, Point, Selection } from "./core/types";
 import { getLocale, locales, onLocaleChange, syncLocaleFromStorage, t } from "./i18n";
 import { Renderer } from "./render/renderer";
@@ -31,16 +36,18 @@ import { renderTopbar } from "./ui/topbar";
 import { installDesktopMenu } from "./ui/desktop-menu";
 import { createDialogs, isDialogOpen } from "./ui/dialogs";
 import { createToasts } from "./ui/toast";
-import { renderReport } from "./ui/report";
+import { clearReportFocus, renderReport } from "./ui/report";
+import type { ReportFocus } from "./ui/report";
 import { renderPluginsPanel } from "./ui/pluginsPanel";
 import { createPluginHost } from "./plugins/host";
 import { builtinExporters } from "./io/exporters";
 import { DOC_KEY, adoptAutosaveFrom, safeGet, safeSet } from "./io/storage";
 import { announceDocSaved, watchOtherTabs } from "./io/tabs";
-import { readDocFile } from "./io/file";
+import { readDocFile, serializeDoc } from "./io/file";
 import { createFileSession, describeFileError } from "./io/filesession";
 import { createDesktopFilePlatform } from "./io/desktop-files";
-import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanels } from "./ui/panel";
+import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanel, refreshPanels } from "./ui/panel";
+import { onPopupDocumentsChange, popupDocuments } from "./ui/popup-host";
 import { closeInlineEditor, initInlineEdit, isInlineEditing } from "./ui/inline-edit";
 import { editOnSheet, editTargetFrom } from "./ui/sheet-edit";
 import { renderGuide } from "./ui/guide";
@@ -101,13 +108,20 @@ const dialogs = createDialogs(t);
 const toast = createToasts(toastHost);
 const commands = createCommandRegistry();
 
-initPanels(panelHost);
+initPanels(panelHost, (error) => {
+  toast.error(
+    t("desktop.popup.openFailed", { error: error instanceof Error ? error.message : String(error) }),
+  );
+});
 initInlineEdit({ host: overlay, renderer, store });
 initViewMode(views);
 
 /** Identifiers of the floating panels. */
 const PANEL = { report: "report", plugins: "plugins", guide: "guide", pluginGuide: "plugin-guide" } as const;
 let lastIssues: Issue[] | undefined;
+const reportFocus: ReportFocus = { key: null, row: null, revision: 0 };
+let reportHistory = store.historyPosition;
+let reportDocument = store.doc;
 let desktopMenu: ReturnType<typeof installDesktopMenu> | undefined;
 
 const desktopTabs = desktopBridge?.tabs;
@@ -156,12 +170,18 @@ const app: AppContext = {
     refreshPanels();
   },
   showReport(issues?: Issue[]): void {
-    lastIssues = issues;
+    lastIssues = issues ?? validateDoc(store.doc, t);
+    reportHistory = store.historyPosition;
+    reportDocument = store.doc;
     openPanel({
       id: PANEL.report,
       title: () => t("validate.title"),
-      width: 330,
-      render: (body) => renderReport(app, body, lastIssues),
+      width: 600,
+      dock: "top-right",
+      resizable: true,
+      preserveScroll: true,
+      render: (body) => renderReport(app, body, reportFocus, (lastIssues ??= validateDoc(store.doc, t))),
+      onClose: () => clearReportFocus(app, reportFocus),
     });
   },
   focusWire(id: string | null): void {
@@ -213,37 +233,48 @@ const app: AppContext = {
   openFilePicker(): void {
     void file.open();
   },
-  pickCsv(allowTsv = false): Promise<string | null> {
-    csvInput.accept = allowTsv ? ".csv,.tsv,text/csv,text/tab-separated-values" : ".csv,text/csv";
+  pickCsv(allowTsv = false, ownerDocument = document): Promise<string | null> {
+    const ownerWindow = ownerDocument.defaultView ?? window;
+    const input = ownerDocument === document ? csvInput : ownerDocument.createElement("input");
+    if (input !== csvInput) {
+      input.type = "file";
+      input.hidden = true;
+      ownerDocument.body.append(input);
+    }
+    input.accept = allowTsv ? ".csv,.tsv,text/csv,text/tab-separated-values" : ".csv,text/csv";
     return new Promise((resolve) => {
       let settled = false;
       const done = (value: string | null): void => {
         if (settled) return;
         settled = true;
-        csvInput.value = "";
-        csvInput.onchange = null;
-        csvInput.oncancel = null;
-        window.removeEventListener("focus", onWindowFocus);
+        input.value = "";
+        input.onchange = null;
+        input.oncancel = null;
+        ownerWindow.removeEventListener("focus", onWindowFocus);
+        ownerWindow.removeEventListener("pagehide", onPageHide);
+        if (input !== csvInput) input.remove();
         resolve(value);
       };
       // if the user dismisses the picker without choosing, `change` never
       // fires, and without this way out the promise would hang forever
       const onWindowFocus = (): void => {
-        window.setTimeout(() => {
-          if (!csvInput.files?.length) done(null);
+        ownerWindow.setTimeout(() => {
+          if (!input.files?.length) done(null);
         }, 400);
       };
-      csvInput.oncancel = () => done(null);
-      csvInput.onchange = () => {
-        const file = csvInput.files?.[0];
+      const onPageHide = (): void => done(null);
+      input.oncancel = () => done(null);
+      input.onchange = () => {
+        const file = input.files?.[0];
         if (!file) return done(null);
         file
           .text()
           .then((text) => done(text))
           .catch(() => done(null));
       };
-      window.addEventListener("focus", onWindowFocus);
-      csvInput.click();
+      ownerWindow.addEventListener("focus", onWindowFocus);
+      ownerWindow.addEventListener("pagehide", onPageHide);
+      input.click();
     });
   },
 };
@@ -266,7 +297,7 @@ if (!desktopBridge?.tabs) {
     file.queueAutosave();
     window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
-      const result = safeSet(DOC_KEY, JSON.stringify(doc));
+      const result = safeSet(DOC_KEY, hasRevisionRelease(doc) ? serializeDoc(doc) : JSON.stringify(doc));
       // the other tabs share the same storage, so they have to be told the
       // latest autosave is no longer theirs
       if (result === "ok" && !isDesktop) announceDocSaved();
@@ -333,8 +364,6 @@ const fitViewsIfNeeded = (): void => {
   }
 };
 
-let wireEndsWarning = store.doc.wireEndsWarning;
-let exemptColors = store.doc.exemptColors?.slice();
 store.on("connectorTypeConflict", ({ kind, name, part, pin }) => {
   if (kind === "housing") toast.error(t("connectorTypes.housingMismatch", { name, part }));
   else toast.error(t("connectorTypes.pinMismatch", { name, part, pin: pin || "?" }));
@@ -352,32 +381,33 @@ store.on("doc", (event) => {
         schematic.focusedWire = null;
       syncHighlight();
     }
+    if (isPanelOpen(PANEL.report)) {
+      // Row indices describe the checked table, so invalidate the highlight as soon as the drawing changes.
+      clearReportFocus(app, reportFocus);
+      // A live drag changes the document in place but has not committed a new history step.
+      if (reportHistory !== store.historyPosition || reportDocument !== store.doc) {
+        reportHistory = store.historyPosition;
+        reportDocument = store.doc;
+        lastIssues = undefined;
+        refreshPanel(PANEL.report);
+      }
+    }
   }
   if (viewChanged) {
     if (showsBoard()) renderer.requestViewUpdate();
   } else {
     drawViews();
   }
-  const nextColors = store.doc.exemptColors;
-  const optionsChanged =
-    wireEndsWarning !== store.doc.wireEndsWarning ||
-    (exemptColors?.length ?? 0) !== (nextColors?.length ?? 0) ||
-    exemptColors?.some((color, i) => color !== nextColors?.[i]);
-  if (optionsChanged) {
-    wireEndsWarning = store.doc.wireEndsWarning;
-    exemptColors = nextColors?.slice();
-  }
-  if (isPanelOpen(PANEL.report)) {
-    // Keep the open settings in sync when history restores different values.
-    lastIssues = undefined;
-    if (optionsChanged && (reason === "undo" || reason === "redo")) app.showReport();
-  }
 });
 store.on("load", ({ reason }) => {
+  closeMenu();
   closeInlineEditor();
   schematic.invalidate();
   schematic.focusedWire = null;
   renderer.highlight = null;
+  clearReportFocus(app, reportFocus);
+  reportHistory = store.historyPosition;
+  reportDocument = store.doc;
   // a reload is the same drawing, a little different: the view stays where it is
   if (reason !== "reload") {
     boardToFit = true;
@@ -441,6 +471,25 @@ onThemeChange(() => {
 
 registerBuiltinCommands(app);
 attachKeyboard(app, () => isDesktop && appHost.inert);
+if (isDesktop) {
+  const panelKeyboards = new Map<Document, () => void>();
+  onPopupDocumentsChange(() => {
+    const documents = popupDocuments();
+    for (const [target, detach] of panelKeyboards) {
+      if (documents.includes(target)) continue;
+      detach();
+      panelKeyboards.delete(target);
+    }
+    for (const target of documents) {
+      const root = target.querySelector<HTMLElement>("#popup.panel--desktop");
+      if (!root || !target.defaultView || panelKeyboards.has(target)) continue;
+      panelKeyboards.set(
+        target,
+        attachKeyboard(app, () => appHost.inert || root.inert, target.defaultView),
+      );
+    }
+  });
+}
 attachInteraction({
   store,
   renderer,
@@ -505,6 +554,7 @@ fileInput.addEventListener("change", () => {
   if (!picked) return;
   readDocFile(picked)
     .then((parsed) => {
+      if (hasRevisionRelease(parsed)) verifyRevisionSnapshot(parsed);
       // this route cannot give back a file to write to: nothing stays linked
       file.detach();
       // normalizeDoc takes any structure, so an incomplete document can no
@@ -544,7 +594,8 @@ function initialDoc(): unknown {
   const saved = safeGet(DOC_KEY);
   if (saved) {
     try {
-      return normalizeDoc(JSON.parse(saved), true);
+      const parsed: unknown = JSON.parse(saved);
+      return hasRevisionRelease(parsed) ? parsed : normalizeDoc(parsed, true);
     } catch {
       // unreadable autosave: start from the sample rather than stall
     }
@@ -657,7 +708,13 @@ async function startup(): Promise<void> {
       },
       setInputBlocked: createDesktopInputLock(appHost),
     });
-  } else store.load(initialDoc(), { reason: "init" });
+  } else {
+    try {
+      store.load(initialDoc(), { reason: "init" });
+    } catch (error) {
+      toast.error(describeFileError(error, t));
+    }
+  }
   finishStartup();
   libraryStarted = true;
   libraryUpdates?.enable();

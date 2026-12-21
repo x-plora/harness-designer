@@ -5,10 +5,29 @@ import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.
 import type WaCheckbox from "@awesome.me/webawesome/dist/components/checkbox/checkbox.js";
 import type WaOption from "@awesome.me/webawesome/dist/components/option/option.js";
 
+let controlDocument: Document | undefined;
+
+/** Use the custom element registry of the window in which controls will mount.
+ * This scope covers synchronous builders. Event handlers and async builders
+ * can pass the containing element's ownerDocument directly to each factory. */
+export function withControlDocument<T>(ownerDocument: Document, build: () => T): T {
+  const previous = controlDocument;
+  controlDocument = ownerDocument;
+  try {
+    return build();
+  } finally {
+    controlDocument = previous;
+  }
+}
+
 type ButtonOptions = Partial<Pick<WaButton, "variant" | "appearance" | "size" | "disabled" | "type">>;
 
-export function createButton(label: string, options: ButtonOptions = {}): WaButton {
-  const control = document.createElement("wa-button");
+export function createButton(
+  label: string,
+  options: ButtonOptions = {},
+  ownerDocument = controlDocument ?? document,
+): WaButton {
+  const control = ownerDocument.createElement("wa-button");
   Object.assign(control, { type: "button", size: "s" }, options);
   control.textContent = label;
   return control;
@@ -38,8 +57,11 @@ type InputOptions = Partial<
   >
 >;
 
-export function createInput(options: InputOptions = {}): WaInput {
-  const control = document.createElement("wa-input");
+export function createInput(
+  options: InputOptions = {},
+  ownerDocument = controlDocument ?? document,
+): WaInput {
+  const control = ownerDocument.createElement("wa-input");
   Object.assign(control, { type: "text", size: "s", value: "" }, options);
   return control;
 }
@@ -63,8 +85,11 @@ type TextareaOptions = Partial<
   >
 >;
 
-export function createTextarea(options: TextareaOptions = {}): WaTextarea {
-  const control = document.createElement("wa-textarea");
+export function createTextarea(
+  options: TextareaOptions = {},
+  ownerDocument = controlDocument ?? document,
+): WaTextarea {
+  const control = ownerDocument.createElement("wa-textarea");
   Object.assign(control, { size: "s", value: "" }, options);
   return control;
 }
@@ -92,8 +117,13 @@ export function optionalNumberValue(control: WaInput | HTMLInputElement): number
 
 type CheckboxOptions = Partial<Pick<WaCheckbox, "disabled" | "indeterminate" | "required" | "size" | "hint">>;
 
-export function createCheckbox(label: string, checked = false, options: CheckboxOptions = {}): WaCheckbox {
-  const control = document.createElement("wa-checkbox");
+export function createCheckbox(
+  label: string,
+  checked = false,
+  options: CheckboxOptions = {},
+  ownerDocument = controlDocument ?? document,
+): WaCheckbox {
+  const control = ownerDocument.createElement("wa-checkbox");
   Object.assign(control, { size: "s", checked }, options);
   control.textContent = label;
   return control;
@@ -133,8 +163,9 @@ export function createSelect(
   choices: readonly SelectChoice[],
   value?: string,
   options: SelectOptions = {},
+  ownerDocument = controlDocument ?? document,
 ): WaSelect {
-  const control = document.createElement("wa-select");
+  const control = ownerDocument.createElement("wa-select");
   Object.assign(control, { size: "s" }, options);
   const state: SelectState = {
     choices: [],
@@ -201,12 +232,12 @@ export function replaceSelectOptions(
   const elements: WaOption[] = [];
   state.choices = choices.map((choice) => {
     const token = previous.get(choice.value)?.shift()?.token ?? `choice-${state.nextToken++}`;
-    const option = document.createElement("wa-option");
+    const option = control.ownerDocument.createElement("wa-option");
     option.value = token;
     option.disabled = choice.disabled === true;
     option.textContent = choice.label;
     if (choice.partNumber) {
-      const article = document.createElement("span");
+      const article = control.ownerDocument.createElement("span");
       article.slot = "end";
       article.textContent = choice.partNumber;
       option.append(article);

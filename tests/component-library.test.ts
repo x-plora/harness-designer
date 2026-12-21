@@ -4,6 +4,7 @@ import {
   componentName,
   componentShortName,
   componentViewPath,
+  isLibraryComponent,
   libraryComponents,
 } from "@/core/component-library";
 import {
@@ -18,6 +19,7 @@ import {
 import { addUserComponent, catalogOf, fieldColumn } from "@/core/catalog";
 import {
   activeConnectorEndProtection,
+  connectorHeatShrinkChoices,
   connectorTerminalChoices,
   setConnectorEndProtection,
 } from "@/core/connector-end-protection";
@@ -51,6 +53,7 @@ describe("X-Components library", () => {
         "insulator",
         "fuse",
         "heat-shrink",
+        "wire",
       ]),
     );
     const referenced = new Set<string>();
@@ -82,6 +85,98 @@ describe("X-Components library", () => {
     expect(componentViewPath("НШВИ 2,5-8", "preview")).toBe("terminals/NSHVI.svg");
     expect(componentName("unlisted", "manual")).toBe("manual");
     expect(componentShortName("unlisted")).toBe("unlisted");
+  });
+
+  it("places the five-contact Bosch diode socket with its own artwork and compatibility metadata", () => {
+    const doc = emptyDoc();
+    const id = "bosch-3334485008-diode";
+    const pins = ["30", "85", "86", "87", "87a"];
+    const properties = {
+      pins,
+      diode: true,
+      compatibleTerminalIds: ["1/02505-02"],
+    };
+    const descriptor = componentById(id)!;
+    expect(descriptor).toMatchObject({ properties });
+    expect(componentViewPath(id, "wireSide")).toBe("connectors/Bosch_3334485008_rear_diode.svg");
+    expect(componentViewPath(id, "latchSide")).toBe("connectors/Bosch_3334485008_front_diode.svg");
+    expect(componentById("bosch-3334485008")?.properties.compatibleTerminalIds).toEqual(["1/02505-02"]);
+
+    for (const invalid of [
+      { compatibleTerminalIds: [] },
+      { compatibleTerminalIds: ["1/02505-02", "1/02505-02"] },
+      { compatibleTerminalIds: [" "] },
+      { compatibleTerminalIdsByPin: { "99": ["G155"] } },
+      { compatibleTerminalIdsByPin: { "30": [] } },
+      { compatibleTerminalIdsByPin: { "30": "G155" } },
+      { thirdView: "side", topSide: undefined },
+    ]) {
+      expect(
+        isLibraryComponent({ ...descriptor, properties: { ...descriptor.properties, ...invalid } }),
+      ).toBe(false);
+    }
+    expect(
+      isLibraryComponent({
+        ...descriptor,
+        properties: { ...descriptor.properties, compatibleTerminalIdsByPin: { "30": ["G155"] } },
+      }),
+    ).toBe(true);
+    expect(
+      isLibraryComponent({
+        ...descriptor,
+        properties: { ...descriptor.properties, terminalSelection: { kind: "male", widthMm: 6.3 } },
+      }),
+    ).toBe(false);
+
+    const definition = connectorTypeChoices(doc).find((type) => type.id === id)!;
+    expect(definition.pins).toEqual(pins);
+    expect(definition.wireSide.contacts.map(({ label }) => label)).toEqual(pins);
+    expect(definition.latchSide.contacts.map(({ label }) => label)).toEqual(pins);
+    expect(definition.latchSide.contacts.find(({ label }) => label === "85")!.x).toBeLessThan(
+      definition.latchSide.contacts.find(({ label }) => label === "86")!.x,
+    );
+    expect(definition.wireSide.contacts.find(({ label }) => label === "85")!.x).toBeGreaterThan(
+      definition.wireSide.contacts.find(({ label }) => label === "86")!.x,
+    );
+
+    const { table } = placeTypedConnector(doc, t, definition, { x: 0, y: 0 }, { x: 0, y: 0 });
+    expect(table.rows.map((row) => row[tableColumns(table).cavity!])).toEqual(pins);
+    const saved = JSON.parse(serializeDoc(doc)) as HarnessDoc;
+    const savedPart = saved.components?.find((component) => component.id === id);
+    expect(savedPart).toMatchObject({ properties });
+    for (const role of ["wireSide", "latchSide"]) expect(savedPart?.artwork?.[role]).toContain("<svg");
+    const reopened = normalizeDoc(saved);
+    expect(reopened.connectorTypes?.find((type) => type.id === id)).toEqual(definition);
+  });
+
+  it("makes the five new heat-shrink sizes available for end protection", () => {
+    const choices = connectorHeatShrinkChoices(emptyDoc()).map(({ id }) => id);
+    for (const [id, adhesiveLined, expandedDiameterMm, recoveredDiameterMm, shrinkRatio, color] of [
+      ["heat-shrink-adhesive-black-4-1", true, 4, 1, 4, "black"],
+      ["heat-shrink-adhesive-black-6-1p5", true, 6, 1.5, 4, "black"],
+      ["heat-shrink-adhesive-black-24-6", true, 24, 6, 4, "black"],
+      ["heat-shrink-unlined-green-3-1p5", false, 3, 1.5, 2, "green"],
+      ["heat-shrink-unlined-green-4-2", false, 4, 2, 2, "green"],
+    ] as const) {
+      expect(choices).toContain(id);
+      expect(componentById(id)).toMatchObject({
+        type: "heat-shrink",
+        unit: "piece",
+        properties: {
+          adhesiveLined,
+          expandedDiameterMm,
+          recoveredDiameterMm,
+          shrinkRatio,
+          color,
+          orderMultipleM: 1,
+        },
+      });
+      expect(componentViewPath(id, "preview")).toBe(
+        adhesiveLined
+          ? "protections/Heat_shrink_adhesive_lined_heated.svg"
+          : "protections/Heat_shrink_unlined_heated.svg",
+      );
+    }
   });
 
   it("converts legacy connector and protection assignments to one saved component section", () => {
@@ -348,7 +443,8 @@ describe("X-Components library", () => {
       ],
     });
     expect(store.doc.nodes[0]?.endProtection).toBeUndefined();
-    expect(store.doc.tables[0]?.rows[0]?.[2]).toBe("Old clamp");
+    const table = store.doc.tables[0]!;
+    expect(table.rows[0]?.[tableColumns(table).termination!]).toBe("Old clamp");
     expect(
       store.edit((doc) => {
         const table = doc.tables[0]!;
@@ -361,7 +457,12 @@ describe("X-Components library", () => {
     ]);
     expect(
       store.edit((doc) => {
-        doc.tables[0]!.rows.push(["2", "", "CSV contact"]);
+        const table = doc.tables[0]!;
+        const columns = tableColumns(table);
+        const row = Array<string>(table.head!.length).fill("");
+        row[columns.cavity!] = "2";
+        row[columns.termination!] = "CSV contact";
+        table.rows.push(row);
       }),
     ).toBe(true);
     expect(activeConnectorEndProtection(store.doc, store.doc.nodes[0]!).contacts).toMatchObject([
@@ -428,7 +529,7 @@ describe("X-Components library", () => {
   it("keeps copied terminal assignments with independent contact IDs when the node also has a boot", () => {
     const store = new Store();
     store.load(emptyDoc());
-    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "delphi-15300027")!;
+    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "iso1724-7p-plug")!;
     let nodeId = "";
     let tableId = "";
     expect(
@@ -439,7 +540,7 @@ describe("X-Components library", () => {
       }),
     ).toBe(true);
     const contact = store.doc.contacts!.find(
-      (candidate) => candidate.nodeId === nodeId && candidate.cavity === "B",
+      (candidate) => candidate.nodeId === nodeId && candidate.cavity === "2",
     )!;
     let terminal = "";
     expect(
@@ -467,13 +568,13 @@ describe("X-Components library", () => {
     const copied = store.doc.nodes.find(({ id }) => id !== nodeId)!;
     expect(copied.endProtection?.bootId).toBe("RTI-102M");
     const copiedContact = store.doc.contacts!.find(
-      (candidate) => candidate.nodeId === copied.id && candidate.cavity === "B",
+      (candidate) => candidate.nodeId === copied.id && candidate.cavity === "2",
     )!;
     expect(copiedContact.id).not.toBe(contact.id);
     expect(copied.endProtection?.contacts).toEqual([{ contactId: copiedContact.id, terminalId: terminal }]);
     const table = tableForNode(store.doc, copied.id)!;
     const cols = tableColumns(table);
-    expect(table.rows.find((row) => row[cols.cavity!] === "B")?.[cols.termination!]).toBe("my ring");
+    expect(table.rows.find((row) => row[cols.cavity!] === "2")?.[cols.termination!]).toBe("my ring");
     expect(catalogOf(store.doc, "terminations")?.rows[0]?.[fieldColumn("terminations", "quantity")]).toBe(
       "2",
     );
@@ -513,15 +614,15 @@ describe("X-Components library", () => {
     });
     expect(store.doc.contacts).toEqual([]);
     expect(connectorAssignmentPins(store.doc, "C1")).toEqual([{ label: "", required: true }]);
-    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "delphi-15300027")!;
+    const type = connectorTypeChoices(store.doc).find(({ id }) => id === "iso1724-7p-plug")!;
     expect(assignTypedConnector(store.doc, t, "C1", type, new Map())).toBe(false);
     expect(
       store.edit((doc) => {
-        expect(assignTypedConnector(doc, t, "C1", type, new Map([["", "B"]]))).toBe(true);
+        expect(assignTypedConnector(doc, t, "C1", type, new Map([["", "2"]]))).toBe(true);
       }),
     ).toBe(true);
-    const mapped = store.doc.contacts!.find(({ cavity }) => cavity === "B")!;
-    expect(store.doc.contacts?.filter(({ cavity }) => cavity === "B")).toHaveLength(1);
+    const mapped = store.doc.contacts!.find(({ cavity }) => cavity === "2")!;
+    expect(store.doc.contacts?.filter(({ cavity }) => cavity === "2")).toHaveLength(1);
     expect(store.doc.nodes[0]?.endProtection).toMatchObject({
       bootId: "RTI-102M",
       contacts: [

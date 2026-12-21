@@ -10,6 +10,9 @@ vi.mock("@/ui/dialogs", () => ({ openDialog: vi.fn() }));
 vi.mock("@/io/protection-specification", () => ({ exportProtectionSpecification: vi.fn() }));
 
 class ElementStub extends EventTarget {
+  get ownerDocument(): Document {
+    return document;
+  }
   id = "";
   value = "";
   label = "";
@@ -75,16 +78,15 @@ describe("protection specification number controls", () => {
   it("uses WA labels and distinguishes blank fields from malformed numbers before and after render", async () => {
     const { app, store, inputs } = fixture();
     vi.mocked(openDialog).mockImplementationOnce((config) => {
+      const body = new ElementStub("div");
+      const focus = config.fillBody(
+        body as unknown as HTMLElement,
+        () => undefined,
+        () => undefined,
+      );
       const [allowance, tape] = inputs;
       if (!allowance || !tape) throw new Error("Missing numeric fields");
-      const body = new ElementStub("div");
-      expect(
-        config.fillBody(
-          body as unknown as HTMLElement,
-          () => undefined,
-          () => undefined,
-        ),
-      ).toBe(allowance);
+      expect(focus).toBe(allowance);
       expect(allowance.label).toBe("protectionSpec.conduitAllowance");
       expect(tape.label).toBe("protectionSpec.tapeConsumption");
       expect(config.canConfirm?.()).toBe(true);
@@ -124,6 +126,11 @@ describe("protection specification number controls", () => {
     const existing = { conduitAllowanceMm: 25, tapeMetresPerMetre: 1.5 };
     const { app, store, inputs } = fixture(existing);
     vi.mocked(openDialog).mockImplementationOnce((config) => {
+      config.fillBody(
+        new ElementStub("div") as unknown as HTMLElement,
+        () => undefined,
+        () => undefined,
+      );
       for (const input of inputs) nativeNumber(input, "");
       expect(config.canConfirm?.()).toBe(true);
       return Promise.resolve(config.confirmValue());
@@ -138,6 +145,11 @@ describe("protection specification number controls", () => {
   it("does not export or overwrite changed settings after the dialog becomes stale", async () => {
     const { app, store, toast, inputs } = fixture({ conduitAllowanceMm: 10 });
     vi.mocked(openDialog).mockImplementationOnce((config) => {
+      config.fillBody(
+        new ElementStub("div") as unknown as HTMLElement,
+        () => undefined,
+        () => undefined,
+      );
       inputs[0]!.value = "15";
       store.edit((doc) => {
         doc.protectionSpecification = { conduitAllowanceMm: 50 };

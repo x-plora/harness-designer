@@ -17,6 +17,7 @@ const LINES = [
 ] as const;
 
 export function renderGuide(app: AppContext, host: HTMLElement): void {
+  const document = host.ownerDocument;
   const list = document.createElement("div");
   list.className = "guide";
   for (const key of LINES) {

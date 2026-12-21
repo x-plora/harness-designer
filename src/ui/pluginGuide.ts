@@ -110,6 +110,7 @@ const SECTIONS: Section[] = [
 
 export function renderPluginGuide(app: AppContext, host: HTMLElement): void {
   const { t } = app;
+  const document = host.ownerDocument;
   const doc = document.createElement("div");
   doc.className = "doc";
 
@@ -140,31 +141,35 @@ export function renderPluginGuide(app: AppContext, host: HTMLElement): void {
       doc.appendChild(ul);
     }
 
-    if (section.code) doc.appendChild(codeBlock(app, section.code));
+    if (section.code) doc.appendChild(codeBlock(app, section.code, document));
   }
 
   host.appendChild(doc);
 }
 
 /** Code box with the button that copies it to the clipboard. */
-function codeBlock(app: AppContext, code: string): HTMLElement {
+function codeBlock(app: AppContext, code: string, document: Document): HTMLElement {
   const box = document.createElement("div");
   box.className = "doc__code";
 
   const pre = document.createElement("pre");
   pre.textContent = code;
 
-  const copy = createButton(app.t("guide.plugins.copy"), { appearance: "outlined", variant: "neutral" });
+  const copy = createButton(
+    app.t("guide.plugins.copy"),
+    { appearance: "outlined", variant: "neutral" },
+    document,
+  );
   copy.className = "doc__copy";
   copy.addEventListener("click", () => {
-    navigator.clipboard
+    document.defaultView?.navigator.clipboard
       ?.writeText(code)
       .then(() => app.toast.show(app.t("guide.plugins.copied")))
       .catch(() => {
         // without clipboard permission, selecting by hand still works
         const range = document.createRange();
         range.selectNodeContents(pre);
-        const selection = window.getSelection();
+        const selection = document.getSelection();
         selection?.removeAllRanges();
         selection?.addRange(range);
       });

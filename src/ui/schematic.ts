@@ -15,10 +15,11 @@ import { connectEnds, connectViaSplice, detailsConflict, moveWireEnd } from "@/c
 import type { DetailsConflict, Prefer, RewireOutcome, WireOp } from "@/core/rewire";
 import type { Store } from "@/core/store";
 import type { Point, Selection } from "@/core/types";
-import { portOffset, targetAt, targetLabel } from "@/core/schematic";
+import { portOffset, targetLabel } from "@/core/schematic";
 import type { SchemBox, SchemTarget, SchemWire } from "@/core/schematic";
 import { updatePhysicalWire } from "@/core/wire-edit";
 import { t } from "@/i18n";
+import { schematicDropTarget, schematicEndAt } from "@/render/schematic";
 import type { SchematicRenderer } from "@/render/schematic";
 import { openColorPicker } from "./colorpicker";
 import { isDialogOpen } from "./dialogs";
@@ -47,7 +48,7 @@ interface BoxDrag {
 
 /**
  * A wire in hand: picked up by an end that is already on a cavity (it moves),
- * or started from a cavity that has no wire (it is new). Either way the other
+ * or started from a cavity's port (it is new). Either way the other
  * end is what has to be dropped on a cavity.
  */
 interface WireDrag {
@@ -152,17 +153,20 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     schematic.requestGhostRedraw();
   };
 
-  /** Picks up a wire by one of its ends, or starts one from a free cavity. */
+  /** Picks up a wire by one of its ends, or starts a separate wire from a port. */
   const startWireDrag = (ev: PointerEvent): boolean => {
-    if (ev.button !== 0 || !(ev.target instanceof Element)) return false;
+    if (store.readOnly || ev.button !== 0 || !(ev.target instanceof Element)) return false;
     const model = schematic.model();
 
     const endEl = ev.target.closest('[data-sch="end"]');
     if (endEl) {
-      const wire = model.wires.find((w) => w.id === endEl.getAttribute("data-wire"));
-      const moving = endEl.getAttribute("data-end") === "1" ? 1 : 0;
-      const fixed = wire?.points[moving === 0 ? wire.points.length - 1 : 0];
-      if (!wire || !fixed) return false;
+      // The DOM may report a neighboring overlapping circle. Choose the
+      // physical end closest to the pointer in schematic coordinates.
+      const end = schematicEndAt(model, schematic.screenToWorld(ev));
+      if (!end) return false;
+      const { wire, moving } = end;
+      const fixed = wire.points[moving === 0 ? wire.points.length - 1 : 0];
+      if (!fixed) return false;
       wireDrag = {
         pointerId: ev.pointerId,
         fixed,
@@ -217,9 +221,16 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
   const worldAt = (screen: Point): Point => schematic.screenToWorld({ clientX: screen.x, clientY: screen.y });
 
+  const targetUnderPointer = (screen: Point): SchemTarget | null => {
+    const rect = svg.getBoundingClientRect();
+    if (screen.x < rect.left || screen.x > rect.right || screen.y < rect.top || screen.y > rect.bottom)
+      return null;
+    return schematicDropTarget(schematic.model(), worldAt(screen));
+  };
+
   const updateWirePreview = (d: WireDrag): void => {
     const at = worldAt(d.pointer);
-    const target: SchemTarget | null = targetAt(schematic.model(), at);
+    const target = targetUnderPointer(d.pointer);
     let hot: { box: string; pin: number; ok: boolean } | null = null;
     if (target) {
       // asked of the drawing itself, on a copy, so the colour says what a drop would really do;
@@ -262,7 +273,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       if (d.op.kind === "move") focusWire(d.op.wire.id);
       return;
     }
-    const target = targetAt(schematic.model(), schematic.screenToWorld(ev));
+    const target = targetUnderPointer({ x: ev.clientX, y: ev.clientY });
     if (!target) return;
     const to = targetLabel(target);
     // let go on the cavity it started from: nothing was asked, so nothing is said
@@ -286,6 +297,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
   /** Writes the wire into the tables, and says what came of it. */
   const commitWire = (op: WireOp, to: string, choice?: Prefer | "splice"): void => {
+    if (store.readOnly) return;
     let outcome = { ok: false, reason: "no-end" } as RewireOutcome & { splice?: string; split?: string };
     const prefer = choice === "splice" ? undefined : choice;
     const changed = store.edit((doc) => {
@@ -309,7 +321,9 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       return;
     }
     const wires = schematic.model().wires;
+    const wireId = outcome.wireId;
     const made =
+      (wireId ? wires.find((w) => w.id === wireId) : undefined) ??
       (op.kind === "move" ? wires.find((w) => w.id === op.wireId) : undefined) ??
       wires.find(
         (w) => (w.fromLabel === kept && w.toLabel === to) || (w.fromLabel === to && w.toLabel === kept),
@@ -335,6 +349,15 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       return;
     }
     const at = schematic.screenToWorld(ev);
+    // Wire endpoints still identify an existing wire when its connection is locked.
+    if (store.readOnly && ev.target instanceof Element && ev.target.closest('[data-sch="end"]')) {
+      const end = schematicEndAt(schematic.model(), at);
+      if (end) {
+        store.select(null);
+        focusWire(end.wire.id);
+        return;
+      }
+    }
 
     // The first click redraws the schematic, replacing the wire's SVG element.
     // Match pointer downs by time, position and physical wire ID.
@@ -349,7 +372,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       Math.abs(ev.clientY - lastClick.y) < 6;
     lastClick = { time: ev.button === 0 ? now : 0, x: ev.clientX, y: ev.clientY, wireId };
 
-    const boxId = boxIdOf(ev.target);
+    const boxId = wireId ? null : boxIdOf(ev.target);
     const box = boxId ? schematic.model().byName.get(boxId) : null;
 
     if (box && ev.button === 0) {
@@ -361,6 +384,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
         if (selection) opts.onReveal?.(selection);
         return;
       }
+      if (store.readOnly) return;
       drag = {
         pointerId: ev.pointerId,
         name: box.id,
@@ -378,10 +402,10 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     if (wireId) {
       // Only one primary selection or wire can light up the sheet at a time.
       store.select(null);
-      if (second && opts.onEditWire) {
+      if (second && (store.readOnly || opts.onEditWire)) {
         lastClick.time = 0;
         focusWire(wireId);
-        opts.onEditWire({ wireId, mode: "connection" });
+        if (!store.readOnly) opts.onEditWire?.({ wireId, mode: "connection" });
         return;
       }
       focusWire(schematic.focusedWire === wireId ? null : wireId);
@@ -457,12 +481,14 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
 
   /** Change the canonical wire and update its projections, like the wire editor. */
   const setColor = (wire: SchemWire, value: string): void => {
+    if (store.readOnly) return;
     store.edit((doc) => {
       updatePhysicalWire(doc, wire.id, { color: value });
     }, "wire-color");
   };
 
   const deleteWire = async (wire: SchemWire): Promise<void> => {
+    if (store.readOnly) return;
     const deleted = await opts.onDeleteWires?.([wire.id]);
     if (deleted && schematic.focusedWire === wire.id) focusWire(null);
   };
@@ -490,7 +516,11 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   };
 
   const onContextMenu = (ev: MouseEvent): void => {
-    const wireId = attrOf(ev.target, "wire");
+    const endpoint =
+      store.readOnly && ev.target instanceof Element && ev.target.closest('[data-sch="end"]')
+        ? schematicEndAt(schematic.model(), schematic.screenToWorld(ev))
+        : null;
+    const wireId = endpoint?.wire.id ?? attrOf(ev.target, "wire");
     if (!wireId) {
       otherMenu(ev);
       return;
@@ -501,6 +531,13 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     // the wire the menu is about stays lit, so it is clear which one it is
     store.select(null);
     focusWire(wire.id);
+    if (store.readOnly) {
+      openMenu(ev.clientX, ev.clientY, [
+        { header: `${wire.fromLabel} → ${wire.toLabel}` },
+        { header: t("file.error.revisionReadOnly") },
+      ]);
+      return;
+    }
     const opened = store.doc;
     const recolor = (value: string): void => {
       if (store.doc === opened) setColor(wire, value);
@@ -557,7 +594,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       cancelGestures();
       return;
     }
-    if (ev.key !== "Delete" && ev.key !== "Backspace") return;
+    if (store.readOnly || (ev.key !== "Delete" && ev.key !== "Backspace")) return;
     const id = schematic.focusedWire;
     if (!id || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (svg.getBoundingClientRect().width === 0) return;
@@ -576,7 +613,10 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     navigation.reset();
     lastClick.time = 0;
   };
-  const offLoad = store.on("load", resetNavigation);
+  const offLoad = store.on("load", () => {
+    cancelGestures();
+    resetNavigation();
+  });
   const offViewMode = onViewModeChange(resetNavigation);
   const offActivate = desktopBridge?.tabs?.onActivate(resetNavigation);
   svg.addEventListener("pointerdown", onPointerDown);

@@ -187,7 +187,7 @@ function drawLayerArtwork(doc: HarnessDoc, container: HTMLElement, id: string, t
   ] as const) {
     const source = choiceArtwork(doc, id, product.kind, role);
     if (!source) continue;
-    const image = document.createElement("img");
+    const image = container.ownerDocument.createElement("img");
     image.src = artworkUrl(source);
     image.alt = label;
     image.title = label;
@@ -241,21 +241,22 @@ function chooseProtectionLayers(
     confirmValue: () => draft ?? null,
     cancelValue: () => null,
     fillBody: (body) => {
+      const ownerDocument = body.ownerDocument;
       const describedBy: HTMLElement[] = [];
       if (options.detail) {
-        const detail = document.createElement("p");
+        const detail = ownerDocument.createElement("p");
         detail.id = `${body.id}-detail`;
         detail.textContent = options.detail;
         body.append(detail);
         describedBy.push(detail);
       }
-      const intro = document.createElement("p");
+      const intro = ownerDocument.createElement("p");
       intro.textContent = t("routeProtection.body");
       body.append(intro);
 
-      const rows = document.createElement("div");
+      const rows = ownerDocument.createElement("div");
       rows.className = "route-protection__layers";
-      const add = createButton(t("routeProtection.add"));
+      const add = createButton(t("routeProtection.add"), {}, ownerDocument);
 
       function draw(): ReturnType<typeof createSelect>[] {
         rows.replaceChildren();
@@ -263,11 +264,16 @@ function chooseProtectionLayers(
         const selects: ReturnType<typeof createSelect>[] = [];
         draft?.forEach((id, index) => {
           const number = index + 1;
-          const row = document.createElement("div");
+          const row = ownerDocument.createElement("div");
           row.className = "route-protection__layer";
-          const select = createSelect(materialChoices, id, { label: t("routeProtection.layer", { number }) });
+          const select = createSelect(
+            materialChoices,
+            id,
+            { label: t("routeProtection.layer", { number }) },
+            ownerDocument,
+          );
           select.className = "field";
-          const preview = document.createElement("div");
+          const preview = ownerDocument.createElement("div");
           preview.className = "route-protection__preview";
           drawLayerArtwork(doc, preview, id, t);
           select.addEventListener("change", () => {
@@ -277,12 +283,14 @@ function chooseProtectionLayers(
           });
           selects.push(select);
 
-          const remove = createButton(t("routeProtection.remove", { number }));
+          const remove = createButton(t("routeProtection.remove", { number }), {}, ownerDocument);
           remove.addEventListener("click", () => {
             draft?.splice(index, 1);
             const remaining = draw();
             void focusWhenReady(remaining[index] ?? remaining.at(-1) ?? add);
-            rows.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+            rows.dispatchEvent(
+              new ownerDocument.defaultView!.Event("change", { bubbles: true, composed: true }),
+            );
           });
           row.append(select, remove, preview);
           rows.append(row);
@@ -293,12 +301,12 @@ function chooseProtectionLayers(
       add.addEventListener("click", () => {
         draft?.push("");
         void focusWhenReady(draw().at(-1) ?? null);
-        rows.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+        rows.dispatchEvent(new ownerDocument.defaultView!.Event("change", { bubbles: true, composed: true }));
       });
 
       let start: ReturnType<typeof createSelect> | undefined;
       if (options.start) {
-        const note = document.createElement("p");
+        const note = ownerDocument.createElement("p");
         note.id = `${body.id}-note`;
         note.textContent = options.start.note;
         describedBy.push(note);
@@ -312,7 +320,7 @@ function chooseProtectionLayers(
           startChoices.push({ value: "new", label: options.start.newLabel });
           layerSets.set("new", []);
         }
-        const picker = createSelect(startChoices, "", { label: options.start.label });
+        const picker = createSelect(startChoices, "", { label: options.start.label }, ownerDocument);
         picker.className = "field";
         void picker.updateComplete.then(() => {
           picker.displayInput.ariaDescribedByElements = describedBy;

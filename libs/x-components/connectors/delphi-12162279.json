@@ -19,6 +19,7 @@
   "unit": "piece",
   "properties": {
     "catalogName": "Delphi 12162279",
+    "compatibleTerminalIds": ["12124076", "12124075", "12161184"],
     "pins": ["A", "B", "C"],
     "wireSide": {
       "outlines": [

@@ -266,12 +266,12 @@ describe("new tables follow the drawing's unit", () => {
   const t = (key: string): string => key;
 
   it("heads a new cavity table with the unit", () => {
-    expect(cavityTable(t, 0, 0, undefined, "awg").head?.[2]).toBe("AWG");
-    expect(cavityTable(t, 0, 0, undefined, "mm2").head?.[2]).toBe("mm²");
+    expect(cavityTable(t, 0, 0, undefined, "awg").head?.[2]).toBe("section:awg");
+    expect(cavityTable(t, 0, 0, undefined, "mm2").head?.[2]).toBe("section:mm2");
   });
 
   it("keeps the plain word for a drawing that has no unit yet", () => {
-    expect(cavityTable(t, 0, 0).head?.[2]).toBe("table.head.section");
+    expect(cavityTable(t, 0, 0).head?.[2]).toBe("section");
   });
 
   it("heads the wire list the same way", () => {

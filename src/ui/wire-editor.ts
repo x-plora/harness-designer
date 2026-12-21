@@ -5,6 +5,7 @@ import type { PhysicalWire, WireContact } from "@/core/types";
 import { createPhysicalWire, updatePhysicalWire, type WireFields } from "@/core/wire-edit";
 import { contactLabel } from "@/core/wiring";
 import { swatch } from "./colorpicker";
+import { isHTMLElement } from "./focus";
 import {
   createButton,
   createCheckbox,
@@ -36,14 +37,29 @@ export interface WireEditorRequest {
   mode: "section" | "connection";
 }
 
-let editor: { app: AppContext; show(request?: WireEditorRequest): void } | undefined;
+let editor: ReturnType<typeof createEditor> | undefined;
 
 export function openWireEditor(app: AppContext, request?: WireEditorRequest): void {
-  if (editor?.app !== app) editor = createEditor(app);
-  editor.show(request);
+  let restoredFocus = false;
+  openPanel({
+    id: PANEL,
+    title: () => app.t("wire.editor.title"),
+    width: 720,
+    resizable: true,
+    render: (host) => {
+      if (editor?.app !== app) editor = createEditor(app, host.ownerDocument);
+      restoredFocus = editor.mount(host, request);
+    },
+    refresh: () => editor?.refresh(),
+    onOpen: () => editor?.activate(request, restoredFocus),
+    onClose: () => {
+      editor?.dispose();
+      editor = undefined;
+    },
+  });
 }
 
-function createEditor(app: AppContext): NonNullable<typeof editor> {
+function createEditor(app: AppContext, document: Document) {
   const { t, store } = app;
   const content = document.createElement("div");
   content.className = "wire-editor";
@@ -105,18 +121,22 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
   function select(keys: readonly string[], group = "wire.editor"): SelectControl {
     const choices = (): SelectChoice[] => keys.map((key) => ({ value: key, label: t(`${group}.${key}`) }));
     const initial = choices();
-    const control = createSelect(initial);
+    const control = createSelect(initial, undefined, {}, document);
     optionSignatures.set(control, JSON.stringify(initial));
     translatedChoices.set(control, choices);
     return control;
   }
 
   function button(key: string, action?: () => void): ButtonControl {
-    const control = createButton(t(key), {
-      type: action ? "button" : "submit",
-      variant: action ? "neutral" : "brand",
-      appearance: action ? "outlined" : "accent",
-    });
+    const control = createButton(
+      t(key),
+      {
+        type: action ? "button" : "submit",
+        variant: action ? "neutral" : "brand",
+        appearance: action ? "outlined" : "accent",
+      },
+      document,
+    );
     text(control, key);
     if (action) control.addEventListener("click", action);
     return control;
@@ -176,7 +196,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     const active = document.activeElement;
     const restore =
       restoreKey ??
-      (active instanceof HTMLElement && body.contains(active) ? active.dataset["wireFocus"] : undefined) ??
+      (isHTMLElement(active) && body.contains(active) ? active.dataset["wireFocus"] : undefined) ??
       (active === document.body ? pendingRowFocus : undefined);
     const revision = ++rowFocusRevision;
     const wires = app.doc.wires ?? [];
@@ -220,7 +240,12 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       const from = names.get(wire.from) ?? "";
       const to = names.get(wire.to) ?? "";
       const name = wire.label || `${from} → ${to}`;
-      const selectWire = createCheckbox(t("wire.editor.select", { wire: name }), checked.has(wire.id));
+      const selectWire = createCheckbox(
+        t("wire.editor.select", { wire: name }),
+        checked.has(wire.id),
+        {},
+        document,
+      );
       selectWire.className = "wire-editor__check";
       selectWire.dataset["wireFocus"] = `check-${wire.id}`;
       selectWire.addEventListener("change", () => {
@@ -230,7 +255,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       });
       row.insertCell().append(selectWire);
 
-      const pick = createButton(name, { appearance: "plain", variant: "neutral" });
+      const pick = createButton(name, { appearance: "plain", variant: "neutral" }, document);
       pick.className = "wire-editor__pick";
       pick.dataset["wireFocus"] = `pick-${wire.id}`;
       setPressed(pick, wire.id);
@@ -241,7 +266,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       row.insertCell().textContent = to;
       const color = row.insertCell();
       if (colorsOf(wire.color)) {
-        const sample = swatch(wire.color);
+        const sample = swatch(wire.color, undefined, undefined, document);
         sample.setAttribute("aria-hidden", "true");
         color.className = "wire-editor__color";
         color.append(sample);
@@ -345,8 +370,8 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
   function openSingleForm(trigger: HTMLElement, wire?: PhysicalWire, connectionOnly = false): void {
     const key = connectionOnly ? "menu.wireEditConnection" : wire ? "wire.editor.edit" : "wire.editor.add";
     const { form, fields, commit, close } = openForm(key, trigger);
-    const from = createSelect([], "", { required: true });
-    const to = createSelect([], "", { required: true });
+    const from = createSelect([], "", { required: true }, document);
+    const to = createSelect([], "", { required: true }, document);
     let confirming = false;
     const updateCommit = (): void => {
       // The visible empty option has a nonempty WA token. Required means a
@@ -366,7 +391,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     fields.append(field("wire.editor.from", from), field("wire.editor.to", to));
     const inputs = new Map<Property, InputControl>();
     for (const key of connectionOnly ? [] : PROPERTIES) {
-      const input = createInput({ value: wire?.[key] ?? "" });
+      const input = createInput({ value: wire?.[key] ?? "" }, document);
       inputs.set(key, input);
       fields.append(field(`wire.editor.${key}`, input));
     }
@@ -433,7 +458,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
 
   function openSectionForm(wire: PhysicalWire): void {
     const { form, fields, close } = openForm("menu.wireSection", edit);
-    const section = createInput({ value: wire.section });
+    const section = createInput({ value: wire.section }, document);
     fields.append(field("wire.editor.section", section));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -458,7 +483,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     if (!ids.length) return;
     const { form, fields, close } = openForm("wire.editor.batch", batch);
     const property = select(PROPERTIES);
-    const value = createInput();
+    const value = createInput({}, document);
     fields.append(field("wire.editor.batchField", property), field("wire.editor.value", value));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -479,9 +504,9 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
     }
   }
 
-  const search = createInput({ type: "search" });
-  const filter = createSelect([], "all");
-  const contactFilter = createSelect([], "");
+  const search = createInput({ type: "search" }, document);
+  const filter = createSelect([], "all", {}, document);
+  const contactFilter = createSelect([], "", {}, document);
   const sort = select(SORT_FIELDS);
   const filters = document.createElement("div");
   filters.className = "wire-editor__fields wire-editor__filters";
@@ -545,7 +570,7 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
 
   const trackFocus = (event: FocusEvent): void => {
     const at = event.target;
-    focusWithin = at instanceof HTMLElement && content.contains(at) ? at : null;
+    focusWithin = isHTMLElement(at) && content.contains(at) ? at : null;
     pendingRowFocus = undefined;
   };
   document.addEventListener("focusin", trackFocus);
@@ -599,34 +624,22 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
 
   return {
     app,
-    show: (request) => {
-      let restoredFocus = false;
+    mount: (host: HTMLElement, request?: WireEditorRequest): boolean => {
+      host.append(content);
+      const prior = focusWithin;
       const wire = request && app.doc.wires?.find(({ id }) => id === request.wireId);
-      openPanel({
-        id: PANEL,
-        title: () => t("wire.editor.title"),
-        width: 720,
-        resizable: true,
-        render: (host) => {
-          host.append(content);
-          const prior = focusWithin;
-          const restore = !wire && prior?.isConnected && document.activeElement === document.body;
-          const rowFocus = restore && body.contains(prior) ? prior.dataset["wireFocus"] : undefined;
-          restoredFocus = refreshPresentation(rowFocus);
-          if (restore && !rowFocus && prior.isConnected) {
-            void focusWhenReady(prior, { preventScroll: true });
-            restoredFocus = true;
-          }
-        },
-        refresh: () => refreshPresentation(),
-        onClose: () => {
-          stopDoc();
-          stopLoad();
-          stopSelection();
-          document.removeEventListener("focusin", trackFocus);
-          editor = undefined;
-        },
-      });
+      const restore = !wire && prior?.isConnected && document.activeElement === document.body;
+      const rowFocus = restore && body.contains(prior) ? prior.dataset["wireFocus"] : undefined;
+      const restoredFocus = refreshPresentation(rowFocus);
+      if (restore && !rowFocus && prior.isConnected) {
+        void focusWhenReady(prior, { preventScroll: true });
+        return true;
+      }
+      return restoredFocus;
+    },
+    refresh: refreshPresentation,
+    activate: (request: WireEditorRequest | undefined, restoredFocus: boolean) => {
+      const wire = request && app.doc.wires?.find(({ id }) => id === request.wireId);
       if (wire && request) {
         chooseWire(wire.id, false);
         if (request.mode === "section") openSectionForm(wire);
@@ -635,6 +648,12 @@ function createEditor(app: AppContext): NonNullable<typeof editor> {
       }
       if (content.isConnected && !content.contains(document.activeElement) && !restoredFocus)
         void focusWhenReady(search, { preventScroll: true });
+    },
+    dispose: () => {
+      stopDoc();
+      stopLoad();
+      stopSelection();
+      document.removeEventListener("focusin", trackFocus);
     },
   };
 }

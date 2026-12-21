@@ -1,8 +1,12 @@
 import { migrateLegacyComponents, syncCatalogs } from "./catalog";
+import { cleanupSharedContactRows, standardizeCavityTables } from "./cavity-table";
+import { reconcileRemovedConnectorEndGroupMembers } from "./connector-end-protection";
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
 import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
-import { captureDocumentComponents } from "./document-components";
+import { captureDocumentComponents, refreshDocumentComponents } from "./document-components";
+import { hasRevisionRelease, loadRevisionSnapshot } from "./production-revision";
+import { validRevisionId } from "../../shared/revision-checksum.mjs";
 import type { HarnessDoc, Selection, Viewport } from "./types";
 import { projectWiringToTables, syncWiringFromTables } from "./wiring";
 
@@ -39,6 +43,15 @@ function wiringInput(doc: HarnessDoc): string {
   return JSON.stringify([doc.wireUnit, nodes, tables]);
 }
 
+/** Freeze a released drawing, including nested assignments exposed to plugins. */
+function freezeSnapshot<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeSnapshot(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 /**
  * Application state. Every change to the document goes through here, so that
  * history, autosave and redraw always stay in step.
@@ -68,6 +81,10 @@ export class Store {
   private listeners = new Map<keyof StoreEvents, Set<Listener<never>>>();
   private readonly viewChanges = new WeakSet<StoreEvents["doc"]>();
   private persist: ((doc: HarnessDoc) => void) | null = null;
+
+  get readOnly(): boolean {
+    return hasRevisionRelease(this.doc);
+  }
 
   /** Wires up the autosave function, injected by the I/O layer. */
   setPersister(fn: (doc: HarnessDoc) => void): void {
@@ -105,6 +122,7 @@ export class Store {
    * nothing, no state is recorded, so undo never takes an empty step.
    */
   edit(mutate: (doc: HarnessDoc) => void, reason = "edit"): boolean {
+    if (this.readOnly) return false;
     const before = JSON.stringify(this.doc);
     mutate(this.doc);
     if (!this.finishEdit(before)) return false;
@@ -114,6 +132,12 @@ export class Store {
   }
 
   private finishEdit(before: string, live = false): boolean {
+    // Approval is a file publication, never an ordinary edit transaction.
+    if (hasRevisionRelease(this.doc)) {
+      this.doc = JSON.parse(before) as HarnessDoc;
+      if (live) this.emit("doc", { reason: "cancel" });
+      return false;
+    }
     normalizeConnectors(this.doc);
     normalizeMates(this.doc);
     const previous = before !== JSON.stringify(this.doc) ? (JSON.parse(before) as HarnessDoc) : undefined;
@@ -126,6 +150,8 @@ export class Store {
       if (JSON.stringify(previous.wires) !== JSON.stringify(this.doc.wires)) {
         projectWiringToTables(this.doc);
       }
+      cleanupSharedContactRows(this.doc, previous);
+      reconcileRemovedConnectorEndGroupMembers(this.doc, previous);
     }
     migrateLegacyComponents(this.doc);
     if (previous) captureDocumentComponents(this.doc, previous);
@@ -149,17 +175,27 @@ export class Store {
 
   /** Start of a continuous edit: a drag, or typing into a field. */
   beginLive(): void {
+    if (this.readOnly) return;
     if (this.liveSnapshot === null) this.liveSnapshot = JSON.stringify(this.doc);
   }
 
   /** Update during a continuous edit: redraws without touching the history. */
   live(mutate: (doc: HarnessDoc) => void, reason = "live"): void {
+    if (this.readOnly) return;
+    const before = this.liveSnapshot ?? JSON.stringify(this.doc);
     mutate(this.doc);
+    if (hasRevisionRelease(this.doc)) {
+      this.doc = JSON.parse(before) as HarnessDoc;
+      this.liveSnapshot = null;
+      this.emit("doc", { reason: "cancel" });
+      return;
+    }
     this.emit("doc", { reason });
   }
 
   /** End of a continuous edit: records a single undo step. */
   endLive(reason = "edit"): boolean {
+    if (this.readOnly) return false;
     const before = this.liveSnapshot;
     this.liveSnapshot = null;
     if (before === null) return false;
@@ -170,6 +206,7 @@ export class Store {
   }
 
   cancelLive(): void {
+    if (this.readOnly) return;
     if (this.liveSnapshot === null) return;
     this.doc = JSON.parse(this.liveSnapshot) as HarnessDoc;
     this.liveSnapshot = null;
@@ -189,7 +226,7 @@ export class Store {
   }
 
   private afterChange(reason: string): void {
-    this.persist?.(this.doc);
+    if (!this.readOnly) this.persist?.(this.doc);
     this.emit("doc", { reason });
   }
 
@@ -203,13 +240,14 @@ export class Store {
   }
 
   get canUndo(): boolean {
-    return this.undoStack.length > 0;
+    return !this.readOnly && this.undoStack.length > 0;
   }
   get canRedo(): boolean {
-    return this.redoStack.length > 0;
+    return !this.readOnly && this.redoStack.length > 0;
   }
 
   undo(): boolean {
+    if (!this.canUndo) return false;
     const snapshot = this.undoStack.pop();
     if (snapshot === undefined) return false;
     this.undoBytes -= snapshot.length;
@@ -221,6 +259,7 @@ export class Store {
   }
 
   redo(): boolean {
+    if (!this.canRedo) return false;
     const snapshot = this.redoStack.pop();
     if (snapshot === undefined) return false;
     this.pushHistoryWithoutClearingRedo(JSON.stringify(this.doc));
@@ -257,13 +296,25 @@ export class Store {
   /* ---------------- document ---------------- */
 
   /** Replaces the document: file opened, new, or sample. */
-  load(input: unknown, options: { resetHistory?: boolean; reason?: string } = {}): void {
-    const next = normalizeDoc(input, true);
-    if (!next.contacts || !next.wires) syncWiringFromTables(next);
-    migrateLegacyComponents(next);
-    captureDocumentComponents(next);
-    syncCatalogs(next);
-    if (options.resetHistory !== false) {
+  load(
+    input: unknown,
+    options: { resetHistory?: boolean; reason?: string; refreshLibraryComponents?: boolean } = {},
+  ): void {
+    const approved = hasRevisionRelease(input);
+    const next = approved ? loadRevisionSnapshot(input) : normalizeDoc(input, true);
+    if (!approved) {
+      if (!next.contacts || !next.wires) syncWiringFromTables(next);
+      standardizeCavityTables(next);
+      projectWiringToTables(next);
+      migrateLegacyComponents(next);
+      captureDocumentComponents(next);
+      if (options.refreshLibraryComponents ?? (options.reason === "open" || options.reason === "reload")) {
+        refreshDocumentComponents(next);
+      }
+      cleanupSharedContactRows(next);
+      syncCatalogs(next);
+    }
+    if (approved || this.readOnly || options.resetHistory !== false) {
       this.undoStack = [];
       this.redoStack = [];
       this.undoBytes = 0;
@@ -271,11 +322,15 @@ export class Store {
     } else {
       this.pushHistory(JSON.stringify(this.doc));
     }
-    this.doc = next;
+    this.doc = approved ? freezeSnapshot(next) : next;
     this.selection = null;
     this.also = [];
     this.liveSnapshot = null;
-    this.persist?.(this.doc);
+    if (approved && this.tool !== "select") {
+      this.tool = "select";
+      this.emit("tool", { tool: "select" });
+    }
+    if (!approved) this.persist?.(this.doc);
     this.emit("load", { doc: next, ...(options.reason ? { reason: options.reason } : {}) });
     this.emit("selection", { selection: null });
     this.emit("doc", { reason: options.reason ?? "load" });
@@ -283,6 +338,37 @@ export class Store {
 
   snapshot(): HarnessDoc {
     return cloneDoc(this.doc);
+  }
+
+  /** A successful publication establishes durable lineage without changing the editable content history. */
+  recordPublishedRevision(projectId: string, parentId: string, revision: string): void {
+    if (
+      this.readOnly ||
+      !projectId.trim() ||
+      projectId !== projectId.trim() ||
+      !validRevisionId(parentId) ||
+      revision !== parentId ||
+      (this.doc.revisionInfo?.projectId !== undefined && this.doc.revisionInfo.projectId !== projectId)
+    ) {
+      throw new Error("Invalid published revision lineage");
+    }
+    const revisionInfo = { projectId, parentId };
+    function withLineage(snapshot: string): string {
+      const historical = JSON.parse(snapshot) as HarnessDoc;
+      historical.revisionInfo = revisionInfo;
+      return JSON.stringify(historical);
+    }
+    this.undoStack = this.undoStack.map(withLineage);
+    this.redoStack = this.redoStack.map(withLineage);
+    this.undoBytes = this.undoStack.reduce((total, snapshot) => total + snapshot.length, 0);
+    if (this.liveSnapshot !== null) {
+      const original = JSON.parse(this.liveSnapshot) as HarnessDoc;
+      original.revisionInfo = revisionInfo;
+      original.meta.revision = revision;
+      this.liveSnapshot = JSON.stringify(original);
+    }
+    this.doc = { ...this.doc, meta: { ...this.doc.meta, revision }, revisionInfo };
+    this.afterChange("publication");
   }
 
   /* ---------------- selection, view, tool ---------------- */
@@ -340,6 +426,7 @@ export class Store {
   }
 
   setTool(tool: ToolName): void {
+    if (this.readOnly && tool !== "select") return;
     if (this.tool === tool) return;
     this.tool = tool;
     this.emit("tool", { tool });

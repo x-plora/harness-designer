@@ -54,7 +54,7 @@ describe("addTypeColumn", () => {
       "Function",
       "Colour",
       "Section",
-      "Wire type",
+      "wire-type",
       "Notes",
     ]);
     expect(doc.tables[0]?.rows[0]).toEqual(["1", "B.1", "Power", "Red", "1.5", "", "n"]);
@@ -66,8 +66,8 @@ describe("addTypeColumn", () => {
       table("b", ["Cavity", "To"], [["1", "B.1"]]),
     );
     addTypeColumn(doc, "Wire type");
-    expect(doc.tables[0]?.head).toEqual(["Cavity", "Colour", "Wire type", "To"]);
-    expect(doc.tables[1]?.head).toEqual(["Cavity", "Wire type", "To"]);
+    expect(doc.tables[0]?.head).toEqual(["Cavity", "Colour", "wire-type", "To"]);
+    expect(doc.tables[1]?.head).toEqual(["Cavity", "wire-type", "To"]);
   });
 
   it("pads a row that is shorter than the place the column goes", () => {
@@ -89,7 +89,7 @@ describe("addTypeColumn", () => {
   it("leaves a plain Type column alone and adds a Wire type column beside it", () => {
     const doc = docWith(table("t", ["Cavity", "Type", "Colour", "To"], [["1", "blade", "Red", "B.1"]]));
     expect(addTypeColumn(doc, "Wire type")).toEqual(["t"]);
-    expect(doc.tables[0]?.head).toEqual(["Cavity", "Type", "Colour", "Wire type", "To"]);
+    expect(doc.tables[0]?.head).toEqual(["Cavity", "Type", "Colour", "wire-type", "To"]);
     expect(doc.tables[0]?.rows[0]).toEqual(["1", "blade", "Red", "", "B.1"]);
   });
 
@@ -99,5 +99,11 @@ describe("addTypeColumn", () => {
     const cols = tableColumns(doc.tables[0]!);
     expect(cols).toMatchObject({ cavity: 0, dest: 1, color: 2, type: 3 });
     expect(doc.tables[0]?.rows[0]?.[cols.dest!]).toBe("B.1");
+  });
+
+  it("keeps the caller's heading for a legacy table that has no destination column", () => {
+    const doc = docWith(table("t", ["Cavity", "Colour"], [["1", "Red"]]));
+    expect(addTypeColumn(doc, "Тип провода")).toEqual(["t"]);
+    expect(doc.tables[0]?.head).toEqual(["Cavity", "Colour", "Тип провода"]);
   });
 });

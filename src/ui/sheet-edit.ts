@@ -1,6 +1,7 @@
 import type { AppContext } from "@/app/context";
 import { applyBirthDefaults, autoLinkRow, rowHasDestination } from "@/core/autolink";
 import { isCatalog } from "@/core/catalog";
+import { tableHeadingLabel } from "@/core/cavity-table";
 import { connectorTypeForTable } from "@/core/connector-types";
 import {
   findInline,
@@ -22,6 +23,7 @@ import type { HarnessDoc, Point, Rect, Selection, Table } from "@/core/types";
 import { HEAD_ROW, ROW_H, TITLE_ROW, cellAt, cellRect, titleBlockLayout } from "@/render/tables";
 import { layoutTableEndProtection } from "@/render/connector-end-protection";
 import { textWidth } from "@/render/svg";
+import { t } from "@/i18n";
 import { columnUnit, parseSize, sameSize, sizeChoices, wireUnitOf } from "@/core/wiresize";
 import { connectorEndTargetForRow, openConnectorEndProtection } from "./connector-end-protection";
 import { WIRE_TYPES } from "@/core/wiretype";
@@ -67,6 +69,7 @@ export function editTargetFrom(element: Element | null): EditTarget | null {
 
 /** Opens the editor suited to the given element. Returns false if it cannot be edited here. */
 export function editOnSheet(app: AppContext, target: EditTarget): boolean {
+  if (app.store.readOnly) return false;
   const { selection } = target;
   app.store.select(selection);
 
@@ -89,6 +92,7 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
           target.world,
           connectorTypeForTable(doc, table),
           layoutTableEndProtection(doc, table, app.t),
+          app.t,
         );
         if (hit) {
           row = hit.row;
@@ -114,6 +118,7 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
 /* ---------------- tables ---------------- */
 
 function editTable(app: AppContext, id: string, row?: number, col?: number): boolean {
+  if (app.store.readOnly) return false;
   const doc = app.store.doc;
   const table = findTable(doc, id);
   if (!table) return false;
@@ -126,6 +131,7 @@ function editTable(app: AppContext, id: string, row?: number, col?: number): boo
     col,
     connectorTypeForTable(doc, table),
     layoutTableEndProtection(doc, table, app.t),
+    app.t,
   );
   if (!rect) return false;
 
@@ -165,13 +171,14 @@ function editTable(app: AppContext, id: string, row?: number, col?: number): boo
 
 function editCellText(app: AppContext, table: Table, row: number, col: number, rect: Rect): boolean {
   const id = table.id;
+  const displayed = row === HEAD_ROW ? tableHeadingLabel(table, col, app.t) : readCell(table, row, col);
   openInlineEditor({
     rect,
-    value: readCell(table, row, col),
+    value: displayed,
     fontSize: row === TITLE_ROW ? 12 : 11,
     align: row === TITLE_ROW ? "center" : "left",
     onCommit: (value, next) => {
-      commitCell(app, id, row, col, value);
+      if (row !== HEAD_ROW || value !== displayed) commitCell(app, id, row, col, value);
       const step = nextCell(app.store.doc, id, row, col, next);
       if (step) editTable(app, id, step.row, step.col);
     },
@@ -265,17 +272,22 @@ function nextCell(
   const table = findTable(doc, id);
   if (!table || table.kind === "title") return null;
   const columns = Math.max(table.head?.length ?? 0, ...table.rows.map((r) => r.length), 1);
-  const lastRow = table.rows.length - 1;
+  const rows =
+    layoutTableEndProtection(doc, table, t)?.rows?.map((row) => row.row) ??
+    table.rows.map((_, index) => index);
+  const index = row < 0 ? row : rows.indexOf(row);
+  const previous = rows[index - 1];
+  const next = row === TITLE_ROW ? HEAD_ROW : rows[index + 1];
 
-  if (step === "up") return row > 0 ? { row: row - 1, col } : null;
-  if (step === "down") return row < lastRow ? { row: row + 1, col } : null;
+  if (step === "up") return previous === undefined ? null : { row: previous, col };
+  if (step === "down") return next === undefined ? null : { row: next, col };
 
   if (step === "forward") {
     if (col < columns - 1) return { row, col: col + 1 };
-    return row < lastRow ? { row: row + 1, col: 0 } : null;
+    return next === undefined ? null : { row: next, col: 0 };
   }
   if (col > 0) return { row, col: col - 1 };
-  return row > 0 ? { row: row - 1, col: columns - 1 } : null;
+  return previous === undefined ? null : { row: previous, col: columns - 1 };
 }
 
 /** One entry of a list picked from under a cell. */
@@ -396,6 +408,7 @@ function titleFieldAt(app: AppContext, table: Table, point: Point): number {
 }
 
 function editTitleBlock(app: AppContext, table: Table, index: number): boolean {
+  if (app.store.readOnly) return false;
   const meta = app.store.doc.meta;
   const layout = titleBlockLayout(meta, app.t);
   const field = TITLE_FIELDS[Math.max(0, Math.min(TITLE_FIELDS.length - 1, index))] ?? "title";

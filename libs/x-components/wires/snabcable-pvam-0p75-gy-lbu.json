@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "snabcable-pvam-0p75-gy-lbu",
+  "type": "wire",
+  "order": 182,
+  "partNumber": "Провод ПВАМ 0,75 мм² (серо-голубой)",
+  "manufacturer": "Чувашкабель / ЭКЗ",
+  "series": "ПВАМ",
+  "name": {
+    "ru": "Провод ПВАМ 0,75 мм² (серо-голубой)",
+    "en": "ПВАМ 0.75 mm² wire (grey/light blue)",
+    "it": "Filo ПВАМ 0,75 mm² (grigio/azzurro)"
+  },
+  "shortName": {
+    "ru": "ПВАМ 0,75 мм² (серо-голубой)",
+    "en": "ПВАМ 0.75 mm² (grey/light blue)",
+    "it": "ПВАМ 0,75 mm² (grigio/azzurro)"
+  },
+  "description": {
+    "ru": "Поставщик указывает два завода-изготовителя без привязки к конкретной позиции.",
+    "en": "The supplier lists two manufacturers without identifying the manufacturer of this product.",
+    "it": "Il fornitore indica due produttori senza specificare quello del singolo prodotto."
+  },
+  "unit": "m",
+  "properties": {
+    "wireType": "ПВАМ",
+    "color": "GY/LBU",
+    "section": 0.75,
+    "sectionUnit": "mm2",
+    "supplier": "Снабкабель",
+    "supplierUrl": "https://snabcable.ru/car/pvam-pvame-pvamde/pvam/",
+    "standard": "ТУ 16.К19-12-2003",
+    "conductorMaterial": "copper",
+    "conductorConstruction": "stranded",
+    "conductorFlexibilityClass": 5,
+    "insulationMaterial": "PVC",
+    "oilFuelResistant": true,
+    "maxOuterDiameterMm": 1.9,
+    "massGPerM": 9,
+    "minTemperatureC": -40,
+    "maxTemperatureC": 105,
+    "ratedVoltageV": 48,
+    "testVoltageV": 1000,
+    "testVoltageFrequencyHz": 50,
+    "serviceLifeYears": 10
+  },
+  "views": {}
+}

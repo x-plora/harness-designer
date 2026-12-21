@@ -78,6 +78,54 @@ test("arbitrary third-party source and ZIP entry order produce the same library"
   assert.equal(fromSource.components[0].artwork.side, artwork);
 });
 
+test("archives accept production wires and accessories with explicit units and order multiples", async (t) => {
+  const { folder, archive } = await fixture(t);
+  const wire = {
+    ...descriptor,
+    type: "wire",
+    id: "vendor.wire",
+    views: {},
+    properties: { wireType: "TXL", color: "red", section: 0.5, sectionUnit: "mm2", orderMultiple: 50 },
+  };
+  const accessory = {
+    ...descriptor,
+    type: "accessory",
+    id: "vendor.seal",
+    unit: "piece",
+    properties: { role: "seal", orderMultiple: 10 },
+    views: {},
+  };
+  const wireFile = path.join(folder, "tapes/wire.json");
+  const accessoryFile = path.join(folder, "tapes/seal.json");
+  await writeFile(wireFile, JSON.stringify(wire));
+  await writeFile(accessoryFile, JSON.stringify(accessory));
+  const result = await buildLibrary(folder, archive);
+  assert.deepEqual(result.components.find((entry) => entry.descriptor.id === wire.id).descriptor, wire);
+  assert.deepEqual(
+    result.components.find((entry) => entry.descriptor.id === accessory.id).descriptor,
+    accessory,
+  );
+  assert.deepEqual(await readLibraryFile(archive), result);
+
+  await writeFile(wireFile, JSON.stringify({ ...wire, unit: "piece" }));
+  await assert.rejects(() => readLibrarySource(folder), /Invalid component descriptor/);
+  await writeFile(
+    wireFile,
+    JSON.stringify({ ...wire, properties: { ...wire.properties, sectionUnit: "awg", section: 0 } }),
+  );
+  await readLibrarySource(folder);
+  await writeFile(
+    accessoryFile,
+    JSON.stringify({ ...accessory, properties: { role: "seal", orderMultiple: 0.5 } }),
+  );
+  await assert.rejects(() => readLibrarySource(folder), /Invalid component descriptor/);
+  await writeFile(
+    accessoryFile,
+    JSON.stringify({ ...accessory, unit: "m", properties: { role: "other", orderMultiple: 0.5 } }),
+  );
+  await readLibrarySource(folder);
+});
+
 test("an invalid update preserves a previously built archive", async (t) => {
   const { folder, archive } = await fixture(t);
   await buildLibrary(folder, archive);
@@ -135,6 +183,52 @@ test("connector contacts and intercomponent references are verified strictly", a
     }),
   );
   await assert.rejects(() => readLibrarySource(folder), /Missing terminal for insulator/);
+});
+
+test("connector compatibility lists reference source IDs and only declared cavity labels", async (t) => {
+  const { folder, archive } = await fixture(t);
+  const projection = {
+    outlines: [
+      [
+        { x: 0, y: 0 },
+        { x: 1, y: 1 },
+      ],
+    ],
+    contacts: [
+      { label: "A", x: 0, y: 0 },
+      { label: "B", x: 1, y: 1 },
+    ],
+  };
+  const properties = {
+    catalogName: "Part",
+    pins: ["A", "B"],
+    wireSide: projection,
+    latchSide: projection,
+    compatibleTerminalIds: ["vendor.terminal", "1/02505-02"],
+    compatibleTerminalIdsByPin: { A: ["another-library.terminal"] },
+  };
+  const connector = { ...descriptor, type: "connector", unit: "piece", properties };
+  const itemPath = path.join(folder, "tapes/item.json");
+  await writeFile(itemPath, JSON.stringify(connector));
+  const built = await buildLibrary(folder, archive);
+  assert.deepEqual(built.components[0].descriptor, connector);
+  assert.deepEqual(await readLibraryFile(archive), built);
+
+  for (const invalid of [
+    { compatibleTerminalIds: [] },
+    { compatibleTerminalIds: ["duplicate", "duplicate"] },
+    { compatibleTerminalIds: [" "] },
+    { compatibleTerminalIdsByPin: { A: [] } },
+    { compatibleTerminalIdsByPin: { A: "vendor.terminal" } },
+    { compatibleTerminalIdsByPin: { C: ["vendor.terminal"] } },
+    { compatibleTerminalIdsByPin: { A: ["vendor.terminal "] } },
+  ]) {
+    await writeFile(itemPath, JSON.stringify({ ...connector, properties: { ...properties, ...invalid } }));
+    await assert.rejects(
+      () => readLibrarySource(folder),
+      /Invalid component descriptor|Invalid terminal compatibility/,
+    );
+  }
 });
 
 test("ZIP rejects corrupted payloads, duplicate paths, unsafe paths and symbolic links", async (t) => {

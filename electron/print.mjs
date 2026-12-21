@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { open, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { printDocument } from "../shared/print-document.mjs";
+import { productionPdfDocument } from "../shared/production-export.mjs";
 import { APP_SCHEME } from "./protocol.mjs";
+import { assertWritableRevisionPath } from "./revision-path.mjs";
 
 const MAX_SVG_BYTES = 32 * 1024 * 1024;
 const MAX_TITLE_LENGTH = 4096;
@@ -61,6 +63,7 @@ export function validatePrintRequest(value) {
 
 /** Commit the complete PDF in the selected directory; leave an existing file intact on failure. */
 async function writePdfFile(target, bytes) {
+  await assertWritableRevisionPath(target);
   const temporary = path.join(path.dirname(target), `.harness-pdf-${randomUUID()}.tmp`);
   const file = await open(temporary, "wx", 0o600);
   try {
@@ -70,6 +73,7 @@ async function writePdfFile(target, bytes) {
     } finally {
       await file.close();
     }
+    await assertWritableRevisionPath(target);
     await rename(temporary, target);
   } finally {
     await unlink(temporary).catch((error) => {
@@ -96,7 +100,12 @@ function protectContents(contents) {
 }
 
 /** The isolated session has no editor bridge and serves only current print jobs. */
-export function createPrintService({ printSession, createView, showSaveDialog }) {
+export function createPrintService({
+  printSession,
+  createView,
+  showSaveDialog,
+  withNativeDialog = (_owner, run) => run(),
+}) {
   const jobs = new Map();
   printSession.setPermissionCheckHandler(() => false);
   printSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -130,7 +139,7 @@ export function createPrintService({ printSession, createView, showSaveDialog })
     callback({ cancel: !mainDocument && !embeddedImage });
   });
 
-  async function render(owner, request) {
+  async function render(owner, request, html) {
     if (owner.isDestroyed()) return "cancelled";
     const view = createView({
       session: printSession,
@@ -173,7 +182,7 @@ export function createPrintService({ printSession, createView, showSaveDialog })
       protectContents(contents);
       jobs.set(url, {
         contentsId: contents.id,
-        html: printDocument(request.svg, request.title, request.locale, request.landscape),
+        html,
       });
       view.setVisible(false);
       view.setBounds({ x: 0, y: 0, width: 1024, height: 768 });
@@ -184,7 +193,7 @@ export function createPrintService({ printSession, createView, showSaveDialog })
       if (loaded === INTERRUPTED || owner.isDestroyed()) return "cancelled";
       const operation =
         request.mode === "print"
-          ? nativePrint(contents, request.landscape)
+          ? withNativeDialog(owner, () => nativePrint(contents, request.landscape))
           : contents.printToPDF({
               printBackground: true,
               preferCSSPageSize: true,
@@ -210,9 +219,22 @@ export function createPrintService({ printSession, createView, showSaveDialog })
   }
 
   return {
+    async renderProductionPdf(owner, { data, reportId }) {
+      const html = productionPdfDocument(data, reportId);
+      const result = await render(owner, { mode: "pdf" }, html);
+      if (result === "cancelled") return result;
+      if (!Buffer.isBuffer(result) || !result.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
+        throw new Error("Invalid generated PDF");
+      }
+      return result;
+    },
     async run(owner, rawRequest) {
       const request = validatePrintRequest(rawRequest);
-      const result = await render(owner, request);
+      const result = await render(
+        owner,
+        request,
+        printDocument(request.svg, request.title, request.locale, request.landscape),
+      );
       if (result === "cancelled" || owner.isDestroyed()) return "cancelled";
       if (request.mode === "print") return result;
       if (!Buffer.isBuffer(result) || !result.subarray(0, 5).equals(Buffer.from("%PDF-"))) {

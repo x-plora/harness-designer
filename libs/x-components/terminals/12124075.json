@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "12124075",
+  "type": "terminal",
+  "partNumber": "12124075",
+  "manufacturer": "Delphi / Aptiv",
+  "series": "Metri-Pack 150.2",
+  "name": {
+    "ru": "Клемма гнездовая Metri-Pack 150.2 1,5 мм, Pull-to-Seat, CuSi/Sn, 0,8–1 мм²",
+    "en": "Female terminal Metri-Pack 150.2 1.5 mm, Pull-to-Seat, CuSi/Sn, 0.8–1 mm²",
+    "it": "Contatto femmina Metri-Pack 150.2 1,5 mm, Pull-to-Seat, CuSi/Sn, 0,8–1 mm²"
+  },
+  "shortName": {
+    "ru": "MP150.2 CuSi/Sn 0,8–1",
+    "en": "MP150.2 CuSi/Sn 0.8–1",
+    "it": "MP150.2 CuSi/Sn 0,8–1"
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 1.5,
+    "wireSectionMinMm2": 0.8,
+    "wireSectionMaxMm2": 1
+  },
+  "views": {
+    "side": "12124075_side.svg",
+    "top": "12124075_top.svg"
+  }
+}

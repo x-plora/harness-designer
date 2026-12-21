@@ -1,6 +1,6 @@
 import type { AppContext } from "@/app/context";
 import { componentChoiceLabel } from "@/core/document-components";
-import { findNode, findSegment, nodeDegree } from "@/core/doc";
+import { branchDirection, findNode, findSegment, nodeDegree } from "@/core/doc";
 import {
   inferJunctionOutlets,
   junctionFittingChoices,
@@ -13,7 +13,13 @@ import type {
   JunctionOutlet,
   JunctionOutletSegments,
 } from "@/core/types";
-import { junctionFittingPreview } from "@/render/junction-fittings";
+import {
+  drawJunctionFittingBranches,
+  junctionFittingBranches,
+  junctionFittingPreview,
+  layoutJunctionFittingBranches,
+} from "@/render/junction-fittings";
+import { el } from "@/render/svg";
 import type WaSelect from "@awesome.me/webawesome/dist/components/select/select.js";
 import { componentChoiceVersionLabels } from "./component-choice";
 import { openDialog } from "./dialogs";
@@ -25,7 +31,7 @@ export function canEditJunctionFitting(doc: HarnessDoc, id: string): boolean {
 }
 
 function selectField(select: WaSelect, text: string): HTMLElement {
-  const field = document.createElement("div");
+  const field = select.ownerDocument.createElement("div");
   field.className = "field";
   select.label = text;
   field.append(select);
@@ -52,43 +58,27 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
       current.map((route) => {
         const segment = findSegment(opened, route.segmentId);
         const near = neighbor(segment);
-        return [route, segment?.a, segment?.b, findNode(opened, route.endId), near?.x, near?.y];
+        return [
+          route,
+          segment?.a,
+          segment?.b,
+          findNode(opened, route.endId),
+          near?.x,
+          near?.y,
+          segment && branchDirection(opened, segment, id),
+        ];
       }),
     ]);
   const before = signature(routes);
   const initial = node.junctionProtection;
   let productId = initial?.productId ?? "";
-  let outletSegments: JunctionOutletSegments = { ...initial?.outletSegments };
+  let outletSegments: JunctionOutletSegments =
+    canAssign && productId
+      ? inferJunctionOutlets(opened, id, productId, initial?.outletSegments)
+      : { ...initial?.outletSegments };
   const routesById = new Map(routes.map((route) => [route.segmentId, route]));
-  const names = routes.map(({ endId }) => findNode(opened, endId));
-  const labelledRoutes = routes.map(({ segmentId, endId, conduitNw }, index) => {
-    const endNode = names[index];
-    const name = endNode?.name.trim();
-    const location = endNode ? `(${endNode.x}, ${endNode.y})` : endId;
-    const end = name
-      ? names.some((other, otherIndex) => otherIndex !== index && other?.name.trim() === name)
-        ? `${name} ${location}`
-        : name
-      : location;
-    const near = neighbor(findSegment(opened, segmentId));
-    return {
-      segmentId,
-      direction: near ? `(${near.x}, ${near.y})` : "",
-      label:
-        conduitNw === undefined
-          ? t("junctionFitting.routeUnknown", { end })
-          : t("junctionFitting.route", { end, nw: conduitNw }),
-    };
-  });
-  const routeOptions = labelledRoutes.map((route) => {
-    const others = labelledRoutes.filter((other) => other !== route && other.label === route.label);
-    if (!others.length) return route;
-    const showId = !route.direction || others.some(({ direction }) => direction === route.direction);
-    return {
-      segmentId: route.segmentId,
-      label: [route.label, route.direction, showId ? route.segmentId : ""].filter(Boolean).join(" · "),
-    };
-  });
+  const routeOptions = junctionFittingBranches(opened, id, routes, t);
+  const branchLayout = layoutJunctionFittingBranches(routeOptions);
 
   const assignmentError = (): string => {
     const chosen = Object.values(outletSegments);
@@ -105,6 +95,7 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
     confirmValue: () => (productId ? { productId, outletSegments } : null),
     cancelValue: () => undefined,
     fillBody: (body) => {
+      const doc = body.ownerDocument;
       const productChoices: SelectChoice[] = [{ value: "", label: t("catalog.none") }];
       for (const product of products.values()) {
         if (!canAssign && product.id !== initial?.productId) continue;
@@ -125,15 +116,25 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
           label: t("junctionFitting.unknownProduct", { id: initial.productId }),
         });
       }
-      const productSelect = createSelect(productChoices, productId);
+      const productSelect = createSelect(productChoices, productId, {}, doc);
 
-      const previews = document.createElement("div");
+      const previews = doc.createElement("div");
       previews.className = "junction-fitting__previews";
-      const hint = document.createElement("p");
-      const fields = document.createElement("div");
+      const branchDiagram = doc.createElement("figure");
+      branchDiagram.className = "junction-fitting__branches";
+      const branchCaption = doc.createElement("figcaption");
+      branchCaption.textContent = t("junctionFitting.branchDiagram");
+      branchDiagram.append(branchCaption);
+      const branchSvg = el(
+        "svg",
+        { role: "img", "aria-label": t("junctionFitting.branchDiagram") },
+        branchDiagram,
+      );
+      const hint = doc.createElement("p");
+      const fields = doc.createElement("div");
       const outletSelects = new Map<JunctionOutlet, WaSelect>();
       const clearedOutlets = new Set<JunctionOutlet>();
-      const status = document.createElement("p");
+      const status = doc.createElement("p");
       status.className = "small junction-fitting__status";
       status.setAttribute("role", "status");
 
@@ -144,6 +145,7 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
           return route && routesById.get(route)?.conduitNw !== nw;
         });
         status.textContent = assignmentError() || (mismatch ? t("junctionFitting.incompatible") : "");
+        if (!branchDiagram.hidden) drawJunctionFittingBranches(branchSvg, branchLayout, outletSegments);
       };
 
       const draw = (): void => {
@@ -157,11 +159,11 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
             [images[0], "junctionFitting.frontView"],
             [images[1], "junctionFitting.endView"],
           ] as const) {
-            const figure = document.createElement("figure");
-            const image = document.createElement("img");
+            const figure = doc.createElement("figure");
+            const image = doc.createElement("img");
             image.src = src;
             image.alt = t(key);
-            const caption = document.createElement("figcaption");
+            const caption = doc.createElement("figcaption");
             caption.textContent = t(key);
             caption.setAttribute("aria-hidden", "true");
             figure.append(image, caption);
@@ -170,6 +172,7 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
         }
 
         hint.hidden = canAssign && !product;
+        branchDiagram.hidden = !canAssign || !product;
         hint.textContent = t(
           canAssign ? "junctionFitting.assignmentHint" : "junctionFitting.invalidJunction",
         );
@@ -186,7 +189,7 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
               disabled: true,
             });
           }
-          const select = createSelect(choices, assigned ?? "");
+          const select = createSelect(choices, assigned ?? "", {}, doc);
           select.addEventListener("change", () => {
             const value = getSelectValue(select);
             if (value) {
@@ -211,11 +214,23 @@ export async function openJunctionFitting(app: AppContext, id: string, opened: H
         productId = getSelectValue(productSelect);
         clearedOutlets.clear();
         if (!productId) outletSegments = {};
-        else if (productId === initial?.productId) outletSegments = { ...initial.outletSegments };
-        else outletSegments = inferJunctionOutlets(opened, id, productId);
+        else
+          outletSegments = inferJunctionOutlets(
+            opened,
+            id,
+            productId,
+            productId === initial?.productId ? initial.outletSegments : undefined,
+          );
         draw();
       });
-      body.append(selectField(productSelect, t("junctionFitting.product")), previews, hint, fields, status);
+      body.append(
+        selectField(productSelect, t("junctionFitting.product")),
+        previews,
+        branchDiagram,
+        hint,
+        fields,
+        status,
+      );
       draw();
       return productSelect;
     },

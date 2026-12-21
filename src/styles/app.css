@@ -718,7 +718,7 @@ label.field {
   flex: none;
 }
 
-/* the cavities of a schematic box that have no wire: where one can be started */
+/* the cavities and additional wire handles of a schematic box */
 .sch-port {
   opacity: 0;
   pointer-events: none;
@@ -727,6 +727,19 @@ label.field {
 [data-sch="box"]:hover .sch-port {
   opacity: 0.95;
   pointer-events: auto;
+}
+.sch-port--add {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.sch-port--add:active,
+[data-sch="box"]:hover .sch-port--add,
+.sch-port--add:hover {
+  opacity: 0.95;
+}
+
+svg.is-readonly [data-ent="table"] {
+  cursor: pointer !important;
 }
 
 /* ---------------- menus ---------------- */
@@ -912,6 +925,15 @@ label.field {
   height: 13px;
   background: repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4px);
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.panel--resize-left .panel__resize-bar {
+  justify-content: flex-start;
+}
+.panel--resize-left .panel__resize {
+  cursor: nesw-resize;
+}
+.panel--resize-left .panel__resize::before {
+  transform: scaleX(-1);
 }
 .panel__resize:hover,
 .panel__resize:focus-visible {
@@ -1130,9 +1152,140 @@ label.field {
   border: 1px solid var(--border);
   border-radius: 9px;
 }
+.junction-fitting__previews img {
+  height: 155px;
+}
+.junction-fitting__branches {
+  margin: 0 0 12px;
+  text-align: center;
+  color: var(--txt-dim);
+  font-size: 11.5px;
+}
+.junction-fitting__branches svg {
+  display: block;
+  width: 100%;
+  height: 136px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
 .junction-fitting__status:empty,
-.connector-end__status:empty {
+.connector-end__status:empty,
+.connector-end__warning:empty {
   margin: 0;
+}
+.app-dialog:has(.connector-end__groups) {
+  --width: 860px;
+}
+.connector-end {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: start;
+}
+.connector-end:has(.connector-end__groups) {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+}
+.connector-end__groups {
+  min-width: 0;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.connector-end__groups legend {
+  margin-inline: 4px;
+  padding-inline: 4px;
+  font-weight: 600;
+}
+.connector-end__group-rows {
+  max-height: max(160px, calc(100dvh - 230px));
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.connector-end__editor {
+  min-width: 0;
+  padding: 2px 6px;
+}
+.connector-end__group-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px;
+  align-items: center;
+  padding: 2px 4px;
+  border-radius: 7px;
+}
+.connector-end__group-row.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-text-on-soft);
+}
+.connector-end__group-check {
+  width: 16px;
+  height: 16px;
+  margin: 0 3px;
+  cursor: pointer;
+}
+.connector-end__group-check:disabled {
+  cursor: default;
+}
+.connector-end__group-select {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.connector-end__group-select:only-child {
+  grid-column: 2;
+}
+.connector-end__group-select:hover {
+  background: var(--surface-3);
+  color: var(--txt);
+}
+.connector-end__group-select:focus-visible,
+.connector-end__group-check:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: -1px;
+}
+.connector-end__group-select small {
+  font-size: 11.5px;
+  color: var(--txt-dim);
+}
+.connector-end__pin-note {
+  margin: 6px;
+}
+.connector-end__warning,
+.connector-end__status {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.connector-end__warning:not(:empty) {
+  padding: 6px 9px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-bd);
+  border-radius: 7px;
+}
+.connector-end__warning:empty,
+.connector-end__status:empty {
+  display: none;
+}
+@media (max-width: 640px) {
+  .connector-end:has(.connector-end__groups) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .connector-end__group-rows {
+    max-height: min(25dvh, 200px);
+  }
 }
 .connector-end__wires {
   min-width: 0;
@@ -1399,12 +1552,24 @@ label.field {
   border: 1px solid var(--danger-bd);
   border-left-width: 3px;
   border-radius: var(--radius);
-  cursor: pointer;
   line-height: 1.45;
   font-size: 12.5px;
 }
-.issue:hover {
+.issue--target {
+  cursor: pointer;
+}
+.issue--target:hover {
   filter: brightness(1.08);
+}
+.issue--selected {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: -2px;
+}
+.panel:has(.report) {
+  max-height: min(72vh, calc(100dvh - 120px));
+}
+.panel.panel--resized:has(.report) {
+  max-height: calc(100dvh - 120px);
 }
 .issue--warning {
   background: var(--warn-bg);

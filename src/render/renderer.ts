@@ -31,7 +31,7 @@ import {
 import { connectorSymbol } from "./connectors";
 import { drawJunctionFitting, layoutJunctionFittings } from "./junction-fittings";
 import { drawRouteProtectionLabels, routeProtectionLabels } from "./route-protection";
-import { drawTable, tableSize } from "./tables";
+import { drawTable, tableRowsBounds, tableSize } from "./tables";
 import type { FoundMarks } from "./tables";
 import { checkWireEnds } from "@/core/wireends";
 import { el, text, textWidth } from "./svg";
@@ -72,6 +72,46 @@ const CONTENT_MARGIN = 70;
 /** Box used when the document is empty. */
 const EMPTY_BOX: Rect = { x: 0, y: 0, w: 800, h: 600 };
 
+/** Choose an area outside the overlapping panel that best fits the selected object. */
+export function reportViewport(
+  area: Rect,
+  avoid: Rect,
+  target: Rect,
+  zoom: number,
+  fallback?: Rect,
+): { area: Rect; zoom: number; target: Rect } {
+  const left = Math.max(area.x, avoid.x);
+  const right = Math.min(area.x + area.w, avoid.x + avoid.w);
+  const top = Math.max(area.y, avoid.y);
+  const bottom = Math.min(area.y + area.h, avoid.y + avoid.h);
+  const regions =
+    left < right && top < bottom
+      ? [
+          { ...area, w: left - area.x },
+          { ...area, x: right, w: area.x + area.w - right },
+          { ...area, h: top - area.y },
+          { ...area, y: bottom, h: area.y + area.h - bottom },
+        ]
+      : [area];
+  const fit = (region: Rect): number => {
+    const margin = Math.min(12, region.w / 4, region.h / 4);
+    return Math.min(
+      zoom,
+      (region.w - 2 * margin) / Math.max(1, target.w),
+      (region.h - 2 * margin) / Math.max(1, target.h),
+    );
+  };
+  const best = regions
+    .filter((region) => region.w > 0 && region.h > 0)
+    .sort((a, b) => fit(b) - fit(a) || b.w * b.h - a.w * a.h)[0];
+  // A widely separated set of rows can span more room than the minimum zoom allows.
+  // Bring one affected row into view instead of centring empty space between them.
+  if (best && fallback && fit(best) < MIN_ZOOM) return reportViewport(area, avoid, fallback, zoom);
+  return best
+    ? { area: best, zoom: Math.min(zoom, Math.max(MIN_ZOOM, fit(best))), target }
+    : { area, zoom, target };
+}
+
 /** A point `by` along the way from `from` towards `toward`. */
 function stepFrom(from: Point, toward: Point, by: number): Point {
   const len = dist(from, toward);
@@ -105,6 +145,7 @@ export class Renderer implements RendererApi {
   highlight: { nodes: ReadonlySet<string>; segments: ReadonlySet<string> } | null = null;
   /** what Find has turned up in the tables, while the Find panel is open */
   found: FoundMarks | null = null;
+  reportRows: RendererApi["reportRows"] = null;
 
   private readonly store: Store;
   private readonly t: Translate;
@@ -296,6 +337,7 @@ export class Renderer implements RendererApi {
         layoutTableEndProtection(doc, table, this.t),
         doc.components,
         doc.componentAssignments,
+        !exporting && this.reportRows?.tableId === table.id ? this.reportRows.rows : undefined,
       );
     }
     const protectionLabels = routeProtectionLabels(doc, this.t);
@@ -328,7 +370,7 @@ export class Renderer implements RendererApi {
     // the four ways to point a connector, offered only on the one selected and
     // never in an export: it is a control, not part of the drawing
     const picked = this.store.selection;
-    if (!exporting && picked?.type === "node") {
+    if (!exporting && !this.store.readOnly && picked?.type === "node") {
       const node = findNode(doc, picked.id);
       if (node?.kind === "connector") this.drawFacingPicker(node, gConnectors);
     }
@@ -467,7 +509,7 @@ export class Renderer implements RendererApi {
 
     // the bends are handles only while the branch is selected: shown always they
     // would speckle the drawing with dots that mean nothing to whoever reads it
-    if (this.store.isSelected({ type: "segment", id: seg.id })) {
+    if (!this.store.readOnly && this.store.isSelected({ type: "segment", id: seg.id })) {
       (seg.points ?? []).forEach((p, i) => {
         el(
           "circle",
@@ -559,7 +601,7 @@ export class Renderer implements RendererApi {
           "stroke-width": 1.4,
           "data-ent": "node",
           "data-id": node.id,
-          style: "cursor:move",
+          style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
         },
         parent,
       );
@@ -573,7 +615,7 @@ export class Renderer implements RendererApi {
         fill: "transparent",
         "data-ent": "node",
         "data-id": node.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );
@@ -745,7 +787,7 @@ export class Renderer implements RendererApi {
         transform: `translate(${node.x},${node.y})`,
         "data-ent": "node",
         "data-id": node.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );
@@ -777,7 +819,7 @@ export class Renderer implements RendererApi {
         "text-anchor": "middle",
         "data-ent": "node",
         "data-id": node.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );
@@ -821,7 +863,7 @@ export class Renderer implements RendererApi {
         transform: `translate(${x},${y}) rotate(${deg})`,
         "data-ent": "inline",
         "data-id": inline.id,
-        style: "cursor:move",
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
       },
       parent,
     );
@@ -1067,6 +1109,19 @@ export class Renderer implements RendererApi {
     return this.tableBox(doc, selection.id);
   }
 
+  tableRowsBBox(tableId: string, rows: readonly number[]): Rect | null {
+    const doc = this.store.doc;
+    const table = doc.tables.find(({ id }) => id === tableId);
+    if (!table) return null;
+    return tableRowsBounds(
+      table,
+      rows,
+      connectorTypeForTable(doc, table),
+      layoutTableEndProtection(doc, table, this.t),
+      this.t,
+    );
+  }
+
   selectionBBox(): Rect | null {
     const sel = this.store.selection;
     return sel ? this.entityBBox(sel) : null;
@@ -1178,13 +1233,22 @@ export class Renderer implements RendererApi {
     this.store.setView(view);
   }
 
-  centerOn(rect: Rect): void {
+  centerOn(rect: Rect, avoid?: Rect, fallback?: Rect): void {
     const area = this.svg.getBoundingClientRect();
-    const k = this.store.view.k;
+    const viewport = { x: area.left, y: area.top, w: area.width, h: area.height };
+    const visible = avoid
+      ? reportViewport(viewport, avoid, rect, this.store.view.k, fallback)
+      : { area: viewport, zoom: this.store.view.k, target: rect };
+    const k = visible.zoom;
+    const target = visible.target;
+    if (avoid) {
+      this.size = { w: area.width, h: area.height };
+      this.fittedView = null;
+    }
     this.store.setView({
       k,
-      x: area.width / 2 - (rect.x + rect.w / 2) * k,
-      y: area.height / 2 - (rect.y + rect.h / 2) * k,
+      x: visible.area.x - area.left + visible.area.w / 2 - (target.x + target.w / 2) * k,
+      y: visible.area.y - area.top + visible.area.h / 2 - (target.y + target.h / 2) * k,
     });
   }
 

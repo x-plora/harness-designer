@@ -4,14 +4,17 @@ import { exportProtectionSpecification } from "@/io/protection-specification";
 import { openDialog } from "./dialogs";
 import { createInput, optionalNumberValue } from "./form-controls";
 
-function amountField(label: string, value: number | undefined) {
-  const input = createInput({
-    label,
-    type: "number",
-    min: 0,
-    step: "any",
-    value: value === undefined ? "" : String(value),
-  });
+function amountField(ownerDocument: Document, label: string, value: number | undefined) {
+  const input = createInput(
+    {
+      label,
+      type: "number",
+      min: 0,
+      step: "any",
+      value: value === undefined ? "" : String(value),
+    },
+    ownerDocument,
+  );
   input.className = "field";
   return input;
 }
@@ -25,10 +28,14 @@ function sameSettings(
 
 export async function openProtectionSpecification(app: AppContext): Promise<void> {
   const { t, store } = app;
+  if (store.readOnly) {
+    exportProtectionSpecification(app);
+    return;
+  }
   const opened = app.doc;
   const initial = { ...opened.protectionSpecification };
-  const allowance = amountField(t("protectionSpec.conduitAllowance"), initial.conduitAllowanceMm);
-  const tape = amountField(t("protectionSpec.tapeConsumption"), initial.tapeMetresPerMetre);
+  let allowance: ReturnType<typeof amountField>;
+  let tape: ReturnType<typeof amountField>;
 
   const issues = (): { badAllowance: boolean; badTape: boolean } => {
     const conduit = optionalNumberValue(allowance);
@@ -57,10 +64,13 @@ export async function openProtectionSpecification(app: AppContext): Promise<void
     },
     cancelValue: () => null,
     fillBody: (body) => {
-      const description = document.createElement("p");
+      const doc = body.ownerDocument;
+      allowance = amountField(doc, t("protectionSpec.conduitAllowance"), initial.conduitAllowanceMm);
+      tape = amountField(doc, t("protectionSpec.tapeConsumption"), initial.tapeMetresPerMetre);
+      const description = doc.createElement("p");
       description.id = `${body.id}-missing`;
       description.textContent = t("protectionSpec.missing");
-      const error = document.createElement("p");
+      const error = doc.createElement("p");
       error.id = `${body.id}-error`;
       error.className = "small";
       error.setAttribute("role", "status");

@@ -22,6 +22,8 @@ import { cavityTables, cell, isOrphanTable, nodeForTable, DEST_RE } from "./doc"
 import { colorsOf } from "./colors";
 import { connectorTypeConflicts, connectorTypeForTable } from "./connector-types";
 import { endpointConnector, routeWires } from "./routing";
+import { projectTerminationTable } from "./termination-table";
+import { t as translate, type Translate } from "@/i18n";
 import type { RoutedWire } from "./routing";
 import type { ConnectorTypeDefinition, HarnessDoc, Point, Rect, Selection, WireContact } from "./types";
 
@@ -119,6 +121,12 @@ export interface SchemPin {
   section: string;
   /** row of the cavity table this pin came from, or -1 without a table row */
   row: number;
+  wireId?: string;
+  wireSide?: "from" | "to";
+  wireLabel?: string;
+  termination?: string;
+  cavitySpan?: number;
+  terminationSpan?: number;
 }
 
 export interface SchemBox {
@@ -139,6 +147,7 @@ export interface SchemBox {
   /** physical contact for a splice or terminal named without a cavity */
   contactId?: string;
   pins: SchemPin[];
+  terminationWidth?: number;
   x: number;
   y: number;
   w: number;
@@ -217,7 +226,10 @@ function boxWidth(title: string, pins: readonly SchemPin[]): number {
   let rows = MIN_W;
   for (const pin of pins) {
     // cavity, label and the colour swatch, which is drawn at a fixed size
-    rows = Math.max(rows, (pin.cavity.length + pin.label.length) * CHAR_W + 54);
+    rows = Math.max(
+      rows,
+      (pin.cavity.length + pin.label.length + (pin.wireLabel ? pin.wireLabel.length + 3 : 0)) * CHAR_W + 54,
+    );
   }
   const head = title.length * TITLE_CHAR_W + 22;
   return Math.round(Math.max(MIN_W, Math.min(MAX_W, rows), Math.min(MAX_TITLE_W, head)));
@@ -239,7 +251,8 @@ const boxHeight = (pins: readonly SchemPin[], landings = 0, projectionHeight = 0
 
 const projectionsHeight = (box: SchemBox): number =>
   box.connectorType ? connectorProjectionsSize(box.connectorType).h : 0;
-const bodyTop = (box: SchemBox): number => HEAD_H + projectionsHeight(box);
+const terminationHeadHeight = (box: SchemBox): number => (box.terminationWidth ? PIN_H : 0);
+const bodyTop = (box: SchemBox): number => HEAD_H + projectionsHeight(box) + terminationHeadHeight(box);
 const bodyHeight = (box: SchemBox): number => box.h - bodyTop(box) - BOX_PAD;
 const bodyCentre = (box: SchemBox): number => bodyTop(box) + bodyHeight(box) / 2;
 
@@ -251,7 +264,7 @@ const bodyCentre = (box: SchemBox): number => bodyTop(box) + bodyHeight(box) / 2
  * it has nothing to number. Junctions are left out: a node the bundle merely
  * runs through is a fact about the shape of the harness, not about the circuit.
  */
-function buildBoxes(doc: HarnessDoc): SchemBox[] {
+function buildBoxes(doc: HarnessDoc, t: Translate): SchemBox[] {
   const boxes = new Map<string, SchemBox>();
   const contacts = new Map<string, Map<string, WireContact>>();
   const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
@@ -279,25 +292,32 @@ function buildBoxes(doc: HarnessDoc): SchemBox[] {
     // and display text, including for a contact with several wires.
     if (box.tableId) continue;
     const pins: SchemPin[] = [];
-    const shownContacts = new Set<string>();
-    table.rows.forEach((row, index) => {
-      const cavity = cell(row, cols.cavity);
-      if (!cavity) return;
+    const projection = projectTerminationTable(doc, table, t);
+    const wires = new Map((doc.wires ?? []).map((wire) => [wire.id, wire]));
+    for (const projected of projection.rows) {
+      const { row: index, cavity, wireId, side } = projected;
+      const row = table.rows[index];
+      if (!cavity) continue;
       const contact = contacts.get(owner)?.get(cavity);
-      if (contact) {
-        if (shownContacts.has(contact.id)) return;
-        shownContacts.add(contact.id);
-      }
       const func = cell(row, cols.func);
+      const wireLabel = wireId ? wires.get(wireId)?.label : undefined;
       pins.push({
         cavity,
         label: func || cell(row, cols.dest),
         color: cell(row, cols.color),
         section: cell(row, cols.section),
         row: index,
+        wireId,
+        wireSide: side,
+        ...(wireLabel && wireLabel !== cavity && wireLabel !== (func || cell(row, cols.dest))
+          ? { wireLabel }
+          : {}),
+        termination: projected.termination,
+        cavitySpan: projected.cavitySpan,
+        terminationSpan: projected.terminationSpan,
         ...(contact ? { contactId: contact.id } : {}),
       });
-    });
+    }
     box.pins = pins;
     box.tableId = table.id;
     box.nodeId = nodeForTable(doc, table)?.id;
@@ -338,8 +358,18 @@ function buildBoxes(doc: HarnessDoc): SchemBox[] {
 
   for (const box of boxes.values()) {
     box.w = boxWidth(box.title, box.pins);
+    if (box.pins.some((pin) => pin.termination || (pin.terminationSpan ?? 1) > 1)) {
+      box.terminationWidth = Math.min(
+        MAX_W,
+        Math.max(
+          t("table.head.termination").length * CHAR_W + 20,
+          ...box.pins.map((pin) => (pin.termination?.length ?? 0) * CHAR_W + 32),
+        ),
+      );
+      box.w += box.terminationWidth;
+    }
     if (box.connectorType) box.w = Math.max(box.w, connectorProjectionsSize(box.connectorType).w);
-    box.h = boxHeight(box.pins, 0, projectionsHeight(box));
+    box.h = boxHeight(box.pins, 0, projectionsHeight(box) + terminationHeadHeight(box));
   }
   return [...boxes.values()];
 }
@@ -606,7 +636,11 @@ export const pinOffset = (pin: number): number => (pin < 0 ? HEAD_H / 2 : HEAD_H
  * the top edge draws that point as though it were a heading.
  */
 export const portOffset = (box: SchemBox, pin: number): number =>
-  pin >= 0 ? pinOffset(pin) + projectionsHeight(box) : box.pins.length ? HEAD_H / 2 : bodyCentre(box);
+  pin >= 0
+    ? pinOffset(pin) + projectionsHeight(box) + terminationHeadHeight(box)
+    : box.pins.length
+      ? HEAD_H / 2
+      : bodyCentre(box);
 
 /** The point on a box a wire is attached to. */
 export function portPoint(box: SchemBox, pin: number, side: "left" | "right"): Point {
@@ -871,8 +905,14 @@ function spreadPorts(drafts: readonly Draft[]): void {
     // a splice has the whole depth of its box to fan the wires across, where a
     // cavity has only the height of its own row
     const { box, pin } = group[0]!;
-    const room = pin >= 0 ? PIN_H / 2 - 1 : box.pins.length ? HEAD_H / 2 - 3 : bodyHeight(box) / 2 - 4;
-    const step = Math.max(MIN_LANE - 1, Math.min(PORT_LANE, (room * 2) / (group.length - 1)));
+    const room = box.pins.length ? HEAD_H / 2 - 3 : bodyHeight(box) / 2 - 4;
+    // Divide a cavity row into equal lanes, with each end at its lane's center.
+    // This retains the separation of a pair and leaves half a lane of space
+    // at either row boundary even when both neighboring contacts are crowded.
+    const step =
+      pin >= 0
+        ? PIN_H / group.length
+        : Math.max(MIN_LANE - 1, Math.min(PORT_LANE, (room * 2) / (group.length - 1)));
     group.sort((p, q) => p.from - q.from);
     group.forEach((end, i) => {
       const shift = (i - (group.length - 1) / 2) * step;
@@ -896,17 +936,27 @@ function endpointPort(endpoint: string, boxes: Map<string, SchemBox>): SchemPort
 }
 
 /** Builds the whole schematic from the document. */
-export function buildSchematic(doc: HarnessDoc): Schematic {
-  const boxes = buildBoxes(doc);
+export function buildSchematic(doc: HarnessDoc, t: Translate = translate): Schematic {
+  const boxes = buildBoxes(doc, t);
   const byName = new Map(boxes.map((b) => [b.id, b]));
   const byContact = new Map<string, SchemPort>();
   for (const box of boxes) {
     if (box.contactId) byContact.set(box.contactId, { box: box.id, pin: -1 });
     box.pins.forEach((pin, index) => {
-      if (pin.contactId) byContact.set(pin.contactId, { box: box.id, pin: index });
+      if (pin.contactId && !byContact.has(pin.contactId))
+        byContact.set(pin.contactId, { box: box.id, pin: index });
     });
   }
   const wireById = new Map((doc.wires ?? []).map((wire) => [wire.id, wire]));
+  const byWireContact = new Map<string, Partial<Record<"from" | "to", SchemPort>>>();
+  for (const box of boxes) {
+    box.pins.forEach((pin, index) => {
+      if (!pin.contactId || !pin.wireId || !pin.wireSide) return;
+      const endpoints = byWireContact.get(pin.wireId) ?? {};
+      endpoints[pin.wireSide] ??= { box: box.id, pin: index };
+      byWireContact.set(pin.wireId, endpoints);
+    });
+  }
   const routes = routeWires(doc);
 
   // a destination the drawing has no connector for still needs somewhere to
@@ -936,8 +986,9 @@ export function buildSchematic(doc: HarnessDoc): Schematic {
   const pairs: ResolvedPair[] = [];
   for (const route of routes) {
     const wire = route.wire.id ? wireById.get(route.wire.id) : undefined;
-    const from = wire ? byContact.get(wire.from) : endpointPort(route.wire.from, byName);
-    const to = wire ? byContact.get(wire.to) : endpointPort(route.wire.to, byName);
+    const endpoints = wire && byWireContact.get(wire.id);
+    const from = wire ? (endpoints?.from ?? byContact.get(wire.from)) : endpointPort(route.wire.from, byName);
+    const to = wire ? (endpoints?.to ?? byContact.get(wire.to)) : endpointPort(route.wire.to, byName);
     if (!from || !to) continue;
     const a = byName.get(from.box);
     const b = byName.get(to.box);

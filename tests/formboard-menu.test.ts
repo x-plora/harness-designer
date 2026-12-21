@@ -131,6 +131,7 @@ describe("normalize lengths from the formboard context menu", () => {
     expect(alert).toHaveBeenCalledWith({
       title: t("dialog.normalizeLengths.title"),
       body: t("dialog.normalizeLengths.loops", { segments: params?.["segments"] ?? "" }),
+      scrollable: true,
     });
     const { normalizationScale, ...geometry } = store.doc;
     expect(normalizationScale).toBe(1);
@@ -285,6 +286,7 @@ describe("normalize an individual segment from its context menu", () => {
     expect(alert).toHaveBeenCalledWith({
       title: t("dialog.normalizeLengths.title"),
       body: t("dialog.normalizeLengths.loops", { segments: params?.["segments"] ?? "" }),
+      scrollable: true,
     });
     expect(JSON.stringify(store.doc)).toBe(before);
     expect(store.canUndo).toBe(false);

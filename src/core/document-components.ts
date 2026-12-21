@@ -1,4 +1,4 @@
-import { catalogOf, fieldColumn, usageMap } from "./catalog";
+import { catalogOf, catalogWidth, fieldColumn, usageMap } from "./catalog";
 import {
   componentById,
   componentSnapshot,
@@ -10,6 +10,7 @@ import {
   type LibraryComponentType,
 } from "./component-library";
 import { builtInConnectorTypes, normalizeConnectorTypes } from "./connector-types";
+import { cell } from "./doc";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc } from "./types";
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -265,23 +266,14 @@ function artworkSource(component: DocumentComponent): string {
   return component.sourceComponentId || (typeof legacy === "string" && legacy) || component.id;
 }
 
-/** Old snapshots lack artwork. Only attach it from a corresponding current definition. */
-export function canUseLibraryArtwork(component: DocumentComponent, id = artworkSource(component)): boolean {
-  const current = componentSnapshot(id);
-  if (!current || current.type !== component.type || id !== artworkSource(component)) return false;
-  if (["partNumber", "manufacturer", "series"].some((key) => (component[key] ?? "") !== (current[key] ?? "")))
-    return false;
-  if (
-    record(component.views) &&
-    Object.keys(component.views).length &&
-    !sameJson(component.views, current.views)
-  )
-    return false;
-  if (component.type === "connector") {
-    const saved = connectorSnapshot(component);
-    const loaded = connectorSnapshot(current);
-    return !!saved && !!loaded && sameConnectorGeometry(saved, loaded);
-  }
+function samePartIdentity(component: DocumentComponent, current: DocumentComponent): boolean {
+  return (
+    component.type === current.type &&
+    ["partNumber", "manufacturer", "series"].every((key) => (component[key] ?? "") === (current[key] ?? ""))
+  );
+}
+
+function samePartProperties(component: DocumentComponent, current: DocumentComponent): boolean {
   const partProperties = (part: DocumentComponent) => {
     if (!record(part.properties)) return undefined;
     const properties = { ...part.properties };
@@ -313,11 +305,111 @@ function recoverHeatShrinkArtwork(component: DocumentComponent): Record<string, 
   return resolved.length ? Object.fromEntries(resolved) : undefined;
 }
 
+/** Old snapshots lack artwork. Only attach it from a corresponding current definition. */
+export function canUseLibraryArtwork(component: DocumentComponent, id = artworkSource(component)): boolean {
+  const current = componentSnapshot(id);
+  if (!current || id !== artworkSource(component) || !samePartIdentity(component, current)) return false;
+  if (
+    record(component.views) &&
+    Object.keys(component.views).length &&
+    !sameJson(component.views, current.views)
+  )
+    return false;
+  if (component.type === "connector") {
+    const saved = connectorSnapshot(component);
+    const loaded = connectorSnapshot(current);
+    return !!saved && !!loaded && sameConnectorGeometry(saved, loaded);
+  }
+  return samePartProperties(component, current);
+}
+
 function completeArtwork(component: DocumentComponent): DocumentComponent {
   if (component.artwork !== undefined) return component;
   const current = canUseLibraryArtwork(component) ? componentSnapshot(artworkSource(component)) : undefined;
+  // Newly introduced terminal views are captured only at the explicit refresh boundary.
+  if (component.type === "terminal" && !sameJson(component.views, current?.views)) return component;
   const artwork = current?.artwork ?? recoverHeatShrinkArtwork(component);
   return artwork ? { ...component, artwork } : component;
+}
+
+function completeTerminalViews(component: DocumentComponent, current: DocumentComponent): DocumentComponent {
+  if (!samePartIdentity(component, current) || !samePartProperties(component, current)) return component;
+  const views = record(component.views) ? component.views : {};
+  const artwork = component.artwork ?? {};
+  const currentViews = record(current.views) ? current.views : {};
+  const addedViews = Object.entries(currentViews).filter(([role]) => !Object.hasOwn(views, role));
+  // Keep the relationship between each saved filename and its artwork intact.
+  const addedArtwork = Object.entries(current.artwork ?? {}).filter(
+    ([role]) =>
+      !Object.hasOwn(artwork, role) && (!Object.hasOwn(views, role) || views[role] === currentViews[role]),
+  );
+  if (!addedViews.length && !addedArtwork.length) return component;
+  return {
+    ...component,
+    ...(addedViews.length ? { views: { ...views, ...Object.fromEntries(addedViews) } } : {}),
+    ...(addedArtwork.length ? { artwork: { ...artwork, ...Object.fromEntries(addedArtwork) } } : {}),
+  };
+}
+
+/** Keep user-entered catalogue metadata while updating the physical housing from the library. */
+function refreshHousing(component: DocumentComponent, current: DocumentComponent): DocumentComponent {
+  const refreshed = {
+    ...current,
+    id: component.id,
+    ...(component.sourceComponentId || current.id !== component.id ? { sourceComponentId: current.id } : {}),
+  };
+  const definition = connectorSnapshot(current);
+  if (!definition || !record(current.properties) || !record(component.properties)) return refreshed;
+
+  const saved = component.properties;
+  const properties = { ...current.properties };
+  const row = saved.legacyCatalogRow;
+  // Migration assigned these local IDs to separate entries of the same housing.
+  const legacyAlias =
+    typeof saved.sourceConnectorId === "string" ||
+    (!!component.sourceComponentId && component.id.startsWith("legacy-connector-"));
+  if (Array.isArray(row) && row.every((value) => typeof value === "string")) {
+    const updated = row.slice();
+    const nameColumn = fieldColumn("housings", "name");
+    while (updated.length < catalogWidth("housings")) updated.push("");
+    if (!legacyAlias && cell(row, nameColumn) === saved.catalogName) updated[nameColumn] = definition.name;
+    updated[fieldColumn("housings", "partNumber")] = definition.partNumber;
+    updated[fieldColumn("housings", "manufacturer")] = definition.manufacturer;
+    updated[fieldColumn("housings", "series")] = definition.series;
+    updated[fieldColumn("housings", "cavities")] = String(definition.pins.length);
+    properties.legacyCatalogRow = updated;
+  }
+  if (typeof saved.symbol === "string") properties.symbol = saved.symbol;
+
+  if (legacyAlias) {
+    const aliasName = typeof saved.catalogName === "string" ? saved.catalogName : definition.name;
+    const labels = { en: aliasName, it: aliasName, ru: aliasName };
+    const valid = isLibraryComponent(component);
+    properties.sourceConnectorId = current.id;
+    properties.catalogName = aliasName;
+    return {
+      ...refreshed,
+      name: valid ? component.name : labels,
+      shortName: valid ? component.shortName : labels,
+      properties,
+    };
+  }
+  return { ...refreshed, properties };
+}
+
+/** Refresh saved housing definitions and complete terminal views while retaining local assignment IDs. */
+export function refreshDocumentComponents(doc: HarnessDoc): void {
+  if (!doc.components) return;
+  doc.components = doc.components.map((component) => {
+    if (component.type !== "connector" && component.type !== "terminal") return component;
+    const current = componentSnapshot(artworkSource(component));
+    if (!current || current.type !== component.type) return component;
+    if (component.type === "terminal") return completeTerminalViews(component, current);
+    return refreshHousing(component, current);
+  });
+  const types = documentConnectorTypes(doc.components, undefined);
+  if (types.length) doc.connectorTypes = types;
+  else delete doc.connectorTypes;
 }
 
 /** A saved label belongs to the resolved connector definition only if its snapshot is valid and equivalent. */
@@ -325,11 +417,12 @@ export function documentConnectorLabel(
   components: readonly DocumentComponent[] | undefined,
   definition: ConnectorTypeDefinition,
   field: "name" | "shortName",
+  locale?: string,
 ): string | undefined {
   const component = components?.find(({ id, type }) => id === definition.id && type === "connector");
   const normalized = normalizeConnectorTypes([definition])[0];
   if (!component || !normalized || !sameSnapshot(connectorSnapshot(component), normalized)) return undefined;
-  return documentComponentLabel(components, definition.id, "connector", field);
+  return documentComponentLabel(components, definition.id, "connector", field, locale);
 }
 
 function describeConnector(snapshot: ConnectorTypeDefinition) {
@@ -386,11 +479,29 @@ function mergeConnectorDescription(
   return merged;
 }
 
-type ComponentReferences = Pick<HarnessDoc, "nodes" | "segments" | "tables">;
+type ComponentReferences = Pick<HarnessDoc, "nodes" | "segments" | "tables" | "production">;
+
+function productionReferenceKeys(doc: ComponentReferences): Set<string> {
+  const keys = new Set<string>();
+  const add = (id: string, type: string): void => {
+    keys.add(componentKey(type, id));
+  };
+  for (const id of Object.values(doc.production?.wireMaterials ?? {})) add(id, "wire");
+  for (const material of doc.production?.extraMaterials ?? [])
+    add(material.componentId, material.componentType);
+  for (const assembly of Object.values(doc.production?.assemblies ?? {})) {
+    if (assembly.secondaryLock?.mode === "part") add(assembly.secondaryLock.componentId, "accessory");
+    for (const cavity of Object.values(assembly.cavities ?? {})) {
+      if (cavity.seal?.mode === "part") add(cavity.seal.componentId, "accessory");
+      if (cavity.vacant?.mode === "plug") add(cavity.vacant.componentId, "accessory");
+    }
+  }
+  return keys;
+}
 
 /** Assignment IDs used by the whole drawing, or by a clipping. */
 export function componentReferenceKeys(doc: ComponentReferences): Set<string> {
-  const keys = new Set<string>();
+  const keys = productionReferenceKeys(doc);
   const add = (id: string | undefined, ...types: LibraryComponentType[]): void => {
     if (id) for (const type of types) keys.add(componentKey(type, id));
   };
@@ -424,6 +535,7 @@ function collectDocumentComponents(
     (doc.components ?? []).map((component) => [componentKey(component.type, component.id), component]),
   );
   const previousKeys = previous && componentReferenceKeys(previous);
+  const productionKeys = productionReferenceKeys(doc);
   const mayCapture = (key: string): boolean => captureLibrary && !previousKeys?.has(key);
   const addKnown = (id: string, type: LibraryComponentType): void => {
     const key = componentKey(type, id);
@@ -457,6 +569,10 @@ function collectDocumentComponents(
   }
 
   for (const key of componentReferenceKeys(doc)) {
+    // Production choices in a canonical saved drawing must resolve to their own
+    // snapshots. Capture explicit new edits, but don't substitute a newer library
+    // version for a missing production snapshot during reload.
+    if (doc.componentAssignments && !previous && productionKeys.has(key)) continue;
     const [type, id] = JSON.parse(key) as [LibraryComponentType, string];
     addKnown(id, type);
   }

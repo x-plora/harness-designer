@@ -11,7 +11,11 @@ import { isComposingKey, isTypingEvent } from "@/ui/focus";
 
 export { isTypingTarget } from "@/ui/focus";
 
-export function attachKeyboard(app: AppContext, inputBlocked: () => boolean = () => false): () => void {
+export function attachKeyboard(
+  app: AppContext,
+  inputBlocked: () => boolean = () => false,
+  targetWindow: Window = window,
+): () => void {
   const onKeyDown = (ev: KeyboardEvent): void => {
     if (inputBlocked()) {
       // Other window key handlers (for example the branch tool) must not act either.
@@ -54,6 +58,6 @@ export function attachKeyboard(app: AppContext, inputBlocked: () => boolean = ()
     app.commands.run(command.id);
   };
 
-  window.addEventListener("keydown", onKeyDown);
-  return () => window.removeEventListener("keydown", onKeyDown);
+  targetWindow.addEventListener("keydown", onKeyDown);
+  return () => targetWindow.removeEventListener("keydown", onKeyDown);
 }

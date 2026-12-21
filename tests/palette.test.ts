@@ -8,6 +8,9 @@ vi.mock("@/ui/dialogs", () => ({ openDialog: vi.fn() }));
 vi.mock("@/ui/catalog", () => ({ createCatalogueSearch: vi.fn() }));
 
 class ElementStub extends EventTarget {
+  get ownerDocument(): Document {
+    return document;
+  }
   readonly children: ElementStub[] = [];
   readonly attributes = new Map<string, string>();
   className = "";
@@ -51,7 +54,7 @@ function key(panel: ElementStub, keyName: string, shiftKey = false, isComposing 
   return event;
 }
 
-function fixture() {
+function fixture(deferred = false) {
   vi.clearAllMocks();
   vi.stubGlobal("document", { createElement: () => new ElementStub() });
   const input = new ElementStub();
@@ -65,24 +68,28 @@ function fixture() {
   // Dialog settlement models the asynchronous hide transition. The first
   // accepted/cancelled result wins, but is delivered only after settlement.
   let settle: () => void = () => undefined;
+  let mount: () => void = () => undefined;
   const cancel = vi.fn();
   const submit = vi.fn();
   vi.mocked(openDialog).mockImplementationOnce((config) => {
     let result: { value: unknown } | undefined;
     expect(config.bodyOnly).toBe(true);
-    expect(
-      config.fillBody(
-        body as unknown as HTMLElement,
-        () => {
-          submit();
-          if (!result && config.canConfirm?.() !== false) result = { value: config.confirmValue() };
-        },
-        () => {
-          cancel();
-          result ??= { value: config.cancelValue() };
-        },
-      ),
-    ).toBe(input);
+    mount = () => {
+      expect(
+        config.fillBody(
+          body as unknown as HTMLElement,
+          () => {
+            submit();
+            if (!result && config.canConfirm?.() !== false) result = { value: config.confirmValue() };
+          },
+          () => {
+            cancel();
+            result ??= { value: config.cancelValue() };
+          },
+        ),
+      ).toBe(input);
+    };
+    if (!deferred) mount();
     return new Promise((resolve) => {
       settle = () => resolve(result ? result.value : config.cancelValue());
     });
@@ -100,13 +107,25 @@ function fixture() {
     commands: { all: () => commands, run },
   } as unknown as AppContext;
   openCommandPalette(app);
-  const panel = body.children[0]!;
-  const list = panel.children[1]!;
   const query = (value: string): void => {
     input.value = value;
     input.dispatchEvent(new Event("input"));
   };
-  return { panel, list, query, settle, run, cancel, submit, updateSelection };
+  return {
+    get panel() {
+      return body.children[0]!;
+    },
+    get list() {
+      return body.children[0]!.children[1]!;
+    },
+    mount,
+    query,
+    settle,
+    run,
+    cancel,
+    submit,
+    updateSelection,
+  };
 }
 
 afterEach(() => {
@@ -159,6 +178,17 @@ describe("command palette", () => {
   it("dismisses on Escape without accepting the highlighted command", async () => {
     const { panel, settle, run, cancel } = fixture();
     key(panel, "Escape");
+    expect(cancel).toHaveBeenCalledOnce();
+    settle();
+    await Promise.resolve();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("honors a close request before the native dialog body mounts", async () => {
+    const { mount, settle, run, cancel } = fixture(true);
+    closeCommandPalette();
+    expect(cancel).not.toHaveBeenCalled();
+    mount();
     expect(cancel).toHaveBeenCalledOnce();
     settle();
     await Promise.resolve();

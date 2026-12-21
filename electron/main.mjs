@@ -1,4 +1,4 @@
-import { app, BaseWindow, dialog, ipcMain, Menu, protocol, session, WebContentsView } from "electron";
+import { app, BaseWindow, dialog, ipcMain, Menu, protocol, screen, session, WebContentsView } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -7,6 +7,10 @@ import { readLibraryFile } from "../shared/component-library.mjs";
 import { createLibraryService, libraryLocations } from "./library-service.mjs";
 import { createMenuService } from "./menus.mjs";
 import { createPrintService } from "./print.mjs";
+import { createProductionService } from "./production.mjs";
+import { createPopupService } from "./popup-windows.mjs";
+import { assertWritableRevisionPathSync } from "./revision-path.mjs";
+import { buildTrustedReleaseReports } from "../dist-native/production-native.mjs";
 import { APP_SCHEME, APP_URL, serveBundle } from "./protocol.mjs";
 import { createTabsManifestStore, validTabId } from "./tabs-state.mjs";
 
@@ -26,6 +30,7 @@ const nativeMessages = {
     startupFailed: "The desktop editor could not open its bundled application.",
     invalidFileOperation: "Invalid file operation.",
     printFailed: "The print operation failed.",
+    revisionWriteProtected: "This file belongs to an approved revision and is protected from writing.",
     libraryConflictTitle: "Component library conflict",
     libraryConflictMessage: "Replace the conflicting components?",
     libraryConflictDetail: "Existing assignments in drawings retain their saved definitions and artwork.",
@@ -51,6 +56,7 @@ const nativeMessages = {
     startupFailed: "L'editor desktop non è riuscito ad aprire l'applicazione integrata.",
     invalidFileOperation: "Operazione sul file non valida.",
     printFailed: "Operazione di stampa non riuscita.",
+    revisionWriteProtected: "Questo file appartiene a una revisione approvata ed è protetto da scrittura.",
     libraryConflictTitle: "Conflitto tra librerie di componenti",
     libraryConflictMessage: "Sostituire i componenti in conflitto?",
     libraryConflictDetail:
@@ -77,6 +83,7 @@ const nativeMessages = {
     startupFailed: "Не удалось запустить встроенное приложение.",
     invalidFileOperation: "Недопустимая операция с файлом.",
     printFailed: "Не удалось выполнить печать.",
+    revisionWriteProtected: "Этот файл относится к утверждённой ревизии и защищён от записи.",
     libraryConflictTitle: "Конфликт библиотек компонентов",
     libraryConflictMessage: "Заменить конфликтующие компоненты?",
     libraryConflictDetail: "Ранее назначенные компоненты сохранят описания и графику из чертежей.",
@@ -102,6 +109,7 @@ let editorSession;
 let manifestStore;
 let printService;
 let libraryService;
+let productionService;
 let selectionQueue = Promise.resolve();
 const fileOwners = new Map();
 
@@ -142,7 +150,7 @@ function isActiveTab(tab) {
 
 const menuService = createMenuService(
   Menu,
-  isActiveTab,
+  (tab) => isActiveTab(tab) && !popupService.blocked(tab.context),
   process.platform,
   (tab) => {
     const context = tab?.context ?? desktop;
@@ -150,6 +158,33 @@ const menuService = createMenuService(
   },
   () => ({ file: nativeText().file, quit: nativeText().quit }),
 );
+const popupService = createPopupService({
+  screen: { getDisplayMatching: (bounds) => screen.getDisplayMatching(bounds) },
+  preload: fileURLToPath(new URL("./popup-preload.cjs", import.meta.url)),
+  showMessageBox: (...args) => dialog.showMessageBox(...args),
+  cancelMenu: (tab) => menuService.cancel(tab),
+  onUnblocked: (context) => {
+    if (context.closing) return;
+    const deferred = context.deferredActivation;
+    context.deferredActivation = undefined;
+    if (deferred && context.tabs.has(deferred.id)) {
+      activate(context, deferred.id, deferred.focusEditor);
+      persistLater(context);
+    } else {
+      menuService.install(context.tabs.get(context.activeId));
+    }
+  },
+});
+
+function canUseEditor(tab) {
+  return isActiveTab(tab) && !popupService.blocked(tab.context);
+}
+
+function desktopNativeDialog(window, run) {
+  const context = desktop;
+  if (!context || context.window.isDestroyed()) throw new Error("Editor window is closed");
+  return popupService.withNativeWindow(context, window, run);
+}
 
 function select(job) {
   const task = selectionQueue.then(job);
@@ -179,11 +214,14 @@ function confirmLibraryConflict({ kind, incumbent, candidate, componentIds, rela
       cancelId: 0,
       noLink: true,
     };
+    const tab = desktop?.tabs.get(desktop.activeId);
     const window = desktop?.window;
     menuService.cancel();
-    const result = await (window && !window.isDestroyed()
-      ? dialog.showMessageBox(window, options)
-      : dialog.showMessageBox(options));
+    const result = await (tab
+      ? popupService.withNativeDialog(tab, (parent) => dialog.showMessageBox(parent, options))
+      : window && !window.isDestroyed()
+        ? dialog.showMessageBox(window, options)
+        : dialog.showMessageBox(options));
     return result.response === 1;
   });
 }
@@ -197,10 +235,10 @@ function publishLibraries(snapshot) {
   }
 }
 
-function ownerWindow(owner) {
-  const win = fileOwners.get(owner)?.context.window;
-  if (!win || win.isDestroyed()) throw new Error("Editor window is closed");
-  return win;
+function ownerDialog(owner, run) {
+  const tab = fileOwners.get(owner);
+  if (!tab) throw new Error("Editor window is closed");
+  return popupService.withNativeDialog(tab, run);
 }
 
 async function pickOpenPath(win) {
@@ -210,18 +248,22 @@ async function pickOpenPath(win) {
 
 const fileService = createFileService({
   pickOpen(owner) {
-    return pickOpenPath(ownerWindow(owner));
+    return ownerDialog(owner, pickOpenPath);
   },
   async pickSave(owner, name) {
-    const result = await dialog.showSaveDialog(ownerWindow(owner), {
-      defaultPath: name,
-      filters: jsonFilters(),
-      properties: ["showOverwriteConfirmation"],
-    });
+    const result = await ownerDialog(owner, (win) =>
+      dialog.showSaveDialog(win, {
+        defaultPath: name,
+        filters: jsonFilters(),
+        properties: ["showOverwriteConfirmation"],
+      }),
+    );
     return result.canceled ? null : result.filePath || null;
   },
   async pickFolder(owner) {
-    const result = await dialog.showOpenDialog(ownerWindow(owner), { properties: ["openDirectory"] });
+    const result = await ownerDialog(owner, (win) =>
+      dialog.showOpenDialog(win, { properties: ["openDirectory"] }),
+    );
     return result.canceled ? null : (result.filePaths[0] ?? null);
   },
   async approveSave(owner, source) {
@@ -269,6 +311,47 @@ function trustedTab(event) {
 function trustedShell(event) {
   const frame = senderFrame(event, desktop?.shell.webContents);
   return frame?.url === shellUrl ? desktop : null;
+}
+
+/** Ordinary drawing exports use Chromium downloads; protect release files here too. */
+function saveEditorDownload(event, item, contents, frame) {
+  const tab = fileOwners.get(contents?.id);
+  if (
+    !isActiveTab(tab) ||
+    !editorUrl(contents.getURL()) ||
+    (frame && (frame !== contents.mainFrame || !editorUrl(frame.url)))
+  ) {
+    event.preventDefault();
+    return;
+  }
+  if (popupService.hasNativeDialog(tab.context)) {
+    event.preventDefault();
+    return;
+  }
+  let target;
+  try {
+    target = popupService.withNativeWindow(tab.context, popupService.parent(tab), (win) =>
+      dialog.showSaveDialogSync(win, {
+        defaultPath: path.join(app.getPath("downloads"), path.basename(item.getFilename())),
+        properties: ["showOverwriteConfirmation"],
+      }),
+    );
+  } catch (error) {
+    event.preventDefault();
+    console.error("[harness desktop] export destination could not be selected", error);
+    return;
+  }
+  if (!target) {
+    event.preventDefault();
+    return;
+  }
+  try {
+    assertWritableRevisionPathSync(target, { rejectHardLinks: true });
+    item.setSavePath(target);
+  } catch (error) {
+    event.preventDefault();
+    dialog.showErrorBox(nativeText().revisionWriteProtected, error.message);
+  }
 }
 
 function protectContents(contents, print = false) {
@@ -369,9 +452,16 @@ function resize(context) {
 function activate(context, id, focusEditor = false) {
   const selected = context.tabs.get(id);
   if (!selected) return;
+  if (context.activeId !== id && popupService.blocked(context)) {
+    // Internal workflows (e.g. Save As targeting an already opened document)
+    // can request another tab while a child dialog still owns the input.
+    context.deferredActivation = { id, focusEditor };
+    return;
+  }
   if (context.activeId !== id) menuService.cancel();
   context.activeId = id;
   for (const tab of context.tabs.values()) tab.view.setVisible(tab === selected);
+  popupService.activate(context);
   const contents = selected.view.webContents;
   if (!contents.isDestroyed()) {
     contents.send("harness:tabs:activate");
@@ -469,18 +559,22 @@ async function addTab(context, descriptor, prepared, restoring = false) {
     context.tabs.set(id, tab);
     view.setVisible(false);
     protectContents(contents, true);
+    popupService.attach(tab);
     contents.once("destroyed", () => {
+      popupService.clear(tab, true);
       menuService.cancel(tab);
       tab.unavailableSource = sourceOf(tab);
       if (context.tabs.has(id)) tab.crashed = true;
       fileOwners.delete(owner);
       fileService.revokeOwner(owner);
+      productionService?.revokeOwner(owner);
       tab.resolveReady(false);
       answerClose(tab, false);
       tab.closeRequest = undefined;
     });
     contents.on("render-process-gone", () => {
       tab.crashed = true;
+      popupService.clear(tab);
       menuService.cancel(tab);
       if (context.activeId === id) menuService.install(undefined);
       tab.resolveReady(false);
@@ -488,6 +582,7 @@ async function addTab(context, descriptor, prepared, restoring = false) {
     });
     contents.on("did-start-navigation", (event) => {
       if (!event.isMainFrame || event.isSameDocument) return;
+      popupService.clear(tab);
       menuService.cancel(tab);
       tab.menuSnapshot = undefined;
       if (context.activeId === id) menuService.install(tab);
@@ -508,6 +603,7 @@ async function addTab(context, descriptor, prepared, restoring = false) {
     context.tabs.delete(id);
     fileOwners.delete(owner);
     fileService.revokeOwner(owner);
+    productionService?.revokeOwner(owner);
     if (!context.window.isDestroyed()) context.window.contentView.removeChildView(view);
     if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false });
     throw error;
@@ -515,38 +611,48 @@ async function addTab(context, descriptor, prepared, restoring = false) {
 }
 
 async function newTab(context, kind) {
-  if (context.closing) return;
+  if (context.closing || popupService.blocked(context)) return;
   const tab = await addTab(context, { id: randomUUID(), kind });
   activate(context, tab.id, true);
   await persist(context);
 }
 
 async function openTab(context) {
-  if (context.closing) return;
+  if (context.closing || popupService.blocked(context)) return;
   await select(async () => {
     try {
-      const selected = await pickOpenPath(context.window);
+      if (popupService.blocked(context)) return;
+      const selected = await popupService.withNativeWindow(context, context.window, pickOpenPath);
       if (selected === null || context.closing || context.window.isDestroyed()) return;
-      const prepared = await fileService.prepareOpen(selected);
-      const existing = await findSource(context, await fileService.describeEntry(prepared));
-      if (existing) activate(context, existing.id, true);
-      else {
-        const tab = await addTab(context, { id: randomUUID(), kind: "open" }, prepared);
-        activate(context, tab.id, true);
-      }
-      await persist(context);
+      await openDrawingPath(context, selected);
     } catch (error) {
       console.error("[harness desktop] file could not be opened", error);
       if (!context.window.isDestroyed()) {
-        await dialog.showMessageBox(context.window, {
+        const options = {
           type: "error",
           title: "Harness Designer",
           message: nativeText().openFailed,
           buttons: ["OK"],
-        });
+        };
+        const tab = context.tabs.get(context.activeId);
+        const parent = tab ? popupService.parent(tab) : context.window;
+        await popupService.withNativeWindow(context, parent, (win) => dialog.showMessageBox(win, options));
       }
     }
   });
+}
+
+/** A selected drawing or a trusted, scoped revision capability uses the same tab workflow. */
+async function openDrawingPath(context, selected) {
+  if (context.closing || context.window.isDestroyed()) throw new Error(nativeText().openFailed);
+  const prepared = await fileService.prepareOpen(selected);
+  const existing = await findSource(context, await fileService.describeEntry(prepared));
+  if (existing) activate(context, existing.id, true);
+  else {
+    const tab = await addTab(context, { id: randomUUID(), kind: "open" }, prepared);
+    activate(context, tab.id, true);
+  }
+  await persist(context);
 }
 
 function waitAtMost(promise, milliseconds) {
@@ -593,6 +699,7 @@ async function prepareClose(tab, reason) {
 }
 
 function destroyTab(context, tab) {
+  popupService.clear(tab, true);
   menuService.cancel(tab);
   tab.closeRequest = undefined;
   context.tabs.delete(tab.id);
@@ -612,7 +719,7 @@ async function forgetRecovery(tab) {
 }
 
 async function closeTab(context, id) {
-  if (context.closing) return;
+  if (context.closing || popupService.blocked(context)) return;
   const tab = context.tabs.get(id);
   if (!tab) return;
   context.closing = true;
@@ -649,7 +756,7 @@ async function closeTab(context, id) {
 }
 
 async function closeWindow(context) {
-  if (context.closing || context.allowClose) return;
+  if (context.closing || context.allowClose || popupService.hasNativeDialog(context)) return;
   context.closing = true;
   menuService.cancel();
   menuService.install(undefined);
@@ -663,6 +770,10 @@ async function closeWindow(context) {
     if ([...context.tabs.values()].some((tab) => tab.closeRequest?.interrupted && !tab.crashed)) return;
     editorSession.flushStorageData();
     await manifestStore.save(manifest(context));
+    // The recovery is committed and every renderer is input-locked. Remove
+    // child windows before closing the root, so a child's close interception
+    // cannot delay the already accepted application shutdown.
+    for (const tab of context.tabs.values()) popupService.clear(tab);
     context.allowClose = true;
     context.window.close();
   } finally {
@@ -742,13 +853,13 @@ ipcMain.handle("harness:libraries:snapshot", (event) => {
 
 ipcMain.handle("harness:tabs:new", (event, kind) => {
   const tab = trustedTab(event);
-  if (tab && tab.context.activeId === tab.id && (kind === "new" || kind === "sample"))
+  if (canUseEditor(tab) && (kind === "new" || kind === "sample"))
     return queue(tab.context, () => newTab(tab.context, kind));
 });
 
 ipcMain.handle("harness:tabs:open", (event) => {
   const tab = trustedTab(event);
-  if (tab && tab.context.activeId === tab.id) return queue(tab.context, () => openTab(tab.context));
+  if (canUseEditor(tab)) return queue(tab.context, () => openTab(tab.context));
 });
 
 ipcMain.handle("harness:tabs:update-state", (event, value) => {
@@ -786,18 +897,64 @@ ipcMain.handle("harness:menus:set-application-menu", (event, snapshot) => {
   if (tab) menuService.setSnapshot(tab, snapshot);
 });
 
+for (const [channel, operation] of [
+  ["prepare", "prepare"],
+  ["show", "show"],
+  ["focus", "focus"],
+  ["set-title", "setTitle"],
+  ["close", "close"],
+  ["message", "message"],
+]) {
+  ipcMain.handle(`harness:popups:${channel}`, (event, ...args) => {
+    const tab = trustedTab(event);
+    if (!tab) throw new Error("Invalid editor");
+    return popupService[operation](tab, ...args);
+  });
+}
+
 ipcMain.handle("harness:print:run", async (event, request) => {
   const tab = trustedTab(event);
   if (!isActiveTab(tab) || !printService) return "cancelled";
   menuService.cancel(tab);
   try {
     return await select(() =>
-      isActiveTab(tab) ? printService.run(tab.context.window, request) : "cancelled",
+      isActiveTab(tab) ? printService.run(popupService.parent(tab), request) : "cancelled",
     );
   } catch {
     throw new Error(nativeText().printFailed);
   }
 });
+
+for (const [channel, operation] of [
+  ["export", "exportReport"],
+  ["browse", "browse"],
+  ["publish", "publish"],
+  ["open", "openRevision"],
+]) {
+  ipcMain.handle(`harness:production:${channel}`, async (event, request) => {
+    const tab = trustedTab(event);
+    const invalid = { ok: false, code: "invalid", message: nativeText().invalidFileOperation };
+    if (!isActiveTab(tab) || !productionService) return invalid;
+    menuService.cancel(tab);
+    return select(async () => {
+      if (!isActiveTab(tab) || tab.context.closing) return invalid;
+      try {
+        if (operation === "openRevision") {
+          const revisionPath = await productionService.revisionPath(tab.owner, request);
+          await openDrawingPath(tab.context, revisionPath);
+          return { ok: true, value: null };
+        }
+        const value = await productionService[operation](tab.owner, popupService.parent(tab), request);
+        return { ok: true, value };
+      } catch (error) {
+        const code = ["stale", "not-found", "exists", "permission", "invalid"].includes(error?.code)
+          ? error.code
+          : "io";
+        return { ok: false, code, message: error instanceof Error ? error.message : String(error) };
+      }
+    });
+  });
+}
 
 ipcMain.handle("harness:tabs-shell:get-state", (event) => {
   const context = trustedShell(event);
@@ -807,7 +964,7 @@ ipcMain.handle("harness:tabs-shell:get-state", (event) => {
 
 ipcMain.handle("harness:tabs-shell:activate", (event, id) => {
   const context = trustedShell(event);
-  if (!context || !validTabId(id) || context.closing) return;
+  if (!context || !validTabId(id) || context.closing || popupService.blocked(context)) return;
   activate(context, id);
   persistLater(context);
 });
@@ -850,9 +1007,16 @@ async function createMainWindow() {
   protectContents(shell.webContents);
   win.contentView.addChildView(shell);
   win.on("resize", () => resize(context));
+  win.on("focus", () => {
+    if (popupService.blocked(context)) popupService.redirectFocus(context);
+  });
   win.on("close", (event) => {
     if (context.allowClose) return;
     event.preventDefault();
+    if (popupService.blocked(context)) {
+      popupService.redirectFocus(context);
+      return;
+    }
     scheduleWindowClose(context);
   });
   win.on("closed", () => {
@@ -900,6 +1064,7 @@ app.on("window-all-closed", () => {
 app.on("before-quit", (event) => {
   if (desktop && !desktop.allowClose && !desktop.window.isDestroyed()) {
     event.preventDefault();
+    if (popupService.hasNativeDialog(desktop)) return;
     desktop.quitRequested = true;
     scheduleWindowClose(desktop);
   } else if (fileService.hasPendingWrites) {
@@ -932,10 +1097,25 @@ if (!app.requestSingleInstanceLock()) {
       editorSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
       editorSession.setDevicePermissionHandler(() => false);
       editorSession.protocol.handle(APP_SCHEME, (request) => serveBundle(root, request));
+      editorSession.on("will-download", saveEditorDownload);
       printService = createPrintService({
         printSession: session.fromPartition("harness-print", { cache: false }),
         createView: (webPreferences) => new WebContentsView({ webPreferences }),
-        showSaveDialog: (...args) => dialog.showSaveDialog(...args),
+        withNativeDialog: desktopNativeDialog,
+        showSaveDialog: (window, options) =>
+          desktopNativeDialog(window, (win) => dialog.showSaveDialog(win, options)),
+      });
+      productionService = createProductionService({
+        pickFolder: async (window) => {
+          const result = await desktopNativeDialog(window, (win) =>
+            dialog.showOpenDialog(win, { properties: ["openDirectory"] }),
+          );
+          return result.canceled ? null : (result.filePaths[0] ?? null);
+        },
+        showSaveDialog: (window, options) =>
+          desktopNativeDialog(window, (win) => dialog.showSaveDialog(win, options)),
+        renderPdf: (window, request) => printService.renderProductionPdf(window, request),
+        buildTrustedReleaseReports,
       });
       menuService.install(undefined);
       libraryService = createLibraryService({

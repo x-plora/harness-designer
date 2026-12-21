@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDoc } from "@/core/doc";
+import { findTable, normalizeDoc } from "@/core/doc";
+import { connectorEndRowBindings } from "@/core/termination-table";
 import { connectorTypeChoices } from "@/core/connector-types";
 import {
   boardHighlight,
@@ -8,11 +9,17 @@ import {
   CONNECTOR_PROJECTIONS_WIDTH,
   connectorProjectionsSize,
   HEAD_H,
+  PIN_H,
   portOffset,
   schematicHighlight,
   targetAt,
+  targetLabel,
 } from "@/core/schematic";
+import { connectEnds, moveWireEnd } from "@/core/rewire";
+import { Store } from "@/core/store";
 import type { HarnessDoc, Point } from "@/core/types";
+import { schematicDropTarget, schematicEndAt } from "@/render/schematic";
+import { sharedTerminationHarness } from "./fixtures/production-harness";
 
 const HEAD = ["Cavità", "Verso", "Funzione", "Colore", "Sezione"];
 
@@ -319,6 +326,53 @@ describe("arrangement", () => {
 });
 
 describe("wires", () => {
+  it("binds canonical-only wires by their destinations at shared housing pins", () => {
+    const store = new Store();
+    store.load(sharedTerminationHarness());
+    const doc = store.doc;
+    const table = findTable(doc, "C2-table")!;
+    const rows = connectorEndRowBindings(doc, table);
+    expect([...rows.values()].map(({ wireId, side }) => [wireId, side])).toEqual([
+      ["W01", "to"],
+      ["W21", "to"],
+      ["W27", "to"],
+      ["W28", "to"],
+    ]);
+    const model = buildSchematic(doc);
+    const c2 = model.byName.get("C2")!;
+    expect(c2.pins.map(({ row, wireId }) => [row, wireId])).toEqual([
+      [0, "W01"],
+      [2, "W27"],
+      [1, "W21"],
+      [3, "W28"],
+    ]);
+    expect(model.wires.filter(({ to }) => to.box === "C2").map(({ id, to }) => [id, to.pin])).toEqual([
+      ["W01", 0],
+      ["W21", 2],
+      ["W27", 1],
+      ["W28", 3],
+    ]);
+  });
+
+  it("uses explicit source rows first and leaves identical canonical declarations ambiguous", () => {
+    const store = new Store();
+    store.load(sharedTerminationHarness());
+    const doc = structuredClone(store.doc);
+    const table = findTable(doc, "C2-table")!;
+    const first = doc.wires!.find(({ id }) => id === "W01")!;
+    const second = doc.wires!.find(({ id }) => id === "W27")!;
+    second.from = first.from;
+    table.rows[2] = [...table.rows[0]!];
+    const binding = (row: number) => connectorEndRowBindings(doc, table).get(row)?.wireId;
+    expect(binding(0)).toBeUndefined();
+    expect(binding(2)).toBeUndefined();
+    first.sources = [{ tableId: table.id, row: 0 }];
+    expect(binding(0)).toBe("W01");
+    expect(binding(2)).toBe("W27");
+    second.sources = [{ tableId: table.id, row: 0 }];
+    expect(binding(0)).toBeUndefined();
+    expect(binding(2)).toBeUndefined();
+  });
   it("draws one line per wire, mirrored rows collapsed", () => {
     const model = buildSchematic(wired());
     expect(model.wires).toHaveLength(2);
@@ -331,7 +385,7 @@ describe("wires", () => {
     expect(wire?.to).toEqual({ box: "B", pin: 0 });
   });
 
-  it("draws parallel physical wires separately on one port per contact", () => {
+  it("draws parallel physical wires on separate rows with one shared contact", () => {
     const doc = tHarness({
       a: [
         ["2", "", "Reserve", "", ""],
@@ -360,16 +414,126 @@ describe("wires", () => {
       y: 80,
       pins: [
         { contactId: "a2", row: 0 },
-        { contactId: "a1", row: 1 },
+        { contactId: "a1", row: 1, cavitySpan: 2, terminationSpan: 2, wireId: "w1" },
+        { contactId: "a1", row: 2, cavitySpan: 0, terminationSpan: 0, wireId: "w2" },
       ],
     });
-    expect(model.byName.get("B")?.pins.map((pin) => pin.contactId)).toEqual(["b1"]);
+    expect(model.byName.get("B")?.pins.map((pin) => pin.contactId)).toEqual(["b1", "b1"]);
     expect(model.wires.map((wire) => [wire.id, wire.from.pin, wire.to.pin])).toEqual([
       ["w1", 1, 0],
-      ["w2", 1, 0],
+      ["w2", 2, 1],
     ]);
     expect(model.wires[0]?.points[0]).not.toEqual(model.wires[1]?.points[0]);
+    expect(Math.abs(model.wires[0]!.points[0]!.y - model.wires[1]!.points[0]!.y)).toBe(PIN_H);
     expect([...boardHighlight(model, "w2").segments]).toEqual(["s1", "s2"]);
+  });
+
+  it.each([3, 5])("selects and moves each end at adjacent cavities with %i wires apiece", (count) => {
+    const source = new Store();
+    source.load(
+      tHarness(
+        {
+          a: [["1"], ["2"]],
+          b: [["1"], ["2"]],
+          c: [["1"]],
+        },
+        { schematic: { A: { x: 0, y: 0 }, B: { x: 400, y: 0 }, C: { x: 800, y: 0 } } },
+      ),
+    );
+    for (const pin of [1, 2]) {
+      for (let index = 0; index < count; index++) {
+        expect(
+          source.edit((edited) => {
+            expect(connectEnds(edited, `A.${pin}`, `B.${pin}`)).toMatchObject({ ok: true });
+          }),
+        ).toBe(true);
+      }
+    }
+    const doc = source.doc;
+    const model = buildSchematic(doc);
+    const a = model.byName.get("A")!;
+    const ends = model.wires
+      .map((wire) => {
+        const moving = wire.from.box === "A" ? 0 : 1;
+        const pin = (moving === 0 ? wire.from : wire.to).pin;
+        const point = wire.points[moving === 0 ? 0 : wire.points.length - 1]!;
+        return { wire, moving, pin, point };
+      })
+      .sort((left, right) => left.point.y - right.point.y);
+    expect(ends).toHaveLength(2 * count);
+    expect(new Set(ends.map(({ point }) => point.y)).size).toBe(2 * count);
+    for (const { wire, moving, pin, point } of ends) {
+      expect(point.x).toBe(a.x + a.w);
+      expect(Math.abs(point.y - a.y - portOffset(a, pin))).toBeLessThan(PIN_H / 2);
+      expect(schematicEndAt(model, point)).toEqual({ wire, moving });
+      expect(schematicDropTarget(model, point)).toEqual({ box: a, pin });
+    }
+
+    // The last wire on one cavity and the first on the next have separate
+    // rows. Both must still select their own physical wire.
+    const upper = ends[count - 1]!;
+    const lower = ends[count]!;
+    expect([upper.pin, lower.pin]).toEqual([count - 1, count]);
+    const gap = lower.point.y - upper.point.y;
+    expect(gap).toBe(PIN_H);
+    for (const [expected, fraction] of [
+      [upper, 0.25],
+      [lower, 0.75],
+    ] as const) {
+      const pointer = { x: upper.point.x, y: upper.point.y + gap * fraction };
+      const picked = schematicEndAt(model, pointer)!;
+      expect(picked).toEqual({ wire: expected.wire, moving: expected.moving });
+      expect(schematicDropTarget(model, pointer)).toEqual({ box: a, pin: expected.pin });
+
+      const store = new Store();
+      store.load(doc);
+      const before = store.snapshot();
+      const released = before
+        .wires!.find(({ id }) => id === picked.wire.id)!
+        .sources!.find(({ tableId }) => tableId === "ta")!;
+      const destination = model.byName.get("C")!;
+      const target = schematicDropTarget(model, {
+        x: destination.x,
+        y: destination.y + portOffset(destination, 0),
+      })!;
+      expect(
+        store.edit((edited) => {
+          expect(
+            moveWireEnd(
+              edited,
+              [picked.wire.fromLabel, picked.wire.toLabel],
+              picked.moving,
+              targetLabel(target),
+              undefined,
+              picked.wire.id,
+            ),
+          ).toMatchObject({ ok: true });
+        }),
+      ).toBe(true);
+      const moved = buildSchematic(store.doc).wires.find(({ id }) => id === picked.wire.id)!;
+      const labels = [moved.fromLabel, moved.toLabel];
+      expect(labels).toContain("C.1");
+      expect(labels).toContain(picked.moving === 0 ? picked.wire.toLabel : picked.wire.fromLabel);
+      expect(moved.func).toBe(picked.wire.func);
+      const oldTable = findTable(before, "ta")!;
+      const newTable = findTable(store.doc, "ta")!;
+      expect(newTable.rows).toEqual(oldTable.rows.filter((_, index) => index !== released.row));
+      const expectedWires = before
+        .wires!.filter(({ id }) => id !== picked.wire.id)
+        .map((wire) => ({
+          ...wire,
+          sources: wire.sources?.map((source) => ({
+            ...source,
+            row:
+              source.tableId === released.tableId && source.row > released.row ? source.row - 1 : source.row,
+          })),
+        }));
+      expect(store.doc.wires!.filter(({ id }) => id !== picked.wire.id)).toEqual(expectedWires);
+      const bindings = connectorEndRowBindings(store.doc, newTable);
+      for (const wire of expectedWires)
+        for (const source of wire.sources ?? [])
+          if (source.tableId === newTable.id) expect(bindings.get(source.row)?.wireId).toBe(wire.id);
+    }
   });
 
   it("attaches to the box itself when the destination names no cavity", () => {

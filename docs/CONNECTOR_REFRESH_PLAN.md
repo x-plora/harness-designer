@@ -1,0 +1,8 @@
+# Refreshing components when opening a drawing
+
+[Italiano](CONNECTOR_REFRESH_PLAN.it.md) · [Русский](CONNECTOR_REFRESH_PLAN.ru.md)
+
+- [x] On Open, Reload and restoration of a clean tab from its file, refresh saved housing descriptors from the current library by source ID and type. Refresh descriptions, part numbers, projections, SVG, pinouts and compatibility rules, preserving local IDs and references. When the part is unavailable, use its saved descriptor. When pinouts change, preserve existing wiring, contacts, tables and assignments and report the existing conflict diagnostic. Approved drawing revisions retain their verifiable original snapshots.
+- [x] Refresh the drawing in memory when it is loaded. Write the updated data on ordinary Save or autosave after an edit. Opening or reloading a file alone must not write it. Verify saving, reopening, recovery and the absence of premature writes.
+- [x] Move 46 SVG files from `libs/x-components/BearTech_Terminals_SVG/` to `libs/x-components/terminals/` and link `side` and `top` in 23 JSON descriptors. Move the reference files `BearTech_Terminals_Catalog.md` and `BearTech_Terminals_Preview.png` into `docs/` as clarified by the user. Obtain missing images for corresponding saved terminals on open, preserving existing images. Raise the version in `library.json` to 5.
+- [x] Change the component snapshot model, document loading and associated file-opening paths, tests and documentation. Verify a copy of the user's drawing: C2.5A must offer 10863984, 10865152 and 10863985, and E18, E26 and E34 must use the current lists. Verify SVG rendering, old and unavailable components, changed pinouts and existing assignments. Build the library and editor and run the X-Dev checks.

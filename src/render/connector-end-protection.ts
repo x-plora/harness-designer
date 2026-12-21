@@ -4,8 +4,9 @@ import {
   assignedComponentLabel,
   findComponentChoice,
 } from "@/core/document-components";
-import { activeConnectorEndProtection } from "@/core/connector-end-protection";
+import { activeConnectorEndProtection, connectorEndTargets } from "@/core/connector-end-protection";
 import { isCavityTable, nodeForTable } from "@/core/doc";
+import { projectTerminationTable, type TerminationRow } from "@/core/termination-table";
 import type { HarnessDoc, HNode, Rect, Table } from "@/core/types";
 import type { ActiveEndContactProtection } from "@/core/connector-end-protection";
 import type { Translate } from "@/i18n";
@@ -99,23 +100,20 @@ const CONTACT_LINE_WIDTH = 240;
 interface ProtectionTableItem {
   title: string;
   contacts: string[];
+  quantity: number;
   productId?: string;
   artwork?: ProtectionArtwork;
   heatShrink?: true;
   h: number;
 }
 
-interface ProtectionGroup {
-  id?: string;
-  type: ProtectionType;
-  title: string;
-  contacts: Set<string>;
-}
-
 export interface ConnectorEndProtectionTableLayout {
   w: number;
   h: number;
   items: readonly ProtectionTableItem[];
+  /** Derived display text: the stored termination designation stays intact. */
+  terminations?: ReadonlyMap<number, string>;
+  rows?: readonly TerminationRow[];
 }
 
 /** Groups the same product once while keeping every contact number visible. */
@@ -143,74 +141,119 @@ export function layoutTableEndProtection(
 ): ConnectorEndProtectionTableLayout | undefined {
   if (!isCavityTable(table)) return undefined;
   const node = nodeForTable(doc, table);
-  if (!node?.endProtection) return undefined;
+  if (!node) return undefined;
+  const projection = projectTerminationTable(doc, table, t);
   const { boot, contacts } = activeConnectorEndProtection(doc, node);
-  const products = new Map<string, ProtectionGroup>();
-  const shrink = new Map<string, ProtectionGroup>();
-  const addProduct = (
-    id: string | undefined,
-    type: ProtectionType,
-    title: string,
-    contact = "",
-    scope = "",
-  ): void => {
-    const groups = type === "heat-shrink" ? shrink : products;
-    const key = JSON.stringify([type, id, scope]);
-    let entry = groups.get(key);
+  const targets = new Map(connectorEndTargets(doc, node.id).map((target) => [target.contactId, target]));
+  const products = new Map<
+    string,
+    { id: string; type: ProtectionType; title: string; contacts: string[]; quantity: number }
+  >();
+  const addProduct = (id: string, type: ProtectionType, title: string, contact = ""): void => {
+    const key = `${type}:${id}`;
+    let entry = products.get(key);
     if (!entry) {
-      entry = { id, type, title, contacts: new Set<string>() };
-      groups.set(key, entry);
+      entry = { id, type, title, contacts: [], quantity: 0 };
+      products.set(key, entry);
     }
-    if (contact) entry.contacts.add(contact);
+    if (contact) entry.contacts.push(contact);
+    entry.quantity++;
   };
   if (boot) addProduct(boot.id, "boot", partLabel(doc, boot.id, "boot", boot.partNumber));
 
-  for (const { label, terminal, insulator, heatShrink } of contacts) {
+  const shrink = new Map<
+    string,
+    { title: string; productId?: string; contacts: string[]; quantity: number }
+  >();
+  for (const { contactId, label, terminal, insulator, heatShrink } of contacts) {
+    const target = targets.get(contactId);
+    const members = target?.contactIds.map(
+      (id) => doc.contacts?.find((contact) => contact.id === id)?.cavity ?? "",
+    );
+    const groupLabel = target?.explicit && members?.length ? members.join(" + ") : label;
     if (terminal)
       addProduct(
         terminal.id,
         "terminal",
         partLabel(doc, terminal.id, "terminal", terminal.name ?? terminal.partNumber),
-        label,
+        groupLabel,
       );
     if (insulator)
       addProduct(
         insulator.id,
         "insulator",
         partLabel(doc, insulator.id, "insulator", insulator.partNumber || insulator.terminalId),
-        label,
+        groupLabel,
       );
     const scope = heatShrinkScope(heatShrink, t);
     if (heatShrink && scope) {
+      const { mode } = heatShrink;
       const productId = heatShrinkProductId(doc, heatShrink.productId);
       const title = productId ? `${partLabel(doc, productId, "heat-shrink")} · ${scope}` : scope;
-      const count = heatShrink.mode === "wires" ? heatShrink.wireIds.length : 0;
-      addProduct(productId, "heat-shrink", title, label, `${heatShrink.mode}:${count}`);
+      const count = mode === "wires" ? heatShrink.wireIds.length : 0;
+      // The title describes the scope at each contact. Keep groups with
+      // different wire counts apart even when their material is identical.
+      const key = JSON.stringify([productId, mode, count]);
+      let group = shrink.get(key);
+      if (!group) {
+        group = { title, productId, contacts: [], quantity: 0 };
+        shrink.set(key, group);
+      }
+      group.quantity += mode === "terminal" ? 1 : count;
+      const selected =
+        mode === "wires" ? (target?.wires.filter(({ id }) => heatShrink.wireIds.includes(id)) ?? []) : [];
+      const wireLabels = selected.map(({ label }) => label).filter(Boolean);
+      group.contacts.push(
+        target?.explicit && mode === "wires" && wireLabels.length ? wireLabels.join(", ") : groupLabel,
+      );
     }
   }
 
   const items = Array.from(
-    [...products.values(), ...shrink.values()],
-    ({ id: productId, type, title, contacts }): ProtectionTableItem => {
-      const artwork = productId ? protectionArtwork(productId, doc, type) : undefined;
+    products.values(),
+    ({ id: productId, type, title, contacts, quantity }): ProtectionTableItem => {
+      const artwork = protectionArtwork(productId, doc, type);
       const lines = contactLines([...contacts]);
       return {
         title,
         contacts: lines,
+        quantity,
         productId,
         artwork,
-        ...(type === "heat-shrink" ? { heatShrink: true } : {}),
         h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
       };
     },
   );
-  if (!items.length) return undefined;
+  for (const { title, productId, contacts, quantity } of shrink.values()) {
+    const labels = [...contacts];
+    const lines =
+      labels.length > 1 ? contactLines(labels.map((label) => label || t("connectorEnd.bare"))) : [];
+    const artwork = productId ? protectionArtwork(productId, doc, "heat-shrink") : undefined;
+    items.push({
+      title: lines.length ? title : [labels[0], title].filter(Boolean).join(" · "),
+      contacts: lines,
+      quantity,
+      productId,
+      artwork,
+      heatShrink: true,
+      h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
+    });
+  }
+  const hasSpans = projection.rows.some(
+    ({ cavitySpan, terminationSpan }) => cavitySpan !== 1 || terminationSpan !== 1,
+  );
+  const display = {
+    ...(projection.terminations.size ? { terminations: projection.terminations } : {}),
+    ...(hasSpans ? { rows: projection.rows } : {}),
+  };
+  if (!items.length)
+    return hasSpans || projection.terminations.size ? { w: 0, h: 0, items, ...display } : undefined;
 
   const w =
     Math.max(
-      ...items.map(({ title, contacts, artwork }) =>
+      ...items.map(({ title, contacts, artwork, quantity }) =>
         Math.max(
-          textWidth(title, FONT, true),
+          textWidth(`${title} ×${quantity}`, FONT, true),
           ...contacts.map((line) => textWidth(line, FONT)),
           artwork ? artwork.length * VIEW_WIDTH + (artwork.length - 1) * VIEW_GAP : 0,
         ),
@@ -218,7 +261,7 @@ export function layoutTableEndProtection(
     ) +
     2 * (CARD_PADDING + PADDING);
   const h = items.reduce((height, item) => height + item.h, 0) + (items.length - 1) * CARD_GAP + 2 * PADDING;
-  return { w, h, items };
+  return { w, h, items, ...display };
 }
 
 /** Embed the local drawings in the sheet so printing and raster export use the same SVG. */
@@ -277,7 +320,7 @@ export function drawTableEndProtection(
     text(
       CARD_PADDING,
       CARD_PADDING + FONT,
-      item.title,
+      `${item.title} ×${item.quantity}`,
       { "font-size": FONT, "font-weight": 600, fill: theme.text },
       card,
     );

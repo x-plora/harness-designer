@@ -28,6 +28,7 @@ import {
 import { resolveRouteProtectionMerge, routeProtectionSplitState, setRouteProtection } from "./protection";
 import type { RouteProtectionSplitChoice } from "./protection";
 import { normalizeWiring } from "./wiring";
+import { normalizeProductionSettings, normalizeRevisionInfo } from "./production-settings";
 
 /* ============================ Construction ============================ */
 
@@ -105,7 +106,11 @@ export function normalizeProtectionSpecificationSettings(
  * It also accepts documents written before the format carried a version
  * field, and files edited by hand.
  */
-export function normalizeDoc(input: unknown, preserveLegacyComponents = false): HarnessDoc {
+export function normalizeDoc(
+  input: unknown,
+  preserveLegacyComponents = false,
+  approvedSnapshot = false,
+): HarnessDoc {
   const raw = (typeof input === "object" && input !== null ? input : {}) as Partial<HarnessDoc>;
   const doc = emptyDoc();
   // a file that does not mention it was drawn before this existed, and squaring
@@ -131,6 +136,10 @@ export function normalizeDoc(input: unknown, preserveLegacyComponents = false): 
   if (connectorTypes.length) doc.connectorTypes = connectorTypes;
   const protectionSpecification = normalizeProtectionSpecificationSettings(raw.protectionSpecification);
   if (protectionSpecification) doc.protectionSpecification = protectionSpecification;
+  const production = normalizeProductionSettings(raw.production);
+  if (production) doc.production = production;
+  const revisionInfo = normalizeRevisionInfo(raw.revisionInfo);
+  if (revisionInfo) doc.revisionInfo = revisionInfo;
 
   const meta = (typeof raw.meta === "object" && raw.meta !== null ? raw.meta : {}) as Partial<DocMeta>;
   doc.meta = {
@@ -279,9 +288,13 @@ export function normalizeDoc(input: unknown, preserveLegacyComponents = false): 
   doc.version = DOC_VERSION;
   normalizeConnectors(doc);
   normalizeWiring(doc, raw);
-  if (doc.contacts) migrateLegacyComponents(doc);
-  captureDocumentComponents(doc);
-  if (!preserveLegacyComponents || doc.componentAssignments) syncCatalogs(doc);
+  if (!approvedSnapshot) {
+    if (doc.contacts) migrateLegacyComponents(doc);
+    captureDocumentComponents(doc);
+    // Store.load finishes the catalogue projection after reconciling contact
+    // rows. Keep original declarations available to that reconciliation.
+    if (!preserveLegacyComponents) syncCatalogs(doc);
+  }
   seedIds(doc.nodes.length + doc.segments.length + doc.inlines.length + doc.tables.length);
   return doc;
 }
@@ -1094,6 +1107,9 @@ export function mergeNodes(
     survivor.kind = donor.kind;
     survivor.style = donor.style;
     if (!survivor.refs.trim()) survivor.refs = donor.refs;
+    // The named connector is moving to the surviving drawing node. Keep the
+    // canonical identities used by its physical termination groups and wires.
+    for (const contact of doc.contacts ?? []) if (contact.nodeId === donor.id) contact.nodeId = intoId;
   }
 
   // A cavity table follows its connector, unless the survivor already has one:

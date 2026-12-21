@@ -35,16 +35,20 @@ export function getTheme(): Theme {
   return current;
 }
 
-function apply(): void {
-  const resolved = resolvedTheme();
-  const root = document.documentElement;
+/** Apply the owning editor's resolved theme to a separate window. */
+export function applyThemeToDocument(target: Document, resolved: Exclude<Theme, "auto">): void {
+  const root = target.documentElement;
   root.dataset["theme"] = resolved;
   root.style.colorScheme = resolved;
   root.classList.toggle("wa-light", resolved === "light");
   root.classList.toggle("wa-dark", resolved === "dark");
   // the mobile browser chrome follows the interface colour
-  const meta = document.querySelector('meta[name="theme-color"]');
+  const meta = target.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", resolved === "dark" ? "#0b0b0f" : "#f2f3f7");
+}
+
+function apply(): void {
+  applyThemeToDocument(document, resolvedTheme());
   for (const fn of listeners) fn(current);
 }
 

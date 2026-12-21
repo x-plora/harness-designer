@@ -8,6 +8,9 @@ import {
   type LibraryEntry,
 } from "@/core/component-library";
 import {
+  activeConnectorEndProtection,
+  connectorEndTerminalChoices,
+  connectorEndTargets,
   connectorTerminalChoices,
   setConnectorEndProtection,
   connectorEndProtectionProblems,
@@ -203,6 +206,137 @@ describe("runtime component catalogs", () => {
     setLibraryComponents([]);
     expect(builtInConnectorTypes).toEqual([]);
     expect(connectorTypeChoices(doc).map(({ id }) => id)).toEqual([first.id, current.id]);
+  });
+
+  it("keeps the legacy dimension rule in a saved housing when library versions change", () => {
+    const store = new Store();
+    const relayId = "bosch-3334485008";
+    const terminalId = "1/02497-06";
+    updated(relayId, ({ descriptor }) => {
+      if (descriptor.type === "connector") {
+        delete descriptor.properties.compatibleTerminalIds;
+        descriptor.properties.terminalSelection = { kind: "female", widthMm: 6.3 };
+      }
+    });
+    const place = (id: string, x: number) =>
+      store.edit((doc) =>
+        placeTypedConnector(
+          doc,
+          t,
+          connectorTypeChoices(doc).find((type) => type.id === id)!,
+          { x, y: 0 },
+          { x, y: 0 },
+        ),
+      );
+    expect(place(relayId, 0)).toBe(true);
+    const oldNodeId = store.doc.nodes[0]!.id;
+    const contactId = connectorEndTargets(store.doc, oldNodeId).find(
+      ({ label }) => label === "30",
+    )!.contactId;
+    expect(
+      store.edit((doc) =>
+        setConnectorEndProtection(doc, oldNodeId, { contacts: [{ contactId, terminalId }] }),
+      ),
+    ).toBe(true);
+    const before = buildProtectionSpecification(store.doc);
+    updated(terminalId, ({ descriptor }) => {
+      if (descriptor.type === "terminal") descriptor.properties.widthMm = 4.8;
+    });
+    const newTerminal = connectorTerminalChoices(store.doc).find(({ id }) =>
+      id.startsWith(`${terminalId}~`),
+    )!;
+    expect(newTerminal).toBeDefined();
+    expect(connectorEndTerminalChoices(store.doc, oldNodeId).map(({ id }) => id)).toContain(terminalId);
+    expect(connectorEndTerminalChoices(store.doc, oldNodeId).map(({ id }) => id)).not.toContain(
+      newTerminal.id,
+    );
+    expect(
+      setConnectorEndProtection(store.doc, oldNodeId, {
+        contacts: [{ contactId, terminalId: newTerminal.id }],
+      }),
+    ).toBe(false);
+    expect(buildProtectionSpecification(store.doc)).toEqual(before);
+
+    updated(relayId, ({ descriptor }) => {
+      if (descriptor.type === "connector") {
+        delete descriptor.properties.compatibleTerminalIds;
+        descriptor.properties.terminalSelection = { kind: "female", widthMm: 4.8 };
+      }
+    });
+    const nextRelay = connectorTypeChoices(store.doc).find(({ id }) => id.startsWith(`${relayId}~`))!;
+    expect(nextRelay).toBeDefined();
+    expect(place(nextRelay.id, 100)).toBe(true);
+    const newNodeId = store.doc.nodes[1]!.id;
+    expect(connectorEndTerminalChoices(store.doc, newNodeId)).toEqual([]);
+    expect(connectorEndTerminalChoices(store.doc, oldNodeId).map(({ id }) => id)).toContain(terminalId);
+    setLibraryComponents([]);
+    expect(connectorEndTerminalChoices(store.doc, oldNodeId).map(({ id }) => id)).toEqual([terminalId]);
+    expect(connectorEndTerminalChoices(store.doc, newNodeId)).toEqual([]);
+    const oldNode = store.doc.nodes.find(({ id }) => id === oldNodeId)!;
+    expect(activeConnectorEndProtection(store.doc, oldNode).contacts[0]?.terminal?.id).toBe(terminalId);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+    expect(buildProtectionSpecification(store.doc)).toEqual(before);
+  });
+
+  it("compares compatible source IDs while preserving distinct housing and terminal snapshots", () => {
+    const store = new Store();
+    const relayId = "bosch-3334485008";
+    const terminalId = "1/02505-02";
+    const place = (id: string, x: number) =>
+      store.edit((doc) =>
+        placeTypedConnector(
+          doc,
+          t,
+          connectorTypeChoices(doc).find((type) => type.id === id)!,
+          { x, y: 0 },
+          { x, y: 0 },
+        ),
+      );
+    expect(place(relayId, 0)).toBe(true);
+    const first = store.doc.nodes[0]!.id;
+    const contactId = connectorEndTargets(store.doc, first)[0]!.contactId;
+    expect(
+      store.edit((doc) => setConnectorEndProtection(doc, first, { contacts: [{ contactId, terminalId }] })),
+    ).toBe(true);
+    updated(terminalId, ({ descriptor }) => {
+      descriptor.partNumber = "updated part";
+    });
+    const currentTerminal = connectorTerminalChoices(store.doc).find(({ id }) =>
+      id.startsWith(`${terminalId}~`),
+    )!;
+    expect(currentTerminal).toBeDefined();
+    expect(connectorEndTerminalChoices(store.doc, first, contactId).map(({ id }) => id)).toEqual([
+      terminalId,
+      currentTerminal.id,
+    ]);
+    expect(
+      store.edit((doc) =>
+        setConnectorEndProtection(doc, first, { contacts: [{ contactId, terminalId: currentTerminal.id }] }),
+      ),
+    ).toBe(true);
+    expect(
+      activeConnectorEndProtection(store.doc, store.doc.nodes[0]!).contacts[0]?.terminal?.partNumber,
+    ).toBe("updated part");
+    const before = buildProtectionSpecification(store.doc);
+    updated(relayId, ({ descriptor }) => {
+      if (descriptor.type === "connector") descriptor.properties.compatibleTerminalIds = ["G155"];
+    });
+    const currentHousing = connectorTypeChoices(store.doc).find(({ id }) => id.startsWith(`${relayId}~`))!;
+    expect(place(currentHousing.id, 100)).toBe(true);
+    const second = store.doc.nodes[1]!.id;
+    expect(connectorEndTerminalChoices(store.doc, second).map(({ id }) => id)).toEqual(["G155"]);
+    expect(connectorEndTerminalChoices(store.doc, first).map(({ id }) => id)).toEqual([
+      terminalId,
+      currentTerminal.id,
+    ]);
+    setLibraryComponents([]);
+    expect(connectorEndTerminalChoices(store.doc, second)).toEqual([]);
+    expect(connectorEndTerminalChoices(store.doc, first).map(({ id }) => id)).toEqual([
+      terminalId,
+      currentTerminal.id,
+    ]);
+    expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
+    expect(buildProtectionSpecification(store.doc)).toEqual(before);
   });
 
   it("preserves fitting compatibility and terminal/insulator pairs without an installed library", () => {

@@ -1,4 +1,5 @@
 import type { LibraryEntry } from "@/core/component-library";
+import type { ProductionReportSet } from "@/core/production-types";
 
 /** The narrow bridge provided by the desktop preload. Web builds have no bridge. */
 export interface DesktopFileToken {
@@ -110,6 +111,38 @@ export interface DesktopMenusBridge {
   onAction(fn: (action: { epoch: string; id: string; accelerator: boolean }) => void): () => void;
 }
 
+export interface DesktopPopupRequest {
+  id: string;
+  kind: "dialog" | "panel";
+  title: string;
+  width?: number;
+  height?: number;
+  resizable?: boolean;
+  dock?: "center" | "top-right";
+  panelId?: string;
+}
+
+export interface DesktopMessageRequest {
+  title: string;
+  message: string;
+  buttons: string[];
+  type: "info" | "warning" | "question";
+  defaultId: number;
+  cancelId: number;
+}
+
+/** Native window lifetime belongs to Main; the originating tab renders its content. */
+export interface DesktopPopupsBridge {
+  prepare(request: DesktopPopupRequest): Promise<void>;
+  show(id: string): Promise<void>;
+  focus(id: string): Promise<void>;
+  setTitle(id: string, title: string): Promise<void>;
+  close(id: string): Promise<void>;
+  message(request: DesktopMessageRequest): Promise<number>;
+  onCloseRequested(fn: (id: string) => void): () => void;
+  onClosed(fn: (id: string) => void): () => void;
+}
+
 export interface DesktopPrintRequest {
   mode: "print" | "pdf";
   svg: string;
@@ -134,6 +167,26 @@ export interface DesktopLibrariesBridge {
   onChanged(fn: (snapshot: DesktopLibrarySnapshot) => void): () => void;
 }
 
+export interface DesktopProductionBridge {
+  exportReport(request: {
+    data: ProductionReportSet;
+    format: "csv" | "xlsx" | "pdf" | "svg";
+    reportId?: string;
+  }): Promise<DesktopFileResult<"done" | "cancelled">>;
+  browse(projectId?: string): Promise<
+    DesktopFileResult<{
+      projectToken: string;
+      entries: { token: string; name: string; text: string }[];
+    } | null>
+  >;
+  publish(request: {
+    projectToken: string;
+    snapshotText: string;
+    data: ProductionReportSet;
+  }): Promise<DesktopFileResult<{ directory: string; warning?: string } | null>>;
+  openRevision(token: string): Promise<DesktopFileResult<null>>;
+}
+
 export interface DesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
@@ -142,8 +195,10 @@ export interface DesktopBridge {
   readonly files?: DesktopFileBridge;
   readonly tabs?: DesktopTabsBridge;
   readonly menus?: DesktopMenusBridge;
+  readonly popups?: DesktopPopupsBridge;
   readonly print?: DesktopPrintBridge;
   readonly libraries?: DesktopLibrariesBridge;
+  readonly production?: DesktopProductionBridge;
 }
 
 declare global {

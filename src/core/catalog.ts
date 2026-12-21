@@ -7,7 +7,7 @@ import {
   findComponentChoice,
 } from "./document-components";
 import { builtInConnectorTypes, connectorTypeChoices } from "./connector-types";
-import { activeConnectorEndProtection } from "./connector-end-protection";
+import { activeConnectorEndProtection, connectorEndGroupId } from "./connector-end-protection";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc, HNode, Table } from "./types";
 
 /**
@@ -625,6 +625,7 @@ function terminalPart(doc: HarnessDoc, name: string, known: Map<string, string> 
 
 function addMigratedTerminal(node: HNode, contactId: string, terminalId: string): void {
   const protection = (node.endProtection ??= { contacts: [] });
+  contactId = connectorEndGroupId(protection, contactId);
   const sameContact = protection.contacts.filter((entry) => entry.contactId === contactId);
   if (sameContact.some((entry) => entry.terminalId === terminalId)) return;
   const incomplete = sameContact.find((entry) => !entry.terminalId);
@@ -927,7 +928,7 @@ interface ComponentUse {
   owners: string[];
 }
 
-function componentUses(doc: HarnessDoc, kind: CatalogKind): ComponentUse[] {
+export function componentUses(doc: HarnessDoc, kind: CatalogKind): ComponentUse[] {
   const out = new Map<string, ComponentUse>();
   const usedNames = new Set<string>();
   const note = (id: string, owner: string, name: string) => {
@@ -1025,7 +1026,10 @@ function syncComponentCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
       if (oldNodes.has(node.id)) continue;
       const contactIds = (node.endProtection?.contacts ?? [])
         .filter(({ terminalId }) => !!terminalId)
-        .map(({ contactId }) => contactId);
+        .flatMap(
+          ({ contactId }) =>
+            node.endProtection?.groups?.find(({ id }) => id === contactId)?.contactIds ?? [contactId],
+        );
       if (contactIds.length) authoritativeContacts.set(node.id, new Set(contactIds));
     }
     reconcileWireTerminals(doc, previous, undefined, changedNodes, authoritativeContacts);
@@ -1035,6 +1039,32 @@ function syncComponentCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
   const terminalUses = componentUses(doc, "terminations");
   const houseNames = new Map(houses.map((use) => [use.id, use.name]));
   const terminalNames = new Map(terminalUses.map((use) => [use.id, use.name]));
+  // A vacant row can carry an independent historical declaration. Use
+  // the former authoritative projection to distinguish it from a normal part change.
+  let formerAssignments: Map<string, string> | undefined;
+  const formerAssignment = (id: string): string | undefined => {
+    if (!previous) return undefined;
+    if (!formerAssignments) {
+      formerAssignments = new Map();
+      const formerNames = new Map(componentUses(previous, "terminations").map(({ id, name }) => [id, name]));
+      for (const node of previous.nodes) {
+        for (const { contactIds, terminal } of activeConnectorEndProtection(previous, node).contacts) {
+          if (!terminal) continue;
+          const name = formerNames.get(terminal.id) ?? componentTerminalName(previous, terminal.id);
+          for (const contactId of contactIds) formerAssignments.set(contactId, name);
+        }
+      }
+    }
+    return formerAssignments.get(id);
+  };
+  const claimed = new Map<string, Set<number>>();
+  for (const wire of doc.wires ?? []) {
+    for (const { tableId, row } of wire.sources ?? []) {
+      let rows = claimed.get(tableId);
+      if (!rows) claimed.set(tableId, (rows = new Set()));
+      rows.add(row);
+    }
+  }
   for (const table of cavityLike(doc)) {
     if (table.connectorTypeId)
       table.housing =
@@ -1051,7 +1081,7 @@ function syncComponentCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
     const active = activeConnectorEndProtection(doc, node);
     for (const contact of doc.contacts ?? []) {
       if (owners.get(contact.id)?.id !== node.id) continue;
-      const id = contact.cavity ? contact.id : "";
+      const id = contact.cavity ? connectorEndGroupId(node.endProtection, contact.id) : "";
       if (active.conflictingContactIds.has(id)) continue;
       const terminal = active.contacts.find((entry) => entry.contactId === id)?.terminal;
       if (
@@ -1085,11 +1115,24 @@ function syncComponentCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
     const node = nodeForTable(doc, table);
     const cols = tableColumns(table);
     if (cols.termination === undefined || !node) continue;
-    for (const row of table.rows) {
+    for (const [index, row] of table.rows.entries()) {
       const contact = doc.contacts?.find(
         (entry) => entry.cavity === cell(row, cols.cavity) && owners.get(entry.id)?.id === node.id,
       );
-      if (contact && assignments.has(contact.id)) row[cols.termination] = assignments.get(contact.id)!;
+      if (!contact || !assignments.has(contact.id)) continue;
+      const value = assignments.get(contact.id)!;
+      const declared = cell(row, cols.termination);
+      if (
+        declared &&
+        declared !== value &&
+        contact.cavity &&
+        !cell(row, cols.dest) &&
+        !cell(row, cols.destPin) &&
+        !claimed.get(table.id)?.has(index) &&
+        declared !== formerAssignment(contact.id)
+      )
+        continue;
+      row[cols.termination] = value;
     }
   }
   for (const wire of doc.wires ?? []) {

@@ -23,6 +23,7 @@ import {
   textValue,
 } from "./form-controls";
 import { openPanel } from "./panel";
+import { isHTMLElement } from "./focus";
 
 type Field = keyof WireImportColumns;
 const FIELDS: readonly Field[] = [
@@ -55,15 +56,16 @@ const panels = new WeakMap<AppContext, (request?: WireImportRequest) => void>();
 const permitted = (row: WireImportRow): boolean =>
   row.status === "add" || row.status === "update" || row.status === "contact";
 
-function button(text: string, primary = false): WaButton {
+function button(text: string, primary: boolean, document: Document): WaButton {
   return createButton(
     text,
     primary ? { variant: "brand", appearance: "accent" } : { appearance: "outlined" },
+    document,
   );
 }
 
 function field(text: string, control: WaSelect | WaTextarea): HTMLElement {
-  const wrapper = document.createElement("div");
+  const wrapper = control.ownerDocument.createElement("div");
   wrapper.className = "field";
   wrapper.style.minWidth = "0";
   control.label = text;
@@ -107,6 +109,7 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
   let rememberedScroll = 0;
 
   function restoreRemovedControl(previous: HTMLElement, next: HTMLElement | null): void {
+    const document = previous.ownerDocument;
     void focusWhenReady(
       next,
       { preventScroll: true },
@@ -167,7 +170,7 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
     return { doc, rows: results, fingerprint: JSON.stringify([results, affected, contacts, table]) };
   }
 
-  function contactChoices(row: WireImportRow, refresh: () => void): HTMLElement {
+  function contactChoices(row: WireImportRow, refresh: () => void, document: Document): HTMLElement {
     const group = document.createElement("div");
     group.className = "row2";
     for (const end of ["from", "to"] as const) {
@@ -183,6 +186,8 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
             .map((contact) => option(contact.id, contactLabel(contact))),
         ],
         overrides.get(row.line)?.[end] ?? "",
+        {},
+        document,
       );
       select.id = `wire-import-contact-${row.line}-${end}`;
       select.addEventListener("change", () => {
@@ -203,6 +208,7 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
   }
 
   function render(body: HTMLElement): void {
+    const document = body.ownerDocument;
     const previouslyFocused = focused;
     const nativeText =
       previouslyFocused?.localName === "wa-textarea" ? (previouslyFocused as WaTextarea).input : null;
@@ -212,19 +218,20 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
     const scroll = rememberedScroll;
     body.replaceChildren();
     body.classList.add("wire-import");
-    body.closest<HTMLElement>(".panel")?.style.setProperty("max-width", "calc(100vw - 20px)");
+    if (document === window.document)
+      body.closest<HTMLElement>(".panel")?.style.setProperty("max-width", "calc(100vw - 20px)");
     body.addEventListener("focusin", rememberFocus);
     body.addEventListener("focusout", clearFocus);
     body.addEventListener("scroll", rememberScroll);
 
-    const input = createTextarea({ rows: 4, value: text });
+    const input = createTextarea({ rows: 4, value: text }, document);
     input.id = "wire-import-text";
     input.spellcheck = false;
     const actions = document.createElement("div");
     actions.className = "stack";
-    const load = button(t("wire.import.chooseFile"));
+    const load = button(t("wire.import.chooseFile"), false, document);
     load.id = "wire-import-file";
-    const show = button(t("wire.import.preview"), true);
+    const show = button(t("wire.import.preview"), true, document);
     show.id = "wire-import-preview";
     actions.append(load, show);
 
@@ -250,6 +257,8 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
               ...header.map((name, column) => option(String(column), `${column + 1} · ${name}`)),
             ],
             columns[key] === undefined ? "" : String(columns[key]),
+            {},
+            document,
           );
           select.id = `wire-import-column-${key}`;
           select.addEventListener("change", () => {
@@ -326,14 +335,15 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
         item.append(title);
         const summary = details.filter(Boolean).join(" · ");
         if (summary) item.append(document.createTextNode(` · ${summary}`));
-        if (needsContact(row) || overrides.has(row.line)) item.append(contactChoices(row, renderPreview));
+        if (needsContact(row) || overrides.has(row.line))
+          item.append(contactChoices(row, renderPreview, document));
         list.append(item);
       }
       output.append(list);
 
       const count = preview.rows.filter(permitted).length;
       if (!count) return;
-      const apply = button(t("wire.import.apply", { n: count }), true);
+      const apply = button(t("wire.import.apply", { n: count }), true, document);
       apply.id = "wire-import-apply";
       apply.addEventListener("click", () => {
         const reviewed = preview;
@@ -383,7 +393,7 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
     const pick = async (): Promise<void> => {
       const request = ++pickerRequest;
       try {
-        const content = await app.pickCsv(true);
+        const content = await app.pickCsv(true, document);
         if (request !== pickerRequest || content === null) return;
         text = content;
         preview = null;
@@ -442,10 +452,7 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
   function rememberFocus(event: FocusEvent): void {
     const control = event
       .composedPath()
-      .find(
-        (target): target is HTMLElement =>
-          target instanceof HTMLElement && target.id.startsWith("wire-import-"),
-      );
+      .find((target): target is HTMLElement => isHTMLElement(target) && target.id.startsWith("wire-import-"));
     if (control) focused = control;
   }
 
@@ -454,7 +461,7 @@ export function openWireImport(app: AppContext, request?: WireImportRequest): vo
   }
 
   function rememberScroll(event: Event): void {
-    if (event.currentTarget instanceof HTMLElement) rememberedScroll = event.currentTarget.scrollTop;
+    if (isHTMLElement(event.currentTarget)) rememberedScroll = event.currentTarget.scrollTop;
   }
 
   function showPanel(): void {

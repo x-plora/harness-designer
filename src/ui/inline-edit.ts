@@ -69,7 +69,7 @@ export function closeInlineEditor(): void {
 }
 
 export function openInlineEditor(options: InlineEditOptions): void {
-  if (!host || !renderer) return;
+  if (!host || !renderer || store?.readOnly) return;
   closeInlineEditor();
 
   const input = document.createElement("input");
