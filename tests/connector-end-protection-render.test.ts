@@ -23,6 +23,7 @@ import type { EndHeatShrink, HNode, PhysicalWire } from "@/core/types";
 import { getLocale, setLocale, t } from "@/i18n";
 import {
   connectorEndProtectionPreview,
+  fitTableEndProtection,
   layoutConnectorEndBoot,
   layoutTableEndProtection,
 } from "@/render/connector-end-protection";
@@ -335,6 +336,44 @@ describe("connector end protection artwork", () => {
     expect(layout.items[3]?.artwork).toHaveLength(1);
     expect(layout.items[3]?.contacts).toEqual(["A3"]);
     expect(layout.h).toBeGreaterThan(layout.items.reduce((sum, item) => sum + item.h, 0));
+
+    const boot = layout.items[0]!;
+    const exactWidth = 2 * 8 + boot.w + 4 + terminal.w;
+    const wide = fitTableEndProtection(layout, exactWidth);
+    expect(wide.items.slice(0, 2).map(({ x, y }) => [x, y])).toEqual([
+      [8, 8],
+      [8 + boot.w + 4, 8],
+    ]);
+    expect(wide.items[2]).toMatchObject({ x: 8, y: 8 + Math.max(boot.h, terminal.h) + 4 });
+    expect(wide.w).toBeCloseTo(exactWidth);
+    expect(new Set(wide.items.map(({ y }) => y)).size).toBeGreaterThanOrEqual(3);
+    expect(wide.h).toBe(Math.max(...wide.items.map(({ y, h }) => y + h)) + 8);
+    expect(wide.h).toBeLessThan(layout.h);
+    expect(
+      wide.items.map(({ productId, title, quantity, artwork, contacts, w, h }) => ({
+        productId,
+        title,
+        quantity,
+        artwork,
+        contacts,
+        w,
+        h,
+      })),
+    ).toEqual(
+      layout.items.map(({ productId, title, quantity, artwork, contacts, w, h }) => ({
+        productId,
+        title,
+        quantity,
+        artwork,
+        contacts,
+        w,
+        h,
+      })),
+    );
+    // Reflowing an already arranged block must still respond to a smaller available width.
+    const almost = fitTableEndProtection(wide, exactWidth - 0.001);
+    expect(almost.items[1]).toMatchObject({ x: 8, y: 8 + boot.h + 4 });
+    expect(fitTableEndProtection(wide, 0)).toEqual(layout);
 
     body.endProtection.contacts[0]!.heatShrink = { mode: "terminal", productId: "heat-shrink-adhesive" };
     body.endProtection.contacts[1]!.heatShrink = {

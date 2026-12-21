@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { DOMImplementation, DOMParser, type Element as XmlElement } from "@xmldom/xmldom";
+import { describe, expect, it, vi } from "vitest";
 import { connectorTypeChoices, connectorTypeForTable } from "@/core/connector-types";
 import { emptyDoc } from "@/core/doc";
 import { titleBlock } from "@/core/factories";
@@ -9,6 +10,7 @@ import { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH } from "@/ren
 import {
   cellAt,
   cellRect,
+  drawTable,
   FONT,
   HEAD_ROW,
   ROW_H,
@@ -18,7 +20,7 @@ import {
   titleBlockLayout,
   TITLE_ROW,
 } from "@/render/tables";
-import { textWidth } from "@/render/svg";
+import { SVGNS, textWidth } from "@/render/svg";
 import { layoutTableEndProtection } from "@/render/connector-end-protection";
 
 describe("formboard table layout", () => {
@@ -229,6 +231,149 @@ describe("formboard table layout", () => {
       h: ROW_H * 3 + protection.h,
     });
     check();
+  });
+
+  it("fits the E34 boot and terminal cards side by side when the columns provide enough room", () => {
+    const doc = emptyDoc();
+    const type = connectorTypeChoices(doc).find(({ id }) => id === "te-282191-1")!;
+    const node: HNode = {
+      id: "E34",
+      name: "E34",
+      kind: "connector",
+      style: "pin",
+      refs: "",
+      x: 0,
+      y: 0,
+      endProtection: {
+        bootId: "RTI-102M",
+        contacts: [
+          { contactId: "1", terminalId: "929937-1" },
+          { contactId: "2", terminalId: "929937-1" },
+        ],
+      },
+    };
+    const table: Table = {
+      id: "protected",
+      x: 90,
+      y: 120,
+      kind: "table",
+      title: node.name,
+      node: node.id,
+      connectorTypeId: type.id,
+      head: ["Cavity", "termination", "Dest"],
+      rows: type.pins.map((pin) => [pin, "", ""]),
+    };
+    doc.nodes = [node];
+    doc.tables = [table];
+    doc.contacts = type.pins.map((cavity) => ({ id: cavity, owner: node.name, nodeId: node.id, cavity }));
+
+    const protection = layoutTableEndProtection(doc, table, t)!;
+    expect(protection.items.map(({ productId, quantity, w, h }) => ({ productId, quantity, w, h }))).toEqual([
+      { productId: "RTI-102M", quantity: 1, w: 240, h: 101 },
+      { productId: "929937-1", quantity: 2, w: 240, h: 116 },
+    ]);
+    expect(protection.w).toBe(256);
+    expect(protection.h).toBe(237);
+
+    const xml = new DOMImplementation().createDocument(SVGNS, "svg", null);
+    vi.stubGlobal("DOMParser", DOMParser);
+    vi.stubGlobal("document", {
+      documentElement: xml.documentElement,
+      createElementNS: xml.createElementNS.bind(xml),
+      createElement: () => ({ getContext: () => null }),
+    });
+    const narrow = table;
+    const wide: Table = {
+      ...table,
+      head: [...table.head!, "Function", "Notes", "Custom"],
+      rows: table.rows.map((row) => [...row, "W".repeat(60), "W".repeat(60), "W".repeat(60)]),
+    };
+    try {
+      for (const activeType of [type, undefined]) {
+        const projections = activeType ? connectorProjectionsSize(activeType) : { w: 0, h: 0 };
+        for (const displayedTable of [narrow, wide]) {
+          const sideBySide = displayedTable === wide;
+          const packedWidth = sideBySide ? 500 : 256;
+          const packedHeight = sideBySide ? 132 : 237;
+          const headerWidth = projections.w + packedWidth;
+          const headerHeight = Math.max(projections.h, packedHeight);
+          const naturalWidth = tableColumnWidths(displayedTable, t, protection).reduce((a, b) => a + b, 0);
+          const expectedWidth = Math.max(naturalWidth, projections.w + 256);
+          const size = tableSize(displayedTable, doc.meta, t, activeType, protection);
+          expect(size).toEqual({ w: expectedWidth, h: headerHeight + ROW_H * (2 + table.rows.length) });
+          const headY = table.y + ROW_H + headerHeight;
+          expect(cellRect(displayedTable, HEAD_ROW, 0, activeType, protection)?.y).toBe(headY);
+          expect(cellAt(displayedTable, { x: table.x + 1, y: headY - 1 }, activeType, protection)).toBeNull();
+          expect(cellAt(displayedTable, { x: table.x + 1, y: headY }, activeType, protection)).toEqual({
+            row: HEAD_ROW,
+            col: 0,
+          });
+          const lastRow = table.rows.length - 1;
+          const lastCol = displayedTable.head!.length - 1;
+          const lastCell = cellRect(displayedTable, lastRow, lastCol, activeType, protection)!;
+          expect(lastCell.x + lastCell.w).toBeCloseTo(table.x + size.w);
+          expect(lastCell.y + lastCell.h).toBe(table.y + size.h);
+          expect(
+            cellAt(displayedTable, { x: lastCell.x + 1, y: lastCell.y + 1 }, activeType, protection),
+          ).toEqual({ row: lastRow, col: lastCol });
+          expect(tableRowsBounds(displayedTable, [0, lastRow], activeType, protection)).toEqual({
+            x: table.x,
+            y: headY + ROW_H,
+            w: size.w,
+            h: table.rows.length * ROW_H,
+          });
+
+          const svg = xml.createElementNS(SVGNS, "svg");
+          drawTable(
+            displayedTable,
+            doc.meta,
+            t,
+            svg as unknown as Element,
+            undefined,
+            undefined,
+            undefined,
+            false,
+            activeType,
+            protection,
+          );
+          const groups = Array.from(svg.getElementsByTagNameNS(SVGNS, "g"));
+          const header = groups.find((group) => group.getAttribute("data-table-end-protection") === "true")!;
+          const headerX = (expectedWidth - headerWidth) / 2;
+          expect(header.getAttribute("transform")).toBe(`translate(${headerX + projections.w},${ROW_H})`);
+          const views = groups.filter((group) => group.hasAttribute("data-connector-view"));
+          expect(views.map((view) => view.getAttribute("transform"))).toEqual(
+            activeType ? ["translate(8,0)", "translate(134,0)"] : [],
+          );
+          if (activeType)
+            expect((views[0]!.parentNode as XmlElement).getAttribute("transform")).toBe(
+              `translate(${headerX},${ROW_H})`,
+            );
+          const cards = groups.filter((group) => group.hasAttribute("data-end-protection-part"));
+          expect(cards.map((card) => card.getAttribute("data-end-protection-part"))).toEqual([
+            "RTI-102M",
+            "929937-1",
+          ]);
+          expect(cards.map((card) => card.getAttribute("transform"))).toEqual([
+            "translate(8,8)",
+            sideBySide ? "translate(252,8)" : "translate(8,113)",
+          ]);
+          for (const [index, card] of cards.entries()) {
+            const rect = card.firstChild as XmlElement;
+            expect(rect.getAttribute("width")).toBe("240");
+            expect(rect.getAttribute("height")).toBe(String(index === 0 ? 101 : 116));
+            const drawings = Array.from(card.getElementsByTagNameNS(SVGNS, "svg"));
+            expect(
+              drawings.map((drawing) => [drawing.getAttribute("width"), drawing.getAttribute("height")]),
+            ).toEqual([
+              ["104", "62"],
+              ["104", "62"],
+            ]);
+          }
+        }
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("preserves legacy table and title block geometry", () => {

@@ -7,7 +7,7 @@ import { t as translate } from "@/i18n";
 import type { Translate } from "@/i18n";
 import { connectorProjectionsSize } from "@/core/schematic";
 import { drawConnectorProjections } from "./connector-projections";
-import { drawTableEndProtection } from "./connector-end-protection";
+import { drawTableEndProtection, fitTableEndProtection } from "./connector-end-protection";
 import type { ConnectorEndProtectionTableLayout } from "./connector-end-protection";
 import { el, ellipsize, text, textWidth } from "./svg";
 import { palette } from "./palette";
@@ -92,13 +92,15 @@ function cellLayout(
   let widths = tableColumnWidths(table, t, endProtection);
   let w = widths.reduce((a, b) => a + b, 0);
   const projections = connectorType ? connectorProjectionsSize(connectorType) : { w: 0, h: 0 };
-  const headerWidth = projections.w + (endProtection?.w ?? 0);
-  const headerHeight = Math.max(projections.h, endProtection?.h ?? 0);
-  if (w < headerWidth) {
-    const extra = (headerWidth - w) / widths.length;
+  const minimumWidth = projections.w + (endProtection?.w ?? 0);
+  if (w < minimumWidth) {
+    const extra = (minimumWidth - w) / widths.length;
     widths = widths.map((width) => width + extra);
-    w = headerWidth;
+    w = minimumWidth;
   }
+  const protection = endProtection && fitTableEndProtection(endProtection, w - projections.w);
+  const headerWidth = projections.w + (protection?.w ?? 0);
+  const headerHeight = Math.max(projections.h, protection?.h ?? 0);
   const titleHeight = table.title ? ROW_H : 0;
   const headY = titleHeight + headerHeight;
   const bodyY = headY + (table.head?.length ? ROW_H : 0);
@@ -111,6 +113,7 @@ function cellLayout(
     bodyY,
     headerWidth,
     projections,
+    protection,
   };
 }
 
@@ -209,6 +212,7 @@ export function drawTable(
     bodyY,
     headerWidth,
     projections,
+    protection,
   } = cellLayout(table, connectorType, endProtection, t);
   const colorCol = colorColumn(table);
   const { termination: terminationCol, cavity: cavityCol } = tableColumns(table);
@@ -313,8 +317,8 @@ export function drawTable(
       componentAssignments,
     });
   }
-  if (endProtection?.items.length) {
-    drawTableEndProtection(g, endProtection, headerX + projections.w, titleHeight);
+  if (protection?.items.length) {
+    drawTableEndProtection(g, protection, headerX + projections.w, titleHeight);
   }
 
   if (table.head?.length) {

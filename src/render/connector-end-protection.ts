@@ -104,13 +104,19 @@ interface ProtectionTableItem {
   productId?: string;
   artwork?: ProtectionArtwork;
   heatShrink?: true;
+  w: number;
   h: number;
+}
+
+interface PositionedProtectionItem extends ProtectionTableItem {
+  x: number;
+  y: number;
 }
 
 export interface ConnectorEndProtectionTableLayout {
   w: number;
   h: number;
-  items: readonly ProtectionTableItem[];
+  items: readonly PositionedProtectionItem[];
   /** Derived display text: the stored termination designation stays intact. */
   terminations?: ReadonlyMap<number, string>;
   rows?: readonly TerminationRow[];
@@ -131,6 +137,52 @@ function contactLines(labels: readonly string[]): string[] {
   }
   if (line) lines.push(line);
   return lines;
+}
+
+function measureProtectionItem(item: Omit<ProtectionTableItem, "w" | "h">): ProtectionTableItem {
+  const { title, contacts, artwork, quantity } = item;
+  return {
+    ...item,
+    w:
+      2 * CARD_PADDING +
+      Math.max(
+        textWidth(`${title} ×${quantity}`, FONT, true),
+        ...contacts.map((line) => textWidth(line, FONT)),
+        artwork ? artwork.length * VIEW_WIDTH + (artwork.length - 1) * VIEW_GAP : 0,
+      ),
+    h: 2 * CARD_PADDING + (1 + contacts.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
+  };
+}
+
+/** Pack measured cards in their existing order, keeping the outer padding on every row. */
+function positionProtectionItems(items: readonly ProtectionTableItem[], availableWidth = 0) {
+  const width = Math.max(availableWidth, Math.max(...items.map(({ w }) => w)) + 2 * PADDING);
+  let x = PADDING;
+  let y = PADDING;
+  let right = PADDING;
+  let rowHeight = 0;
+  const positioned: PositionedProtectionItem[] = [];
+  for (const item of items) {
+    // Text widths may be fractional; a card fitting exactly at the right edge belongs on this row.
+    if (x > PADDING && x + item.w + PADDING > width + 1e-9) {
+      x = PADDING;
+      y += rowHeight + CARD_GAP;
+      rowHeight = 0;
+    }
+    positioned.push({ ...item, x, y });
+    right = Math.max(right, x + item.w);
+    rowHeight = Math.max(rowHeight, item.h);
+    x += item.w + CARD_GAP;
+  }
+  return { w: right + PADDING, h: y + rowHeight + PADDING, items: positioned };
+}
+
+export function fitTableEndProtection(
+  layout: ConnectorEndProtectionTableLayout,
+  width: number,
+): ConnectorEndProtectionTableLayout {
+  if (!layout.items.length) return layout;
+  return { ...layout, ...positionProtectionItems(layout.items, width) };
 }
 
 /** Derives the table header from the currently applicable parts and contacts. */
@@ -214,14 +266,13 @@ export function layoutTableEndProtection(
     ({ id: productId, type, title, contacts, quantity }): ProtectionTableItem => {
       const artwork = protectionArtwork(productId, doc, type);
       const lines = contactLines([...contacts]);
-      return {
+      return measureProtectionItem({
         title,
         contacts: lines,
         quantity,
         productId,
         artwork,
-        h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
-      };
+      });
     },
   );
   for (const { title, productId, contacts, quantity } of shrink.values()) {
@@ -229,15 +280,16 @@ export function layoutTableEndProtection(
     const lines =
       labels.length > 1 ? contactLines(labels.map((label) => label || t("connectorEnd.bare"))) : [];
     const artwork = productId ? protectionArtwork(productId, doc, "heat-shrink") : undefined;
-    items.push({
-      title: lines.length ? title : [labels[0], title].filter(Boolean).join(" · "),
-      contacts: lines,
-      quantity,
-      productId,
-      artwork,
-      heatShrink: true,
-      h: 2 * CARD_PADDING + (1 + lines.length) * ROW + (artwork ? VIEW_HEIGHT + CARD_GAP : 0),
-    });
+    items.push(
+      measureProtectionItem({
+        title: lines.length ? title : [labels[0], title].filter(Boolean).join(" · "),
+        contacts: lines,
+        quantity,
+        productId,
+        artwork,
+        heatShrink: true,
+      }),
+    );
   }
   const hasSpans = projection.rows.some(
     ({ cavitySpan, terminationSpan }) => cavitySpan !== 1 || terminationSpan !== 1,
@@ -247,21 +299,9 @@ export function layoutTableEndProtection(
     ...(hasSpans ? { rows: projection.rows } : {}),
   };
   if (!items.length)
-    return hasSpans || projection.terminations.size ? { w: 0, h: 0, items, ...display } : undefined;
+    return hasSpans || projection.terminations.size ? { w: 0, h: 0, items: [], ...display } : undefined;
 
-  const w =
-    Math.max(
-      ...items.map(({ title, contacts, artwork, quantity }) =>
-        Math.max(
-          textWidth(`${title} ×${quantity}`, FONT, true),
-          ...contacts.map((line) => textWidth(line, FONT)),
-          artwork ? artwork.length * VIEW_WIDTH + (artwork.length - 1) * VIEW_GAP : 0,
-        ),
-      ),
-    ) +
-    2 * (CARD_PADDING + PADDING);
-  const h = items.reduce((height, item) => height + item.h, 0) + (items.length - 1) * CARD_GAP + 2 * PADDING;
-  return { w, h, items, ...display };
+  return { ...positionProtectionItems(items), ...display };
 }
 
 /** Embed the local drawings in the sheet so printing and raster export use the same SVG. */
@@ -300,13 +340,11 @@ export function drawTableEndProtection(
     },
     parent,
   );
-  let top = PADDING;
-  const w = layout.w - 2 * PADDING;
   for (const item of layout.items) {
     const card = el(
       "g",
       {
-        transform: `translate(${PADDING},${top})`,
+        transform: `translate(${item.x},${item.y})`,
         ...(item.productId ? { "data-end-protection-part": item.productId } : {}),
         ...(item.heatShrink ? { "data-end-protection-heat-shrink": "true" } : {}),
       },
@@ -314,7 +352,7 @@ export function drawTableEndProtection(
     );
     el(
       "rect",
-      { x: 0, y: 0, width: w, height: item.h, fill: theme.tableHeadBg, stroke: theme.tableLine, rx: 4 },
+      { x: 0, y: 0, width: item.w, height: item.h, fill: theme.tableHeadBg, stroke: theme.tableLine, rx: 4 },
       card,
     );
     text(
@@ -335,12 +373,11 @@ export function drawTableEndProtection(
     );
     if (item.artwork) {
       const viewY = CARD_PADDING + (1 + item.contacts.length) * ROW + CARD_GAP;
-      const viewX = (w - item.artwork.length * VIEW_WIDTH - (item.artwork.length - 1) * VIEW_GAP) / 2;
+      const viewX = (item.w - item.artwork.length * VIEW_WIDTH - (item.artwork.length - 1) * VIEW_GAP) / 2;
       item.artwork.forEach((source, i) =>
         drawProtectionArtwork(card, source, viewX + i * (VIEW_WIDTH + VIEW_GAP), viewY),
       );
     }
-    top += item.h + CARD_GAP;
   }
 }
 
