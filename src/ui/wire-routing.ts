@@ -1,4 +1,5 @@
 import type { AppContext } from "@/app/context";
+import { equipmentActualLengthMm, equipmentForWire } from "@/core/equipment";
 import { parseLengthMm } from "@/core/length";
 import { automaticRouteSteps, routeWires, validateManualRoute } from "@/core/routing";
 import type { HarnessDoc, PhysicalWire, RouteStep, Segment } from "@/core/types";
@@ -318,6 +319,18 @@ function createRoutingContent(app: AppContext, wireId: string, document: Documen
     const wire = wireIn(app.doc);
     if (!wire) {
       closePanel(PANEL);
+      return;
+    }
+    const equipment = equipmentForWire(app.doc, wireId);
+    if (equipment) {
+      approvalButton = undefined;
+      const result = document.createElement("section");
+      result.setAttribute("role", "status");
+      result.append(
+        description("wire.route.routeLength", lengthText(equipmentActualLengthMm(app.doc, equipment))),
+        document.createTextNode(t("wire.route.status.factory")),
+      );
+      content.replaceChildren(result);
       return;
     }
     const at = document.activeElement;

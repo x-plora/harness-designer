@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="824" height="228" viewBox="0 0 824 228">
+  <g stroke="#20252a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Cable: the sheath ends before the three separated conductors. -->
+    <g fill="none">
+      <path d="M592 113 C620 113 631 75 659 75 H784" stroke-width="12.5"/>
+      <path d="M592 113 C620 113 631 75 659 75 H784" stroke="#99603e" stroke-width="9.5"/>
+      <path d="M592 114 H784" stroke-width="12.5"/>
+      <path d="M592 114 H784" stroke="#373d43" stroke-width="9.5"/>
+      <path d="M592 115 C620 115 631 153 659 153 H784" stroke-width="12.5"/>
+      <path d="M592 115 C620 115 631 153 659 153 H784" stroke="#3383ce" stroke-width="9.5"/>
+    </g>
+    <!-- Exposed copper ends -->
+    <g fill="#c39261" stroke-width="1.8">
+      <path d="M784 71 H803 L808 74 V76 L803 79 H784 Z"/>
+      <path d="M784 110 H803 L808 113 V115 L803 118 H784 Z"/>
+      <path d="M784 149 H803 L808 152 V154 L803 157 H784 Z"/>
+      <path stroke="#885d37" stroke-width="0.9" fill="none" d="M788 75 H804 M788 114 H804 M788 153 H804"/>
+    </g>
+    <path d="M423 102 H596 Q601 102 601 107 V121 Q601 126 596 126 H423 Z" fill="#424951"/>
+    <path d="M442 106 H595" stroke="#737c84" stroke-width="1.5" fill="none"/>
+    <!-- Strain relief -->
+    <path d="M416 91 H435 Q440 91 442 97 L451 102 V126 L442 131 Q440 137 435 137 H416 Z" fill="#dce2e6"/>
+    <path d="M432 93 V135 M440 98 V130" fill="none" stroke-width="1.6"/>
+    <!-- Threaded cylindrical housing and blue active end -->
+    <path d="M76 60 H414 Q423 60 423 69 V159 Q423 168 414 168 H76 Z" fill="#eff2f4"/>
+    <g stroke="#909aa2" stroke-width="1.4" fill="none"><path d="M93 60 l7 108"/>
+<path d="M101 60 l7 108"/>
+<path d="M109 60 l7 108"/>
+<path d="M117 60 l7 108"/>
+<path d="M125 60 l7 108"/>
+<path d="M133 60 l7 108"/>
+<path d="M141 60 l7 108"/>
+<path d="M149 60 l7 108"/>
+<path d="M157 60 l7 108"/>
+<path d="M165 60 l7 108"/>
+<path d="M173 60 l7 108"/>
+<path d="M181 60 l7 108"/>
+<path d="M189 60 l7 108"/>
+<path d="M197 60 l7 108"/>
+<path d="M205 60 l7 108"/>
+<path d="M213 60 l7 108"/>
+<path d="M221 60 l7 108"/>
+<path d="M229 60 l7 108"/>
+<path d="M237 60 l7 108"/>
+<path d="M245 60 l7 108"/>
+<path d="M253 60 l7 108"/>
+<path d="M261 60 l7 108"/>
+<path d="M269 60 l7 108"/>
+<path d="M277 60 l7 108"/>
+<path d="M285 60 l7 108"/>
+<path d="M293 60 l7 108"/>
+<path d="M301 60 l7 108"/>
+<path d="M309 60 l7 108"/>
+<path d="M317 60 l7 108"/>
+<path d="M325 60 l7 108"/>
+<path d="M333 60 l7 108"/>
+<path d="M341 60 l7 108"/>
+<path d="M349 60 l7 108"/>
+<path d="M357 60 l7 108"/>
+<path d="M365 60 l7 108"/>
+<path d="M373 60 l7 108"/>
+<path d="M381 60 l7 108"/>
+<path d="M389 60 l7 108"/>
+<path d="M397 60 l7 108"/>
+    </g>
+    <path d="M76 60 H414 Q423 60 423 69 V159 Q423 168 414 168 H76" fill="none"/>
+    <path d="M21 63 Q21 60 25 60 H76 V168 H25 Q21 168 21 165 Z" fill="#74aacf"/>
+    <path d="M28 66 V162 M68 61 V167" stroke="#20252a" stroke-width="1.6" fill="none"/>
+    <!-- Rear potting collar -->
+    <path d="M405 60 H414 Q423 60 423 69 V159 Q423 168 414 168 H405 Z" fill="#dce2e6"/>
+    <path d="M414 64 V164" stroke-width="1.6" fill="none"/>
+    <!-- Two lock washers, shown behind the nuts -->
+    <g fill="#dce2e6">
+      <path d="M129 38 H137 V190 H129 Z"/>
+      <path d="M327 38 H335 V190 H327 Z"/>
+    </g>
+    <!-- Hex nuts seen from the flat face -->
+    <g fill="#dce2e6">
+      <path d="M88 43 L98 33 H120 L129 43 V185 L120 195 H98 L88 185 Z"/>
+      <path d="M286 43 L296 33 H318 L327 43 V185 L318 195 H296 L286 185 Z"/>
+    </g>
+    <g fill="#eff2f4" stroke-width="1.9">
+      <path d="M88 69 L98 63 H120 L129 69 V159 L120 165 H98 L88 159 Z"/>
+      <path d="M286 69 L296 63 H318 L327 69 V159 L318 165 H296 L286 159 Z"/>
+    </g>
+  </g>
+</svg>

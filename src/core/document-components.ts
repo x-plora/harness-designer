@@ -85,12 +85,40 @@ export function storeComponentSnapshot(doc: HarnessDoc, snapshot: DocumentCompon
   return resolved.id;
 }
 
+/** Resolve a library component and the exact local version of its recommended connector. */
+function libraryComponentChoice(doc: HarnessDoc, id: string): DocumentComponent | undefined {
+  const snapshot = componentSnapshot(id);
+  if (!snapshot) return undefined;
+  if (isLibraryComponent(snapshot) && snapshot.type === "equipment" && snapshot.properties.connector) {
+    const connector = componentSnapshot(snapshot.properties.connector.componentId);
+    if (connector?.type === "connector") {
+      const componentId = resolveComponentSnapshot(doc, connector).id;
+      return resolveComponentSnapshot(doc, {
+        ...snapshot,
+        properties: {
+          ...snapshot.properties,
+          connector: { ...snapshot.properties.connector, componentId },
+        },
+      });
+    }
+  }
+  return resolveComponentSnapshot(doc, snapshot);
+}
+
+/** Also accept a raw library snapshot from callers outside the catalogue chooser. */
+export function resolveEquipmentChoice(doc: HarnessDoc, component: DocumentComponent): DocumentComponent {
+  const resolved = resolveComponentSnapshot(doc, component);
+  if (doc.components?.includes(resolved)) return resolved;
+  const current = componentSnapshot(sourceComponentId(component));
+  if (current && sameJson(snapshotContent(current), snapshotContent(component)))
+    return libraryComponentChoice(doc, current.id) ?? resolved;
+  return resolved;
+}
+
 export function libraryComponentChoices(doc: HarnessDoc, type?: LibraryComponentType): DocumentComponent[] {
   return libraryComponents.flatMap((component) => {
     if (type !== undefined && component.type !== type) return [];
-    const { id } = component;
-    const snapshot = componentSnapshot(id);
-    return snapshot ? [resolveComponentSnapshot(doc, snapshot)] : [];
+    return libraryComponentChoice(doc, component.id) ?? [];
   });
 }
 
@@ -103,10 +131,8 @@ export function findComponentChoice(
   if (saved) return saved;
   // Current choices can have local IDs allocated for versions not yet used in this drawing.
   for (const sourceId of new Set([id, id.replace(/~\d+$/, "")])) {
-    const current = componentSnapshot(sourceId);
-    if (current?.type !== type) continue;
-    const choice = resolveComponentSnapshot(doc, current);
-    if (choice.id === id) return choice;
+    const choice = libraryComponentChoice(doc, sourceId);
+    if (choice?.type === type && choice.id === id) return choice;
   }
   return undefined;
 }
@@ -400,8 +426,11 @@ function refreshHousing(component: DocumentComponent, current: DocumentComponent
 /** Refresh saved housing definitions and complete terminal views while retaining local assignment IDs. */
 export function refreshDocumentComponents(doc: HarnessDoc): void {
   if (!doc.components) return;
+  const equipmentDependencies = equipmentConnectorKeys(doc);
   doc.components = doc.components.map((component) => {
     if (component.type !== "connector" && component.type !== "terminal") return component;
+    // Recommended pins belong to this saved connector version, including in an unused equipment descriptor.
+    if (equipmentDependencies.has(componentKey(component.type, component.id))) return component;
     const current = componentSnapshot(artworkSource(component));
     if (!current || current.type !== component.type) return component;
     if (component.type === "terminal") return completeTerminalViews(component, current);
@@ -479,7 +508,10 @@ function mergeConnectorDescription(
   return merged;
 }
 
-type ComponentReferences = Pick<HarnessDoc, "nodes" | "segments" | "tables" | "production">;
+type ComponentReferences = Pick<
+  HarnessDoc,
+  "nodes" | "segments" | "tables" | "production" | "equipment" | "components"
+>;
 
 function productionReferenceKeys(doc: ComponentReferences): Set<string> {
   const keys = new Set<string>();
@@ -499,12 +531,23 @@ function productionReferenceKeys(doc: ComponentReferences): Set<string> {
   return keys;
 }
 
+/** Recommended connectors are part of the equipment descriptor, even when the end uses another housing. */
+function equipmentConnectorKeys(doc: ComponentReferences): Set<string> {
+  const keys = new Set<string>();
+  for (const component of doc.components ?? []) {
+    if (isLibraryComponent(component) && component.type === "equipment" && component.properties.connector)
+      keys.add(componentKey("connector", component.properties.connector.componentId));
+  }
+  return keys;
+}
+
 /** Assignment IDs used by the whole drawing, or by a clipping. */
 export function componentReferenceKeys(doc: ComponentReferences): Set<string> {
-  const keys = productionReferenceKeys(doc);
+  const keys = new Set([...productionReferenceKeys(doc), ...equipmentConnectorKeys(doc)]);
   const add = (id: string | undefined, ...types: LibraryComponentType[]): void => {
     if (id) for (const type of types) keys.add(componentKey(type, id));
   };
+  for (const instance of doc.equipment ?? []) add(instance.componentId, "equipment");
   for (const table of doc.tables) {
     add(table.connectorTypeId, "connector");
     add(table.legacyHousingId, "connector");
@@ -536,6 +579,7 @@ function collectDocumentComponents(
   );
   const previousKeys = previous && componentReferenceKeys(previous);
   const productionKeys = productionReferenceKeys(doc);
+  const equipmentKeys = equipmentConnectorKeys(doc);
   const mayCapture = (key: string): boolean => captureLibrary && !previousKeys?.has(key);
   const addKnown = (id: string, type: LibraryComponentType): void => {
     const key = componentKey(type, id);
@@ -572,8 +616,13 @@ function collectDocumentComponents(
     // Production choices in a canonical saved drawing must resolve to their own
     // snapshots. Capture explicit new edits, but don't substitute a newer library
     // version for a missing production snapshot during reload.
-    if (doc.componentAssignments && !previous && productionKeys.has(key)) continue;
     const [type, id] = JSON.parse(key) as [LibraryComponentType, string];
+    if (
+      doc.componentAssignments &&
+      !previous &&
+      (productionKeys.has(key) || equipmentKeys.has(key) || type === "equipment")
+    )
+      continue;
     addKnown(id, type);
   }
 

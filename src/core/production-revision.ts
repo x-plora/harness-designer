@@ -149,6 +149,7 @@ function drawingSettings(doc: HarnessDoc): Record<string, unknown> {
     "contacts",
     "wires",
     "components",
+    "equipment",
     "connectorTypes",
     "meta",
     "production",
@@ -211,6 +212,7 @@ export function buildRevisionComparison(
   compare("table", entityEntries(before.tables), entityEntries(after.tables));
   compare("inline", entityEntries(before.inlines), entityEntries(after.inlines));
   compare("component", componentEntries(before), componentEntries(after));
+  compare("equipment", entityEntries(before.equipment), entityEntries(after.equipment));
   compare(
     "wireMaterial",
     Object.entries(before.production?.wireMaterials ?? {}),

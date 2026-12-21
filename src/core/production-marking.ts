@@ -1,4 +1,5 @@
 import type { Translate } from "@/i18n";
+import { equipmentForWire } from "./equipment";
 import { labelSettings, productionColumns, productionIssue } from "./production-settings";
 import { LABEL_FIELDS } from "./production-types";
 import type { LabelField, ProductionLabelSettings, ProductionReport } from "./production-types";
@@ -156,7 +157,10 @@ export function buildMarkingReport(doc: HarnessDoc, t: Translate): ProductionRep
   const pages: string[][] = [];
   let textFits = true;
   for (const wire of wires.values()) {
+    const equipment = equipmentForWire(doc, wire.id);
     for (const reverse of [false, true]) {
+      const end = contacts.get(reverse ? wire.to : wire.from);
+      if (equipment && end?.nodeId === equipment.equipmentNodeId) continue;
       const values = labelValues(wire, contacts, reverse, unit);
       const index = table.rows.length;
       const page = placement ? Math.floor(index / placement.capacity) : undefined;

@@ -22,6 +22,7 @@ import {
   segmentPath,
 } from "@/core/doc";
 import { projectPolyline, snapTo } from "@/core/geometry";
+import { equipmentForNode } from "@/core/equipment";
 import type { Store } from "@/core/store";
 import type { Facing } from "@/core/doc";
 import type { EntityType, Point, Selection } from "@/core/types";
@@ -261,6 +262,13 @@ export function attachInteraction(opts: {
   /** One click of the branch tool: snaps to or creates a node and links it to the previous one. */
   const branchStep = (world: Point): void => {
     const nearId = renderer.nodeNear(world, snapRadius());
+    if (
+      (nearId && equipmentForNode(store.doc, nearId)) ||
+      (branchPrev && equipmentForNode(store.doc, branchPrev))
+    ) {
+      opts.notify?.(t("equipment.ownershipConflict"));
+      return;
+    }
     let targetId = nearId;
     store.edit((doc) => {
       if (!targetId) {

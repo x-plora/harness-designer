@@ -9,6 +9,7 @@
  */
 import type { AppContext, Command, CommandRegistry } from "@/app/context";
 import { isCatalog } from "@/core/catalog";
+import { equipmentForNode, equipmentForSegment } from "@/core/equipment";
 import { desktopBridge } from "@/app/desktop";
 import { deleteEntity, emptyDoc, findNode, findTable, tableForNode } from "@/core/doc";
 import { autoLinkAll } from "@/core/autolink";
@@ -44,6 +45,7 @@ import {
 import { deleteCatalogFlow, insertCatalog, startingCatalogs } from "@/ui/catalog";
 import { deleteConnectorFlow } from "@/ui/connector-delete";
 import { insertConnectorFromCatalogue } from "@/ui/connector-types";
+import { deleteEquipmentFlow, insertEquipmentFromCatalogue } from "@/ui/equipment";
 import { insertTable, viewCenter } from "@/ui/insert";
 import { openFind } from "@/ui/find";
 import { openDefaults } from "@/ui/defaults";
@@ -490,6 +492,13 @@ export function registerBuiltinCommands(app: AppContext): void {
       run: (a) => {
         const sel = a.store.selection;
         if (!sel) return;
+        const equipment =
+          sel.type === "node"
+            ? equipmentForNode(a.doc, sel.id)
+            : sel.type === "segment"
+              ? equipmentForSegment(a.doc, sel.id)
+              : undefined;
+        if (equipment) return deleteEquipmentFlow(a, equipment.id);
         // Component reports are separate from physical assignments.
         const table = sel.type === "table" ? findTable(a.doc, sel.id) : undefined;
         if (table && isCatalog(table)) return deleteCatalogFlow(a, sel.id).then(() => undefined);
@@ -521,7 +530,14 @@ export function registerBuiltinCommands(app: AppContext): void {
       id: "tool.branch",
       titleKey: "cmd.branch",
       shortcut: "B",
-      run: (a) => a.store.setTool("branch"),
+      run: (a) => {
+        const selected = a.store.selection;
+        if (selected?.type === "node" && equipmentForNode(a.doc, selected.id)) {
+          a.toast.error(a.t("equipment.ownershipConflict"));
+          return;
+        }
+        a.store.setTool("branch");
+      },
     },
     // The view commands act on what is on screen. Side by side they act on
     // both: pressing "fit" with two views open and having one of them ignore it
@@ -648,6 +664,7 @@ export function registerBuiltinCommands(app: AppContext): void {
 
     /* ---- inserting ---- */
     { id: "insert.connectorType", titleKey: "connectorTypes.insert", run: insertConnectorFromCatalogue },
+    { id: "insert.equipment", titleKey: "equipment.insert", run: insertEquipmentFromCatalogue },
     {
       id: "insert.cavity",
       titleKey: "cmd.insertCavity",

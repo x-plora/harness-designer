@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "lj18a3-8-z-by",
+  "type": "equipment",
+  "partNumber": "LJ18A3-8-Z/BY",
+  "name": {
+    "ru": "Индуктивный датчик приближения LJ18A3-8-Z/BY PNP",
+    "en": "LJ18A3-8-Z/BY PNP inductive proximity sensor",
+    "it": "Sensore induttivo di prossimità LJ18A3-8-Z/BY PNP"
+  },
+  "shortName": {
+    "ru": "LJ18A3-8-Z/BY",
+    "en": "LJ18A3-8-Z/BY",
+    "it": "LJ18A3-8-Z/BY"
+  },
+  "unit": "piece",
+  "properties": {
+    "nominalLengthMm": 1000,
+    "outerDiameterMm": 4,
+    "conductors": [
+      { "id": "1", "color": "BN", "section": 0.25, "sectionUnit": "mm2", "func": "+V" },
+      { "id": "2", "color": "BK", "section": 0.25, "sectionUnit": "mm2", "func": "OUT" },
+      { "id": "3", "color": "BU", "section": 0.25, "sectionUnit": "mm2", "func": "0 V" }
+    ]
+  },
+  "views": {
+    "body": "LJ18A3-8-Z-BY_body.svg",
+    "side": "LJ18A3-8-Z-BY_side.svg"
+  }
+}

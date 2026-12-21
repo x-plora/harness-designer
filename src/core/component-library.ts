@@ -8,6 +8,22 @@ export interface ConnectorTerminalSelection {
   widthMm: number;
 }
 
+export interface EquipmentConductor {
+  id: string;
+  color: string;
+  section: number;
+  sectionUnit: WireUnit;
+  func: string;
+}
+
+export interface EquipmentProperties {
+  nominalLengthMm: number;
+  outerDiameterMm: number;
+  conductors: EquipmentConductor[];
+  /** Optional connector supplied as a suggested installation, with conductor IDs mapped to cavity labels. */
+  connector?: { componentId: string; pins: Record<string, string> };
+}
+
 interface ComponentProperties {
   connector: {
     catalogName: string;
@@ -32,6 +48,7 @@ interface ComponentProperties {
   fuse: Record<string, unknown>;
   "heat-shrink": { adhesiveLined?: boolean };
   wire: { wireType: string; color: string; section: number; sectionUnit: WireUnit };
+  equipment: EquipmentProperties;
   accessory: { role: "seal" | "plug" | "secondary-lock" | "other" };
 }
 
@@ -88,6 +105,34 @@ function validSection(section: unknown, unit: unknown): boolean {
         Number.isInteger(section) &&
         section >= -3 &&
         section <= 40;
+}
+
+function validEquipmentProperties(props: Record<string, unknown>): boolean {
+  if (!positive(props.nominalLengthMm) || !positive(props.outerDiameterMm)) return false;
+  if (!Array.isArray(props.conductors) || !props.conductors.length) return false;
+  const ids = new Set<string>();
+  for (const conductor of props.conductors as unknown[]) {
+    if (
+      !record(conductor) ||
+      !nonempty(conductor.id) ||
+      !/^[A-Za-z0-9]+$/.test(conductor.id) ||
+      ids.has(conductor.id) ||
+      !nonempty(conductor.color) ||
+      !validSection(conductor.section, conductor.sectionUnit) ||
+      typeof conductor.func !== "string"
+    )
+      return false;
+    ids.add(conductor.id);
+  }
+  if (props.connector === undefined) return true;
+  if (!record(props.connector) || !nonempty(props.connector.componentId) || !record(props.connector.pins))
+    return false;
+  const entries = Object.entries(props.connector.pins);
+  return (
+    entries.length === ids.size &&
+    entries.every(([id, pin]) => ids.has(id) && nonempty(pin) && pin === pin.trim()) &&
+    new Set(entries.map(([, pin]) => pin)).size === entries.length
+  );
 }
 
 function validProperties(type: unknown, props: Record<string, unknown>): boolean {
@@ -149,6 +194,8 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
       return (
         nonempty(props.wireType) && nonempty(props.color) && validSection(props.section, props.sectionUnit)
       );
+    case "equipment":
+      return validEquipmentProperties(props);
     case "accessory":
       return ["seal", "plug", "secondary-lock", "other"].some((role) => props.role === role);
     default:

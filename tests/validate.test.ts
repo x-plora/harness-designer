@@ -120,6 +120,44 @@ describe("branch lengths", () => {
     );
   });
 
+  it("reports numerical lengths without units as errors while preserving their legacy millimetres", () => {
+    const bare = ["600", "4,2", "4.2", "  600  "];
+    const valid = ["600 мм", "0,6 м", "4.2 cm", "12 ft", '3"'];
+    const lengths = [...bare, ...valid, "", "unknown"];
+    const doc = normalizeDoc({
+      nodes: Array.from({ length: lengths.length + 1 }, (_, index) => ({
+        id: `n${index}`,
+        x: index * 100,
+        y: 0,
+      })),
+      segments: lengths.map((len, index) => ({
+        id: `segment${index}`,
+        a: `n${index}`,
+        b: `n${index + 1}`,
+        len,
+      })),
+    });
+    const translate: Translate = (key, vars) =>
+      key === "validate.branchLengthUnitMissing" ? `${key}: ${String(vars?.branch)}` : key;
+    const issues = validateDoc(doc, translate).filter(({ rule }) => rule === "branch-lengths");
+    expect(issues).toEqual([
+      ...bare.map((_, index) => ({
+        rule: "branch-lengths",
+        severity: "error",
+        message: `validate.branchLengthUnitMissing: ${index * 100},0 → ${(index + 1) * 100},0`,
+        target: { type: "segment", id: `segment${index}` },
+      })),
+      ...["", "unknown"].map((_, index) => ({
+        rule: "branch-lengths",
+        severity: "warning",
+        message: "validate.branchLengthMissing",
+        target: { type: "segment", id: `segment${bare.length + valid.length + index}` },
+      })),
+    ]);
+    expect(doc.segments.map(({ len }) => len)).toEqual(lengths);
+    expect(bare.map(parseLengthMm)).toEqual([600, 4.2, 4.2, 600]);
+  });
+
   it("identifies the branch in its warning and preserves an existing report table", () => {
     const report = {
       id: "t-metraggi-legacy",

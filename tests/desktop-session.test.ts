@@ -236,6 +236,40 @@ describe("desktop editor tab lifecycle", () => {
     expect(recovered()?.doc).toMatchObject({ meta: { title: "Native drawing" } });
   });
 
+  it("preserves malformed equipment recovery until an explicit drawing edit", async () => {
+    const raw = JSON.stringify({
+      recoveryVersion: 1,
+      doc: { ...emptyDoc(), equipment: [{ id: "incomplete" }] },
+      checkpoint: { ...clean, dirty: true },
+    });
+    storage.set(DOC_KEY, raw);
+    const { store, start, toast, isBlocked, setCheckpoint, close, abort } = fixture({ kind: "restore" });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await start();
+      expect(isBlocked()).toBe(false);
+      expect(toast.error).toHaveBeenCalledWith("desktop.tabs.restoreFailed");
+      expect(store.doc.equipment).toBeUndefined();
+      expect(write).not.toHaveBeenCalled();
+      setCheckpoint({ ...clean });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(await close("window")).toEqual({ requestId: "close", ready: true });
+      expect(storage.get(DOC_KEY)).toBe(raw);
+      expect(write).not.toHaveBeenCalled();
+      abort("close");
+      expect(
+        store.edit((doc) => {
+          doc.meta.title = "New drawing";
+        }),
+      ).toBe(true);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(recovered()?.doc).toMatchObject({ meta: { title: "New drawing" } });
+      expect(storage.get(DOC_KEY)).not.toBe(raw);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("retains recovered edits when closing is canceled, including a canceled Save As", async () => {
     const doc = emptyDoc();
     doc.meta.title = "Protected recovery";

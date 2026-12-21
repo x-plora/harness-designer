@@ -12,6 +12,7 @@ import {
 } from "@/core/connector-types";
 import type { ConnectorAssignmentWire, ConnectorCatalogueChoice } from "@/core/connector-types";
 import { findNode, isTerminalNode, renameNode, tableForNode } from "@/core/doc";
+import { equipmentForNode } from "@/core/equipment";
 import { GRID, snapTo } from "@/core/geometry";
 import { linkCavityTable } from "@/core/rewire";
 import { freeSpot } from "@/core/overlap";
@@ -377,6 +378,11 @@ export async function assignConnectorFromCatalogue(
   const opened = app.doc;
   const node = findNode(opened, nodeId);
   if (!node) return;
+  const equipment = equipmentForNode(opened, nodeId);
+  if (equipment?.equipmentNodeId === nodeId) {
+    app.toast.error(app.t("equipment.ownershipConflict"));
+    return;
+  }
   // Pin mapping is also used when creating or linking a connector. Plan the complete
   // conversion before touching the drawing, so cancellation leaves the old end intact.
   const before = JSON.stringify(opened);
@@ -408,7 +414,7 @@ export async function assignConnectorFromCatalogue(
     const direct = new Map<string, string>();
     for (const { label } of pins) if (chosenPins.has(label)) direct.set(label, label);
     const mappings =
-      "legacy" in choice || direct.size === pins.length
+      "legacy" in choice || (!equipment && direct.size === pins.length)
         ? direct
         : await choosePinMapping(app, pins, choice, direct, connectorAssignmentWires(prepared, owner));
     if (!mappings) return;

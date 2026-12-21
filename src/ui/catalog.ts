@@ -113,7 +113,7 @@ export function createCatalogueSearch(label: string, list: HTMLElement) {
 }
 
 /** A list to filter and pick from, with "+ New" beside it. */
-function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null> {
+export function pickFrom(app: AppContext, options: PickOptions): Promise<Choice | null> {
   const t = app.t;
   let chosen: Choice | null = null;
   let shown = [...options.items];

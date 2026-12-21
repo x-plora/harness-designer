@@ -75,6 +75,7 @@ describe("desktop application menu", () => {
     expect(pluginExport).toHaveBeenCalledOnce();
     expect(labels(insertMenuItems(app))).toEqual([
       "connectorTypes.insert",
+      "equipment.insert",
       "insert.cavity",
       "insert.housings",
       "insert.terminations",

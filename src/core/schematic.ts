@@ -19,6 +19,7 @@
  */
 
 import { cavityTables, cell, isOrphanTable, nodeForTable, DEST_RE } from "./doc";
+import { equipmentComponent, equipmentForNode } from "./equipment";
 import { colorsOf } from "./colors";
 import { connectorTypeConflicts, connectorTypeForTable } from "./connector-types";
 import { endpointConnector, routeWires } from "./routing";
@@ -144,6 +145,7 @@ export interface SchemBox {
   /** its cavity table, when it has one */
   tableId?: string;
   connectorType?: ConnectorTypeDefinition;
+  equipmentArtworkHeight?: number;
   /** physical contact for a splice or terminal named without a cavity */
   contactId?: string;
   pins: SchemPin[];
@@ -250,7 +252,7 @@ const boxHeight = (pins: readonly SchemPin[], landings = 0, projectionHeight = 0
   BOX_PAD;
 
 const projectionsHeight = (box: SchemBox): number =>
-  box.connectorType ? connectorProjectionsSize(box.connectorType).h : 0;
+  box.equipmentArtworkHeight ?? (box.connectorType ? connectorProjectionsSize(box.connectorType).h : 0);
 const terminationHeadHeight = (box: SchemBox): number => (box.terminationWidth ? PIN_H : 0);
 const bodyTop = (box: SchemBox): number => HEAD_H + projectionsHeight(box) + terminationHeadHeight(box);
 const bodyHeight = (box: SchemBox): number => box.h - bodyTop(box) - BOX_PAD;
@@ -357,6 +359,14 @@ function buildBoxes(doc: HarnessDoc, t: Translate): SchemBox[] {
   }
 
   for (const box of boxes.values()) {
+    const equipment = box.nodeId && equipmentForNode(doc, box.nodeId);
+    if (equipment && equipment.equipmentNodeId === box.nodeId) {
+      const component = equipmentComponent(doc, equipment);
+      if (component) {
+        box.title = `${box.title} - ${component.partNumber || component.shortName.en}`;
+        if (component.artwork?.body) box.equipmentArtworkHeight = 72;
+      }
+    }
     box.w = boxWidth(box.title, box.pins);
     if (box.pins.some((pin) => pin.termination || (pin.terminationSpan ?? 1) > 1)) {
       box.terminationWidth = Math.min(

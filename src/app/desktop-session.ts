@@ -6,6 +6,7 @@ import type {
   DesktopTabsBridge,
 } from "./desktop";
 import { emptyDoc } from "@/core/doc";
+import { EquipmentIntegrityError } from "@/core/equipment";
 import { hasRevisionRelease, RevisionIntegrityError } from "@/core/production-revision";
 import { sampleDoc } from "@/core/sample";
 import type { HarnessDoc } from "@/core/types";
@@ -318,8 +319,8 @@ export async function startDesktopSession({
           store.load(recovery.doc, { reason: "restore" });
           file.restoreUnlinkedDirty(!store.readOnly);
         } catch (error) {
-          if (!(error instanceof RevisionIntegrityError)) throw error;
-          toast.error(t("file.error.revisionIntegrity"));
+          if (error instanceof RevisionIntegrityError) toast.error(t("file.error.revisionIntegrity"));
+          else if (!(error instanceof EquipmentIntegrityError)) throw error;
           store.load(emptyDrawing(app), { reason: "init" });
           return true; // do not overwrite the unreadable recovery entry
         }

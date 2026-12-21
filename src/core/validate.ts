@@ -14,7 +14,8 @@ import {
 } from "./doc";
 import type { CavityTable, Destination } from "./doc";
 import { junctionFittingProblems } from "./junction-fittings";
-import { parseLengthMm } from "./length";
+import { equipmentConflicts } from "./equipment";
+import { isUnitlessLength, parseLengthMm } from "./length";
 import { namedNodes, routeWires } from "./routing";
 import { checkWireEnds } from "./wireends";
 import { wireColorKey } from "./colors";
@@ -110,17 +111,39 @@ const branchLengths: ValidationRule = {
 
     for (const segment of doc.segments) {
       const length = parseLengthMm(segment.len);
-      if (length !== null && Number.isFinite(length)) continue;
+      const unitMissing = isUnitlessLength(segment.len);
+      if (!unitMissing && length !== null && Number.isFinite(length)) continue;
       issues.push({
         rule: "branch-lengths",
-        severity: "warning",
-        message: t("validate.branchLengthMissing", {
+        severity: unitMissing ? "error" : "warning",
+        message: t(unitMissing ? "validate.branchLengthUnitMissing" : "validate.branchLengthMissing", {
           branch: `${nodeName(segment.a)} → ${nodeName(segment.b)}`,
         }),
         target: { type: "segment", id: segment.id },
       });
     }
     return issues;
+  },
+};
+
+const equipmentConsistency: ValidationRule = {
+  id: "equipment-consistency",
+  run({ doc, t }) {
+    return equipmentConflicts(doc).map((conflict) => {
+      const instance = doc.equipment?.find(({ id }) => id === conflict.equipmentId);
+      const name = instance
+        ? findNode(doc, instance.equipmentNodeId)?.name || instance.id
+        : conflict.equipmentId;
+      return {
+        rule: "equipment-consistency",
+        severity: "error",
+        message:
+          conflict.kind === "length"
+            ? t("check.equipment.length", { name, max: conflict.nominalLengthMm ?? 0 })
+            : t("check.equipment.ownership", { name }),
+        ...(instance ? { target: { type: "node" as const, id: instance.equipmentNodeId } } : {}),
+      };
+    });
   },
 };
 
@@ -763,6 +786,7 @@ const connectorEndProtection: ValidationRule = {
 export const builtinRules: ValidationRule[] = [
   noteReferences,
   branchLengths,
+  equipmentConsistency,
   duplicateTables,
   duplicateCavities,
   crossReferences,

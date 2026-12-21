@@ -2,6 +2,7 @@ import type { Translate } from "@/i18n";
 import { SHARED_TERMINAL_COLUMNS } from "../../shared/production-table.mjs";
 import { cell, tableColumns, tableForNode } from "./doc";
 import { documentConnectorTypes } from "./document-components";
+import { equipmentForNode } from "./equipment";
 import { connectorTypeConflicts } from "./connector-types";
 import {
   approvalBasis,
@@ -218,6 +219,7 @@ function evaluate(doc: HarnessDoc, node: HNode): AssemblyEvaluation {
 
 function requiresAssembly(doc: HarnessDoc, node: HNode): boolean {
   if (node.kind !== "connector" || node.style === "splice") return false;
+  if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) return false;
   const table = tableForNode(doc, node.id);
   // An existing bare terminal has no housing or cavity map to assemble.
   const bare = node.endProtection?.contacts.some(({ contactId, terminalId }) => !contactId && !!terminalId);

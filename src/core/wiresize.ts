@@ -261,6 +261,12 @@ export interface UnitChange {
 export function setWireUnit(doc: HarnessDoc, unit: WireUnit, read?: WireUnit): UnitChange {
   const current = read ?? wireUnitOf(doc);
   const change: UnitChange = { converted: 0, skipped: 0 };
+  const factoryWireIds = new Set((doc.equipment ?? []).flatMap(({ wireIds }) => Object.values(wireIds)));
+  const factoryRows = new Set(
+    (doc.wires ?? [])
+      .filter(({ id }) => factoryWireIds.has(id))
+      .flatMap(({ sources }) => (sources ?? []).map(({ tableId, row }) => JSON.stringify([tableId, row]))),
+  );
 
   for (const table of doc.tables) {
     const col = sizeColumn(table);
@@ -271,12 +277,22 @@ export function setWireUnit(doc: HarnessDoc, unit: WireUnit, read?: WireUnit): U
       isCavityTable(table) && /^section(?::(?:mm2|awg))?$/.test(table.head[col] ?? "")
         ? `section:${unit}`
         : unitLabel(unit);
-    for (const row of table.rows) {
+    for (const [index, row] of table.rows.entries()) {
       const text = row[col] ?? "";
       if (!text.trim()) continue;
       const size = parseSize(text, from);
       if (!size) {
         change.skipped++;
+        continue;
+      }
+      if (factoryRows.has(JSON.stringify([table.id, index]))) {
+        // A purchased cable has a specified section. Keep its exact original unit
+        // when the rest of the harness changes its catalogue of wire sizes.
+        const value = sizeForCell(text, from, unitLabel(unit));
+        if (value !== text) {
+          row[col] = value;
+          change.converted++;
+        }
         continue;
       }
       if ((size.unit ?? from) === unit) {

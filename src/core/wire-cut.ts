@@ -1,9 +1,11 @@
 import { parseLengthMm } from "./length";
+import { equipmentForWire } from "./equipment";
 import { routeWires } from "./routing";
 import type { RoutedWire } from "./routing";
 import type { HarnessDoc, PhysicalWire, Segment } from "./types";
 
-export type CutStatus = "unknown" | "estimated" | "draft" | "approved" | "stale" | "invalid-route";
+export type CutStatus =
+  "unknown" | "estimated" | "draft" | "approved" | "stale" | "invalid-route" | "factory";
 
 export interface WireCut {
   routeLengthMm: number | null;
@@ -105,17 +107,26 @@ function calculateCut(
 /** Calculate the cut for one routed wire without changing the document. */
 export function getWireCut(doc: HarnessDoc, route: RoutedWire): WireCut {
   const wire = doc.wires?.find(({ id }) => id === route.wire.id);
+  if (wire && equipmentForWire(doc, wire.id)) {
+    return {
+      routeLengthMm: route.lengthMm,
+      cutLengthMm: null,
+      status: "factory",
+      missing: [],
+      canApprove: false,
+    };
+  }
   return calculateCut(route, new Map(doc.segments.map((segment) => [segment.id, segment])), wire);
 }
 
-/** Calculate the cut list with shared lookups across the already-routed wires. */
+/** Calculate the cut list for wires to be cut during harness manufacture. */
 export function getWireCuts(doc: HarnessDoc, routes = routeWires(doc)): Map<string, WireCut> {
   const segments = new Map(doc.segments.map((segment) => [segment.id, segment]));
   const wires = new Map(doc.wires?.map((wire) => [wire.id, wire]));
   const cuts = new Map<string, WireCut>();
   for (const route of routes) {
     const id = route.wire.id;
-    if (id) cuts.set(id, calculateCut(route, segments, wires.get(id)));
+    if (id && !equipmentForWire(doc, id)) cuts.set(id, calculateCut(route, segments, wires.get(id)));
   }
   return cuts;
 }
@@ -123,7 +134,7 @@ export function getWireCuts(doc: HarnessDoc, routes = routeWires(doc)): Map<stri
 /** Save the measured cut inside the caller's store transaction. */
 export function approveWireCut(doc: HarnessDoc, id: string): boolean {
   const wire = doc.wires?.find((candidate) => candidate.id === id);
-  if (!wire) return false;
+  if (!wire || equipmentForWire(doc, id)) return false;
   const [route] = routeWires({ ...doc, wires: [wire] });
   if (!route) return false;
   const cut = getWireCut(doc, route);

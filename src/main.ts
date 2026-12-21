@@ -368,6 +368,13 @@ store.on("connectorTypeConflict", ({ kind, name, part, pin }) => {
   if (kind === "housing") toast.error(t("connectorTypes.housingMismatch", { name, part }));
   else toast.error(t("connectorTypes.pinMismatch", { name, part, pin: pin || "?" }));
 });
+store.on("equipmentConflict", ({ kind, nominalLengthMm }) => {
+  toast.error(
+    kind === "length" && nominalLengthMm !== undefined
+      ? t("equipment.lengthInvalid", { max: nominalLengthMm })
+      : t("equipment.ownershipConflict"),
+  );
+});
 store.on("doc", (event) => {
   const { reason } = event;
   const viewChanged = store.isViewChange(event);

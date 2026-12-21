@@ -4,6 +4,7 @@ import { reconcileRemovedConnectorEndGroupMembers } from "./connector-end-protec
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
 import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
+import { equipmentEditConflict, type EquipmentConflict } from "./equipment";
 import { captureDocumentComponents, refreshDocumentComponents } from "./document-components";
 import { hasRevisionRelease, loadRevisionSnapshot } from "./production-revision";
 import { validRevisionId } from "../../shared/revision-checksum.mjs";
@@ -24,6 +25,7 @@ export interface StoreEvents {
   /** the document was replaced (file opened, new, sample) */
   load: { doc: HarnessDoc; reason?: string };
   /** an edit was rejected because it disagrees with a specific connector housing */
+  equipmentConflict: EquipmentConflict;
   connectorTypeConflict: { kind: "pin" | "housing"; name: string; part: string; pin?: string };
 }
 
@@ -157,6 +159,15 @@ export class Store {
     if (previous) captureDocumentComponents(this.doc, previous);
     syncCatalogs(this.doc, previous);
     if (before === JSON.stringify(this.doc)) return false;
+    if (previous) {
+      const equipmentConflict = equipmentEditConflict(this.doc, previous);
+      if (equipmentConflict) {
+        this.doc = previous;
+        this.emit("equipmentConflict", equipmentConflict);
+        if (live) this.emit("doc", { reason: "cancel" });
+        return false;
+      }
+    }
     const conflicts = connectorTypeConflicts(this.doc);
     if (conflicts.length) {
       const original = previous ?? (JSON.parse(before) as HarnessDoc);

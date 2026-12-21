@@ -8,6 +8,7 @@ import {
   type ConnectorEndTarget,
 } from "./connector-end-protection";
 import { cell, findNode, nodeForTable, tableColumns, tableForNode } from "./doc";
+import { equipmentDefinition, equipmentForNode, equipmentForWire } from "./equipment";
 import { normalizeProductionSettings, productionColumns, productionIssue } from "./production-settings";
 import { appendSharedTerminalRows } from "./production-table-groups";
 import type {
@@ -140,12 +141,15 @@ export function approvalBasis(value: unknown): string {
 export function wireEndsBasis(doc: HarnessDoc, wires: readonly CrimpWireEnd[]): unknown[] {
   return wires.map((end) => {
     const wire = doc.wires?.find(({ id }) => id === end.id);
+    const equipment = equipmentForWire(doc, end.id);
     return [
       end,
       doc.contacts?.find(({ id }) => id === end.peerId),
       wire?.type ?? "",
-      doc.production?.wireMaterials?.[end.id] ?? "",
-      productionPart(doc, doc.production?.wireMaterials?.[end.id], "wire"),
+      equipment?.componentId ?? doc.production?.wireMaterials?.[end.id] ?? "",
+      equipment
+        ? equipmentDefinition(doc, equipment)
+        : productionPart(doc, doc.production?.wireMaterials?.[end.id], "wire"),
     ];
   });
 }
@@ -318,12 +322,15 @@ function evaluate(
 function evaluations(doc: HarnessDoc): CrimpEvaluation[] {
   const targets = new Map<string, ConnectorEndTarget>();
   for (const node of doc.nodes) {
+    if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) continue;
     for (const target of connectorEndTargets(doc, node.id)) {
       for (const id of target.contactIds) targets.set(id, target);
     }
   }
   const visited = new Set<ConnectorEndTarget>();
   return (doc.contacts ?? []).flatMap((contact) => {
+    const node = productionContactNode(doc, contact);
+    if (node && equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) return [];
     const target = targets.get(contact.id);
     if (!target?.explicit) {
       const wires = physicalContactWires(doc, contact.id);

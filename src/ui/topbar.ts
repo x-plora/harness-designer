@@ -309,6 +309,7 @@ export function insertMenuItems(app: AppContext): MenuItem[] {
   const item = (id: string, key: string): MenuAction => commandMenuItem(app, id, app.t(key));
   return [
     item("insert.connectorType", "connectorTypes.insert"),
+    item("insert.equipment", "equipment.insert"),
     item("insert.cavity", "insert.cavity"),
     item("insert.housings", "insert.housings"),
     item("insert.terminations", "insert.terminations"),

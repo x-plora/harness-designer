@@ -27,6 +27,7 @@ Per creare una libreria personalizzata, usa la stessa struttura con un identific
 | `fittings/`    | `fitting` — derivazione a T o a Y                                                                                |
 | `protections/` | `boot` — cappuccio di protezione, `insulator` — isolatore per contatti, `heat-shrink` — guaina termorestringente |
 | `fuses/`       | `fuse` — fusibile                                                                                                |
+| `equipment/`   | `equipment` — apparecchiatura elettrica con cavo originale                                                       |
 
 Le guaine corrugate e i nastri per avvolgimento proteggono il percorso del cablaggio. Ogni componente ha un file JSON nella cartella del proprio tipo, insieme alle relative viste SVG.
 
@@ -59,6 +60,21 @@ Nelle descrizioni dei corpi connettore, in `properties` si possono indicare anch
 - `compatibleTerminalIdsByPin` associa le sigle dei contatti elencate in `pins` (identificativi delle cavità) agli elenchi degli identificatori dei terminali compatibili. L’elenco specifico di un contatto ha la precedenza sull’elenco generale del corpo.
 
 Usa dati di compatibilità verificati. In **Terminale…**, l’editor limita le nuove assegnazioni ai terminali indicati nell’elenco applicabile. Se non si applica alcun elenco, l’editor usa la regola precedente `terminalSelection` quando è presente in una descrizione salvata nei disegni. In assenza di entrambi, la scelta del terminale è libera. Quando si cambia il corpo connettore, l’editor conserva le assegnazioni dei terminali già presenti anche se incompatibili e le segnala nei controlli del disegno.
+
+## Apparecchiature elettriche con cavo originale
+
+Per le apparecchiature fornite con il proprio cavo, usa `type: "equipment"` e `unit: "piece"`. La cartella della categoria è `equipment/`. La vista SVG con ruolo `body` rappresenta il corpo dell’apparecchiatura. È possibile creare un componente personalizzato anche senza SVG.
+
+In `properties` specifica i campi seguenti.
+
+- `nominalLengthMm` — lunghezza originale del cavo in millimetri, maggiore di zero.
+- `outerDiameterMm` — diametro esterno del cavo in millimetri, maggiore di zero.
+- `conductors` — array non vuoto di conduttori del cavo. Il numero di conduttori corrisponde al numero di elementi dell’array. Per ciascun conduttore indica un `id` alfanumerico univoco nel cavo, `color` (colore), `section` (sezione numerica), `sectionUnit` (`mm2` o `awg`) e `func` (funzione). Usa una sezione positiva in mm² oppure un valore AWG intero da −3 a 40.
+- `connector` — definizione facoltativa del connettore all’estremità del cavo. Il campo `componentId` fa riferimento al corpo connettore nella libreria. L’oggetto `pins` associa gli identificatori dei conduttori alle sigle delle cavità del corpo. A ogni conduttore deve corrispondere una cavità esistente e distinta.
+
+Quando inserisci un’apparecchiatura nel disegno, vengono creati insieme il suo cavo e i relativi conduttori. La lunghezza effettiva del cavo è modificabile per ciascuna istanza. Deve essere maggiore di zero e non superare la lunghezza originale. Il disegno e il calcolo del percorso utilizzano questa lunghezza. Puoi anche assegnare un connettore nel disegno e accoppiarlo a un connettore del cablaggio.
+
+La distinta materiali considera l’apparecchiatura con il suo cavo originale come un unico articolo da acquistare. Il connettore montato sul cavo e i relativi terminali vengono conteggiati separatamente. I conduttori del cavo originale sono esclusi dalla distinta di taglio dei fili.
 
 ## Aggiungere un componente
 
@@ -96,6 +112,8 @@ L’editor rileva l’aggiunta, l’aggiornamento e la rimozione delle librerie 
 Quando assegni un componente, la sua descrizione e le relative viste SVG vengono copiate nel disegno. L’array `components` contiene le descrizioni e il contenuto degli SVG in `artwork`, in base al ruolo di ciascuna vista. Se aggiorni la libreria mentre un disegno è aperto, il disegno continua a usare le descrizioni esistenti fino alla successiva apertura o ricarica. Se un componente cambia nella libreria, la versione attuale e quella già salvata nel disegno possono coesistere. Quando serve, ogni versione riceve un identificatore locale distinto e `sourceComponentId` identifica il componente originale. Il selettore dei componenti indica quale versione stai scegliendo.
 
 Quando apri un disegno, usi **Ricarica** o ripristini dal file una scheda senza modifiche, l’editor aggiorna le descrizioni salvate dei corpi connettore dalla libreria attuale. Cerca i componenti con lo stesso identificatore originale (`sourceComponentId` se presente, altrimenti `id`) e tipo, e aggiorna proprietà, codici articolo, proiezioni, viste SVG, piedinatura e regole di compatibilità. Gli identificatori locali, i riferimenti, i collegamenti elettrici e le assegnazioni vengono conservati. Se la piedinatura è cambiata, l’editor conserva i contatti e le tabelle esistenti e segnala il conflitto nei controlli del disegno. Se il corpo connettore non è disponibile nella libreria, usa la descrizione salvata.
+
+Quando aggiorni la libreria, le apparecchiature salvate mantengono la versione associata del connettore consigliato e la corrispondenza tra conduttori e cavità. Le apparecchiature selezionate dalla versione attuale della libreria utilizzano il connettore consigliato in quella versione.
 
 L’editor integra inoltre le viste SVG mancanti dei singoli terminali salvati quando identificatore e caratteristiche coincidono con quelli della libreria. Le viste già presenti e le altre proprietà salvate vengono conservate. La versione 5 di X-Components aggiunge le viste SVG laterali e dall’alto di 23 terminali. Per gli altri componenti assegnati nei disegni precedenti, l’editor può completare i dati mancanti con quelli dei componenti corrispondenti disponibili, conservando descrizioni e geometrie salvate. Dove le viste SVG rimangono indisponibili, usa immagini semplificate. In ciascun disegno il tipo e il codice ID distinguono le descrizioni e consentono di conservare i vecchi componenti personalizzati che condividono un ID con componenti di un altro tipo. Gli identificatori dei componenti di una libreria sono univoci per tutti i tipi.
 

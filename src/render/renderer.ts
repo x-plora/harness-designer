@@ -1,6 +1,8 @@
 import type { RendererApi } from "@/app/context";
 import { colorOf, isLightColor } from "@/core/colors";
+import { documentComponentLabel } from "@/core/component-library";
 import { connectorTypeConflicts, connectorTypeForTable } from "@/core/connector-types";
+import { equipmentComponent, equipmentForNode } from "@/core/equipment";
 import {
   FACINGS,
   branchDirection,
@@ -29,6 +31,7 @@ import {
   layoutTableEndProtection,
 } from "./connector-end-protection";
 import { connectorSymbol } from "./connectors";
+import { drawEquipmentArtwork } from "./equipment";
 import { drawJunctionFitting, layoutJunctionFittings } from "./junction-fittings";
 import { drawRouteProtectionLabels, routeProtectionLabels } from "./route-protection";
 import { drawTable, tableRowsBounds, tableSize } from "./tables";
@@ -58,6 +61,8 @@ const JOINT_GAP = 4;
 /** How far above its connector the name of a mated one sits. */
 const LABEL_LIFT = 20;
 const CONNECTOR_LABEL_FONT = 12.5;
+const EQUIPMENT_BODY_W = 100;
+const EQUIPMENT_BODY_H = 52;
 /** The buttons that point a connector: how far past its nose, and how big. */
 const FACE_PICK_OUT = 26;
 const FACE_PICK_R = 11;
@@ -649,7 +654,8 @@ export class Renderer implements RendererApi {
    * rest of the time.
    */
   private drawFacingPicker(node: HNode, parent: SVGGElement): void {
-    const reach = (connectorSymbol(node.style)?.tip ?? 40) + FACE_PICK_OUT;
+    const body = equipmentForNode(this.store.doc, node.id)?.equipmentNodeId === node.id;
+    const reach = (body ? EQUIPMENT_BODY_W : (connectorSymbol(node.style)?.tip ?? 40)) + FACE_PICK_OUT;
     for (const facing of FACINGS) {
       const away = facingVector(facing);
       const cx = node.x + away.x * reach;
@@ -778,6 +784,66 @@ export class Renderer implements RendererApi {
   }
 
   private drawConnector(doc: HarnessDoc, node: HNode, parent: SVGGElement): void {
+    const equipment = equipmentForNode(doc, node.id);
+    if (equipment?.equipmentNodeId === node.id) {
+      const component = equipmentComponent(doc, equipment);
+      if (component) {
+        const layout = this.equipmentBodyLayout(doc, node, component.partNumber);
+        const g = el(
+          "g",
+          {
+            "data-ent": "node",
+            "data-id": node.id,
+            style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
+            "data-tip":
+              documentComponentLabel([component], component.id, "equipment", "name") ?? component.partNumber,
+          },
+          parent,
+        );
+        const shape = el(
+          "g",
+          {
+            transform: `translate(${node.x},${node.y}) rotate(${(layout.angle * 180) / Math.PI})`,
+          },
+          g,
+        );
+        const rect = {
+          x: -EQUIPMENT_BODY_W,
+          y: -EQUIPMENT_BODY_H / 2,
+          w: EQUIPMENT_BODY_W,
+          h: EQUIPMENT_BODY_H,
+        };
+        if (!drawEquipmentArtwork(shape, component, rect, "xMaxYMid")) {
+          el(
+            "rect",
+            {
+              x: rect.x,
+              y: rect.y,
+              width: rect.w,
+              height: rect.h,
+              rx: 4,
+              fill: palette().tableBg,
+              stroke: palette().text,
+              "stroke-width": 1.5,
+            },
+            shape,
+          );
+        }
+        text(
+          layout.labelX,
+          layout.labelY,
+          layout.label,
+          {
+            "font-size": CONNECTOR_LABEL_FONT,
+            "font-weight": 600,
+            fill: palette().text,
+            "text-anchor": "middle",
+          },
+          g,
+        );
+        return;
+      }
+    }
     const angle = this.attachAngle(doc, node);
     const symbol = connectorSymbol(node.style) ?? connectorSymbol("plug");
 
@@ -823,6 +889,38 @@ export class Renderer implements RendererApi {
       },
       parent,
     );
+  }
+
+  /** Bounds include the rotated equipment body and its upright label. */
+  private equipmentBodyLayout(doc: HarnessDoc, node: HNode, partNumber: string) {
+    const angle = this.attachAngle(doc, node);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const cx = node.x - (EQUIPMENT_BODY_W / 2) * cos;
+    const cy = node.y - (EQUIPMENT_BODY_W / 2) * sin;
+    const bodyW = Math.abs(cos) * EQUIPMENT_BODY_W + Math.abs(sin) * EQUIPMENT_BODY_H;
+    const bodyH = Math.abs(sin) * EQUIPMENT_BODY_W + Math.abs(cos) * EQUIPMENT_BODY_H;
+    const label = [node.name, partNumber, node.refs].filter(Boolean).join(" · ");
+    const labelY = cy - bodyH / 2 - 7;
+    const width = Math.max(bodyW, textWidth(label, CONNECTOR_LABEL_FONT, true)) + 8;
+    return {
+      angle,
+      label,
+      labelX: cx,
+      labelY,
+      box: {
+        x: cx - width / 2,
+        y: labelY - CONNECTOR_LABEL_FONT - 4,
+        w: width,
+        h: cy + bodyH / 2 - labelY + CONNECTOR_LABEL_FONT + 8,
+      },
+    };
+  }
+
+  private nodeBounds(doc: HarnessDoc, node: HNode): Rect {
+    const equipment = equipmentForNode(doc, node.id);
+    const component = equipment?.equipmentNodeId === node.id && equipmentComponent(doc, equipment);
+    return component ? this.equipmentBodyLayout(doc, node, component.partNumber).box : nodeBox(node);
   }
 
   private connectorEndBoots(doc: HarnessDoc) {
@@ -1059,7 +1157,7 @@ export class Renderer implements RendererApi {
     if (sel.type === "table") {
       const table = findTable(doc, sel.id);
       const node = table ? nodeForTable(doc, table) : undefined;
-      return node ? nodeBox(node) : null;
+      return node ? this.nodeBounds(doc, node) : null;
     }
     return null;
   }
@@ -1083,7 +1181,7 @@ export class Renderer implements RendererApi {
     const doc = this.store.doc;
     if (selection.type === "node") {
       const node = findNode(doc, selection.id);
-      return node ? nodeBox(node) : null;
+      return node ? this.nodeBounds(doc, node) : null;
     }
     if (selection.type === "segment") {
       const seg = findSegment(doc, selection.id);
@@ -1143,6 +1241,12 @@ export class Renderer implements RendererApi {
     for (const node of doc.nodes) {
       add(node.x, node.y);
       if (node.kind !== "connector") continue;
+      if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) {
+        const box = this.nodeBounds(doc, node);
+        add(box.x, box.y);
+        add(box.x + box.w, box.y + box.h);
+        continue;
+      }
       const angle = this.attachAngle(doc, node);
       const tip = connectorSymbol(node.style)?.tip ?? 40;
       // Account for the rotated symbol, including the wire-side end of its body.

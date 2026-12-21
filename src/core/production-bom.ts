@@ -4,6 +4,7 @@ import { componentById, isLibraryComponent, type LibraryComponent } from "./comp
 import { activeConnectorEndProtection, connectorEndTargets } from "./connector-end-protection";
 import { tableForNode } from "./doc";
 import { captureComponentChoice, findComponentChoice, storeComponentSnapshot } from "./document-components";
+import { equipmentForNode, equipmentForWire } from "./equipment";
 import { uid } from "./ids";
 import { assemblyTargets, type AssemblyTarget } from "./production-assembly";
 import { productionContactNode } from "./production-crimp";
@@ -77,7 +78,7 @@ export function createProductionComponent(
 
 /** Store one exact choice for the selected physical wires in the caller's edit. */
 export function assignWireMaterial(doc: HarnessDoc, wireIds: string[], componentId: string | null): boolean {
-  const known = new Set(doc.wires?.map(({ id }) => id));
+  const known = new Set(doc.wires?.filter(({ id }) => !equipmentForWire(doc, id)).map(({ id }) => id));
   if (!wireIds.length || wireIds.some((id) => !known.has(id))) return false;
   if (componentId !== null) {
     const component = findComponentChoice(doc, componentId, "wire");
@@ -175,6 +176,7 @@ export function heatShrinkTargets(
   const result: HeatShrinkTarget[] = [];
   const byNode = new Map(assemblies.map((target) => [target.nodeId, target]));
   for (const node of doc.nodes) {
+    if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) continue;
     for (const { contactId, contactIds, label, heatShrink } of activeConnectorEndProtection(doc, node)
       .contacts) {
       if (!heatShrink) continue;
@@ -318,11 +320,12 @@ export function buildBomReport(doc: HarnessDoc, t: Translate): ProductionReport 
 
   const cuts = getWireCuts(doc);
   const wires = doc.wires ?? [];
+  const purchasedWires = wires.filter(({ id }) => !equipmentForWire(doc, id));
   const connectedContactIds = new Set(wires.flatMap(({ from, to }) => [from, to]));
   const materialAssignments = doc.production?.wireMaterials ?? {};
-  const wireIds = new Set(wires.map(({ id }) => id));
+  const wireIds = new Set(purchasedWires.map(({ id }) => id));
   for (const id of Object.keys(materialAssignments)) if (!wireIds.has(id)) note("bomStaleAssignment", id);
-  for (const wire of wires) {
+  for (const wire of purchasedWires) {
     const id = Object.hasOwn(materialAssignments, wire.id) ? materialAssignments[wire.id] : undefined;
     const part = componentPart(doc, "wire", id);
     const cut = cuts.get(wire.id);
@@ -337,6 +340,18 @@ export function buildBomReport(doc: HarnessDoc, t: Translate): ProductionReport 
       amount: length == null ? null : length / 1000,
       ref: wire.label ? `${wire.label} (${wire.id})` : wire.id,
       statuses,
+    });
+  }
+
+  for (const instance of doc.equipment ?? []) {
+    const node = doc.nodes.find(({ id }) => id === instance.equipmentNodeId);
+    add({
+      type: "equipment",
+      id: instance.componentId,
+      unit: "piece",
+      amount: 1,
+      ref: node?.name || instance.id,
+      target: { type: "node", id: instance.equipmentNodeId },
     });
   }
 
@@ -418,6 +433,7 @@ export function buildBomReport(doc: HarnessDoc, t: Translate): ProductionReport 
   };
   for (const node of doc.nodes) {
     if (node.kind !== "connector" || node.style === "splice") continue;
+    if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) continue;
     const target: Selection = { type: "node", id: node.id };
     const ref = node.name || node.id;
     const table = tableForNode(doc, node.id);
@@ -531,6 +547,7 @@ export function buildBomReport(doc: HarnessDoc, t: Translate): ProductionReport 
         "wire",
         "accessory",
         "fuse",
+        "equipment",
       ];
       const kind = knownKinds.includes(tally.type) ? tally.type : "unknown";
       return [

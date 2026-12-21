@@ -277,6 +277,17 @@ export interface PhysicalWire {
   ambiguous?: true;
 }
 
+/** One purchased item, with its own routable cable and stable physical conductors. */
+export interface EquipmentInstance {
+  id: string;
+  componentId: string;
+  equipmentNodeId: string;
+  cableEndNodeId: string;
+  cableSegmentId: string;
+  /** Conductor ID in the component descriptor mapped to the physical wire ID. */
+  wireIds: Record<string, string>;
+}
+
 export interface HarnessDoc {
   version: number;
   meta: DocMeta;
@@ -288,6 +299,7 @@ export interface HarnessDoc {
   componentAssignments?: true;
   /** Portable descriptions of the components saved with this drawing. */
   components?: DocumentComponent[];
+  equipment?: EquipmentInstance[];
   /** Connector geometry adapter, rebuilt from components when loading a new-format drawing. */
   connectorTypes?: ConnectorTypeDefinition[];
   protectionSpecification?: ProtectionSpecificationSettings;

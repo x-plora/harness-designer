@@ -12,6 +12,7 @@
  * wire costs a walk of the harness graph, and a pan must not pay for it.
  */
 import { colorsOf } from "@/core/colors";
+import { equipmentComponent, equipmentForNode } from "@/core/equipment";
 import {
   buildSchematic,
   connectorProjectionsSize,
@@ -29,6 +30,7 @@ import type { Store } from "@/core/store";
 import type { Point, Rect, Viewport } from "@/core/types";
 import { getLocale, type Translate } from "@/i18n";
 import { drawConnectorProjections } from "./connector-projections";
+import { drawEquipmentArtwork } from "./equipment";
 import { palette, wireHalo } from "./palette";
 import { sameView } from "./renderer";
 import { el, ellipsize, text, textWidth } from "./svg";
@@ -496,6 +498,18 @@ export class SchematicRenderer {
         components: this.store.doc.components,
         componentAssignments: this.store.doc.componentAssignments,
       });
+    }
+    if (box.nodeId && box.equipmentArtworkHeight) {
+      const equipment = equipmentForNode(this.store.doc, box.nodeId);
+      const component = equipment && equipmentComponent(this.store.doc, equipment);
+      if (component) {
+        drawEquipmentArtwork(g, component, {
+          x: 6,
+          y: HEAD_H + 4,
+          w: box.w - 12,
+          h: box.equipmentArtworkHeight - 8,
+        });
+      }
     }
 
     const terminationX = box.w - (box.terminationWidth ?? 0);

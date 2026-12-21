@@ -34,6 +34,7 @@ import {
   spliceNode,
 } from "@/core/doc";
 import { isCatalog } from "@/core/catalog";
+import { equipmentForNode, equipmentForSegment } from "@/core/equipment";
 import { activeConnectorEndProtection, hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
 import { nextConnectorName } from "@/core/connector-types";
 import { linkCavityTable } from "@/core/rewire";
@@ -71,6 +72,7 @@ import { connectorEndTargetForRow, openConnectorEndProtection } from "./connecto
 import { deleteConnectorFlow } from "./connector-delete";
 import { openWireImport } from "./wire-import";
 import { assignConnectorFromCatalogue, insertConnectorFromCatalogue } from "./connector-types";
+import { deleteEquipmentFlow, editEquipmentLength, insertEquipmentFromCatalogue } from "./equipment";
 import type { SchematicMenuTarget } from "./schematic";
 import type { AppContext } from "@/app/context";
 import type { EntityType, HarnessDoc, Point, Selection } from "@/core/types";
@@ -195,6 +197,28 @@ export function schematicMenuItems(app: AppContext, target: SchematicMenuTarget)
     ];
   }
   const node = target.nodeId ? findNode(app.doc, target.nodeId) : undefined;
+  const equipment = node && equipmentForNode(app.doc, node.id);
+  if (equipment) {
+    const body = equipment.equipmentNodeId === node.id;
+    return [
+      { header: target.name },
+      { label: t("equipment.actualLength"), run: () => void editEquipmentLength(app, equipment.id) },
+      ...(!body
+        ? [
+            { label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, node.id) },
+            {
+              label: t("connectorEnd.title"),
+              run: () => void openConnectorEndProtection(app, node.id, app.doc),
+            },
+          ]
+        : []),
+      {
+        label: t("equipment.deleteTitle"),
+        danger: true,
+        run: () => void deleteEquipmentFlow(app, equipment.id),
+      },
+    ];
+  }
   // a name with no node on the sheet is a splice unless it has a cavity table to be the connector's
   const splice = node ? node.style === "splice" : !target.hasTable;
   return [
@@ -226,14 +250,18 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
   // a group: an entry that is greyed out nine times out of ten teaches nothing
   // about how to reach the tenth.
   const group = selectedNodes(app, id);
-  if (group.length > 1) {
+  const equipment = equipmentForNode(app.doc, id);
+  if (group.length > 1 && !group.some((nodeId) => equipmentForNode(app.doc, nodeId))) {
     const opened = app.doc;
     items.push({
       label: t("menu.mergeNodes", { n: group.length }),
       run: () => void mergeSelectedNodes(app, group, id, opened),
     });
   }
-  if (group.length === 2) {
+  if (
+    group.length === 2 &&
+    !group.some((nodeId) => equipmentForNode(app.doc, nodeId)?.equipmentNodeId === nodeId)
+  ) {
     const [a, b] = group as [string, string];
     items.push({ label: t("menu.mateConnectors"), run: () => mateFlow(app, a, b) });
   }
@@ -245,6 +273,47 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
     });
   }
   if (items.length) items.push({ separator: true });
+
+  if (equipment) {
+    items.push({
+      label: t("equipment.actualLength"),
+      run: () => void editEquipmentLength(app, equipment.id),
+    });
+    if (equipment.cableEndNodeId === id) {
+      items.push(
+        { label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, id) },
+        { label: t("connectorEnd.title"), run: () => void openConnectorEndProtection(app, id, app.doc) },
+      );
+    }
+    items.push(
+      { label: t("menu.rename"), run: () => void renameFlow(app, id) },
+      {
+        label: t("menu.noteRefs"),
+        run: () =>
+          void textFlow(
+            app,
+            "dialog.refs",
+            () => findNode(app.doc, id)?.refs ?? "",
+            (doc, value) => {
+              const node = findNode(doc, id);
+              if (node) node.refs = value.trim();
+            },
+          ),
+      },
+    );
+    const linked = tableForNode(app.doc, id);
+    if (linked) items.push(selectLinked(app, "table", linked.id));
+    items.push(
+      { label: t("menu.coordinates"), run: () => void coordinatesFlow(app, id) },
+      { separator: true },
+      {
+        label: t("equipment.deleteTitle"),
+        danger: true,
+        run: () => void deleteEquipmentFlow(app, equipment.id),
+      },
+    );
+    return items;
+  }
 
   items.push({ label: t("menu.branchFrom"), shortcut: "B", run: () => startBranchFrom(app, id) });
   if (canEditJunctionFitting(app.doc, id)) {
@@ -562,23 +631,26 @@ function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: num
   const t = app.t;
   const opened = app.doc;
   const segment = findSegment(opened, id);
+  const equipment = equipmentForSegment(opened, id);
   const path = segment && segmentPath(opened, segment);
   const anchor = path && projectPolyline(path, world) > 0.5 ? "b" : "a";
   const scale = opened.normalizationScale;
   return [
-    {
-      label: t("menu.length"),
-      run: () =>
-        void textFlow(
-          app,
-          "dialog.length",
-          () => findSegment(app.doc, id)?.len ?? "",
-          (doc, value) => {
-            const segment = findSegment(doc, id);
-            if (segment) setUnconfirmedLength(segment, value.trim());
-          },
-        ),
-    },
+    equipment
+      ? { label: t("equipment.actualLength"), run: () => void editEquipmentLength(app, equipment.id) }
+      : {
+          label: t("menu.length"),
+          run: () =>
+            void textFlow(
+              app,
+              "dialog.length",
+              () => findSegment(app.doc, id)?.len ?? "",
+              (doc, value) => {
+                const segment = findSegment(doc, id);
+                if (segment) setUnconfirmedLength(segment, value.trim());
+              },
+            ),
+        },
     {
       label: t("menu.normalizeSegmentLength"),
       disabled: scale === undefined || !Number.isFinite(scale) || scale <= 0,
@@ -611,9 +683,17 @@ function segmentItems(app: AppContext, id: string, world: Point, bendIndex?: num
     { separator: true },
     ...bendItems(app, id, world, bendIndex),
     { label: t("menu.addInline"), run: () => addInlineAt(app, id, world) },
-    { label: t("menu.splitSegment"), run: () => void splitAt(app, id, world, opened) },
+    ...(!equipment
+      ? [{ label: t("menu.splitSegment"), run: () => void splitAt(app, id, world, opened) }]
+      : []),
     { separator: true },
-    { label: t("menu.deleteSegment"), danger: true, run: () => removeEntity(app, "segment", id) },
+    equipment
+      ? {
+          label: t("equipment.deleteTitle"),
+          danger: true,
+          run: () => void deleteEquipmentFlow(app, equipment.id),
+        }
+      : { label: t("menu.deleteSegment"), danger: true, run: () => removeEntity(app, "segment", id) },
   ];
 }
 
@@ -1154,6 +1234,7 @@ function backgroundItems(app: AppContext, world: Point): MenuItem[] {
     { label: t("menu.scaleFormboard"), run: () => void scaleFormboardFlow(app) },
     { label: t("cmd.guide"), shortcut: "F1", run: () => app.showGuide() },
     { label: t("menu.addCavityTable"), run: () => addCavityTableAt(app, world) },
+    { label: t("equipment.insert"), run: () => void insertEquipmentFromCatalogue(app, world) },
   ];
 }
 

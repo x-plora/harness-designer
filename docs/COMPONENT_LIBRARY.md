@@ -27,6 +27,7 @@ To create your own library, use the same structure with your own library identif
 | `fittings/`    | `fitting` — T- or Y-fitting                                                                    |
 | `protections/` | `boot` — protective boot, `insulator` — terminal insulator, `heat-shrink` — heat-shrink tubing |
 | `fuses/`       | `fuse` — fuse                                                                                  |
+| `equipment/`   | `equipment` — electrical equipment with a factory cable                                        |
 
 Conduits and wrapping tapes are both route protection materials. A component belongs in the folder for its type, with one JSON file beside its SVG views.
 
@@ -59,6 +60,21 @@ Connector housing descriptions may also specify compatible terminals in `propert
 - `compatibleTerminalIdsByPin` maps contact identifiers from `pins` (cavity designations) to lists of compatible terminal component IDs. A list for a specific contact takes precedence over the housing-wide list.
 
 Use verified compatibility data. In **Termination…**, the editor restricts new terminal assignments to the terminals specified by the applicable list. If no list applies, the editor uses the earlier `terminalSelection` rule when present in a saved component description. If neither a list nor the earlier rule applies, any terminal can be selected. When changing the connector housing, the editor retains existing incompatible terminal assignments and reports them in the drawing checks.
+
+## Electrical equipment with a factory cable
+
+Use `type: "equipment"` and `unit: "piece"` for equipment supplied with its own cable. The category folder is `equipment/`. The `body` SVG view represents the equipment body. A custom component can also be created without an SVG.
+
+Specify the following fields in `properties`.
+
+- `nominalLengthMm` — positive factory cable length in millimetres.
+- `outerDiameterMm` — positive cable outer diameter in millimetres.
+- `conductors` — non-empty array of cable conductors. The number of conductors is the number of entries in this array. Each entry contains an alphanumeric `id` unique within the cable, `color`, numeric `section`, `sectionUnit` (`mm2` or `awg`) and `func` (function). Use a positive cross-section in mm² or an integer AWG size from −3 to 40.
+- `connector` — optional cable-end connector definition. Its `componentId` references the connector housing in the library. Its `pins` object maps conductor IDs to housing cavity designations. Each conductor must map to a distinct existing cavity.
+
+When placing equipment on a drawing, its cable and conductors are created together. The actual cable length is specific to the placed instance and can be edited. It must be greater than zero and at most the factory length. The drawing and route calculations use this actual length. A connector can also be assigned in the drawing and mated with a harness connector.
+
+The bill of materials counts the equipment with its factory cable as one purchased item. The connector fitted to the cable and its terminals are counted separately. The factory conductors are excluded from the wire-cutting list.
 
 ## Adding a component
 
@@ -96,6 +112,8 @@ The editor detects library additions, updates and removals while running. If an 
 When you assign a component, its description and SVG views are copied into the drawing. The `components` array holds those descriptions and the SVG contents in `artwork`, keyed by view role. An update to the library while a drawing is open leaves its existing component descriptions in use until the drawing is opened again or reloaded. If a library component changes, the current library version and the version already saved in the drawing can coexist. Each version receives a distinct local identifier when needed, with `sourceComponentId` identifying the original component. The component picker indicates which version you are choosing.
 
 When you open a drawing, use **Reload** or restore an unmodified tab from its file, the editor updates saved connector housing descriptions from the current library. It matches the original component identifier (`sourceComponentId` when present, otherwise `id`) and type, and updates properties, part numbers, projections, SVG views, pinouts and compatibility rules. Local identifiers, references, wiring and assignments are retained. If the pinout has changed, the existing contacts and report tables are retained and the drawing checks report the conflict. If the housing is unavailable in the library, the editor uses its saved description.
+
+Saved equipment retains the associated version of its recommended connector and the conductor-to-cavity mapping when the library is updated. Equipment selected from the current library version uses its current connector recommendation.
 
 The editor also fills in missing SVG views of saved individual terminals from the library when their identity and characteristics match. Existing views and other saved properties are retained. X-Components version 5 adds side and top SVG views for 23 terminals. For other assigned components in older drawings, missing data can be filled from corresponding available library components while preserving saved descriptions and geometry. Where SVG views remain unavailable, the editor uses simplified graphics. Drawing descriptions are identified by their type and ID, which preserves older custom components with IDs shared by components of other types. Library component IDs are unique across all types.
 

@@ -28,6 +28,7 @@ import {
 import { resolveRouteProtectionMerge, routeProtectionSplitState, setRouteProtection } from "./protection";
 import type { RouteProtectionSplitChoice } from "./protection";
 import { normalizeWiring } from "./wiring";
+import { deleteEquipment, equipmentForNode, equipmentForSegment, normalizeEquipment } from "./equipment";
 import { normalizeProductionSettings, normalizeRevisionInfo } from "./production-settings";
 
 /* ============================ Construction ============================ */
@@ -288,6 +289,8 @@ export function normalizeDoc(
   doc.version = DOC_VERSION;
   normalizeConnectors(doc);
   normalizeWiring(doc, raw);
+  const equipment = normalizeEquipment(raw.equipment);
+  if (equipment.length) doc.equipment = equipment;
   if (!approvedSnapshot) {
     if (doc.contacts) migrateLegacyComponents(doc);
     captureDocumentComponents(doc);
@@ -767,6 +770,7 @@ export function isCavityTable(t: Table): boolean {
  * went to it still does; the splice takes a new name, which nothing refers to.
  */
 export function spliceNode(doc: HarnessDoc, nodeId: string): boolean {
+  if (equipmentForNode(doc, nodeId)) return false;
   const node = findNode(doc, nodeId);
   if (!node) return false;
   const owned = node.kind === "connector" && node.style !== "splice" ? tableForNode(doc, nodeId) : undefined;
@@ -867,6 +871,7 @@ export function mateConnectors(doc: HarnessDoc, aId: string, bId: string): boole
   const a = findNode(doc, aId);
   const b = findNode(doc, bId);
   if (!a || !b || a.id === b.id) return false;
+  if ([aId, bId].some((id) => equipmentForNode(doc, id)?.equipmentNodeId === id)) return false;
   if (nodeDegree(doc, a.id) > 1 || nodeDegree(doc, b.id) > 1) return false;
   if (a.mate === b.id && b.mate === a.id) return false;
 
@@ -898,7 +903,7 @@ export function createJunction(doc: HarnessDoc, x: number, y: number): HNode {
 }
 
 export function connectNodes(doc: HarnessDoc, a: string, b: string): Segment | null {
-  if (a === b) return null;
+  if (a === b || equipmentForNode(doc, a) || equipmentForNode(doc, b)) return null;
   const exists = doc.segments.some((s) => (s.a === a && s.b === b) || (s.a === b && s.b === a));
   if (exists) return null;
   const s: Segment = { id: uid("s"), a, b, len: "", refs: "" };
@@ -965,6 +970,7 @@ export function splitSegment(
   t: number,
   protection?: RouteProtectionSplitChoice,
 ): HNode | null {
+  if (equipmentForSegment(doc, seg.id)) return null;
   const path = segmentPath(doc, seg);
   if (!path) return null;
   if (protection) {
@@ -1053,6 +1059,7 @@ export function mergeNodes(
   intoId: string,
   protectionChoices?: ReadonlyMap<string, readonly string[]>,
 ): number {
+  if ([...ids, intoId].some((id) => equipmentForNode(doc, id))) return 0;
   const survivor = findNode(doc, intoId);
   if (!survivor) return 0;
   const gone = new Set(ids.filter((id) => id !== intoId && findNode(doc, id)));
@@ -1162,6 +1169,17 @@ export function mergeNodes(
 
 /** Deletes an element and everything that depends on it. */
 export function deleteEntity(doc: HarnessDoc, type: string, id: string): void {
+  const equipment =
+    type === "node"
+      ? equipmentForNode(doc, id)
+      : type === "segment"
+        ? equipmentForSegment(doc, id)
+        : undefined;
+  if (equipment) {
+    deleteEquipment(doc, equipment);
+    normalizeMates(doc);
+    return;
+  }
   if (type === "node") {
     const segIds = new Set(segmentsOf(doc, id).map((s) => s.id));
     doc.inlines = doc.inlines.filter((i) => !segIds.has(i.seg));

@@ -25,6 +25,7 @@
 
 import { copyConnectorEndProtection, newConnectorEndGroupId } from "./connector-end-protection";
 import { cell, nodeForTable, tableColumns } from "./doc";
+import { isLibraryComponent } from "./component-library";
 import {
   componentKey,
   componentReferenceKeys,
@@ -32,11 +33,15 @@ import {
   savedDocumentComponents,
   storeComponentSnapshot,
 } from "./document-components";
+import { projectWiringToTables } from "./wiring";
+import { sizeForCell, wireUnitOf } from "./wiresize";
 import { snapTo } from "./geometry";
 import { uid } from "./ids";
 import { remapJunctionProtection } from "./junction-fittings";
 import type {
   DocumentComponent,
+  EquipmentInstance,
+  PhysicalWire,
   EndContactProtection,
   HNode,
   HarnessDoc,
@@ -57,6 +62,8 @@ export interface Clipping {
   tables: Table[];
   components?: DocumentComponent[];
   contacts?: WireContact[];
+  equipment?: EquipmentInstance[];
+  wires?: PhysicalWire[];
 }
 
 export const isEmptyClipping = (clip: Clipping): boolean =>
@@ -100,29 +107,64 @@ export function copySelection(doc: HarnessDoc, selection: readonly Selection[]):
       if (table && table.kind === "table" && once(table.id)) clip.tables.push(structuredCopy(table));
     }
   }
-  const keys = componentReferenceKeys(clip);
-  const components = savedDocumentComponents(doc).filter(({ id, type }) => keys.has(componentKey(type, id)));
+  // Every selection that reaches a purchased item brings its complete factory cable.
+  const equipment = (doc.equipment ?? []).filter(
+    (instance) =>
+      clip.nodes.some(({ id }) => id === instance.equipmentNodeId || id === instance.cableEndNodeId) ||
+      clip.tables.some(({ node }) => node === instance.equipmentNodeId || node === instance.cableEndNodeId),
+  );
+  if (equipment.length) {
+    clip.equipment = structuredCopy(equipment);
+    for (const instance of equipment) {
+      takeNode(instance.equipmentNodeId);
+      takeNode(instance.cableEndNodeId);
+      const segment = doc.segments.find(({ id }) => id === instance.cableSegmentId);
+      if (segment && once(segment.id)) clip.segments.push(structuredCopy(segment));
+      for (const table of doc.tables) {
+        if (
+          (table.node === instance.equipmentNodeId || table.node === instance.cableEndNodeId) &&
+          once(table.id)
+        )
+          clip.tables.push(structuredCopy(table));
+      }
+    }
+    const wireIds = new Set(equipment.flatMap(({ wireIds }) => Object.values(wireIds)));
+    clip.wires = (doc.wires ?? [])
+      .filter(({ id }) => wireIds.has(id))
+      .map((wire) => ({
+        ...structuredCopy(wire),
+        section: sizeForCell(wire.section, wireUnitOf(doc), undefined),
+      }));
+  }
+  const saved = savedDocumentComponents(doc);
+  const selectedEquipment = new Set(clip.equipment?.map(({ componentId }) => componentId));
+  const definitions = saved.filter(({ type, id }) => type === "equipment" && selectedEquipment.has(id));
+  const keys = componentReferenceKeys({ ...clip, components: definitions });
+  const components = saved.filter(({ id, type }) => keys.has(componentKey(type, id)));
   if (components.length) clip.components = structuredCopy(components);
   // When the contact table is copied along with its connector, the numbered
   // assignments have a destination in the clipping. Keep the canonical contact
   // identities, so identical display names for different part versions are harmless.
-  const contacts = doc.contacts?.filter((contact) =>
-    clip.nodes.some(
-      (node) =>
-        !!contact.cavity &&
-        (node.endProtection?.contacts.some((entry) => entry.contactId === contact.id) ||
-          node.endProtection?.groups?.some((group) => group.contactIds.includes(contact.id))) &&
-        clip.tables.some(
-          (table) =>
-            table.node === node.id &&
-            (contact.nodeId
-              ? contact.nodeId === node.id
-              : contact.tableId
-                ? contact.tableId === table.id
-                : contact.owner === node.name) &&
-            table.rows.some((row) => cell(row, tableColumns(table).cavity) === contact.cavity),
-        ),
-    ),
+  const factoryContacts = new Set(clip.wires?.flatMap(({ from, to }) => [from, to]));
+  const contacts = doc.contacts?.filter(
+    (contact) =>
+      factoryContacts.has(contact.id) ||
+      clip.nodes.some(
+        (node) =>
+          !!contact.cavity &&
+          (node.endProtection?.contacts.some((entry) => entry.contactId === contact.id) ||
+            node.endProtection?.groups?.some((group) => group.contactIds.includes(contact.id))) &&
+          clip.tables.some(
+            (table) =>
+              table.node === node.id &&
+              (contact.nodeId
+                ? contact.nodeId === node.id
+                : contact.tableId
+                  ? contact.tableId === table.id
+                  : contact.owner === node.name) &&
+              table.rows.some((row) => cell(row, tableColumns(table).cavity) === contact.cavity),
+          ),
+      ),
   );
   if (contacts?.length) clip.contacts = structuredCopy(contacts);
   return clip;
@@ -163,7 +205,20 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
       if (mapped !== undefined) return mapped;
       const snapshot = components.get(key);
       if (!snapshot) continue;
-      const localId = storeComponentSnapshot(doc, snapshot);
+      const suggested =
+        isLibraryComponent(snapshot) && snapshot.type === "equipment" && snapshot.properties.connector;
+      const localId = storeComponentSnapshot(
+        doc,
+        suggested
+          ? {
+              ...snapshot,
+              properties: {
+                ...snapshot.properties,
+                connector: { ...suggested, componentId: remapComponent(suggested.componentId, "connector") },
+              },
+            }
+          : snapshot,
+      );
       remappedComponents.set(key, localId);
       if (type === "connector" && !doc.connectorTypes?.some((connector) => connector.id === localId)) {
         const definition = documentConnectorTypes([{ ...snapshot, id: localId }], undefined)[0];
@@ -268,7 +323,12 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
       rows: table.rows.map((row) => [...row]),
     };
     if (table.head) copy.head = [...table.head];
-    if (copy.connectorTypeId) copy.connectorTypeId = remapComponent(copy.connectorTypeId, "connector");
+    if (copy.connectorTypeId) {
+      copy.connectorTypeId = remapComponent(copy.connectorTypeId, "connector");
+      // A factory cable end carries a canonical housing snapshot. The display
+      // name will be regenerated from it, including in an empty legacy target.
+      if (clip.equipment?.some(({ cableEndNodeId }) => cableEndNodeId === table.node)) delete copy.housing;
+    }
     if (copy.legacyHousingId) copy.legacyHousingId = remapComponent(copy.legacyHousingId, "connector");
     const owner = table.node ? idOf.get(table.node) : undefined;
     if (owner) {
@@ -306,6 +366,9 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
       }
       return contactId;
     };
+    for (const contact of clip.contacts ?? []) {
+      if (contact.nodeId === original.id) remapContact(contact.id);
+    }
     const groupIds = new Map<string, string>();
     for (const group of original.endProtection?.groups ?? []) {
       const members = group.contactIds.flatMap((id) => remapContact(id) ?? []);
@@ -328,6 +391,47 @@ export function pasteClipping(doc: HarnessDoc, clip: Clipping, at: Point, snap: 
     }
   }
 
+  if (clip.equipment?.length) {
+    const wireIds = new Map<string, string>();
+    for (const wire of clip.wires ?? []) {
+      const from = contactIds.get(wire.from);
+      const to = contactIds.get(wire.to);
+      if (!from || !to) continue;
+      const copy: PhysicalWire = {
+        ...structuredCopy(wire),
+        id: uid("wire-"),
+        from,
+        to,
+        sources: wire.sources?.flatMap(({ tableId, row }) => {
+          const mapped = idOf.get(tableId);
+          return mapped ? [{ tableId: mapped, row }] : [];
+        }),
+      };
+      delete copy.cutApproval;
+      (doc.wires ??= []).push(copy);
+      wireIds.set(wire.id, copy.id);
+    }
+    for (const instance of clip.equipment) {
+      const body = idOf.get(instance.equipmentNodeId);
+      const end = idOf.get(instance.cableEndNodeId);
+      const segment = idOf.get(instance.cableSegmentId);
+      if (!body || !end || !segment) continue;
+      (doc.equipment ??= []).push({
+        id: uid("equipment-"),
+        componentId: remapComponent(instance.componentId, "equipment"),
+        equipmentNodeId: body,
+        cableEndNodeId: end,
+        cableSegmentId: segment,
+        wireIds: Object.fromEntries(
+          Object.entries(instance.wireIds).flatMap(([conductor, wire]) => {
+            const mapped = wireIds.get(wire);
+            return mapped ? [[conductor, mapped]] : [];
+          }),
+        ),
+      });
+    }
+    projectWiringToTables(doc);
+  }
   return made;
 }
 

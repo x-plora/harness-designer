@@ -29,7 +29,8 @@
         "fuse",
         "heat-shrink",
         "wire",
-        "accessory"
+        "accessory",
+        "equipment"
       ]
     },
     "partNumber": { "type": "string" },
@@ -86,6 +87,10 @@
     {
       "if": { "properties": { "type": { "const": "wire" } } },
       "then": { "properties": { "properties": { "$ref": "#/definitions/wireProperties" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "equipment" } } },
+      "then": { "properties": { "properties": { "$ref": "#/definitions/equipmentProperties" } } }
     },
     {
       "if": { "properties": { "type": { "const": "accessory" } } },
@@ -318,6 +323,44 @@
       "if": { "properties": { "sectionUnit": { "const": "mm2" } } },
       "then": { "properties": { "section": { "$ref": "#/definitions/positiveNumber" } } },
       "else": { "properties": { "section": { "type": "integer", "minimum": -3, "maximum": 40 } } }
+    },
+    "equipmentProperties": {
+      "type": "object",
+      "required": ["nominalLengthMm", "outerDiameterMm", "conductors"],
+      "properties": {
+        "nominalLengthMm": { "$ref": "#/definitions/positiveNumber" },
+        "outerDiameterMm": { "$ref": "#/definitions/positiveNumber" },
+        "conductors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "color", "section", "sectionUnit", "func"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[A-Za-z0-9]+$" },
+              "color": { "$ref": "#/definitions/nonemptyText" },
+              "section": { "type": "number" },
+              "sectionUnit": { "enum": ["mm2", "awg"] },
+              "func": { "type": "string" }
+            },
+            "if": { "properties": { "sectionUnit": { "const": "mm2" } } },
+            "then": { "properties": { "section": { "$ref": "#/definitions/positiveNumber" } } },
+            "else": { "properties": { "section": { "type": "integer", "minimum": -3, "maximum": 40 } } }
+          }
+        },
+        "connector": {
+          "type": "object",
+          "required": ["componentId", "pins"],
+          "properties": {
+            "componentId": { "$ref": "#/definitions/nonemptyText" },
+            "pins": {
+              "type": "object",
+              "propertyNames": { "pattern": "^[A-Za-z0-9]+$" },
+              "additionalProperties": { "$ref": "#/definitions/nonemptyText" }
+            }
+          }
+        }
+      }
     },
     "accessoryProperties": {
       "type": "object",

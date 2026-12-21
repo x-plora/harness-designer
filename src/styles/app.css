@@ -1045,6 +1045,28 @@ svg.is-readonly [data-ent="table"] {
   gap: 8px;
 }
 /* two things set side by side to be compared */
+.equipment-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 100px;
+  align-self: center;
+  background: #fff;
+}
+.equipment-preview[hidden] {
+  display: none;
+}
+.equipment-core {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.equipment-core__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .dialog__compare {
   width: 100%;
   margin-top: 10px;

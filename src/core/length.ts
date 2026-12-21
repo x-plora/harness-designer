@@ -76,16 +76,24 @@ const UNITS: Record<string, number> = {
   yards: 914.4,
 };
 
+function lengthParts(value: string | undefined): RegExpExecArray | null {
+  if (typeof value !== "string") return null;
+  const raw = value.trim().toLowerCase().replace(/\s+/g, " ");
+  return /^([0-9]+(?:[.,][0-9]+)?)\s*([a-zа-яё"'µ]*)\.?$/.exec(raw);
+}
+
+/** A number entered without an explicit unit, still accepted for legacy calculations. */
+export function isUnitlessLength(value: string | undefined): boolean {
+  return lengthParts(value)?.[2] === "";
+}
+
 /**
  * Millimetres from a free-text length, or `null` when the value is not a
  * measurement. Anything unrecognized is rejected quietly: a note reading
  * "to be defined" is not a typo waiting to be corrected.
  */
 export function parseLengthMm(value: string | undefined): number | null {
-  if (typeof value !== "string") return null;
-  const raw = value.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!raw) return null;
-  const m = /^([0-9]+(?:[.,][0-9]+)?)\s*([a-zа-яё"'µ]*)\.?$/.exec(raw);
+  const m = lengthParts(value);
   if (!m?.[1]) return null;
   const amount = Number(m[1].replace(",", "."));
   if (!Number.isFinite(amount) || amount <= 0) return null;

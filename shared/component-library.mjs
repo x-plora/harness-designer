@@ -268,6 +268,20 @@ function verifyGeometry(descriptor) {
     throw new Error(`Invalid conduit diameters: ${id}`);
   if (type === "terminal" && props.wireSectionMinMm2 > props.wireSectionMaxMm2)
     throw new Error(`Invalid terminal wire section range: ${id}`);
+  if (type === "equipment") {
+    const conductorIds = new Set(props.conductors.map(({ id }) => id));
+    if (conductorIds.size !== props.conductors.length)
+      throw new Error(`Duplicate equipment conductor ID: ${id}`);
+    if (props.connector) {
+      const entries = Object.entries(props.connector.pins);
+      if (
+        entries.length !== conductorIds.size ||
+        entries.some(([conductor, pin]) => !conductorIds.has(conductor) || pin !== pin.trim()) ||
+        new Set(entries.map(([, pin]) => pin)).size !== entries.length
+      )
+        throw new Error(`Invalid equipment connector mapping: ${id}`);
+    }
+  }
   if (type !== "connector") return;
   const pins = new Set(props.pins);
   if (props.pins.some((pin) => pin !== pin.trim())) throw new Error(`Invalid connector pin labels: ${id}`);
@@ -339,6 +353,15 @@ function verifyEntries({ files, directories }) {
   }
   if (!components.length) throw new Error("Library contains no components");
   for (const { descriptor } of components) {
+    if (descriptor.type === "equipment" && descriptor.properties.connector) {
+      const { componentId, pins } = descriptor.properties.connector;
+      const connector = ids.get(componentId);
+      if (
+        connector?.type !== "connector" ||
+        Object.values(pins).some((pin) => !connector.properties.pins.includes(pin))
+      )
+        throw new Error(`Invalid equipment connector reference: ${descriptor.id}`);
+    }
     if (descriptor.type === "insulator" && ids.get(descriptor.properties.terminalId)?.type !== "terminal") {
       throw new Error(`Missing terminal for insulator: ${descriptor.id}`);
     }

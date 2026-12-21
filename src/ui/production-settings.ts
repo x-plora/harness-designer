@@ -37,6 +37,7 @@ import type {
 } from "@/core/production-types";
 import type { DocumentComponent, HarnessDoc, PhysicalWire, WireUnit } from "@/core/types";
 import { updatePhysicalWire } from "@/core/wire-edit";
+import { equipmentForWire } from "@/core/equipment";
 import { contactLabel } from "@/core/wiring";
 import { parseSize, unitLabel, wireUnitOf } from "@/core/wiresize";
 import { componentChoiceVersionLabels } from "./component-choice";
@@ -196,6 +197,7 @@ function wireGroups(doc: HarnessDoc): WireGroup[] {
   const groups = new Map<string, WireGroup>();
   const materials = doc.production?.wireMaterials;
   for (const wire of doc.wires ?? []) {
+    if (equipmentForWire(doc, wire.id)) continue;
     const materialId = entry(materials, wire.id);
     const id = JSON.stringify([wire.type ?? "", wire.color, wire.section, materialId ?? ""]);
     let group = groups.get(id);
@@ -585,7 +587,9 @@ class SettingsEditor {
         );
       },
     );
-    const known = new Set((this.draft.wires ?? []).map(({ id }) => id));
+    const known = new Set(
+      (this.draft.wires ?? []).filter(({ id }) => !equipmentForWire(this.draft, id)).map(({ id }) => id),
+    );
     this.stale(
       Object.keys(this.draft.production?.wireMaterials ?? {}).filter((id) => !known.has(id)),
       (id) => {
