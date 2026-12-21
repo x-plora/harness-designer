@@ -2,6 +2,8 @@ import { DOMImplementation, DOMParser, type Element as XmlElement } from "@xmldo
 import { describe, expect, it, vi } from "vitest";
 import { connectorTypeChoices, connectorTypeForTable } from "@/core/connector-types";
 import { emptyDoc } from "@/core/doc";
+import { DEFAULT_FIND_OPTIONS, findAll, replaceAt } from "@/core/find";
+import { projectTerminationTable } from "@/core/termination-table";
 import { titleBlock } from "@/core/factories";
 import { connectorProjectionPanel, connectorProjectionsSize } from "@/core/schematic";
 import type { HNode, Table } from "@/core/types";
@@ -24,6 +26,103 @@ import { SVGNS, textWidth } from "@/render/svg";
 import { layoutTableEndProtection } from "@/render/connector-end-protection";
 
 describe("formboard table layout", () => {
+  it.each([false, true])(
+    "sorts untyped contact rows naturally (attached=%s) without moving stored cells",
+    (attached) => {
+      const doc = emptyDoc();
+      const table: Table = {
+        id: "c1",
+        x: 25,
+        y: 40,
+        kind: "table",
+        title: "C1",
+        head: ["Cavity", "To", "Function"],
+        rows: ["", "A10", "10", "B1", "2", "A2", "A", "1", "A1", "B", "A2", " "].map((label, index) => [
+          label,
+          "",
+          `Signal ${index}`,
+        ]),
+        ...(attached ? { node: "node" } : {}),
+      };
+      if (attached)
+        doc.nodes = [{ id: "node", name: "C1", kind: "connector", style: "plug", refs: "", x: 0, y: 0 }];
+      doc.tables = [table];
+      const before = JSON.stringify(doc);
+      const storedLabels = table.rows.map((row) => row[0]);
+      const rows = [7, 4, 2, 6, 8, 5, 10, 1, 9, 3, 0, 11];
+      const layout = layoutTableEndProtection(doc, table, t)!;
+      expect(layout).toMatchObject({ w: 0, h: 0, items: [] });
+      expect(layout.rows?.map(({ row }) => row)).toEqual(rows);
+      for (const [index, row] of rows.entries()) {
+        const rect = cellRect(table, row, 0, undefined, layout)!;
+        expect(rect.y).toBe(table.y + (index + 2) * ROW_H);
+        expect(cellAt(table, { x: rect.x + 1, y: rect.y + 1 }, undefined, layout)).toEqual({ row, col: 0 });
+      }
+      const root = new DOMImplementation().createDocument(SVGNS, "svg", null).documentElement!;
+      drawTable(
+        table,
+        doc.meta,
+        t,
+        root as unknown as Element,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        layout,
+      );
+      expect(
+        Array.from(root.getElementsByTagName("rect"))
+          .filter(
+            (rect) => rect.getAttribute("data-col") === "0" && Number(rect.getAttribute("data-row")) >= 0,
+          )
+          .map((rect) => Number(rect.getAttribute("data-row"))),
+      ).toEqual(rows);
+      const hits = findAll(doc, "Signal", DEFAULT_FIND_OPTIONS);
+      expect(hits.map((hit) => (hit.kind === "cell" ? hit.row : -1))).toEqual(rows);
+      expect(JSON.stringify(doc)).toBe(before);
+      expect(replaceAt(doc, hits[0]!, "Signal", "Renamed", DEFAULT_FIND_OPTIONS)).toBe(true);
+      expect(table.rows[7]?.[2]).toBe("Renamed 7");
+      expect(table.rows[0]?.[2]).toBe("Signal 0");
+      expect(table.rows.map((row) => row[0])).toEqual(storedLabels);
+    },
+  );
+
+  it("uses the same sorted row projection with typed connectors and leaves non-contact tables in their stored order", () => {
+    const doc = emptyDoc();
+    const type = connectorTypeChoices(doc).find(({ id }) => id === "dc-sm-4p-panel")!;
+    const table: Table = {
+      id: "c4",
+      x: 0,
+      y: 0,
+      kind: "table",
+      title: "C4",
+      node: "node",
+      connectorTypeId: type.id,
+      head: ["Cavity", "To"],
+      rows: ["1", "3", "2", "4"].map((pin) => [pin, ""]),
+    };
+    doc.nodes = [{ id: "node", name: "C4", kind: "connector", style: "plug", refs: "", x: 0, y: 0 }];
+    doc.tables = [table];
+    const layout = layoutTableEndProtection(doc, table, t)!;
+    expect(layout.rows?.map(({ row }) => row)).toEqual([0, 2, 1, 3]);
+    const connector = connectorTypeForTable(doc, table);
+    expect(connector?.pins).toEqual(["1", "2", "3", "4"]);
+    const rect = cellRect(table, 2, 0, connector, layout)!;
+    expect(cellAt(table, { x: rect.x + 1, y: rect.y + 1 }, connector, layout)).toEqual({ row: 2, col: 0 });
+    const notes = {
+      ...table,
+      id: "notes",
+      head: ["Order", "Note"],
+      rows: [
+        ["10", ""],
+        ["2", ""],
+      ],
+    };
+    expect(layoutTableEndProtection(doc, notes, t)).toBeUndefined();
+    expect(projectTerminationTable(doc, notes, t).rows.map(({ row }) => row)).toEqual([0, 1]);
+  });
+
   it("measures localized column labels and protected terminations for the same hit geometry", () => {
     const doc = emptyDoc();
     const table: Table = {

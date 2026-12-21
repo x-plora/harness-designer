@@ -17,6 +17,7 @@ import {
 } from "./production-crimp";
 import { normalizeProductionSettings, productionColumns, productionIssue } from "./production-settings";
 import { appendSharedTerminalRows } from "./production-table-groups";
+import { compareContactLabels } from "./termination-table";
 import type {
   AssemblyPart,
   CavityAssemblySetting,
@@ -202,7 +203,7 @@ function evaluate(doc: HarnessDoc, node: HNode): AssemblyEvaluation {
     nodeId: node.id,
     label,
     partNumber: partNumber(housing),
-    cavities: cavities.map(({ cavity }) => cavity),
+    cavities: cavities.map(({ cavity }) => cavity).sort((a, b) => compareContactLabels(a.pin, b.pin)),
     confirmed,
   };
   return {
@@ -335,7 +336,24 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
       ];
       const rows: ProductionCell[][] = [];
       const sharedTerminalGroups: ProductionSharedTerminalGroup[] = [];
-      for (const { cavity, terminal, seal, plug, setting } of cavities) {
+      // Sort the presentation, including unknown contacts, independently of
+      // saved housing geometry and the approval fingerprint.
+      const entries = [
+        ...cavities.map((detail) => ({ pin: detail.cavity.pin, detail })),
+        ...unmatched.map((contact) => ({ pin: contact.cavity, contact })),
+      ].sort((a, b) => compareContactLabels(a.pin, b.pin));
+      for (const entry of entries) {
+        if ("contact" in entry) {
+          // Invalid/inferred ends stay visible, without becoming genuine pins.
+          const contact = entry.contact;
+          const wires = physicalContactWires(doc, contact.id);
+          const terminal = productionTerminal(doc, contact);
+          for (const wire of wires.length ? wires : [undefined]) {
+            rows.push(row(contact.cavity, undefined, [contact.id], wire, terminal));
+          }
+          continue;
+        }
+        const { cavity, terminal, seal, plug, setting } = entry.detail;
         const memberRows = (cavity.wires.length ? cavity.wires : [undefined]).map((wire) =>
           row(cavity.pin, cavity.occupied, cavity.contactIds, wire, terminal, setting, seal, plug),
         );
@@ -347,15 +365,6 @@ export function buildAssemblyReport(doc: HarnessDoc, t: Translate): ProductionRe
           memberRows,
           `${target.label} · ${cavity.pin}`,
         );
-      }
-      // Keep invalid/inferred ends visible in the draft map; never turn them into
-      // genuine pins by adding them to the housing's saved pin list.
-      for (const contact of unmatched) {
-        const wires = physicalContactWires(doc, contact.id);
-        const terminal = productionTerminal(doc, contact);
-        for (const wire of wires.length ? wires : [undefined]) {
-          rows.push(row(contact.cavity, undefined, [contact.id], wire, terminal));
-        }
       }
       if (!rows.length) rows.push(row("", undefined, [], undefined, undefined));
       return {

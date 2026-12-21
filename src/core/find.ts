@@ -3,6 +3,7 @@ import {
   findNode,
   findSegment,
   findTable,
+  isCavityTable,
   nodeForTable,
   renameNode,
   tableColumns,
@@ -12,6 +13,7 @@ import { isCatalog } from "./catalog";
 import { tableHeadingLabel } from "./cavity-table";
 import { setUnconfirmedLength } from "./length";
 import { equipmentForNode, isEquipmentBodyTable, setEquipmentName } from "./equipment";
+import { projectTerminationTable } from "./termination-table";
 import type { DocMeta, HarnessDoc } from "./types";
 import { t } from "@/i18n";
 
@@ -172,11 +174,14 @@ export function findAll(doc: HarnessDoc, query: string, options: FindOptions): F
     table.head?.forEach((_heading, col) => {
       if (test(tableHeadingLabel(table, col, t))) hits.push({ kind: "head", table: table.id, col });
     });
-    table.rows.forEach((row, r) =>
-      row.forEach((value, col) => {
+    const rows = isCavityTable(table)
+      ? projectTerminationTable(doc, table, t).rows.map(({ row }) => row)
+      : table.rows.map((_, row) => row);
+    for (const r of rows) {
+      table.rows[r]?.forEach((value, col) => {
         if (test(value)) hits.push({ kind: "cell", table: table.id, row: r, col });
-      }),
-    );
+      });
+    }
   }
   for (const node of doc.nodes) {
     if (node.kind === "connector" && test(node.name)) hits.push({ kind: "connector", node: node.id });

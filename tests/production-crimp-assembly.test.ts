@@ -509,6 +509,35 @@ describe("connector assembly report", () => {
     ]);
   });
 
+  it("sorts the displayed assembly pins without altering the approved housing order or source assignments", () => {
+    const doc = fullyPrepared();
+    const housing = doc.components!.find(({ id }) => id === "housing")!;
+    const properties = housing.properties as Record<string, unknown>;
+    properties.pins = ["2", "1"];
+    doc.connectorTypes = documentConnectorTypes([housing], undefined);
+    expect(doc.connectorTypes[0]?.pins).toEqual(["2", "1"]);
+    expect(confirmAssembly(doc, "c1")).toBe(true);
+    const before = JSON.stringify(doc);
+    expect(assemblyTargets(doc)[0]?.cavities.map(({ pin }) => pin)).toEqual(["1", "2"]);
+    expect(assemblyTargets(doc)[0]?.confirmed).toBe(true);
+    const table = buildAssemblyReport(doc, t).tables[0]!;
+    expect(table.rows.map((row) => [row[2], row[5]])).toEqual([
+      ["1", "a"],
+      ["1", "b"],
+      ["2", null],
+    ]);
+    expect(table.sharedTerminalGroups?.[0]).toMatchObject({ startRow: 0, rowCount: 2 });
+    expect(JSON.stringify(doc)).toBe(before);
+
+    doc.contacts!.push(
+      { ...doc.contacts![0]!, id: "c1.10-unknown", cavity: "10" },
+      { ...doc.contacts![0]!, id: "c1.empty-unknown", cavity: "" },
+    );
+    const invalid = buildAssemblyReport(doc, t);
+    expect(invalid.tables[0]?.rows.map((row) => row[2])).toEqual(["1", "1", "2", "10", ""]);
+    expect(invalid.issues.map(({ code }) => code)).toContain("assemblyCavity");
+  });
+
   it("requires role-compatible document snapshots, explicit vacancy, and a fresh approval after changes", () => {
     const doc = fullyPrepared();
     const setting = doc.production!.assemblies!.c1!;

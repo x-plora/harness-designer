@@ -151,6 +151,29 @@ describe("connector end protection artwork", () => {
     ]);
     expect(model.wires.find(({ id }) => id === "w21")?.from).toEqual({ box: "E28", pin: 1 });
     expect(JSON.stringify(doc)).toBe(before);
+
+    // The first stored group member is W21, and a separate W07 precedes it.
+    // The group belongs first by W01, then W21, then W07.
+    const reordered = structuredClone(doc);
+    const changed = reordered.tables.find(({ id }) => id === table.id)!;
+    const order = [1, 2, 0];
+    changed.rows = order.map((index) => changed.rows[index]!);
+    for (const wire of reordered.wires ?? []) {
+      for (const source of wire.sources ?? []) {
+        if (source.tableId === changed.id) source.row = order.indexOf(source.row);
+      }
+    }
+    const beforeReordered = JSON.stringify(reordered);
+    expect(
+      layoutTableEndProtection(reordered, changed, t)?.rows?.map(
+        ({ row, cavity, wireId, terminationSpan }) => [row, cavity, wireId, terminationSpan],
+      ),
+    ).toEqual([
+      [2, "W01", "w01", 2],
+      [1, "W21", "w21", 0],
+      [0, "W07", "w07", 1],
+    ]);
+    expect(JSON.stringify(reordered)).toBe(beforeReordered);
   });
 
   it("retains vacant housing pins and individual rows when a physical contact has two wires", () => {

@@ -192,9 +192,19 @@ export function layoutTableEndProtection(
   t: Translate,
 ): ConnectorEndProtectionTableLayout | undefined {
   if (!isCavityTable(table)) return undefined;
-  const node = nodeForTable(doc, table);
-  if (!node) return undefined;
   const projection = projectTerminationTable(doc, table, t);
+  const hasProjectedRows = projection.rows.some(
+    ({ row, cavitySpan, terminationSpan }, index) =>
+      row !== index || cavitySpan !== 1 || terminationSpan !== 1,
+  );
+  const display = {
+    ...(projection.terminations.size ? { terminations: projection.terminations } : {}),
+    ...(hasProjectedRows ? { rows: projection.rows } : {}),
+  };
+  const node = nodeForTable(doc, table);
+  const rowLayout =
+    hasProjectedRows || projection.terminations.size ? { w: 0, h: 0, items: [], ...display } : undefined;
+  if (!node) return rowLayout;
   const { boot, contacts } = activeConnectorEndProtection(doc, node);
   const targets = new Map(connectorEndTargets(doc, node.id).map((target) => [target.contactId, target]));
   const products = new Map<
@@ -291,15 +301,7 @@ export function layoutTableEndProtection(
       }),
     );
   }
-  const hasSpans = projection.rows.some(
-    ({ cavitySpan, terminationSpan }) => cavitySpan !== 1 || terminationSpan !== 1,
-  );
-  const display = {
-    ...(projection.terminations.size ? { terminations: projection.terminations } : {}),
-    ...(hasSpans ? { rows: projection.rows } : {}),
-  };
-  if (!items.length)
-    return hasSpans || projection.terminations.size ? { w: 0, h: 0, items: [], ...display } : undefined;
+  if (!items.length) return rowLayout;
 
   return { ...positionProtectionItems(items), ...display };
 }

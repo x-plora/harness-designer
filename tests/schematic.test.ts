@@ -80,7 +80,7 @@ describe("boxes", () => {
     expect(model.byName.get("A")?.tableId).toBe("ta");
   });
 
-  it("reads the cavities from the table, in the order they are written", () => {
+  it("reads the cavities from the table in natural designation order", () => {
     const model = buildSchematic(wired());
     expect(model.byName.get("A")?.pins.map((p) => p.cavity)).toEqual(["1", "2"]);
     expect(model.byName.get("A")?.pins[0]?.label).toBe("Positivo");
@@ -97,6 +97,29 @@ describe("boxes", () => {
     const box = model.byName.get("B");
     expect(box?.pins).toEqual([]);
     expect(box?.unknown).toBeUndefined();
+  });
+
+  it("inserts contacts without source rows in the natural display order", () => {
+    const doc = tHarness({ a: [["10"], ["1"], ["3"]] });
+    doc.contacts = ["10", "1", "3", "2"].map((cavity) => ({
+      id: `a.${cavity}`,
+      owner: "A",
+      cavity,
+      nodeId: "a",
+      tableId: "ta",
+    }));
+    const before = JSON.stringify(doc);
+    expect(
+      buildSchematic(doc)
+        .byName.get("A")
+        ?.pins.map(({ cavity, row }) => [cavity, row]),
+    ).toEqual([
+      ["1", 1],
+      ["2", -1],
+      ["3", 2],
+      ["10", 0],
+    ]);
+    expect(JSON.stringify(doc)).toBe(before);
   });
 
   it("gives a landing to a destination the drawing does not have, and marks it", () => {
@@ -181,7 +204,11 @@ describe("boxes", () => {
     expect(h).toBe(CONNECTOR_PROJECTIONS_HEIGHT);
     expect(typed.w).toBeGreaterThanOrEqual(w);
     expect(typed.h).toBe(plain.h + h);
-    expect(typed.pins.map((pin) => pin.cavity)).toEqual(type.pins);
+    expect(typed.pins.map((pin) => pin.cavity)).toEqual(
+      Array.from({ length: 8 }, (_, index) =>
+        ["A", "B", "C"].map((suffix) => `${index + 1}${suffix}`),
+      ).flat(),
+    );
     expect(overlaps(typed, schematic.byName.get("B")!)).toBe(false);
     const x = typed.x + typed.w / 2;
     expect(targetAt(schematic, { x, y: typed.y + HEAD_H + h - 1 })).toBeNull();
@@ -413,15 +440,15 @@ describe("wires", () => {
       x: 45,
       y: 80,
       pins: [
-        { contactId: "a2", row: 0 },
         { contactId: "a1", row: 1, cavitySpan: 2, terminationSpan: 2, wireId: "w1" },
         { contactId: "a1", row: 2, cavitySpan: 0, terminationSpan: 0, wireId: "w2" },
+        { contactId: "a2", row: 0 },
       ],
     });
     expect(model.byName.get("B")?.pins.map((pin) => pin.contactId)).toEqual(["b1", "b1"]);
     expect(model.wires.map((wire) => [wire.id, wire.from.pin, wire.to.pin])).toEqual([
-      ["w1", 1, 0],
-      ["w2", 2, 1],
+      ["w1", 0, 0],
+      ["w2", 1, 1],
     ]);
     expect(model.wires[0]?.points[0]).not.toEqual(model.wires[1]?.points[0]);
     expect(Math.abs(model.wires[0]!.points[0]!.y - model.wires[1]!.points[0]!.y)).toBe(PIN_H);

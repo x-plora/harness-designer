@@ -23,7 +23,7 @@ import { equipmentComponent, equipmentForNode } from "./equipment";
 import { colorsOf } from "./colors";
 import { connectorTypeConflicts, connectorTypeForTable } from "./connector-types";
 import { endpointConnector, routeWires } from "./routing";
-import { projectTerminationTable } from "./termination-table";
+import { compareContactLabels, projectTerminationTable } from "./termination-table";
 import { t as translate, type Translate } from "@/i18n";
 import type { RoutedWire } from "./routing";
 import type { ConnectorTypeDefinition, HarnessDoc, Point, Rect, Selection, WireContact } from "./types";
@@ -345,7 +345,15 @@ function buildBoxes(doc: HarnessDoc, t: Translate): SchemBox[] {
     for (const contact of pins.values()) {
       if (!contact.cavity) box.contactId = contact.id;
       else if (!shown.has(contact.id)) {
-        box.pins.push({
+        // A canonical-only contact must join the sorted display without
+        // splitting an already projected physical termination.
+        const before = box.pins.findIndex(
+          (pin) =>
+            pin.terminationSpan !== 0 &&
+            pin.cavitySpan !== 0 &&
+            compareContactLabels(pin.cavity, contact.cavity) > 0,
+        );
+        box.pins.splice(before < 0 ? box.pins.length : before, 0, {
           contactId: contact.id,
           cavity: contact.cavity,
           label: "",

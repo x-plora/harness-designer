@@ -38,6 +38,14 @@ interface ConnectorEndRowBinding {
   side?: "from" | "to";
 }
 
+/** Natural ordering for contact designations, with unlabelled rows last. */
+export function compareContactLabels(a: string, b: string): number {
+  const first = a.trim();
+  const second = b.trim();
+  if (!first || !second) return Number(!first) - Number(!second);
+  return first.localeCompare(second, "en", { numeric: true, sensitivity: "base" });
+}
+
 const wireEndKey = ({ id, side }: ConnectorEndWire): string => JSON.stringify([id, side]);
 
 /** Match canonical wire ends by precise destination and the data supplied by the row. */
@@ -221,12 +229,13 @@ function sharedDesignation(
 }
 
 /**
- * Put rows sharing one physical termination next to one another at the first
- * occurrence of that group. The order of the remaining contacts and vacant
- * rows stays intact. The document and its source-row numbering are unchanged.
+ * Sort contacts by their natural designation, keeping each physical termination
+ * together. Rows sharing a contact retain their source order. The document and
+ * its source-row numbering are unchanged.
  */
 export function projectTerminationTable(doc: HarnessDoc, table: Table, t: Translate): TerminationTableRows {
-  const node = isCavityTable(table) ? nodeForTable(doc, table) : undefined;
+  const cavityTable = isCavityTable(table);
+  const node = cavityTable ? nodeForTable(doc, table) : undefined;
   const { cavity, termination } = tableColumns(table);
   const targets = node ? connectorEndTargets(doc, node.id) : [];
   const protections = node ? activeConnectorEndProtection(doc, node).contacts : [];
@@ -260,14 +269,14 @@ export function projectTerminationTable(doc: HarnessDoc, table: Table, t: Transl
     }
     return item;
   });
-  const ordered: TerminationRow[] = [];
+  const blocks: TerminationRow[][] = [];
   const seen = new Set<string>();
   for (const row of rows) {
     const binding = bindings.get(row.row);
     const target = binding && row.contactId ? byGroup.get(binding.groupId) : undefined;
     const members = target && groups.get(target.contactId);
     if (!target || !members || members.length < 2) {
-      ordered.push(row);
+      blocks.push([row]);
       continue;
     }
     if (seen.has(target.contactId)) continue;
@@ -279,7 +288,9 @@ export function projectTerminationTable(doc: HarnessDoc, table: Table, t: Transl
       if (sameContact) sameContact.push(member);
       else contactRows.set(member.cavity, [member]);
     }
-    const groupRows = [...contactRows.values()].flat();
+    const groupRows = [...contactRows.values()]
+      .sort((a, b) => compareContactLabels(a[0]!.cavity, b[0]!.cavity))
+      .flat();
     for (const sameContact of contactRows.values()) {
       sameContact[0]!.cavitySpan = sameContact.length;
       for (const member of sameContact.slice(1)) member.cavitySpan = 0;
@@ -294,7 +305,8 @@ export function projectTerminationTable(doc: HarnessDoc, table: Table, t: Transl
       t,
     );
     for (const member of groupRows.slice(1)) member.terminationSpan = 0;
-    ordered.push(...groupRows);
+    blocks.push(groupRows);
   }
-  return { rows: ordered, terminations: perRow };
+  if (cavityTable) blocks.sort((a, b) => compareContactLabels(a[0]!.cavity, b[0]!.cavity));
+  return { rows: blocks.flat(), terminations: perRow };
 }
