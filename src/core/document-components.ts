@@ -1,4 +1,4 @@
-import { catalogOf, fieldColumn, usageMap } from "./catalog";
+import { catalogOf, catalogWidth, fieldColumn, usageMap } from "./catalog";
 import {
   componentById,
   componentSnapshot,
@@ -9,6 +9,7 @@ import {
   type LibraryComponentType,
 } from "./component-library";
 import { builtInConnectorTypes, normalizeConnectorTypes } from "./connector-types";
+import { cell } from "./doc";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc } from "./types";
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -264,23 +265,14 @@ function artworkSource(component: DocumentComponent): string {
   return component.sourceComponentId || (typeof legacy === "string" && legacy) || component.id;
 }
 
-/** Old snapshots lack artwork. Only attach it from a corresponding current definition. */
-export function canUseLibraryArtwork(component: DocumentComponent, id = artworkSource(component)): boolean {
-  const current = componentSnapshot(id);
-  if (!current || current.type !== component.type || id !== artworkSource(component)) return false;
-  if (["partNumber", "manufacturer", "series"].some((key) => (component[key] ?? "") !== (current[key] ?? "")))
-    return false;
-  if (
-    record(component.views) &&
-    Object.keys(component.views).length &&
-    !sameJson(component.views, current.views)
-  )
-    return false;
-  if (component.type === "connector") {
-    const saved = connectorSnapshot(component);
-    const loaded = connectorSnapshot(current);
-    return !!saved && !!loaded && sameConnectorGeometry(saved, loaded);
-  }
+function samePartIdentity(component: DocumentComponent, current: DocumentComponent): boolean {
+  return (
+    component.type === current.type &&
+    ["partNumber", "manufacturer", "series"].every((key) => (component[key] ?? "") === (current[key] ?? ""))
+  );
+}
+
+function samePartProperties(component: DocumentComponent, current: DocumentComponent): boolean {
   const partProperties = (part: DocumentComponent) => {
     if (!record(part.properties)) return undefined;
     const properties = { ...part.properties };
@@ -293,10 +285,110 @@ export function canUseLibraryArtwork(component: DocumentComponent, id = artworkS
   return component.unit === current.unit && sameJson(partProperties(component), partProperties(current));
 }
 
+/** Old snapshots lack artwork. Only attach it from a corresponding current definition. */
+export function canUseLibraryArtwork(component: DocumentComponent, id = artworkSource(component)): boolean {
+  const current = componentSnapshot(id);
+  if (!current || id !== artworkSource(component) || !samePartIdentity(component, current)) return false;
+  if (
+    record(component.views) &&
+    Object.keys(component.views).length &&
+    !sameJson(component.views, current.views)
+  )
+    return false;
+  if (component.type === "connector") {
+    const saved = connectorSnapshot(component);
+    const loaded = connectorSnapshot(current);
+    return !!saved && !!loaded && sameConnectorGeometry(saved, loaded);
+  }
+  return samePartProperties(component, current);
+}
+
 function completeArtwork(component: DocumentComponent): DocumentComponent {
   if (component.artwork !== undefined || !canUseLibraryArtwork(component)) return component;
   const current = componentSnapshot(artworkSource(component));
+  // Newly introduced terminal views are captured only at the explicit refresh boundary.
+  if (component.type === "terminal" && !sameJson(component.views, current?.views)) return component;
   return current?.artwork ? { ...component, artwork: current.artwork } : component;
+}
+
+function completeTerminalViews(component: DocumentComponent, current: DocumentComponent): DocumentComponent {
+  if (!samePartIdentity(component, current) || !samePartProperties(component, current)) return component;
+  const views = record(component.views) ? component.views : {};
+  const artwork = component.artwork ?? {};
+  const currentViews = record(current.views) ? current.views : {};
+  const addedViews = Object.entries(currentViews).filter(([role]) => !Object.hasOwn(views, role));
+  // Keep the relationship between each saved filename and its artwork intact.
+  const addedArtwork = Object.entries(current.artwork ?? {}).filter(
+    ([role]) =>
+      !Object.hasOwn(artwork, role) && (!Object.hasOwn(views, role) || views[role] === currentViews[role]),
+  );
+  if (!addedViews.length && !addedArtwork.length) return component;
+  return {
+    ...component,
+    ...(addedViews.length ? { views: { ...views, ...Object.fromEntries(addedViews) } } : {}),
+    ...(addedArtwork.length ? { artwork: { ...artwork, ...Object.fromEntries(addedArtwork) } } : {}),
+  };
+}
+
+/** Keep user-entered catalogue metadata while updating the physical housing from the library. */
+function refreshHousing(component: DocumentComponent, current: DocumentComponent): DocumentComponent {
+  const refreshed = {
+    ...current,
+    id: component.id,
+    ...(component.sourceComponentId || current.id !== component.id ? { sourceComponentId: current.id } : {}),
+  };
+  const definition = connectorSnapshot(current);
+  if (!definition || !record(current.properties) || !record(component.properties)) return refreshed;
+
+  const saved = component.properties;
+  const properties = { ...current.properties };
+  const row = saved.legacyCatalogRow;
+  // Migration assigned these local IDs to separate entries of the same housing.
+  const legacyAlias =
+    typeof saved.sourceConnectorId === "string" ||
+    (!!component.sourceComponentId && component.id.startsWith("legacy-connector-"));
+  if (Array.isArray(row) && row.every((value) => typeof value === "string")) {
+    const updated = row.slice();
+    const nameColumn = fieldColumn("housings", "name");
+    while (updated.length < catalogWidth("housings")) updated.push("");
+    if (!legacyAlias && cell(row, nameColumn) === saved.catalogName) updated[nameColumn] = definition.name;
+    updated[fieldColumn("housings", "partNumber")] = definition.partNumber;
+    updated[fieldColumn("housings", "manufacturer")] = definition.manufacturer;
+    updated[fieldColumn("housings", "series")] = definition.series;
+    updated[fieldColumn("housings", "cavities")] = String(definition.pins.length);
+    properties.legacyCatalogRow = updated;
+  }
+  if (typeof saved.symbol === "string") properties.symbol = saved.symbol;
+
+  if (legacyAlias) {
+    const aliasName = typeof saved.catalogName === "string" ? saved.catalogName : definition.name;
+    const labels = { en: aliasName, it: aliasName, ru: aliasName };
+    const valid = isLibraryComponent(component);
+    properties.sourceConnectorId = current.id;
+    properties.catalogName = aliasName;
+    return {
+      ...refreshed,
+      name: valid ? component.name : labels,
+      shortName: valid ? component.shortName : labels,
+      properties,
+    };
+  }
+  return { ...refreshed, properties };
+}
+
+/** Refresh saved housing definitions and complete terminal views while retaining local assignment IDs. */
+export function refreshDocumentComponents(doc: HarnessDoc): void {
+  if (!doc.components) return;
+  doc.components = doc.components.map((component) => {
+    if (component.type !== "connector" && component.type !== "terminal") return component;
+    const current = componentSnapshot(artworkSource(component));
+    if (!current || current.type !== component.type) return component;
+    if (component.type === "terminal") return completeTerminalViews(component, current);
+    return refreshHousing(component, current);
+  });
+  const types = documentConnectorTypes(doc.components, undefined);
+  if (types.length) doc.connectorTypes = types;
+  else delete doc.connectorTypes;
 }
 
 /** A saved label belongs to the resolved connector definition only if its snapshot is valid and equivalent. */

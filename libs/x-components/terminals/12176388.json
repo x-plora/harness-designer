@@ -23,5 +23,8 @@
     "wireSectionMinMm2": 2,
     "wireSectionMaxMm2": 3
   },
-  "views": {}
+  "views": {
+    "side": "12176388_side.svg",
+    "top": "12176388_top.svg"
+  }
 }

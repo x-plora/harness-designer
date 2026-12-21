@@ -202,6 +202,31 @@ describe("connector end protection artwork", () => {
     }
   });
   it("embeds the available projections for catalogue product IDs", () => {
+    const newTerminalProjections = [
+      "10726549",
+      "10781041",
+      "10863984",
+      "10863985",
+      "10865152",
+      "12077411",
+      "12077412",
+      "12077413",
+      "12084201",
+      "12124075",
+      "12124076",
+      "12129493",
+      "12161184",
+      "12176387",
+      "12176388",
+      "12176389",
+      "12176390",
+      "15522621",
+      "33231919",
+      "929937-1",
+      "929937-3",
+      "929939-1",
+      "929939-3",
+    ];
     const picturedTerminals = new Set([
       "1/02497-06",
       "1/02505-02",
@@ -219,11 +244,18 @@ describe("connector end protection artwork", () => {
       "G156",
       "НШВИ 1,0-8",
       "НШВИ 2,5-8",
+      ...newTerminalProjections,
     ]);
     expect(END_TERMINAL_CATALOGUE.map(({ id }) => id)).toEqual(
-      expect.arrayContaining([...picturedTerminals, "12077411"]),
+      expect.arrayContaining([...picturedTerminals]),
     );
-    expect(componentById("12077411")?.views).toEqual({});
+    for (const id of newTerminalProjections) {
+      expect(componentById(id)?.views).toEqual({ side: `${id}_side.svg`, top: `${id}_top.svg` });
+      expect(connectorEndProtectionPreview(id)?.map(decodeURIComponent)).toEqual([
+        expect.stringMatching(/^data:image\/svg\+xml[^,]*,<svg\b/),
+        expect.stringMatching(/^data:image\/svg\+xml[^,]*,<svg\b/),
+      ]);
+    }
     for (const { id, kind } of END_TERMINAL_CATALOGUE) {
       const views = componentById(id)!.views;
       if (!picturedTerminals.has(id) && Object.keys(views).length === 0) {

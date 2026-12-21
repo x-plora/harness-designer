@@ -286,7 +286,10 @@ export function createFileSession(options: FileSessionOptions): FileSession {
           unavailable = !diskDoc;
           if (!diskDoc && recoveredDoc === undefined) throw new Error("No usable source or recovery drawing");
           if (diskDoc && (recoveredDoc === undefined || (!checkpoint.dirty && !checkpoint.stale))) {
-            store.load(JSON.parse(serializeDoc(diskDoc.doc)), { reason: "restore" });
+            store.load(JSON.parse(serializeDoc(diskDoc.doc)), {
+              reason: "restore",
+              refreshLibraryComponents: true,
+            });
             return { acceptDisk: true, docText: serializeDoc(store.doc), stale: false, protectedSource };
           }
           store.load(recoveredDoc, { reason: "restore" });

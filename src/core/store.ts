@@ -4,7 +4,7 @@ import { reconcileRemovedConnectorEndGroupMembers } from "./connector-end-protec
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
 import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
-import { captureDocumentComponents } from "./document-components";
+import { captureDocumentComponents, refreshDocumentComponents } from "./document-components";
 import { hasRevisionRelease, loadRevisionSnapshot } from "./production-revision";
 import { validRevisionId } from "../../shared/revision-checksum.mjs";
 import type { HarnessDoc, Selection, Viewport } from "./types";
@@ -296,7 +296,10 @@ export class Store {
   /* ---------------- document ---------------- */
 
   /** Replaces the document: file opened, new, or sample. */
-  load(input: unknown, options: { resetHistory?: boolean; reason?: string } = {}): void {
+  load(
+    input: unknown,
+    options: { resetHistory?: boolean; reason?: string; refreshLibraryComponents?: boolean } = {},
+  ): void {
     const approved = hasRevisionRelease(input);
     const next = approved ? loadRevisionSnapshot(input) : normalizeDoc(input, true);
     if (!approved) {
@@ -305,6 +308,9 @@ export class Store {
       projectWiringToTables(next);
       migrateLegacyComponents(next);
       captureDocumentComponents(next);
+      if (options.refreshLibraryComponents ?? (options.reason === "open" || options.reason === "reload")) {
+        refreshDocumentComponents(next);
+      }
       cleanupSharedContactRows(next);
       syncCatalogs(next);
     }
