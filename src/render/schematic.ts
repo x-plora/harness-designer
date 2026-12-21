@@ -501,8 +501,15 @@ export class SchematicRenderer {
     const terminationX = box.w - (box.terminationWidth ?? 0);
     const gridY = box.pins.length ? portOffset(box, 0) - PIN_H / 2 : HEAD_H;
     const cavityW = Math.max(12, ...box.pins.map((pin) => textWidth(pin.cavity, 10.5, true)));
-    const contactX = 11 + cavityW + ADD_PORT_INSET;
     const sharedCavities = box.pins.some((pin) => (pin.cavitySpan ?? 1) > 1);
+    // A shared contact column needs the same left margin on every row,
+    // including vacant pins. Reserve it only when a handle is inside the box.
+    const sharedInset =
+      sharedCavities &&
+      box.pins.some((_, index) => wired.has(`${box.id}:${index}`) && occupiedPortX(box, index, 0, boxes) > 0)
+        ? ADD_PORT_INSET
+        : 0;
+    const contactX = 11 + cavityW + (sharedCavities ? sharedInset + 4 : ADD_PORT_INSET);
     if (sharedCavities) {
       el(
         "line",
@@ -557,7 +564,7 @@ export class SchematicRenderer {
       );
       if (cavitySpan) {
         text(
-          7 + (cavitySpan > 1 ? ADD_PORT_INSET : leftInset),
+          7 + (sharedCavities ? sharedInset : leftInset),
           y + ((cavitySpan - 1) * PIN_H) / 2 + 3.6,
           pin.cavity,
           { "font-size": 10.5, "font-weight": 700, fill: palette().textDim },
