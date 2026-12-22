@@ -11,7 +11,7 @@ const external = '{"version":2,"title":"B"}';
 const edited = '{"version":2,"title":"C"}';
 
 async function fixture(t, override = {}) {
-  const directory = await fs.mkdtemp(path.join(tmpdir(), "harness-files-"));
+  const directory = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), "harness-files-")));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const chosen = { open: null, save: null, folder: null };
   const service = createFileService(
