@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="176" viewBox="0 0 620 176">
+<path d="M82 40 L43 40 L15 59 L15 117 L43 136 H82 Z M51 88 A12 12 0 1 1 27 88 A12 12 0 1 1 51 88 Z" fill="#dce2e6" fill-rule="evenodd" stroke="#20252a" stroke-width="2.8" stroke-linejoin="round"/>
+<path d="M538 40 H577 L605 59 V117 L577 136 H538 Z M593 88 A12 12 0 1 1 569 88 A12 12 0 1 1 593 88 Z" fill="#dce2e6" fill-rule="evenodd" stroke="#20252a" stroke-width="2.8" stroke-linejoin="round"/>
+<rect x="82" y="22" width="456" height="132" rx="2" fill="#eff2f4" stroke="#20252a" stroke-width="2.8"/>
+<rect x="88" y="28" width="444" height="120" rx="2" fill="white" stroke="#20252a" stroke-width="1.8"/>
+<circle cx="107" cy="44" r="4" fill="#f2dca6" stroke="#20252a" stroke-width="1.6"/><circle cx="133" cy="44" r="4" fill="#f2dca6" stroke="#20252a" stroke-width="1.6"/>
+<path d="M107 48 V61 H133 V48 M120 61 V69" fill="none" stroke="#a47d43" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="102" y="35" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.6" font-weight="600" text-anchor="middle" dominant-baseline="central">A1.1</text><text x="138" y="35" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.6" font-weight="600" text-anchor="middle" dominant-baseline="central">A1.2</text>
+<path d="M120 69 V79 M120 106 V115" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="112" y="79" width="16" height="27" rx="0" fill="#eff2f4" stroke="#20252a" stroke-width="1.8"/>
+<path d="M120 79 V106" fill="none" stroke="#20252a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="139" y="92" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">F1</text>
+<path d="M120 115 V120 M107 130 V120 H133 V130" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="107" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/><circle cx="133" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/>
+<text x="102" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B1.1</text><text x="138" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B1.2</text>
+<circle cx="196" cy="44" r="4" fill="#f2dca6" stroke="#20252a" stroke-width="1.6"/>
+<path d="M196 48 V69" fill="none" stroke="#a47d43" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="196" y="35" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">A2</text>
+<path d="M196 69 V79 M196 106 V115" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="188" y="79" width="16" height="27" rx="0" fill="#eff2f4" stroke="#20252a" stroke-width="1.8"/>
+<path d="M196 79 V106" fill="none" stroke="#20252a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="215" y="92" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">F2</text>
+<path d="M196 115 V120 M183 130 V120 H209 V130" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="183" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/><circle cx="209" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/>
+<text x="178" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B2.1</text><text x="214" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B2.2</text>
+<circle cx="272" cy="44" r="4" fill="#f2dca6" stroke="#20252a" stroke-width="1.6"/>
+<path d="M272 48 V69" fill="none" stroke="#a47d43" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="272" y="35" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">A3</text>
+<path d="M272 69 V79 M272 106 V115" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="264" y="79" width="16" height="27" rx="0" fill="#eff2f4" stroke="#20252a" stroke-width="1.8"/>
+<path d="M272 79 V106" fill="none" stroke="#20252a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="291" y="92" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">F3</text>
+<path d="M272 115 V120 M259 130 V120 H285 V130" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="259" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/><circle cx="285" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/>
+<text x="254" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B3.1</text><text x="290" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B3.2</text>
+<circle cx="348" cy="44" r="4" fill="#f2dca6" stroke="#20252a" stroke-width="1.6"/>
+<path d="M348 48 V69" fill="none" stroke="#a47d43" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="348" y="35" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">A4</text>
+<path d="M348 69 V79 M348 106 V115" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="340" y="79" width="16" height="27" rx="0" fill="#eff2f4" stroke="#20252a" stroke-width="1.8"/>
+<path d="M348 79 V106" fill="none" stroke="#20252a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="367" y="92" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">F4</text>
+<path d="M348 115 V120 M335 130 V120 H361 V130" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="335" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/><circle cx="361" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/>
+<text x="330" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B4.1</text><text x="366" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B4.2</text>
+<circle cx="424" cy="44" r="4" fill="#f2dca6" stroke="#20252a" stroke-width="1.6"/>
+<path d="M424 48 V69" fill="none" stroke="#a47d43" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="424" y="35" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">A5</text>
+<path d="M424 69 V79 M424 106 V115" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="416" y="79" width="16" height="27" rx="0" fill="#eff2f4" stroke="#20252a" stroke-width="1.8"/>
+<path d="M424 79 V106" fill="none" stroke="#20252a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="443" y="92" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">F5</text>
+<path d="M424 115 V120 M411 130 V120 H437 V130" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="411" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/><circle cx="437" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/>
+<text x="406" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B5.1</text><text x="442" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B5.2</text>
+<circle cx="500" cy="44" r="4" fill="#f2dca6" stroke="#20252a" stroke-width="1.6"/>
+<path d="M500 48 V69" fill="none" stroke="#a47d43" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="500" y="35" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">A6</text>
+<path d="M500 69 V79 M500 106 V115" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="492" y="79" width="16" height="27" rx="0" fill="#eff2f4" stroke="#20252a" stroke-width="1.8"/>
+<path d="M500 79 V106" fill="none" stroke="#20252a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="519" y="92" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">F6</text>
+<path d="M500 115 V120 M487 130 V120 H513 V130" fill="none" stroke="#20252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="487" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/><circle cx="513" cy="130" r="4" fill="#c9d0d5" stroke="#20252a" stroke-width="1.5"/>
+<text x="482" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B6.1</text><text x="518" y="141" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" dominant-baseline="central">B6.2</text>
+<path d="M196 61 H500" fill="none" stroke="#a47d43" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="196" cy="61" r="3.3" fill="#a47d43"/>
+<circle cx="272" cy="61" r="3.3" fill="#a47d43"/>
+<circle cx="348" cy="61" r="3.3" fill="#a47d43"/>
+<circle cx="424" cy="61" r="3.3" fill="#a47d43"/>
+<circle cx="500" cy="61" r="3.3" fill="#a47d43"/>
+
+</svg>
