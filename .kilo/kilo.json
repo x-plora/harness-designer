@@ -1,3 +1,4 @@
 {
+  "$schema": "https://app.kilo.ai/config.json",
   "plugin": ["file:///Users/x-plora/GIT/harness-designer/.kilo/plugins/graphify.js"]
 }
