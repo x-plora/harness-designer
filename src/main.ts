@@ -13,6 +13,7 @@ import { setLibraryComponents } from "./core/component-library";
 import { createLibraryUpdates } from "./ui/library-updates";
 import { normalizeDoc } from "./core/doc";
 import { hasRevisionRelease } from "./core/production-revision";
+import { SchematicInputTracker } from "./core/schematic-input";
 import { sampleDoc } from "./core/sample";
 import { validateDoc } from "./core/validate";
 import type { HarnessDoc, Issue, Point, Selection } from "./core/types";
@@ -124,6 +125,7 @@ let lastIssues: Issue[] | undefined;
 const reportFocus: ReportFocus = { key: null, row: null, revision: 0 };
 let reportHistory = store.historyPosition;
 let reportDocument = store.doc;
+const schematicInputs = new SchematicInputTracker();
 let desktopMenu: ReturnType<typeof installDesktopMenu> | undefined;
 
 const desktopTabs = desktopBridge?.tabs;
@@ -191,7 +193,7 @@ const app: AppContext = {
     schematic.focusedWire = id;
     if (id && (!showsBoard() || !showsSchematic())) setViewMode("split");
     syncHighlight();
-    schematic.requestRedraw();
+    schematic.requestSelectionUpdate();
   },
   showPlugins(): void {
     openPanel({
@@ -433,36 +435,52 @@ store.on("doc", (event) => {
   // A redraw is not a rebuild. Panning, picking or changing tool alters nothing
   // the schematic is made of, and rebuilding it would route every wire in the
   // harness again on a frame that only had to move the view.
-  if (!viewChanged && reason !== "selection" && reason !== "tool") {
-    schematic.invalidate();
-    if (schematic.focusedWire) {
-      if (!schematic.model().wires.some(({ id }) => id === schematic.focusedWire))
-        schematic.focusedWire = null;
-      syncHighlight();
-    }
-    if (isPanelOpen(PANEL.report)) {
-      // Row indices describe the checked table, so invalidate the highlight as soon as the drawing changes.
-      clearReportFocus(app, reportFocus);
-      // A live drag changes the document in place but has not committed a new history step.
-      if (reportHistory !== store.historyPosition || reportDocument !== store.doc) {
-        reportHistory = store.historyPosition;
-        reportDocument = store.doc;
-        lastIssues = undefined;
-        refreshPanel(PANEL.report);
-      }
-    }
-  }
   if (viewChanged) {
     if (showsBoard()) renderer.requestViewUpdate();
-  } else {
-    drawViews();
+    return;
   }
+  if (reason === "selection") {
+    if (showsBoard()) renderer.requestOverlayRedraw();
+    schematic.requestSelectionUpdate();
+    return;
+  }
+  if (reason === "tool") {
+    if (showsBoard()) renderer.requestOverlayRedraw();
+    return;
+  }
+  if (store.liveActive || reason === "live") {
+    // During a drag only the sheet keeps up with the pointer. The schematic
+    // waits for the completed edit, so its model and routing are not rebuilt
+    // for every frame, and the panels are refreshed once when the gesture ends.
+    if (showsBoard()) renderer.requestRedraw();
+    return;
+  }
+  const schematicChanged = schematicInputs.changed(store.doc);
+  if (schematicChanged) schematic.invalidate();
+  if (schematic.focusedWire) {
+    if (!schematic.model().wires.some(({ id }) => id === schematic.focusedWire)) schematic.focusedWire = null;
+    syncHighlight();
+  }
+  if (isPanelOpen(PANEL.report)) {
+    // Row indices describe the checked table, so invalidate the highlight as soon as the drawing changes.
+    clearReportFocus(app, reportFocus);
+    // A live drag changes the document in place but has not committed a new history step.
+    if (reportHistory !== store.historyPosition || reportDocument !== store.doc) {
+      reportHistory = store.historyPosition;
+      reportDocument = store.doc;
+      lastIssues = undefined;
+      refreshPanel(PANEL.report);
+    }
+  }
+  if (showsBoard()) renderer.requestRedraw();
+  if (schematicChanged && showsSchematic()) schematic.requestRedraw();
 });
 store.on("load", ({ reason }) => {
   closeMenu();
   closeInlineEditor();
   schematic.invalidate();
   schematic.focusedWire = null;
+  schematicInputs.reset();
   renderer.highlight = null;
   clearReportFocus(app, reportFocus);
   reportHistory = store.historyPosition;
@@ -481,7 +499,7 @@ store.on("load", ({ reason }) => {
 store.on("selection", ({ selection }) => {
   if (!selection || !schematic.focusedWire) return;
   schematic.focusedWire = null;
-  schematic.requestRedraw();
+  schematic.requestSelectionUpdate();
   syncHighlight();
 });
 

@@ -118,6 +118,10 @@ interface EndDot {
   end: 0 | 1;
 }
 
+/** Stable key for hiding the neutral joint while its highlighted copy is on top. */
+const jointKey = (joint: SchemJoint): string =>
+  joint.a < joint.b ? `${joint.a}|${joint.b}` : `${joint.b}|${joint.a}`;
+
 /** Use the space outside a box unless another box or its opposite handle needs it. */
 export function occupiedPortX(box: SchemBox, pin: number, edge: number, boxes: readonly SchemBox[]): number {
   const direction = edge === 0 ? -1 : 1;
@@ -208,9 +212,19 @@ export class SchematicRenderer {
   private needsRedraw = true;
   private needsViewUpdate = false;
   private needsGhostRedraw = false;
+  private needsSelectionUpdate = false;
+  private hasDrawn = false;
   private cached: Schematic | null = null;
   private cachedLocale = getLocale();
   private ghostLayer: SVGGElement | null = null;
+  private selectionLayer: SVGGElement | null = null;
+  private boxSelectionLayer: SVGGElement | null = null;
+  private jointElements = new Map<string, SVGElement[]>();
+  private wirePaint = new Map<
+    string,
+    { halo: SVGPathElement | undefined; main: SVGPathElement; tracer: SVGPathElement | undefined }
+  >();
+  private wireRowHighlights = new Map<string, SVGElement[]>();
   /** Size of the view at the last draw, to keep the middle where it was. */
   private size = { w: 0, h: 0 };
   /** What the last fit produced, to tell a chosen view from an offered one. */
@@ -262,6 +276,20 @@ export class SchematicRenderer {
     this.scheduleFrame();
   }
 
+  /**
+   * Selection or focus changed without touching the document model: refresh
+   * only the highlight layer and wire dimming when the view is already drawn.
+   */
+  requestSelectionUpdate(): void {
+    if (!this.cached || !this.hasDrawn) {
+      this.needsRedraw = true;
+      return;
+    }
+    if (!this.selectionLayer) return;
+    this.needsSelectionUpdate = true;
+    this.scheduleFrame();
+  }
+
   private scheduleFrame(): void {
     if (this.frame !== null) return;
     this.frame = requestAnimationFrame(() => {
@@ -269,18 +297,23 @@ export class SchematicRenderer {
       const redraw = this.needsRedraw;
       const updateView = this.needsViewUpdate;
       const redrawGhost = this.needsGhostRedraw;
+      const updateSelection = this.needsSelectionUpdate;
       this.needsRedraw = false;
       this.needsViewUpdate = false;
       this.needsGhostRedraw = false;
+      this.needsSelectionUpdate = false;
       try {
         if (redraw || updateView) {
           this.keepCentre();
           this.applyView();
         }
         if (redraw) this.draw();
-        else if (redrawGhost && this.ghostLayer && this.cached) {
-          this.ghostLayer.replaceChildren();
-          if (this.ghost) this.drawGhost(this.ghost, this.cached, this.ghostLayer);
+        else {
+          if (updateSelection) this.updateSelection();
+          if (redrawGhost && this.ghostLayer && this.cached) {
+            this.ghostLayer.replaceChildren();
+            if (this.ghost) this.drawGhost(this.ghost, this.cached, this.ghostLayer);
+          }
         }
       } catch (error) {
         this.needsRedraw = true;
@@ -325,7 +358,13 @@ export class SchematicRenderer {
     const model = this.model();
     const world = this.world;
     world.replaceChildren();
+    this.hasDrawn = true;
     this.ghostLayer = null;
+    this.selectionLayer = null;
+    this.boxSelectionLayer = null;
+    this.jointElements.clear();
+    this.wirePaint.clear();
+    this.wireRowHighlights.clear();
 
     if (!model.boxes.length) {
       // in the middle of the box an empty model reports, so fitting the view
@@ -341,19 +380,14 @@ export class SchematicRenderer {
       return;
     }
 
-    const lit = schematicHighlight(model, this.store.selection, this.store.doc);
-    for (const selection of this.store.also) {
-      const additional = schematicHighlight(model, selection, this.store.doc);
-      for (const id of additional.boxes) lit.boxes.add(id);
-      for (const id of additional.wires) lit.wires.add(id);
-    }
-    if (this.focusedWire) lit.wires.add(this.focusedWire);
-    const focused = lit.wires.size > 0 || lit.boxes.size > 0;
-
     const gWires = el("g", {}, world);
     const gBoxes = el("g", {}, world);
-    const gTop = el("g", { "pointer-events": "none" }, world);
+    const gBoxSelection = el("g", { "pointer-events": "none" }, world);
+    const gJoints = el("g", { "pointer-events": "none" }, world);
+    const gSelection = el("g", { "pointer-events": "none" }, world);
     const gGhost = el("g", { "pointer-events": "none" }, world);
+    this.boxSelectionLayer = gBoxSelection;
+    this.selectionLayer = gSelection;
     this.ghostLayer = gGhost;
 
     // where the wires really land, gathered once: a dot is drawn from the line
@@ -374,22 +408,108 @@ export class SchematicRenderer {
     };
 
     for (const wire of model.wires) {
-      this.drawWire(wire, gWires, focused && !lit.wires.has(wire.id));
+      this.drawWire(wire, gWires, false, false, true);
       land(wire.from.box, wire.from.pin, endOf(wire, 0));
       land(wire.to.box, wire.to.pin, endOf(wire, 1));
     }
     for (const box of model.boxes) {
-      this.drawBox(box, ends.get(box.id) ?? [], gBoxes, lit.boxes.has(box.id), wired, model.boxes);
+      this.drawBox(box, ends.get(box.id) ?? [], gBoxes, false, wired, model.boxes);
     }
     for (const joint of model.joints) {
-      this.drawJoint(joint, gTop, lit.boxes.has(joint.a) || lit.boxes.has(joint.b));
+      this.drawJoint(joint, gJoints, false, true);
+    }
+    this.applySelection(model);
+    if (this.ghost) this.drawGhost(this.ghost, model, gGhost);
+  }
+
+  /** Everything the document selection and focused wire light up. */
+  private highlighted(model: Schematic): { boxes: Set<string>; wires: Set<string> } {
+    const lit = schematicHighlight(model, this.store.selection, this.store.doc);
+    for (const selection of this.store.also) {
+      const additional = schematicHighlight(model, selection, this.store.doc);
+      for (const id of additional.boxes) lit.boxes.add(id);
+      for (const id of additional.wires) lit.wires.add(id);
+    }
+    if (this.focusedWire) lit.wires.add(this.focusedWire);
+    return lit;
+  }
+
+  private updateSelection(): void {
+    if (!this.cached || !this.selectionLayer) return;
+    this.applySelection(this.cached);
+  }
+
+  /** Refreshes only selection-dependent pixels; the static layers keep their nodes. */
+  private applySelection(model: Schematic): void {
+    const lit = this.highlighted(model);
+    const focused = lit.wires.size > 0 || lit.boxes.size > 0;
+
+    for (const wire of model.wires) {
+      const paint = this.wirePaint.get(wire.id);
+      if (!paint) continue;
+      const dimmed = focused && !lit.wires.has(wire.id);
+      if (paint.halo) {
+        const opacity = dimmed ? "0.12" : "0.85";
+        if (paint.halo.getAttribute("opacity") !== opacity) paint.halo.setAttribute("opacity", opacity);
+      }
+      const opacity = dimmed ? "0.18" : "1";
+      if (paint.main.getAttribute("opacity") !== opacity) paint.main.setAttribute("opacity", opacity);
+      if (paint.tracer && paint.tracer.getAttribute("opacity") !== opacity)
+        paint.tracer.setAttribute("opacity", opacity);
+    }
+
+    for (const [wireId, rows] of this.wireRowHighlights) {
+      const selected = this.focusedWire === wireId;
+      const fill = selected ? palette().selection : "transparent";
+      const opacity = selected ? "0.18" : "1";
+      for (const row of rows) {
+        if (row.getAttribute("fill") !== fill) row.setAttribute("fill", fill);
+        if (row.getAttribute("fill-opacity") !== opacity) row.setAttribute("fill-opacity", opacity);
+      }
+    }
+
+    for (const [key, elements] of this.jointElements) {
+      const litJoint = model.joints.some(
+        (joint) => jointKey(joint) === key && (lit.boxes.has(joint.a) || lit.boxes.has(joint.b)),
+      );
+      const display = litJoint ? "none" : "inline";
+      for (const element of elements) {
+        if (element.getAttribute("display") !== display) element.setAttribute("display", display);
+      }
+    }
+
+    this.boxSelectionLayer?.replaceChildren();
+    this.selectionLayer?.replaceChildren();
+    if (this.boxSelectionLayer) {
+      for (const box of model.boxes) {
+        if (!lit.boxes.has(box.id)) continue;
+        el(
+          "rect",
+          {
+            x: box.x,
+            y: box.y,
+            width: box.w,
+            height: box.h,
+            rx: 7,
+            fill: "none",
+            stroke: palette().selection,
+            "stroke-width": 2.2,
+            ...(box.unknown ? { "stroke-dasharray": "5 3" } : {}),
+          },
+          this.boxSelectionLayer,
+        );
+      }
+    }
+    if (!this.selectionLayer) return;
+    for (const joint of model.joints) {
+      if (!lit.boxes.has(joint.a) && !lit.boxes.has(joint.b)) continue;
+      this.drawJoint(joint, this.selectionLayer, true);
     }
     // a lit wire is drawn a second time over the boxes: what is being followed
     // must not disappear behind the connectors it passes
     for (const wire of model.wires) {
-      if (lit.wires.has(wire.id)) this.drawWire(wire, gTop, false, true);
+      if (lit.wires.has(wire.id)) this.drawWire(wire, this.selectionLayer, false, true);
     }
-    if (this.ghost) this.drawGhost(this.ghost, model, gGhost);
   }
 
   /** The wire in hand, and the cavity it is over. */
@@ -438,7 +558,7 @@ export class SchematicRenderer {
     box: SchemBox,
     ends: readonly EndDot[],
     parent: SVGGElement,
-    lit: boolean,
+    _lit: boolean,
     wired: ReadonlySet<string>,
     boxes: readonly SchemBox[],
   ): void {
@@ -466,8 +586,8 @@ export class SchematicRenderer {
         height: box.h,
         rx: 7,
         fill: palette().tableBg,
-        stroke: lit ? palette().selection : palette().tableBorder,
-        "stroke-width": lit ? 2.2 : 1.2,
+        stroke: palette().tableBorder,
+        "stroke-width": 1.2,
         ...(box.unknown ? { "stroke-dasharray": "5 3" } : {}),
       },
       g,
@@ -609,18 +729,21 @@ export class SchematicRenderer {
         ? el("g", { "data-sch": "wire", "data-id": pin.wireId, style: "cursor:pointer" }, row)
         : row;
       if (pin.wireId) {
-        el(
+        const highlight = el(
           "rect",
           {
             x: Math.min(labelX - 4, contactX - 4),
             y: y - PIN_H / 2 + 1,
             width: Math.max(0, swatchX + SWATCH_W + 3 - Math.min(labelX - 4, contactX - 4)),
             height: PIN_H - 2,
-            fill: this.focusedWire === pin.wireId ? palette().selection : "transparent",
-            "fill-opacity": this.focusedWire === pin.wireId ? 0.18 : 1,
+            fill: "transparent",
+            "fill-opacity": 1,
           },
           wireRow,
         );
+        const rows = this.wireRowHighlights.get(pin.wireId);
+        if (rows) rows.push(highlight);
+        else this.wireRowHighlights.set(pin.wireId, [highlight]);
       }
       const label = [pin.wireLabel, pin.label].filter(Boolean).join(" · ");
       if (room > 10 && label) {
@@ -951,7 +1074,7 @@ export class SchematicRenderer {
    * (plain, thin, and in the colour of the writing rather than of a conductor)
    * because nothing is cut to this length and no circuit runs *along* it.
    */
-  private drawJoint(joint: SchemJoint, parent: SVGGElement, lit: boolean): void {
+  private drawJoint(joint: SchemJoint, parent: SVGGElement, lit: boolean, record = false): void {
     const dx = joint.to.x - joint.from.x;
     const dy = joint.to.y - joint.from.y;
     const span = Math.hypot(dx, dy);
@@ -967,9 +1090,14 @@ export class SchematicRenderer {
       "pointer-events": "none",
     };
 
+    const elements: SVGElement[] = [];
+    const add = (d: string): void => {
+      const node = el("path", { ...line, d }, parent);
+      if (record) elements.push(node);
+    };
     const a = { x: joint.from.x + ux * JOINT_GAP, y: joint.from.y + uy * JOINT_GAP };
     const b = { x: joint.to.x - ux * JOINT_GAP, y: joint.to.y - uy * JOINT_GAP };
-    el("path", { ...line, d: `M${a.x},${a.y} L${b.x},${b.y}` }, parent);
+    add(`M${a.x},${a.y} L${b.x},${b.y}`);
 
     // a head at each end, pointing into the connector it belongs to
     for (const [at, dir] of [
@@ -978,22 +1106,17 @@ export class SchematicRenderer {
     ] as const) {
       const back = { x: at.x - ux * dir * JOINT_ARROW, y: at.y - uy * dir * JOINT_ARROW };
       const wing = JOINT_ARROW * 0.5;
-      el(
-        "path",
-        {
-          ...line,
-          d:
-            `M${back.x - uy * wing},${back.y + ux * wing} L${at.x},${at.y} ` +
-            `L${back.x + uy * wing},${back.y - ux * wing}`,
-        },
-        parent,
+      add(
+        `M${back.x - uy * wing},${back.y + ux * wing} L${at.x},${at.y} ` +
+          `L${back.x + uy * wing},${back.y - ux * wing}`,
       );
     }
+    if (record) this.jointElements.set(jointKey(joint), elements);
   }
 
   /* ---------------- wires ---------------- */
 
-  private drawWire(wire: SchemWire, parent: SVGGElement, dimmed: boolean, lit = false): void {
+  private drawWire(wire: SchemWire, parent: SVGGElement, dimmed: boolean, lit = false, record = false): void {
     if (wire.points.length < 2) return;
     const d = filletedPath(wire.points, CORNER_R);
     const bands = wire.bands ?? [];
@@ -1009,8 +1132,9 @@ export class SchematicRenderer {
     }
     // a black wire on the dark sheet is outlined, or it cannot be followed
     const halo = wireHalo(base);
+    let haloNode: SVGPathElement | undefined;
     if (halo) {
-      el(
+      haloNode = el(
         "path",
         {
           ...shape,
@@ -1022,7 +1146,7 @@ export class SchematicRenderer {
         parent,
       );
     }
-    el(
+    const mainNode = el(
       "path",
       {
         ...shape,
@@ -1035,8 +1159,9 @@ export class SchematicRenderer {
       parent,
     );
     // a banded wire carries its tracer along it, the same reading as on the sheet
+    let tracerNode: SVGPathElement | undefined;
     if (bands.length > 1) {
-      el(
+      tracerNode = el(
         "path",
         {
           ...shape,
@@ -1049,6 +1174,7 @@ export class SchematicRenderer {
         parent,
       );
     }
+    if (record) this.wirePaint.set(wire.id, { halo: haloNode, main: mainNode, tracer: tracerNode });
     if (lit) return;
     el(
       "path",

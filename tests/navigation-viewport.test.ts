@@ -6,6 +6,7 @@ import { isCableEquipmentInstance, placeEquipment, setEquipmentName } from "@/co
 import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
 import * as routing from "@/core/routing";
+import * as schematicCore from "@/core/schematic";
 import { palette, setDrawingTheme } from "@/render/palette";
 import { textWidth } from "@/render/svg";
 import { drawWirePreview, WirePreview } from "@/render/wires";
@@ -197,6 +198,59 @@ describe("retaining the drawn SVG during navigation", () => {
     previous.forEach((element, index) => expect(world.children[index]).toBe(element));
   }
 
+  function allElements(root: SvgStub): SvgStub[] {
+    return root.children.flatMap((child) => [child, ...allElements(child)]);
+  }
+
+  function byEnt(root: SvgStub, kind: string): SvgStub[] {
+    return allElements(root).filter((element) => element.getAttribute("data-ent") === kind);
+  }
+
+  const wiredDoc = () =>
+    normalizeDoc({
+      nodes: [
+        { id: "a", x: 0, y: 0, kind: "connector", name: "A" },
+        { id: "b", x: 200, y: 0, kind: "connector", name: "B" },
+        { id: "c", x: 100, y: 100, kind: "connector", name: "C" },
+      ],
+      segments: [
+        { id: "s1", a: "a", b: "b", len: "400 mm" },
+        { id: "s2", a: "a", b: "c", len: "200 mm" },
+      ],
+      tables: [
+        {
+          id: "ta",
+          x: 0,
+          y: 120,
+          kind: "table",
+          node: "a",
+          head: ["Cavità", "Verso", "Funzione", "Colore", "Sezione"],
+          rows: [
+            ["1", "B.1", "Feed", "rosso", "1.5"],
+            ["2", "C.1", "Ground", "blu", "1.5"],
+          ],
+        },
+        {
+          id: "tb",
+          x: 200,
+          y: 120,
+          kind: "table",
+          node: "b",
+          head: ["Cavità", "Verso", "Funzione", "Colore", "Sezione"],
+          rows: [["1", "A.1", "Feed", "rosso", "1.5"]],
+        },
+        {
+          id: "tc",
+          x: 100,
+          y: 220,
+          kind: "table",
+          node: "c",
+          head: ["Cavità", "Verso", "Funzione", "Colore", "Sezione"],
+          rows: [["1", "A.2", "Ground", "blu", "1.5"]],
+        },
+      ],
+    });
+
   beforeEach(() => {
     vi.stubGlobal("document", {
       createElementNS: (_namespace: string, tag: string) => new SvgStub(tag),
@@ -254,11 +308,24 @@ describe("retaining the drawn SVG during navigation", () => {
     store.on("doc", (event) => {
       if (store.isViewChange(event)) {
         board.requestViewUpdate();
-      } else {
-        if (event.reason !== "selection" && event.reason !== "tool") schematic.invalidate();
-        board.requestRedraw();
-        schematic.requestRedraw();
+        return;
       }
+      if (event.reason === "selection") {
+        board.requestOverlayRedraw();
+        schematic.requestSelectionUpdate();
+        return;
+      }
+      if (event.reason === "tool") {
+        board.requestOverlayRedraw();
+        return;
+      }
+      if (store.liveActive || event.reason === "live") {
+        board.requestRedraw();
+        return;
+      }
+      schematic.invalidate();
+      board.requestRedraw();
+      schematic.requestRedraw();
     });
     board.requestRedraw();
     schematic.requestRedraw();
@@ -760,5 +827,269 @@ describe("retaining the drawn SVG during navigation", () => {
     store.setView({ x: 2, y: 2, k: 3 });
     flushFrame();
     expectSameChildren(boardWorld, previous);
+  });
+
+  it("updates selection, facing and bend controls and wire preview without rebuilding the world", () => {
+    store.edit((doc) => {
+      doc.segments[0]!.points = [{ x: 100, y: 0 }];
+    });
+    flushFrame();
+    const previous = [...boardWorld.children];
+    const strands = strandLayer();
+    const route = vi.spyOn(routing, "routeWires");
+
+    store.select({ type: "node", id: "a" });
+    flushFrame();
+    expectSameChildren(boardWorld, previous);
+    expect(strandLayer()).toBe(strands);
+    expect(route).toHaveBeenCalledTimes(1);
+    expect(strands.children.length).toBeGreaterThan(0);
+    const facing = byEnt(boardWorld, "facing");
+    expect(facing.map((element) => element.getAttribute("data-facing"))).toEqual([
+      "right",
+      "left",
+      "up",
+      "down",
+    ]);
+    expect(facing.every((element) => element.getAttribute("data-id") === "a")).toBe(true);
+    expect(facing.every((element) => element.getAttribute("pointer-events") === "all")).toBe(true);
+    const labels = allElements(boardWorld).filter(
+      (element) =>
+        element.localName === "text" &&
+        element.getAttribute("data-ent") === "node" &&
+        element.getAttribute("data-id") === "a" &&
+        element.textContent === "A",
+    );
+    expect(labels.some((element) => element.getAttribute("display") === "none")).toBe(true);
+    expect(labels.some((element) => element.getAttribute("pointer-events") === "all")).toBe(true);
+
+    // Hover and highlights do not rebuild the preview.
+    route.mockClear();
+    board.hoverNodeId = "b";
+    board.requestOverlayRedraw();
+    flushFrame();
+    expect(route).not.toHaveBeenCalled();
+    expectSameChildren(boardWorld, previous);
+    expect(strands.children.length).toBeGreaterThan(0);
+    board.hoverNodeId = null;
+
+    store.select({ type: "segment", id: "s1" });
+    flushFrame();
+    expectSameChildren(boardWorld, previous);
+    const bends = byEnt(boardWorld, "bend");
+    expect(bends).toHaveLength(1);
+    expect(bends[0]!.getAttribute("data-id")).toBe("s1");
+    expect(bends[0]!.getAttribute("data-bend")).toBe("0");
+    expect(bends[0]!.getAttribute("style")).toBe("cursor:move");
+    expect(bends[0]!.getAttribute("pointer-events")).toBe("all");
+    expect(byEnt(boardWorld, "facing")).toHaveLength(0);
+    expect(labels[0]!.getAttribute("display")).toBe("inline");
+
+    store.select(null);
+    flushFrame();
+    expectSameChildren(boardWorld, previous);
+    expect(byEnt(boardWorld, "facing")).toHaveLength(0);
+    expect(byEnt(boardWorld, "bend")).toHaveLength(0);
+    expect(strands.children).toHaveLength(0);
+
+    store.select({ type: "node", id: "a" });
+    flushFrame();
+    const exported = board.renderToString();
+    expect(exported).not.toContain('data-ent="facing"');
+    expect(exported).not.toContain('data-ent="bend"');
+    expect(exported).not.toContain('stroke-dasharray="6 4"');
+  });
+
+  it("updates the schematic selection layer without rebuilding the model or base elements", () => {
+    store.load(wiredDoc());
+    flushFrame();
+    const cached = schematic["cached"];
+    const previous = [...schematicWorld.children];
+    const boxGroup = (id: string) =>
+      allElements(schematicWorld).find(
+        (element) => element.getAttribute("data-sch") === "box" && element.getAttribute("data-id") === id,
+      )!;
+    const wireHit = (id: string) =>
+      allElements(schematicWorld).find(
+        (element) => element.getAttribute("data-sch") === "wire" && element.getAttribute("data-id") === id,
+      )!;
+    const wires = schematic.model().wires;
+    const redWire = wires.find((wire) => wire.fromLabel === "A.1" || wire.toLabel === "A.1")!;
+    const blueWire = wires.find((wire) => wire.fromLabel === "A.2" || wire.toLabel === "A.2")!;
+    const boxB = boxGroup("B");
+    const boxBRect = boxB.children.find((child) => child.localName === "rect")!;
+    const redHit = wireHit(redWire.id);
+    const blueHit = wireHit(blueWire.id);
+    const build = vi.spyOn(schematicCore, "buildSchematic");
+    const model = vi.spyOn(schematic, "model");
+
+    store.select({ type: "node", id: "b" });
+    flushFrame();
+    expect(model).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
+    expect(schematic["cached"]).toBe(cached);
+    expectSameChildren(schematicWorld, previous);
+    expect(boxGroup("B")).toBe(boxB);
+    expect(wireHit(redWire.id)).toBe(redHit);
+    expect(wireHit(blueWire.id)).toBe(blueHit);
+    expect(boxBRect.getAttribute("stroke")).toBe(palette().tableBorder);
+    expect(boxBRect.getAttribute("stroke-width")).toBe("1.2");
+
+    const elements = allElements(schematicWorld);
+    const frames = elements.filter(
+      (element) =>
+        element.localName === "rect" &&
+        element.getAttribute("stroke") === palette().selection &&
+        element.getAttribute("stroke-width") === "2.2",
+    );
+    expect(frames).toHaveLength(1);
+    expect(
+      elements
+        .find((element) => element.localName === "path" && element.getAttribute("stroke") === "#1d4fd7")
+        ?.getAttribute("opacity"),
+    ).toBe("0.18");
+    expect(
+      elements.find(
+        (element) =>
+          element.localName === "path" &&
+          element.getAttribute("stroke") === "#c62828" &&
+          element.getAttribute("opacity") === "1",
+      ),
+    ).toBeDefined();
+    expect(
+      elements.filter(
+        (element) =>
+          element.localName === "path" &&
+          element.getAttribute("stroke") === palette().selection &&
+          element.getAttribute("stroke-width") === "7",
+      ).length,
+    ).toBeGreaterThan(0);
+
+    // Ctrl-style multi-selection lights both boxes and stops dimming the rest.
+    store.toggle({ type: "node", id: "c" });
+    flushFrame();
+    expect(model).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
+    expectSameChildren(schematicWorld, previous);
+    expect(
+      allElements(schematicWorld).filter(
+        (element) =>
+          element.localName === "rect" &&
+          element.getAttribute("stroke") === palette().selection &&
+          element.getAttribute("stroke-width") === "2.2",
+      ),
+    ).toHaveLength(2);
+    expect(
+      allElements(schematicWorld).find(
+        (element) =>
+          element.localName === "path" &&
+          element.getAttribute("stroke") === "#1d4fd7" &&
+          element.getAttribute("opacity") === "1",
+      ),
+    ).toBeDefined();
+
+    store.select(null);
+    flushFrame();
+    schematic.focusedWire = redWire.id;
+    schematic.requestSelectionUpdate();
+    flushFrame();
+    expect(model).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
+    expectSameChildren(schematicWorld, previous);
+    const focusedRows = allElements(schematicWorld).filter(
+      (element) =>
+        element.localName === "rect" &&
+        element.getAttribute("fill") === palette().selection &&
+        element.getAttribute("fill-opacity") === "0.18",
+    );
+    expect(focusedRows.length).toBeGreaterThan(0);
+    expect(
+      allElements(schematicWorld).find(
+        (element) =>
+          element.localName === "path" &&
+          element.getAttribute("stroke") === "#1d4fd7" &&
+          element.getAttribute("opacity") === "0.18",
+      ),
+    ).toBeDefined();
+  });
+
+  it("highlights a mated schematic joint in the selection layer and restores it after deselect", () => {
+    store.load(
+      normalizeDoc({
+        nodes: [
+          { id: "a", x: 0, y: 0, kind: "connector", name: "A", mate: "b" },
+          { id: "b", x: 100, y: 0, kind: "connector", name: "B", mate: "a" },
+        ],
+        tables: [
+          {
+            id: "ta",
+            x: 0,
+            y: 100,
+            kind: "table",
+            node: "a",
+            head: ["Cavità", "Verso", "Funzione", "Colore", "Sezione"],
+            rows: [["1", "B", "Feed", "rosso", "1.5"]],
+          },
+          {
+            id: "tb",
+            x: 100,
+            y: 100,
+            kind: "table",
+            node: "b",
+            head: ["Cavità", "Verso", "Funzione", "Colore", "Sezione"],
+            rows: [["1", "A", "Feed", "rosso", "1.5"]],
+          },
+        ],
+      }),
+    );
+    flushFrame();
+    expect(schematic.model().joints).toHaveLength(1);
+    const previous = [...schematicWorld.children];
+    const joints = schematicWorld.children[3]!;
+    const neutral = [...joints.children];
+    expect(neutral).toHaveLength(3);
+    store.select({ type: "node", id: "a" });
+    flushFrame();
+    expectSameChildren(schematicWorld, previous);
+    expect(neutral.every((element) => element.getAttribute("display") === "none")).toBe(true);
+    const lit = allElements(schematicWorld).filter(
+      (element) =>
+        element.localName === "path" &&
+        element.getAttribute("stroke") === palette().selection &&
+        element.getAttribute("stroke-width") === "2",
+    );
+    expect(lit).toHaveLength(3);
+    store.select(null);
+    flushFrame();
+    expect(neutral.every((element) => element.getAttribute("display") === "inline")).toBe(true);
+  });
+
+  it("defers a schematic selection refresh until the view has been drawn", () => {
+    const pending = new Store();
+    pending.load(wiredDoc());
+    pending.select({ type: "node", id: "b" });
+    const world = new SvgStub();
+    const renderer = new SchematicRenderer({
+      store: pending,
+      t,
+      svg: svgRoot as unknown as SVGSVGElement,
+      world: world as unknown as SVGGElement,
+    });
+    const model = vi.spyOn(renderer, "model");
+    renderer.requestSelectionUpdate();
+    expect(frames.size).toBe(0);
+    expect(world.children).toHaveLength(0);
+    renderer.requestRedraw();
+    flushFrame();
+    expect(model).toHaveBeenCalled();
+    expect(world.children.length).toBeGreaterThan(0);
+    expect(
+      allElements(world).filter(
+        (element) =>
+          element.localName === "rect" &&
+          element.getAttribute("stroke") === palette().selection &&
+          element.getAttribute("stroke-width") === "2.2",
+      ),
+    ).toHaveLength(1);
   });
 });

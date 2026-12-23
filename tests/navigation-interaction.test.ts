@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { normalizeDoc } from "@/core/doc";
+import { findNode, normalizeDoc } from "@/core/doc";
 import { prepareReleaseSnapshot } from "@/core/production-revision";
 import { Store } from "@/core/store";
 import type { Point } from "@/core/types";
@@ -376,5 +376,35 @@ describe("navigation while interacting with the drawing", () => {
     expect(wheel(schematicSvg, start, 8, 4).defaultPrevented).toBe(true);
     expect(schematic.pan().x).toBeLessThan(0);
     expect(store.doc).toEqual(snapshot);
+  });
+
+  it("applies facing buttons and drags bend handles from the selection layer", () => {
+    store.load(
+      normalizeDoc({
+        nodes: [
+          { id: "a", kind: "connector", name: "A", x: 100, y: 120 },
+          { id: "b", kind: "connector", name: "B", x: 320, y: 120 },
+        ],
+        segments: [{ id: "s", a: "a", b: "b", len: "100 mm", points: [{ x: 100, y: 120 }] }],
+      }),
+    );
+    store.select({ type: "node", id: "a" });
+    const facingHistory = store.historyPosition;
+    const face = new ElementStub({ "data-ent": "facing", "data-id": "a", "data-facing": "left" }, boardSvg);
+    pointer(boardSvg, "pointerdown", { x: 100, y: 120 }, face);
+    expect(findNode(store.doc, "a")?.facing).toBe("left");
+    expect(store.selection).toEqual({ type: "node", id: "a" });
+    expect(store.historyPosition).toBe(facingHistory + 1);
+
+    store.select({ type: "segment", id: "s" });
+    const bendHistory = store.historyPosition;
+    const bendTarget = new ElementStub({ "data-ent": "bend", "data-id": "s", "data-bend": "0" }, boardSvg);
+    pointer(boardSvg, "pointerdown", { x: 120, y: 130 }, bendTarget);
+    expect(store.selection).toEqual({ type: "segment", id: "s" });
+    pointer(boardSvg, "pointermove", { x: 140, y: 150 });
+    expect(store.doc.segments[0]!.points?.[0]).toEqual({ x: 140, y: 150 });
+    pointer(boardSvg, "pointerup", { x: 140, y: 150 });
+    expect(store.selection).toEqual({ type: "segment", id: "s" });
+    expect(store.historyPosition).toBe(bendHistory + 1);
   });
 });

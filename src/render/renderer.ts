@@ -197,6 +197,10 @@ export class Renderer implements RendererApi {
   private needsViewUpdate = false;
   private needsOverlayRedraw = false;
   private wirePreview: WirePreview | null = null;
+  private wirePreviewLayer: SVGGElement | null = null;
+  private selectionLayer: SVGGElement | null = null;
+  private previewKey: string | null = null;
+  private connectorLabels = new Map<string, SVGTextElement>();
   private overlay: SVGGElement | null = null;
   /** Grid box during export; outside export the grid is unbounded. */
   private exportRect: Rect | null = null;
@@ -250,8 +254,14 @@ export class Renderer implements RendererApi {
           this.wirePreview?.update(this.sight());
         }
         if (redrawOverlay && this.overlay) {
+          const doc = this.store.doc;
+          if (this.selectionKey() !== this.previewKey) this.rebuildWirePreview(doc);
+          if (this.selectionLayer) {
+            this.selectionLayer.replaceChildren();
+            this.drawSelectionControls(doc, this.selectionLayer);
+          }
           this.overlay.replaceChildren();
-          this.drawOverlays(this.store.doc, this.overlay);
+          this.drawOverlays(doc, this.overlay);
         }
       } catch (error) {
         this.needsRedraw = true;
@@ -352,11 +362,16 @@ export class Renderer implements RendererApi {
     // with the branch that owns them.
     const gStrands = el("g", { "pointer-events": "none" }, world);
     this.wirePreview = null;
+    this.previewKey = null;
+    this.wirePreviewLayer = gStrands;
     const gSegLabels = el("g", {}, world);
     const gInlines = el("g", {}, world);
     const gConnectors = el("g", {}, world);
+    const gSelection = exporting ? null : el("g", { "pointer-events": "none" }, world);
+    this.selectionLayer = gSelection;
     const gOverlay = el("g", { "pointer-events": "none" }, world);
     this.overlay = exporting ? null : gOverlay;
+    this.connectorLabels.clear();
 
     // Share the optional rule's highlights across all tables for this draw.
     const wireWarnings = doc.wireEndsWarning === true ? checkWireEnds(doc).rowsByTable : undefined;
@@ -384,10 +399,6 @@ export class Renderer implements RendererApi {
     drawRouteProtectionLabels(protectionLabels, gProtection);
     for (const seg of doc.segments) this.drawSegment(doc, seg, gSegOuter, gSegInner, gSegLabels);
     this.drawBends(doc, gSegOuter, gSegInner);
-    if (!exporting && this.store.selection) {
-      this.wirePreview = new WirePreview(doc, this.store.selection, gStrands);
-      this.wirePreview.update(this.sight());
-    }
     const fittings = layoutJunctionFittings(
       doc,
       protectionLabels.map(({ bounds }) => bounds),
@@ -407,15 +418,79 @@ export class Renderer implements RendererApi {
       if (node.kind === "connector") this.drawConnector(doc, node, gConnectors);
     }
 
-    // the four ways to point a connector, offered only on the one selected and
-    // never in an export: it is a control, not part of the drawing
-    const picked = this.store.selection;
-    if (!exporting && !this.store.readOnly && picked?.type === "node") {
-      const node = findNode(doc, picked.id);
-      if (node?.kind === "connector") this.drawFacingPicker(node, gConnectors);
+    // the selection controls and the wire preview are controls, not part of
+    // the drawing: they live in layers of their own and never reach an export
+    if (!exporting) {
+      if (gSelection) this.drawSelectionControls(doc, gSelection);
+      this.rebuildWirePreview(doc);
+      this.drawOverlays(doc, gOverlay);
     }
+  }
 
-    if (!exporting) this.drawOverlays(doc, gOverlay);
+  /** Identifies everything the wire preview and selection controls are drawn for. */
+  private selectionKey(): string {
+    const selected = this.store.selected();
+    return `${selected.map((s) => `${s.type}:${s.id}`).join("|")}${this.store.readOnly ? "!" : ""}`;
+  }
+
+  private rebuildWirePreview(doc: HarnessDoc): void {
+    const layer = this.wirePreviewLayer;
+    if (!layer) return;
+    layer.replaceChildren();
+    const selection = this.store.selection;
+    this.wirePreview = selection ? new WirePreview(doc, selection, layer) : null;
+    this.wirePreview?.update(this.sight());
+    this.previewKey = this.selectionKey();
+  }
+
+  private drawSelectionControls(doc: HarnessDoc, parent: SVGGElement): void {
+    this.syncConnectorLabels(doc);
+    if (!this.store.readOnly) {
+      for (const sel of this.store.selected()) {
+        if (sel.type !== "segment") continue;
+        const seg = findSegment(doc, sel.id);
+        (seg?.points ?? []).forEach((p, i) => {
+          el(
+            "circle",
+            {
+              cx: p.x,
+              cy: p.y,
+              r: BEND_HANDLE_R,
+              fill: palette().bundleInner,
+              stroke: palette().selection,
+              "stroke-width": 2,
+              "data-ent": "bend",
+              "data-id": sel.id,
+              "data-bend": i,
+              style: "cursor:move",
+              "pointer-events": "all",
+            },
+            parent,
+          );
+        });
+      }
+    }
+    const picked = this.store.selection;
+    if (this.store.readOnly || picked?.type !== "node") return;
+    const node = findNode(doc, picked.id);
+    if (node?.kind !== "connector") return;
+    if (!mateOf(doc, node.id) && this.connectorLabels.has(node.id))
+      this.drawConnectorLabel(doc, node, parent, true);
+    this.drawFacingPicker(node, parent);
+  }
+
+  private syncConnectorLabels(doc: HarnessDoc): void {
+    const selected = new Set(
+      this.store
+        .selected()
+        .filter((s) => s.type === "node")
+        .map((s) => s.id),
+    );
+    for (const [id, label] of this.connectorLabels) {
+      const hidden = selected.has(id) && !mateOf(doc, id);
+      const display = hidden ? "none" : "inline";
+      if (label.getAttribute("display") !== display) label.setAttribute("display", display);
+    }
   }
 
   /**
@@ -548,29 +623,6 @@ export class Renderer implements RendererApi {
       },
       inner,
     );
-
-    // the bends are handles only while the branch is selected: shown always they
-    // would speckle the drawing with dots that mean nothing to whoever reads it
-    if (!this.store.readOnly && this.store.isSelected({ type: "segment", id: seg.id })) {
-      (seg.points ?? []).forEach((p, i) => {
-        el(
-          "circle",
-          {
-            cx: p.x,
-            cy: p.y,
-            r: BEND_HANDLE_R,
-            fill: palette().bundleInner,
-            stroke: palette().selection,
-            "stroke-width": 2,
-            "data-ent": "bend",
-            "data-id": seg.id,
-            "data-bend": i,
-            style: "cursor:move",
-          },
-          inner,
-        );
-      });
-    }
 
     const label = [seg.len, seg.refs].filter(Boolean).join(" ");
     if (!label) return;
@@ -708,6 +760,7 @@ export class Renderer implements RendererApi {
           "data-id": node.id,
           "data-facing": facing,
           style: "cursor:pointer",
+          "pointer-events": "all",
         },
         parent,
       );
@@ -919,9 +972,35 @@ export class Renderer implements RendererApi {
     // connector faces, so a pair reads as a pair rather than as two names with
     // a line drawn through them.
     const tip = symbol?.tip ?? 40;
-    const busy = mateOf(doc, node.id) || this.store.isSelected({ type: "node", id: node.id });
+    const busy = !!mateOf(doc, node.id);
     const at = connectorNameAt(node, angle, tip, textWidth(label, CONNECTOR_LABEL_FONT, true), !!busy);
 
+    const labelEl = text(
+      at.x,
+      at.y + 4,
+      label,
+      {
+        "font-size": CONNECTOR_LABEL_FONT,
+        "font-weight": 600,
+        fill: palette().text,
+        "text-anchor": "middle",
+        "data-ent": "node",
+        "data-id": node.id,
+        style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
+      },
+      parent,
+    );
+    this.connectorLabels.set(node.id, labelEl);
+  }
+
+  /** Name of a selected connector that has no joint arrow to make room for. */
+  private drawConnectorLabel(doc: HarnessDoc, node: HNode, parent: SVGGElement, interactive = false): void {
+    const label = [node.name, node.refs].filter(Boolean).join(" ");
+    if (!label) return;
+    const angle = this.attachAngle(doc, node);
+    const symbol = connectorSymbol(node.style) ?? connectorSymbol("plug");
+    const tip = symbol?.tip ?? 40;
+    const at = connectorNameAt(node, angle, tip, textWidth(label, CONNECTOR_LABEL_FONT, true), true);
     text(
       at.x,
       at.y + 4,
@@ -934,6 +1013,7 @@ export class Renderer implements RendererApi {
         "data-ent": "node",
         "data-id": node.id,
         style: this.store.readOnly ? "cursor:pointer" : "cursor:move",
+        ...(interactive ? { "pointer-events": "all" } : {}),
       },
       parent,
     );

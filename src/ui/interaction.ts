@@ -662,7 +662,7 @@ export function attachInteraction(opts: {
     if (tool === "branch" && !store.readOnly) startBranch();
     else finishBranch();
     syncTool();
-    renderer.requestRedraw();
+    renderer.requestOverlayRedraw();
   });
 
   const offLoad = store.on("load", () => {

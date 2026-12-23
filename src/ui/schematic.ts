@@ -124,7 +124,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   const focusWire = (id: string | null): void => {
     if (schematic.focusedWire === id) return;
     schematic.focusedWire = id;
-    schematic.requestRedraw();
+    schematic.requestSelectionUpdate();
     opts.onFocusChange();
   };
 
