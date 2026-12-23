@@ -8,8 +8,9 @@ export function drawEquipmentArtwork(
   rect: Rect,
   align = "xMidYMid",
   inlineArtwork?: (source: string) => Element | undefined,
+  role = "body",
 ): boolean {
-  const source = componentArtwork(component.id, "body", component, false);
+  const source = componentArtwork(component.id, role, component, false);
   const artwork = source && (inlineArtwork ?? inlineComponentArtwork)(source);
   if (!artwork) return false;
   const { x, y, w, h } = rect;

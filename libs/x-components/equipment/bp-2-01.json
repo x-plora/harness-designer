@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "bp-2-01",
+  "type": "equipment",
+  "partNumber": "3722.285",
+  "name": {
+    "ru": "БП-2-01",
+    "en": "BP-2-01 fuse block",
+    "it": "Blocco fusibili BP-2-01"
+  },
+  "shortName": {
+    "ru": "БП-2-01",
+    "en": "BP-2-01 fuse block",
+    "it": "Blocco fusibili BP-2-01"
+  },
+  "unit": "piece",
+  "properties": {
+    "connection": "direct",
+    "designationPrefix": "FB",
+    "fuseStyle": "ato",
+    "nodes": ["A1", "A2", "B1", "B2", "B3", "B4", "B5", "B6"],
+    "pins": [
+      { "id": "A1.1", "x": 102, "y": 75, "node": "A1" },
+      { "id": "A1.2", "x": 138, "y": 75, "node": "A1" },
+      { "id": "A2", "x": 196, "y": 36, "node": "A2" },
+      { "id": "A3", "x": 272, "y": 36, "node": "A2" },
+      { "id": "A4", "x": 348, "y": 36, "node": "A2" },
+      { "id": "A5", "x": 424, "y": 36, "node": "A2" },
+      { "id": "A6", "x": 500, "y": 36, "node": "A2" },
+      { "id": "B1.1", "x": 102, "y": 139, "node": "B1" },
+      { "id": "B1.2", "x": 138, "y": 139, "node": "B1" },
+      { "id": "B2.1", "x": 178, "y": 139, "node": "B2" },
+      { "id": "B2.2", "x": 214, "y": 139, "node": "B2" },
+      { "id": "B3.1", "x": 254, "y": 139, "node": "B3" },
+      { "id": "B3.2", "x": 290, "y": 139, "node": "B3" },
+      { "id": "B4.1", "x": 330, "y": 139, "node": "B4" },
+      { "id": "B4.2", "x": 366, "y": 139, "node": "B4" },
+      { "id": "B5.1", "x": 406, "y": 139, "node": "B5" },
+      { "id": "B5.2", "x": 442, "y": 139, "node": "B5" },
+      { "id": "B6.1", "x": 482, "y": 139, "node": "B6" },
+      { "id": "B6.2", "x": 518, "y": 139, "node": "B6" }
+    ],
+    "fuseSlots": [
+      { "id": "F1", "x": 102, "y": 28, "from": "A1", "to": "B1" },
+      { "id": "F2", "x": 178, "y": 28, "from": "A2", "to": "B2" },
+      { "id": "F3", "x": 254, "y": 28, "from": "A2", "to": "B3" },
+      { "id": "F4", "x": 330, "y": 28, "from": "A2", "to": "B4" },
+      { "id": "F5", "x": 406, "y": 28, "from": "A2", "to": "B5" },
+      { "id": "F6", "x": 482, "y": 28, "from": "A2", "to": "B6" }
+    ]
+  },
+  "views": {
+    "body": "BP-2-01_connector_side.svg",
+    "front": "BP-2-01_fuse_side.svg"
+  }
+}

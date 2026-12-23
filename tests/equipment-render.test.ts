@@ -13,6 +13,7 @@ import { setDrawingTheme, withPaper } from "@/render/palette";
 import { SchematicRenderer } from "@/render/schematic";
 import { SVGNS } from "@/render/svg";
 import type { AppContext } from "@/app/context";
+import type { CableEquipmentInstance } from "@/core/types";
 import { contextMenuItems, schematicMenuItems } from "@/ui/contextmenu";
 import { selectedSourceCable } from "@/ui/equipment";
 import type { MenuItem } from "@/ui/menu";
@@ -64,7 +65,7 @@ describe("equipment drawing", () => {
       setDrawingTheme(theme);
       const component = componentSnapshot("lj18a3-8-z-by")!;
       const store = new Store();
-      const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 })!;
+      const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 }) as CableEquipmentInstance;
       setEquipmentName(store.doc, instance.id, "Travel limit");
       const node = findNode(store.doc, instance.equipmentNodeId)!;
       const body = surface();
@@ -116,7 +117,7 @@ describe("equipment drawing", () => {
   it("keeps the internal table out of bounds and Find, but keeps the device name searchable", () => {
     const component = componentSnapshot("lj18a3-8-z-by")!;
     const store = new Store();
-    const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 })!;
+    const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 }) as CableEquipmentInstance;
     setEquipmentName(store.doc, instance.id, "Limit device");
     const table = tableForNode(store.doc, instance.equipmentNodeId)!;
     const initialTitle = table.title;
@@ -141,8 +142,8 @@ describe("equipment drawing", () => {
   it("uses the clicked cable end as the retained connector and avoids arbitrary operations after sharing", () => {
     const component = componentSnapshot("lj18a3-8-z-by")!;
     const store = new Store();
-    const first = placeEquipment(store.doc, t, component, { x: 100, y: 0 })!;
-    const second = placeEquipment(store.doc, t, component, { x: 100, y: 220 })!;
+    const first = placeEquipment(store.doc, t, component, { x: 100, y: 0 }) as CableEquipmentInstance;
+    const second = placeEquipment(store.doc, t, component, { x: 100, y: 220 }) as CableEquipmentInstance;
     const target = first.cableEndNodeId;
     const source = second.cableEndNodeId;
     const point = { x: 0, y: 0 };

@@ -22,7 +22,7 @@ import {
   segmentPath,
 } from "@/core/doc";
 import { projectPolyline, snapTo } from "@/core/geometry";
-import { equipmentForNode } from "@/core/equipment";
+import { equipmentForNode, isCableEquipmentInstance } from "@/core/equipment";
 import type { Store } from "@/core/store";
 import type { Facing } from "@/core/doc";
 import type { EntityType, Point, Selection } from "@/core/types";
@@ -84,6 +84,8 @@ export function attachInteraction(opts: {
   onEdit?: (ev: MouseEvent) => void;
   /** a short message for the person: a drop that could not be nudged clear */
   notify?: (message: string) => void;
+  /** a click on a fuse slot of a direct equipment block */
+  onEquipmentSlot?: (nodeId: string, slotId: string) => void;
 }): () => void {
   const { store, renderer, svg, t } = opts;
 
@@ -259,13 +261,15 @@ export function attachInteraction(opts: {
     branchNew = null;
   };
 
+  const branchBlocked = (id: string | null): boolean => {
+    const equipment = id ? equipmentForNode(store.doc, id) : undefined;
+    return !!equipment && isCableEquipmentInstance(equipment);
+  };
+
   /** One click of the branch tool: snaps to or creates a node and links it to the previous one. */
   const branchStep = (world: Point): void => {
     const nearId = renderer.nodeNear(world, snapRadius());
-    if (
-      (nearId && equipmentForNode(store.doc, nearId)) ||
-      (branchPrev && equipmentForNode(store.doc, branchPrev))
-    ) {
+    if (branchBlocked(nearId) || branchBlocked(branchPrev)) {
       opts.notify?.(t("equipment.ownershipConflict"));
       return;
     }
@@ -373,6 +377,25 @@ export function attachInteraction(opts: {
     // an edit in progress is closed before acting on the sheet
     const active = deepActiveElement();
     if (active && active !== document.body) active.blur();
+
+    const slot = ev.target instanceof Element ? ev.target.closest('[data-ent="equipment-slot"]') : null;
+    if (slot) {
+      const nodeId = slot.getAttribute("data-id") ?? "";
+      const slotId = slot.getAttribute("data-slot") ?? "";
+      if (!store.readOnly && opts.onEquipmentSlot && nodeId && slotId) {
+        lastClick.time = 0;
+        opts.onEquipmentSlot(nodeId, slotId);
+        return;
+      }
+      if (store.readOnly && nodeId) {
+        const target: Selection = { type: "node", id: nodeId };
+        if (ev.ctrlKey || ev.metaKey) {
+          lastClick.time = 0;
+          store.toggle(target);
+        } else store.select(target);
+        return;
+      }
+    }
 
     // The double click is recognized here rather than through the browser's
     // `dblclick`: the sheet is redrawn between the two clicks, so `dblclick`

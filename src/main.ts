@@ -20,6 +20,7 @@ import { getLocale, locales, onLocaleChange, syncLocaleFromStorage, t } from "./
 import { Renderer } from "./render/renderer";
 import { SchematicRenderer } from "./render/schematic";
 import { attachInteraction } from "./ui/interaction";
+import { editEquipmentFuse } from "./ui/equipment";
 import { setNavigationDebug } from "./ui/navigation";
 import type { Prefer } from "./core/rewire";
 import { attachSchematicInteraction } from "./ui/schematic";
@@ -503,6 +504,7 @@ attachInteraction({
   svg,
   t,
   notify: (message: string) => toast.show(message),
+  onEquipmentSlot: (nodeId: string, slotId: string) => void editEquipmentFuse(app, nodeId, slotId),
   onContextMenu: (target: Selection | null, world_: Point, ev: MouseEvent, bendIndex?: number) => {
     const hit = editTargetFrom(ev.target as Element | null);
     const cell = hit?.row !== undefined && hit.col !== undefined ? { row: hit.row, col: hit.col } : undefined;

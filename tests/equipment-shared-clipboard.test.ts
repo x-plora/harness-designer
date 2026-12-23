@@ -11,7 +11,7 @@ import {
   setEquipmentCableLength,
 } from "@/core/equipment";
 import { Store } from "@/core/store";
-import type { DocumentComponent, EquipmentInstance, HarnessDoc, Selection } from "@/core/types";
+import type { CableEquipmentInstance, DocumentComponent, HarnessDoc, Selection } from "@/core/types";
 import { t } from "@/i18n";
 import { serializeDoc } from "@/io/file";
 
@@ -63,8 +63,8 @@ function fixture() {
   const store = new Store();
   expect(
     store.edit((doc) => {
-      const first = placeEquipment(doc, t, sensor, { x: 10, y: 20 })!;
-      const second = placeEquipment(doc, t, sensor, { x: 10, y: 200 })!;
+      const first = placeEquipment(doc, t, sensor, { x: 10, y: 20 }) as CableEquipmentInstance;
+      const second = placeEquipment(doc, t, sensor, { x: 10, y: 200 }) as CableEquipmentInstance;
       first.displayName = "Left sensor";
       second.displayName = "Right sensor";
       expect(setEquipmentCableLength(doc, first.id, 600)).toBe(true);
@@ -86,7 +86,7 @@ function fixture() {
   ).toBe(true);
   expect(
     store.edit((doc) => {
-      const [first, second] = doc.equipment!;
+      const [first, second] = doc.equipment! as CableEquipmentInstance[];
       expect(
         attachEquipmentCable(doc, second!.id, first!.cableEndNodeId, { "1": "1", "2": "2", "3": "4" }),
       ).toBe(true);
@@ -98,12 +98,12 @@ function fixture() {
       expect(mateConnectors(doc, first!.cableEndNodeId, "mate")).toBe(true);
     }),
   ).toBe(true);
-  const [first, second] = store.doc.equipment!;
+  const [first, second] = store.doc.equipment! as CableEquipmentInstance[];
   expect(equipmentConflicts(store.doc)).toEqual([]);
   return { store, first: first!, second: second! };
 }
 
-function cableContact(doc: HarnessDoc, instance: EquipmentInstance, conductor: string) {
+function cableContact(doc: HarnessDoc, instance: CableEquipmentInstance, conductor: string) {
   const wire = doc.wires!.find(({ id }) => id === instance.wireIds[conductor])!;
   return doc.contacts!.find(({ id }) => id === wire.to)!;
 }
@@ -133,7 +133,7 @@ describe("copy and paste of equipment sharing its connector", () => {
       const before = serializeDoc(store.doc);
       expect(store.edit((doc) => pasteClipping(doc, clip, { x: 500, y: 600 }, false))).toBe(true);
       expect(equipmentConflicts(store.doc)).toEqual([]);
-      const [copy1, copy2] = store.doc.equipment!.slice(2);
+      const [copy1, copy2] = store.doc.equipment!.slice(2) as CableEquipmentInstance[];
       expect(copy1!.cableEndNodeId).toBe(copy2!.cableEndNodeId);
       expect(copy1!.cableEndNodeId).not.toBe(end);
       expect(findNode(store.doc, copy1!.equipmentNodeId)!.name).toBe("S3");
@@ -182,7 +182,7 @@ describe("copy and paste of equipment sharing its connector", () => {
     expect(clip.contacts).toHaveLength(6);
     expect(store.edit((doc) => pasteClipping(doc, clip, { x: 500, y: 600 }, false))).toBe(true);
     expect(equipmentConflicts(store.doc)).toEqual([]);
-    const copy = store.doc.equipment![2]!;
+    const copy = store.doc.equipment![2] as CableEquipmentInstance;
     expect(copy.cableEndNodeId).not.toBe(end);
     expect(copy.displayName).toBe(second.displayName);
     expect(equipmentActualLengthMm(store.doc, copy)).toBe(850);
@@ -206,7 +206,7 @@ describe("copy and paste of equipment sharing its connector", () => {
     expect(clip.segments).toHaveLength(2);
     const dest = new Store();
     expect(dest.edit((doc) => pasteClipping(doc, clip, { x: 0, y: 0 }, false))).toBe(true);
-    const end = findNode(dest.doc, dest.doc.equipment![0]!.cableEndNodeId)!;
+    const end = findNode(dest.doc, (dest.doc.equipment![0] as CableEquipmentInstance).cableEndNodeId)!;
     expect(end.mate).toBeDefined();
     expect(findNode(dest.doc, end.mate!)?.mate).toBe(end.id);
     expect(equipmentConflicts(dest.doc)).toEqual([]);
@@ -239,7 +239,7 @@ describe("copy and paste of equipment sharing its connector", () => {
     const clip = copySelection(store.doc, [sel("node", second.equipmentNodeId)]);
     const dest = new Store();
     expect(dest.edit((doc) => pasteClipping(doc, clip, { x: 0, y: 0 }, false))).toBe(true);
-    const copy = dest.doc.equipment![0]!;
+    const copy = dest.doc.equipment![0] as CableEquipmentInstance;
     const copiedEnd = findNode(dest.doc, copy.cableEndNodeId)!;
     const assignments = copiedEnd.endProtection!.contacts.map(({ contactId, terminalId }) => ({
       cavity: dest.doc.contacts!.find(({ id }) => id === contactId)!.cavity,
@@ -265,7 +265,7 @@ describe("copy and paste of equipment sharing its connector", () => {
       tables: [{ id: "reserved", kind: "table", title: "S2", head: ["cavity", "dest"], rows: [["1", ""]] }],
     });
     expect(dest.edit((doc) => pasteClipping(doc, clip, { x: 0, y: 0 }, false))).toBe(true);
-    const instance = dest.doc.equipment![0]!;
+    const instance = dest.doc.equipment![0] as CableEquipmentInstance;
     expect(findNode(dest.doc, instance.equipmentNodeId)?.name).toBe("S3");
     expect(tableForNode(dest.doc, instance.equipmentNodeId)?.title).toBe("S3");
     expect(equipmentConflicts(dest.doc)).toEqual([]);

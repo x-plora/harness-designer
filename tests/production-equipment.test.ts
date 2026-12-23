@@ -31,7 +31,7 @@ import { DEFAULT_LABEL_SETTINGS } from "@/core/production-settings";
 import type { ProductionCell } from "@/core/production-types";
 import { routeWires, wireRowsWithLength } from "@/core/routing";
 import { Store } from "@/core/store";
-import type { DocumentComponent, EquipmentInstance, HarnessDoc } from "@/core/types";
+import type { CableEquipmentInstance, DocumentComponent, HarnessDoc } from "@/core/types";
 import { approveWireCut, getWireCut, getWireCuts } from "@/core/wire-cut";
 import { t as translate, type Translate } from "@/i18n";
 import { productionReportPayload as rendererPayload } from "@/io/production-export";
@@ -61,7 +61,7 @@ const sensor: DocumentComponent = {
   views: {},
 };
 
-function cableContacts(doc: HarnessDoc, instance: EquipmentInstance, conductorId = "1") {
+function cableContacts(doc: HarnessDoc, instance: CableEquipmentInstance, conductorId = "1") {
   const wire = doc.wires?.find(({ id }) => id === instance.wireIds[conductorId]);
   if (!wire) throw new Error(`Missing factory conductor ${conductorId}`);
   const end = doc.contacts?.find(
@@ -74,8 +74,8 @@ function cableContacts(doc: HarnessDoc, instance: EquipmentInstance, conductorId
   return { wire, end, body };
 }
 
-function installSensor(doc: HarnessDoc, at = { x: 700, y: 0 }): EquipmentInstance {
-  const instance = placeEquipment(doc, t, sensor, at);
+function installSensor(doc: HarnessDoc, at = { x: 700, y: 0 }): CableEquipmentInstance {
+  const instance = placeEquipment(doc, t, sensor, at) as CableEquipmentInstance | undefined;
   expect(instance).toBeDefined();
   expect(
     setConnectorEndProtection(doc, instance!.cableEndNodeId, {
@@ -114,7 +114,7 @@ const sharedSensor: DocumentComponent = {
   },
 };
 
-function installSharedHousing(doc: HarnessDoc, instance: EquipmentInstance) {
+function installSharedHousing(doc: HarnessDoc, instance: CableEquipmentInstance) {
   const housing = structuredClone(doc.components!.find(({ id }) => id === "test-housing")!);
   const pins = ["1", "2", "3", "4"];
   const face = {
@@ -216,7 +216,7 @@ describe("production reports for equipment with a factory cable", () => {
   it("joins the conductor to the harness and requires production work only at its installed end", async () => {
     const store = new Store();
     store.load(completeProductionHarness());
-    let instance!: EquipmentInstance;
+    let instance!: CableEquipmentInstance;
     store.edit((doc) => {
       instance = installSensor(doc);
       expect(mateConnectors(doc, instance.cableEndNodeId, "c2")).toBe(true);
@@ -314,12 +314,12 @@ describe("production reports for equipment with a factory cable", () => {
   it("counts a common four-pin connector and renders both independent factory cables in the approved assembly", async () => {
     const store = new Store();
     store.load(completeProductionHarness());
-    let first!: EquipmentInstance;
-    let second!: EquipmentInstance;
+    let first!: CableEquipmentInstance;
+    let second!: CableEquipmentInstance;
     expect(
       store.edit((doc) => {
-        first = placeEquipment(doc, t, sharedSensor, { x: 700, y: 0 })!;
-        second = placeEquipment(doc, t, sharedSensor, { x: 700, y: 200 })!;
+        first = placeEquipment(doc, t, sharedSensor, { x: 700, y: 0 }) as CableEquipmentInstance;
+        second = placeEquipment(doc, t, sharedSensor, { x: 700, y: 200 }) as CableEquipmentInstance;
         first.displayName = "Left sensor";
         second.displayName = "Right sensor";
         expect(setEquipmentCableLength(doc, first.id, 650)).toBe(true);
@@ -346,8 +346,8 @@ describe("production reports for equipment with a factory cable", () => {
         expect(attachEquipmentCable(doc, first.id, connectorId, { "1": "1", "2": "3", "3": "2" })).toBe(true);
       }),
     ).toBe(true);
-    first = store.doc.equipment!.find(({ id }) => id === first.id)!;
-    second = store.doc.equipment!.find(({ id }) => id === second.id)!;
+    first = store.doc.equipment!.find(({ id }) => id === first.id) as CableEquipmentInstance;
+    second = store.doc.equipment!.find(({ id }) => id === second.id) as CableEquipmentInstance;
     expect(first.cableEndNodeId).toBe(connectorId);
     const commonPower = cableContacts(store.doc, first, "1").end.id;
     const commonGround = cableContacts(store.doc, first, "3").end.id;

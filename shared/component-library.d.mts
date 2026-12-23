@@ -14,6 +14,7 @@ export interface VerifiedLibrary {
   components: LibraryEntry[];
 }
 
+export function verifyGeometry(descriptor: unknown): void;
 export function readLibrarySource(directory: string): Promise<VerifiedLibrary>;
 export function readLibraryFile(file: string): Promise<VerifiedLibrary>;
 export function buildLibrary(sourceDirectory: string, outputFile: string): Promise<VerifiedLibrary>;

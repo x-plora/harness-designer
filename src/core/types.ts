@@ -278,7 +278,7 @@ export interface PhysicalWire {
 }
 
 /** One purchased item, with its own routable cable and stable physical conductors. */
-export interface EquipmentInstance {
+export interface CableEquipmentInstance {
   id: string;
   displayName?: string;
   componentId: string;
@@ -288,6 +288,19 @@ export interface EquipmentInstance {
   /** Conductor ID in the component descriptor mapped to the physical wire ID. */
   wireIds: Record<string, string>;
 }
+
+/** A directly wired equipment block whose fuse slots reference local fuse snapshots. */
+export interface DirectEquipmentInstance {
+  id: string;
+  displayName?: string;
+  componentId: string;
+  equipmentNodeId: string;
+  connection: "direct";
+  /** Fuse slot ID in the component descriptor mapped to a local fuse component snapshot ID. */
+  fuseSlots: Record<string, string>;
+}
+
+export type EquipmentInstance = CableEquipmentInstance | DirectEquipmentInstance;
 
 export interface HarnessDoc {
   version: number;

@@ -1,5 +1,5 @@
 import { colorsOf } from "@/core/colors";
-import { documentComponentLabel } from "@/core/component-library";
+import { documentComponentLabel, isCableEquipmentComponent } from "@/core/component-library";
 import { equipmentActualLengthMm, equipmentAtConnector, equipmentDefinition } from "@/core/equipment";
 import type { HarnessDoc, Rect } from "@/core/types";
 import type { Locale, Translate } from "@/i18n";
@@ -56,7 +56,8 @@ export function drawAssemblyEquipment(
   const contacts = new Map(doc.contacts?.map((contact) => [contact.id, contact]));
   const wires = new Map(doc.wires?.map((wire) => [wire.id, wire]));
   const cards = instances.map((instance) => {
-    const component = equipmentDefinition(doc, instance);
+    const definition = equipmentDefinition(doc, instance);
+    const component = isCableEquipmentComponent(definition) ? definition : undefined;
     const body = doc.nodes.find(({ id }) => id === instance.equipmentNodeId);
     const designation = body?.name || instance.equipmentNodeId;
     const name =

@@ -6,7 +6,7 @@ import {
   connectorTerminalProduct,
 } from "./connector-end-protection";
 import { normalizeProtectionSpecificationSettings } from "./doc";
-import { equipmentForNode } from "./equipment";
+import { equipmentForNode, isCableEquipmentInstance } from "./equipment";
 import { junctionFittingProduct, junctionFittingProblems } from "./junction-fittings";
 import { parseLengthMm } from "./length";
 import { physicalRouteInfoLookup, routeProtectionProduct } from "./protection";
@@ -228,7 +228,8 @@ function assignedEndPart(
 
 function endContributions(doc: HarnessDoc, add: AddContribution): void {
   for (const node of doc.nodes) {
-    if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) continue;
+    const equipment = equipmentForNode(doc, node.id);
+    if (equipment && equipment.equipmentNodeId === node.id && isCableEquipmentInstance(equipment)) continue;
     const protection = node.endProtection;
     if (!protection) continue;
     const active = activeConnectorEndProtection(doc, node);

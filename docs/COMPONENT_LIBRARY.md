@@ -61,9 +61,13 @@ Connector housing descriptions may also specify compatible terminals in `propert
 
 Use verified compatibility data. In **Termination…**, the editor restricts new terminal assignments to the terminals specified by the applicable list. If no list applies, the editor uses the earlier `terminalSelection` rule when present in a saved component description. If neither a list nor the earlier rule applies, any terminal can be selected. When changing the connector housing, the editor retains existing incompatible terminal assignments and reports them in the drawing checks.
 
-## Electrical equipment with a factory cable
+## Electrical equipment
 
-Use `type: "equipment"` and `unit: "piece"` for equipment supplied with its own cable. The category folder is `equipment/`. The `body` SVG view represents the equipment body. A custom component can also be created without an SVG.
+Use `type: "equipment"` and `unit: "piece"` for electrical equipment. The category folder is `equipment/`. A custom component can also be created without an SVG. Equipment with a factory cable and equipment with direct wire connections are supported.
+
+### Factory cable
+
+The `body` SVG view represents the equipment body.
 
 Specify the following fields in `properties`.
 
@@ -79,6 +83,22 @@ New devices receive designations S1, S2 and so on. Each device also has its own 
 Use **Combine cables in one connector** to select the connector to keep and assign each incoming conductor to one of its cavities. Several conductors can share a cavity. Each cable retains its own actual length, and the retained connector keeps its existing mating connection. You can detach individual cables or delete an individual device while retaining the shared connector for the other devices.
 
 The bill of materials counts each device with its factory cable as one purchased item. A shared connector housing and its terminals are counted by the physical connector and its occupied cavities. The factory conductors are excluded from the wire-cutting list. The connector assembly card and its export show the connected devices with their designations, names, SVG drawings, actual cable lengths, conductor colours and cavity numbers, alongside the connector projections and termination table.
+
+### Direct wire connections
+
+For equipment whose pins receive individual harness wires, set `connection: "direct"` in `properties`. The `body` SVG view represents the connection side, and the optional `front` view represents the service side.
+
+Specify the following fields in `properties`.
+
+- `nodes` — non-empty list of unique internal electrical node designations.
+- `pins` — non-empty array of physical pins. Each pin has a unique `id` (for example `A1.1`), non-negative `x` and `y` coordinates in the SVG coordinate system of the `body` or `front` view, and `node`, a designation from `nodes`.
+- `fuseSlots` — array of fuse slots. Each slot has a unique `id`, `x` and `y` coordinates, and `from` and `to` nodes from `nodes` that the slot connects when a fuse is installed. An empty slot stays open; use an empty array for equipment without fuses.
+- `fuseStyle` — optional fuse style (`properties.style` in a fuse description) allowed in the slots.
+- `designationPrefix` — optional prefix for automatic designations, for example `FB`. When omitted, `S` is used.
+
+Placement creates a node with a designation using the prefix, a hidden table with one pin row per physical position and contacts for terminal and heat-shrink assignments. Wires connect on the schematic by pin address, for example `FB1.A1.1`. A fuse is chosen by clicking a slot on the sheet: the front view shows installed coloured fuses, and the schematic shows commutation through them. The bill of materials counts one equipment item and the installed fuses; internal buses are not separate items.
+
+For a fuse, specify `ratedCurrentA` — the rating in amperes, optional `style`, and optional `color` — the housing colour shown on the drawing and in the selection dialog.
 
 ## Adding a component
 

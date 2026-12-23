@@ -1,11 +1,16 @@
 import type { RendererApi } from "@/app/context";
 import { colorOf, isLightColor } from "@/core/colors";
 import { documentComponentLabel } from "@/core/component-library";
+import { sourceComponentId } from "@/core/document-components";
 import { connectorTypeConflicts, connectorTypeForTable } from "@/core/connector-types";
 import {
   equipmentAtConnector,
   equipmentComponent,
   equipmentForNode,
+  equipmentSlots,
+  fuseRating,
+  isDirectEquipmentComponent,
+  isDirectEquipmentInstance,
   isEquipmentBodyTable,
 } from "@/core/equipment";
 import {
@@ -27,7 +32,18 @@ import {
 } from "@/core/doc";
 import { alongPolyline, clamp, dist, readableAngle } from "@/core/geometry";
 import type { Store } from "@/core/store";
-import type { HarnessDoc, HNode, Inline, Point, Rect, Segment, Selection, Viewport } from "@/core/types";
+import type {
+  DirectEquipmentInstance,
+  DocumentComponent,
+  HarnessDoc,
+  HNode,
+  Inline,
+  Point,
+  Rect,
+  Segment,
+  Selection,
+  Viewport,
+} from "@/core/types";
 import type { Translate } from "@/i18n";
 import { drawJunctionBoot } from "./boot";
 import {
@@ -36,6 +52,7 @@ import {
   layoutTableEndProtection,
 } from "./connector-end-protection";
 import { connectorSymbol } from "./connectors";
+import { componentArtwork, inlineComponentArtwork } from "./component-artwork";
 import { drawEquipmentArtwork } from "./equipment";
 import { drawJunctionFitting, layoutJunctionFittings } from "./junction-fittings";
 import { drawRouteProtectionLabels, routeProtectionLabels } from "./route-protection";
@@ -68,6 +85,18 @@ const LABEL_LIFT = 20;
 const CONNECTOR_LABEL_FONT = 12.5;
 const EQUIPMENT_BODY_W = 100;
 const EQUIPMENT_BODY_H = 52;
+const EQUIPMENT_DIRECT_W = 160;
+const EQUIPMENT_DIRECT_VIEW_W = 620;
+const EQUIPMENT_DIRECT_VIEW_H = 176;
+const EQUIPMENT_DIRECT_H = (EQUIPMENT_DIRECT_W * EQUIPMENT_DIRECT_VIEW_H) / EQUIPMENT_DIRECT_VIEW_W;
+const FUSE_ART_W = 36;
+const FUSE_ART_H = 120;
+
+function equipmentBodySize(component: DocumentComponent): { w: number; h: number } {
+  return isDirectEquipmentComponent(component)
+    ? { w: EQUIPMENT_DIRECT_W, h: EQUIPMENT_DIRECT_H }
+    : { w: EQUIPMENT_BODY_W, h: EQUIPMENT_BODY_H };
+}
 /** The buttons that point a connector: how far past its nose, and how big. */
 const FACE_PICK_OUT = 26;
 const FACE_PICK_R = 11;
@@ -662,8 +691,11 @@ export class Renderer implements RendererApi {
    * rest of the time.
    */
   private drawFacingPicker(node: HNode, parent: SVGGElement): void {
-    const body = equipmentForNode(this.store.doc, node.id)?.equipmentNodeId === node.id;
-    const reach = (body ? EQUIPMENT_BODY_W : (connectorSymbol(node.style)?.tip ?? 40)) + FACE_PICK_OUT;
+    const equipment = equipmentForNode(this.store.doc, node.id);
+    const component =
+      equipment?.equipmentNodeId === node.id ? equipmentComponent(this.store.doc, equipment) : undefined;
+    const reach =
+      (component ? equipmentBodySize(component).w : (connectorSymbol(node.style)?.tip ?? 40)) + FACE_PICK_OUT;
     for (const facing of FACINGS) {
       const away = facingVector(facing);
       const cx = node.x + away.x * reach;
@@ -796,7 +828,8 @@ export class Renderer implements RendererApi {
     if (equipment?.equipmentNodeId === node.id) {
       const component = equipmentComponent(doc, equipment);
       if (component) {
-        const layout = this.equipmentBodyLayout(doc, node, component.partNumber, equipment.displayName);
+        const direct = isDirectEquipmentComponent(component);
+        const layout = this.equipmentBodyLayout(doc, node, component, equipment.displayName);
         const g = el(
           "g",
           {
@@ -815,13 +848,17 @@ export class Renderer implements RendererApi {
           },
           g,
         );
+        const size = equipmentBodySize(component);
         const rect = {
-          x: -EQUIPMENT_BODY_W,
-          y: -EQUIPMENT_BODY_H / 2,
-          w: EQUIPMENT_BODY_W,
-          h: EQUIPMENT_BODY_H,
+          x: -size.w,
+          y: -size.h / 2,
+          w: size.w,
+          h: size.h,
         };
-        if (!drawEquipmentArtwork(shape, component, rect, "xMaxYMid")) {
+        const drawn =
+          (direct && drawEquipmentArtwork(shape, component, rect, "xMaxYMid", undefined, "front")) ||
+          drawEquipmentArtwork(shape, component, rect, "xMaxYMid");
+        if (!drawn) {
           el(
             "rect",
             {
@@ -836,6 +873,9 @@ export class Renderer implements RendererApi {
             },
             shape,
           );
+        }
+        if (direct && isDirectEquipmentInstance(equipment)) {
+          this.drawDirectFuses(doc, equipment, node, shape, rect);
         }
         text(
           layout.labelX,
@@ -899,16 +939,85 @@ export class Renderer implements RendererApi {
     );
   }
 
+  private drawDirectFuses(
+    doc: HarnessDoc,
+    instance: DirectEquipmentInstance,
+    node: HNode,
+    parent: SVGElement,
+    rect: Rect,
+  ): void {
+    const scaleX = rect.w / EQUIPMENT_DIRECT_VIEW_W;
+    const scaleY = rect.h / EQUIPMENT_DIRECT_VIEW_H;
+    for (const slot of equipmentSlots(doc, instance)) {
+      const x = rect.x + slot.x * scaleX;
+      const y = rect.y + slot.y * scaleY;
+      const w = FUSE_ART_W * scaleX;
+      const h = FUSE_ART_H * scaleY;
+      const fuse = slot.fuse;
+      const rating = fuseRating(fuse);
+      if (fuse) {
+        const source =
+          componentArtwork(fuse.id, "top", fuse, true) ??
+          (sourceComponentId(fuse) !== fuse.id
+            ? componentArtwork(sourceComponentId(fuse), "top", undefined, true)
+            : undefined);
+        const artwork = source && inlineComponentArtwork(source);
+        if (artwork) {
+          artwork.setAttribute("x", String(x));
+          artwork.setAttribute("y", String(y));
+          artwork.setAttribute("width", String(w));
+          artwork.setAttribute("height", String(h));
+          artwork.setAttribute("preserveAspectRatio", "xMidYMid meet");
+          artwork.setAttribute(
+            "style",
+            `${artwork.getAttribute("style") ?? ""}; width: ${w}px; height: ${h}px`,
+          );
+          artwork.setAttribute("pointer-events", "none");
+          artwork.setAttribute("data-ent", "equipment-fuse");
+          artwork.setAttribute("data-id", node.id);
+          artwork.setAttribute("data-slot", slot.id);
+          if (rating !== undefined) artwork.setAttribute("data-rating", String(rating));
+          parent.appendChild(artwork);
+        }
+      }
+      const state = fuse
+        ? (documentComponentLabel([fuse], fuse.id, "fuse", "name") ?? fuse.partNumber ?? fuse.id)
+        : this.t("equipment.fuse.empty");
+      el(
+        "rect",
+        {
+          x,
+          y,
+          width: w,
+          height: h,
+          fill: "transparent",
+          "data-ent": "equipment-slot",
+          "data-id": node.id,
+          "data-slot": slot.id,
+          "data-tip": this.t("equipment.fuse.slotTip", { slot: slot.id, state }),
+          style: "cursor:pointer",
+        },
+        parent,
+      );
+    }
+  }
+
   /** Bounds include the rotated equipment body and its upright label. */
-  private equipmentBodyLayout(doc: HarnessDoc, node: HNode, partNumber: string, displayName?: string) {
+  private equipmentBodyLayout(
+    doc: HarnessDoc,
+    node: HNode,
+    component: DocumentComponent,
+    displayName?: string,
+  ) {
     const angle = this.attachAngle(doc, node);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    const cx = node.x - (EQUIPMENT_BODY_W / 2) * cos;
-    const cy = node.y - (EQUIPMENT_BODY_W / 2) * sin;
-    const bodyW = Math.abs(cos) * EQUIPMENT_BODY_W + Math.abs(sin) * EQUIPMENT_BODY_H;
-    const bodyH = Math.abs(sin) * EQUIPMENT_BODY_W + Math.abs(cos) * EQUIPMENT_BODY_H;
-    const label = [node.name, displayName, partNumber, node.refs].filter(Boolean).join(" · ");
+    const size = equipmentBodySize(component);
+    const cx = node.x - (size.w / 2) * cos;
+    const cy = node.y - (size.w / 2) * sin;
+    const bodyW = Math.abs(cos) * size.w + Math.abs(sin) * size.h;
+    const bodyH = Math.abs(sin) * size.w + Math.abs(cos) * size.h;
+    const label = [node.name, displayName, component.partNumber, node.refs].filter(Boolean).join(" · ");
     const labelY = cy - bodyH / 2 - 7;
     const width = Math.max(bodyW, textWidth(label, CONNECTOR_LABEL_FONT, true)) + 8;
     return {
@@ -929,7 +1038,7 @@ export class Renderer implements RendererApi {
     const equipment = equipmentForNode(doc, node.id);
     const component = equipment?.equipmentNodeId === node.id && equipmentComponent(doc, equipment);
     return component
-      ? this.equipmentBodyLayout(doc, node, component.partNumber, equipment.displayName).box
+      ? this.equipmentBodyLayout(doc, node, component, equipment.displayName).box
       : nodeBox(node);
   }
 

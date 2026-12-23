@@ -417,6 +417,18 @@ export const ru = {
   "equipment.shared.deleteBlocked": "Сначала отсоедините отдельные кабели от общего разъёма.",
   "equipment.shared.deleteBody":
     "Будут удалены это оборудование, его кабель и жилы. Общий разъём остальных устройств сохраняется.",
+  "equipment.directDetail": "Контактов: {pins} · слотов: {slots}",
+  "equipment.deleteDirectBody":
+    "Будут удалены блок, установленные предохранители и подключённые к его контактам провода.",
+  "equipment.fuse.title": "Предохранитель в слоте {slot}",
+  "equipment.fuse.position": "Позиция",
+  "equipment.fuse.empty": "Слот пуст",
+  "equipment.fuse.emptyChoice": "Без предохранителя",
+  "equipment.fuse.rating": "{value} А",
+  "equipment.fuse.color": "Цвет",
+  "equipment.fuse.current": "Выбрано: {name}",
+  "equipment.fuse.hint": "Выберите предохранитель ATO для слота {slot}. Пустой слот остаётся разомкнутым.",
+  "equipment.fuse.slotTip": "{slot} · {state}",
   "equipment.designation": "Обозначение устройства",
   "equipment.displayName": "Название устройства",
   "equipment.insert": "Вставить электрооборудование",

@@ -9,7 +9,12 @@
  */
 import type { AppContext, Command, CommandRegistry } from "@/app/context";
 import { isCatalog } from "@/core/catalog";
-import { equipmentAtConnector, equipmentForNode, equipmentForSegment } from "@/core/equipment";
+import {
+  equipmentAtConnector,
+  equipmentForNode,
+  equipmentForSegment,
+  isCableEquipmentInstance,
+} from "@/core/equipment";
 import { desktopBridge } from "@/app/desktop";
 import { deleteEntity, emptyDoc, findNode, findTable, tableForNode } from "@/core/doc";
 import { autoLinkAll } from "@/core/autolink";
@@ -536,7 +541,8 @@ export function registerBuiltinCommands(app: AppContext): void {
       shortcut: "B",
       run: (a) => {
         const selected = a.store.selection;
-        if (selected?.type === "node" && equipmentForNode(a.doc, selected.id)) {
+        const equipment = selected?.type === "node" ? equipmentForNode(a.doc, selected.id) : undefined;
+        if (equipment && isCableEquipmentInstance(equipment)) {
           a.toast.error(a.t("equipment.ownershipConflict"));
           return;
         }

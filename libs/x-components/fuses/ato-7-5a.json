@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-7-5a",
+  "type": "fuse",
+  "partNumber": "ATO-7.5",
+  "series": "ATO",
+  "order": 7,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 7,5 А",
+    "en": "ATO blade fuse, 7.5 A",
+    "it": "Fusibile a lama ATO, 7,5 A"
+  },
+  "shortName": {
+    "ru": "Пред. 7,5 А",
+    "en": "Fuse 7.5 A",
+    "it": "Fus. 7,5 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 7.5,
+    "style": "ato",
+    "color": "#9c6442"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_07_5A_top.svg"
+  }
+}

@@ -4,6 +4,7 @@ import {
   componentSnapshot,
   componentSvg,
   documentComponentLabel,
+  isCableEquipmentComponent,
   isLibraryComponent,
   libraryComponents,
   type LibraryComponent,
@@ -89,7 +90,7 @@ export function storeComponentSnapshot(doc: HarnessDoc, snapshot: DocumentCompon
 function libraryComponentChoice(doc: HarnessDoc, id: string): DocumentComponent | undefined {
   const snapshot = componentSnapshot(id);
   if (!snapshot) return undefined;
-  if (isLibraryComponent(snapshot) && snapshot.type === "equipment" && snapshot.properties.connector) {
+  if (isCableEquipmentComponent(snapshot) && snapshot.properties.connector) {
     const connector = componentSnapshot(snapshot.properties.connector.componentId);
     if (connector?.type === "connector") {
       const componentId = resolveComponentSnapshot(doc, connector).id;
@@ -535,7 +536,7 @@ function productionReferenceKeys(doc: ComponentReferences): Set<string> {
 function equipmentConnectorKeys(doc: ComponentReferences): Set<string> {
   const keys = new Set<string>();
   for (const component of doc.components ?? []) {
-    if (isLibraryComponent(component) && component.type === "equipment" && component.properties.connector)
+    if (isCableEquipmentComponent(component) && component.properties.connector)
       keys.add(componentKey("connector", component.properties.connector.componentId));
   }
   return keys;
@@ -547,7 +548,11 @@ export function componentReferenceKeys(doc: ComponentReferences): Set<string> {
   const add = (id: string | undefined, ...types: LibraryComponentType[]): void => {
     if (id) for (const type of types) keys.add(componentKey(type, id));
   };
-  for (const instance of doc.equipment ?? []) add(instance.componentId, "equipment");
+  for (const instance of doc.equipment ?? []) {
+    add(instance.componentId, "equipment");
+    if ("connection" in instance && instance.connection === "direct")
+      for (const fuseId of Object.values(instance.fuseSlots)) add(fuseId, "fuse");
+  }
   for (const table of doc.tables) {
     add(table.connectorTypeId, "connector");
     add(table.legacyHousingId, "connector");

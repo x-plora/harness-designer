@@ -33,6 +33,8 @@ import {
   equipmentAtConnector,
   equipmentForNode,
   equipmentForSegment,
+  isCableEquipmentInstance,
+  isDirectEquipmentBody,
   isSharedEquipmentEnd,
   migrateEquipmentDesignations,
   normalizeEquipment,
@@ -395,7 +397,12 @@ export function normalizeConnectors(doc: HarnessDoc): void {
     degree.set(s.b, (degree.get(s.b) ?? 0) + 1);
   }
   for (const n of doc.nodes) {
-    if (n.kind === "connector" && (degree.get(n.id) ?? 0) > 1 && !isSharedEquipmentEnd(doc, n.id))
+    if (
+      n.kind === "connector" &&
+      (degree.get(n.id) ?? 0) > 1 &&
+      !isSharedEquipmentEnd(doc, n.id) &&
+      !isDirectEquipmentBody(doc, n.id)
+    )
       n.kind = "junction";
   }
   // a table that a connector answers to again is no longer one a splice left behind
@@ -811,8 +818,8 @@ export function cavityTables(doc: HarnessDoc): CavityTable[] {
   return out;
 }
 
-/** Cross-reference "C13.4" → connector + cavity. */
-export const DEST_RE = /^([A-Za-z0-9_+-]+)\.([A-Za-z0-9]+)$/;
+/** Cross-reference "C13.4" or "FB1.A1.1" → connector + cavity. */
+export const DEST_RE = /^([A-Za-z0-9_+-]+)\.([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)$/;
 /** Connector name accepted in the “Dest” column when the cavity lives in “PIN”. */
 const NAME_RE = /^[A-Za-z0-9_+-]+$/;
 /**
@@ -914,7 +921,11 @@ export function createJunction(doc: HarnessDoc, x: number, y: number): HNode {
 }
 
 export function connectNodes(doc: HarnessDoc, a: string, b: string): Segment | null {
-  if (a === b || equipmentForNode(doc, a) || equipmentForNode(doc, b)) return null;
+  const blocked = (id: string): boolean => {
+    const equipment = equipmentForNode(doc, id);
+    return !!equipment && isCableEquipmentInstance(equipment);
+  };
+  if (a === b || blocked(a) || blocked(b)) return null;
   const exists = doc.segments.some((s) => (s.a === a && s.b === b) || (s.a === b && s.b === a));
   if (exists) return null;
   const s: Segment = { id: uid("s"), a, b, len: "", refs: "" };

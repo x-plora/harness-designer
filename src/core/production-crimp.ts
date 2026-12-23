@@ -8,7 +8,12 @@ import {
   type ConnectorEndTarget,
 } from "./connector-end-protection";
 import { cell, findNode, nodeForTable, tableColumns, tableForNode } from "./doc";
-import { equipmentDefinition, equipmentForNode, equipmentForWire } from "./equipment";
+import {
+  equipmentDefinition,
+  equipmentForNode,
+  equipmentForWire,
+  isCableEquipmentInstance,
+} from "./equipment";
 import { normalizeProductionSettings, productionColumns, productionIssue } from "./production-settings";
 import { appendSharedTerminalRows } from "./production-table-groups";
 import type {
@@ -322,7 +327,8 @@ function evaluate(
 function evaluations(doc: HarnessDoc): CrimpEvaluation[] {
   const targets = new Map<string, ConnectorEndTarget>();
   for (const node of doc.nodes) {
-    if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) continue;
+    const equipment = equipmentForNode(doc, node.id);
+    if (equipment && equipment.equipmentNodeId === node.id && isCableEquipmentInstance(equipment)) continue;
     for (const target of connectorEndTargets(doc, node.id)) {
       for (const id of target.contactIds) targets.set(id, target);
     }
@@ -330,7 +336,14 @@ function evaluations(doc: HarnessDoc): CrimpEvaluation[] {
   const visited = new Set<ConnectorEndTarget>();
   return (doc.contacts ?? []).flatMap((contact) => {
     const node = productionContactNode(doc, contact);
-    if (node && equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) return [];
+    const nodeEquipment = node && equipmentForNode(doc, node.id);
+    if (
+      node &&
+      nodeEquipment &&
+      nodeEquipment.equipmentNodeId === node.id &&
+      isCableEquipmentInstance(nodeEquipment)
+    )
+      return [];
     const target = targets.get(contact.id);
     if (!target?.explicit) {
       const wires = physicalContactWires(doc, contact.id);

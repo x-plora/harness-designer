@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-25a",
+  "type": "fuse",
+  "partNumber": "ATO-25",
+  "series": "ATO",
+  "order": 11,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 25 А",
+    "en": "ATO blade fuse, 25 A",
+    "it": "Fusibile a lama ATO, 25 A"
+  },
+  "shortName": {
+    "ru": "Пред. 25 А",
+    "en": "Fuse 25 A",
+    "it": "Fus. 25 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 25,
+    "style": "ato",
+    "color": "#f5f4ed"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_25A_top.svg"
+  }
+}

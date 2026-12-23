@@ -3,6 +3,7 @@ import { readLibrarySource } from "../shared/component-library.mjs";
 import { describe, expect, it, vi } from "vitest";
 import { Store } from "@/core/store";
 import {
+  isCableEquipmentInstance,
   placeEquipment,
   equipmentActualLengthMm,
   equipmentConflicts,
@@ -16,6 +17,7 @@ import { copySelection, pasteClipping } from "@/core/clipboard";
 import { deleteEntity, findNode, mateConnectors, tableForNode } from "@/core/doc";
 import {
   componentSnapshot,
+  isCableEquipmentComponent,
   isLibraryComponent,
   setLibraryComponents,
   type LibraryComponent,
@@ -24,7 +26,12 @@ import { prepareReleaseSnapshot } from "@/core/production-revision";
 import { setWireUnit } from "@/core/wiresize";
 import { routeWires } from "@/core/routing";
 import { serializeDoc } from "@/io/file";
-import type { ConnectorTypeDefinition, DocumentComponent, EquipmentInstance, HarnessDoc } from "@/core/types";
+import type {
+  CableEquipmentInstance,
+  ConnectorTypeDefinition,
+  DocumentComponent,
+  HarnessDoc,
+} from "@/core/types";
 import { t } from "@/i18n";
 
 const name = { en: "Equipment fixture", it: "Equipment fixture", ru: "Equipment fixture" };
@@ -49,10 +56,10 @@ const component: DocumentComponent = {
 
 function placed() {
   const store = new Store();
-  let instance: EquipmentInstance | undefined;
+  let instance: CableEquipmentInstance | undefined;
   expect(
     store.edit((doc) => {
-      instance = placeEquipment(doc, t, component, { x: 10, y: 20 });
+      instance = placeEquipment(doc, t, component, { x: 10, y: 20 }) as CableEquipmentInstance | undefined;
     }),
   ).toBe(true);
   return { store, instance: instance! };
@@ -115,14 +122,19 @@ function expectRecommendedPlacement(
   expectedId: string,
   pins = ["3", "4"],
 ): void {
-  let instance: EquipmentInstance | undefined;
+  let instance: CableEquipmentInstance | undefined;
   expect(
     store.edit((doc) => {
-      instance = placeEquipment(doc, t, choice, { x: 0, y: 0 });
+      instance = placeEquipment(doc, t, choice, { x: 0, y: 0 }) as CableEquipmentInstance | undefined;
     }),
   ).toBe(true);
   expect(instance).toBeDefined();
-  expect(equipmentComponent(store.doc, instance!)?.properties.connector?.componentId).toBe(expectedId);
+  const placedComponent = equipmentComponent(store.doc, instance!);
+  expect(
+    placedComponent && isCableEquipmentComponent(placedComponent)
+      ? placedComponent.properties.connector?.componentId
+      : undefined,
+  ).toBe(expectedId);
   expect(tableForNode(store.doc, instance!.cableEndNodeId)?.connectorTypeId).toBe(expectedId);
   expect(
     store.doc.contacts
@@ -286,7 +298,7 @@ describe("purchased equipment with integrated cable", () => {
         expect(placeEquipment(doc, t, definition, { x: 0, y: 0 })).toBeDefined();
       }),
     ).toBe(true);
-    const instance = store.doc.equipment![0]!;
+    const instance = store.doc.equipment![0] as CableEquipmentInstance;
     expect(tableForNode(store.doc, instance.cableEndNodeId)?.connectorTypeId).toBe(connector.id);
     expect(equipmentConflicts(store.doc)).toEqual([]);
     const clip = copySelection(store.doc, [{ type: "node", id: instance.equipmentNodeId }]);
@@ -296,7 +308,7 @@ describe("purchased equipment with integrated cable", () => {
         pasteClipping(doc, clip, { x: 0, y: 0 }, false);
       }),
     ).toBe(true);
-    const pasted = other.doc.equipment![0]!;
+    const pasted = other.doc.equipment![0] as CableEquipmentInstance;
     expect(tableForNode(other.doc, pasted.cableEndNodeId)?.connectorTypeId).toBe(connector.id);
     expect(equipmentConflicts(other.doc)).toEqual([]);
     expect(other.edit((doc) => deleteEntity(doc, "node", pasted.cableEndNodeId))).toBe(true);
@@ -309,7 +321,7 @@ describe("purchased equipment with integrated cable", () => {
     const source = new Store();
     source.load({ connectorTypes: [connector] });
     expectRecommendedPlacement(source, recommendedDefinition, connector.id);
-    const instance = source.doc.equipment![0]!;
+    const instance = source.doc.equipment![0] as CableEquipmentInstance;
     const endName = findNode(source.doc, instance.cableEndNodeId)!.name;
     const alternative = { ...connector, id: "alternative", partNumber: "OTHER" };
     expect(
@@ -333,9 +345,11 @@ describe("purchased equipment with integrated cable", () => {
     const dest = new Store();
     dest.load({ connectorTypes: [conflictingConnector] });
     expect(dest.edit((doc) => pasteClipping(doc, clip, { x: 0, y: 0 }, false))).toBe(true);
-    const pasted = dest.doc.equipment![0]!;
+    const pasted = dest.doc.equipment![0] as CableEquipmentInstance;
+    if (!isCableEquipmentInstance(pasted)) throw new Error("Invalid fixture");
     expect(tableForNode(dest.doc, pasted.cableEndNodeId)?.connectorTypeId).toBe(alternative.id);
     const choice = equipmentComponent(dest.doc, pasted)!;
+    if (!isCableEquipmentComponent(choice)) throw new Error("Invalid fixture");
     const alias = `${connector.id}~2`;
     expect(choice.properties.connector?.componentId).toBe(alias);
     expect(dest.doc.components?.find(({ id }) => id === alias)).toBeDefined();
@@ -366,7 +380,9 @@ describe("purchased equipment with integrated cable", () => {
       const store = new Store();
       store.load({ connectorTypes: [conflictingConnector] });
       const choice = equipmentChoices(store.doc).find(({ id }) => id === recommendedDefinition.id)!;
-      expect(choice.properties.connector?.componentId).toBe(`${connector.id}~2`);
+      expect(isCableEquipmentComponent(choice) ? choice.properties.connector?.componentId : undefined).toBe(
+        `${connector.id}~2`,
+      );
       expectRecommendedPlacement(store, choice, `${connector.id}~2`);
       const rawChoice = componentSnapshot(recommendedDefinition.id)!;
       const another = new Store();
@@ -410,7 +426,7 @@ describe("purchased equipment with integrated cable", () => {
         }),
       ).toBe(true);
       const previous = JSON.parse(serializeDoc(store.doc)) as HarnessDoc;
-      const originalInstance = store.doc.equipment![0]!;
+      const originalInstance = store.doc.equipment![0] as CableEquipmentInstance;
       const oldSuggestion = equipmentComponent(store.doc, originalInstance);
       const oldHousing = store.doc.components?.find(({ id }) => id === connector.id);
       expect(store.edit((doc) => deleteEntity(doc, "node", originalInstance.equipmentNodeId))).toBe(true);
@@ -439,7 +455,9 @@ describe("purchased equipment with integrated cable", () => {
       const newChoice = equipmentChoices(store.doc).find(
         ({ sourceComponentId }) => sourceComponentId === recommendedDefinition.id,
       )!;
-      expect(newChoice.properties.connector?.pins).toEqual({ "1": "2", "2": "1" });
+      expect(isCableEquipmentComponent(newChoice) ? newChoice.properties.connector?.pins : undefined).toEqual(
+        { "1": "2", "2": "1" },
+      );
       expectRecommendedPlacement(store, newChoice, `${connector.id}~2`, ["1", "2"]);
 
       store.load(withoutInstance, { reason: "reload" });
@@ -525,7 +543,7 @@ describe("purchased equipment with integrated cable", () => {
         pasteClipping(doc, clip, { x: 500, y: 600 }, false);
       }),
     ).toBe(true);
-    const copy = store.doc.equipment![1]!;
+    const copy = store.doc.equipment![1] as CableEquipmentInstance;
     expect(copy.id).not.toBe(instance.id);
     expect(Object.values(copy.wireIds).every((id) => !Object.values(instance.wireIds).includes(id))).toBe(
       true,

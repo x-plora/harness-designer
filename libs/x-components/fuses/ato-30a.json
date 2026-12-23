@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-30a",
+  "type": "fuse",
+  "partNumber": "ATO-30",
+  "series": "ATO",
+  "order": 12,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 30 А",
+    "en": "ATO blade fuse, 30 A",
+    "it": "Fusibile a lama ATO, 30 A"
+  },
+  "shortName": {
+    "ru": "Пред. 30 А",
+    "en": "Fuse 30 A",
+    "it": "Fus. 30 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 30,
+    "style": "ato",
+    "color": "#58a66b"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_30A_top.svg"
+  }
+}

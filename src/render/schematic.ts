@@ -18,12 +18,21 @@ import {
   connectorProjectionsSize,
   boardHighlight,
   schematicHighlight,
+  EQUIPMENT_INTERNAL_ROW,
+  equipmentInternalPanelHeight,
   HEAD_H,
   PIN_H,
   portOffset,
   targetAt,
 } from "@/core/schematic";
-import type { Schematic, SchemBox, SchemJoint, SchemTarget, SchemWire } from "@/core/schematic";
+import type {
+  EquipmentInternal,
+  Schematic,
+  SchemBox,
+  SchemJoint,
+  SchemTarget,
+  SchemWire,
+} from "@/core/schematic";
 import { clamp } from "@/core/geometry";
 import { overlaps } from "@/core/overlap";
 import type { Store } from "@/core/store";
@@ -518,6 +527,7 @@ export class SchematicRenderer {
         });
       }
     }
+    if (box.equipmentInternal) this.drawEquipmentInternal(box, box.equipmentInternal, g);
 
     const terminationX = box.w - (box.terminationWidth ?? 0);
     const gridY = box.pins.length ? portOffset(box, 0) - PIN_H / 2 : HEAD_H;
@@ -664,6 +674,105 @@ export class SchematicRenderer {
         g,
       );
     }
+  }
+
+  private drawEquipmentInternal(box: SchemBox, internal: EquipmentInternal, parent: SVGGElement): void {
+    const top = HEAD_H + (box.equipmentArtworkHeight ?? 0);
+    const row = EQUIPMENT_INTERNAL_ROW;
+    const height = equipmentInternalPanelHeight(internal);
+    const panel = el("g", { "data-eq-panel": "internal" }, parent);
+    el(
+      "rect",
+      {
+        x: 4,
+        y: top,
+        width: Math.max(1, box.w - 8),
+        height: Math.max(1, height),
+        rx: 3,
+        fill: palette().tableHeadBg,
+        stroke: palette().tableLine,
+        "stroke-width": 0.8,
+      },
+      panel,
+    );
+    const font = 9.5;
+    const left = 8;
+    const right = box.w - 8;
+    internal.slots.forEach((slot, index) => {
+      const y = top + index * row;
+      const ratedCurrentA = slot.fuse?.ratedCurrentA;
+      const group = el(
+        "g",
+        {
+          "data-eq-slot": slot.id,
+          "data-slot": slot.id,
+          "data-fuse": slot.fuse ? "installed" : "empty",
+          ...(ratedCurrentA !== undefined ? { "data-rating": String(ratedCurrentA) } : {}),
+        },
+        panel,
+      );
+      const baseline = y + 12.5;
+      const title = `${slot.id} ${slot.from}→${slot.to}`;
+      text(left, baseline, title, { "font-size": font, "font-weight": 600, fill: palette().text }, group);
+      const statusX = Math.min(box.w - 40, Math.max(left + textWidth(title, font, true) + 8, 82));
+      if (slot.fuse) {
+        const color = slot.fuse.color ?? palette().selection;
+        el(
+          "rect",
+          {
+            x: statusX,
+            y: y + 4,
+            width: 4,
+            height: row - 8,
+            rx: 1,
+            fill: color,
+            stroke: palette().swatchBorder,
+            "stroke-width": 0.6,
+          },
+          group,
+        );
+        const label = slot.fuse.label;
+        const rating =
+          ratedCurrentA !== undefined ? this.t("equipment.fuse.rating", { value: ratedCurrentA }) : "";
+        const hasRating =
+          ratedCurrentA !== undefined &&
+          (label.includes(String(ratedCurrentA)) || label.includes(String(ratedCurrentA).replace(".", ",")));
+        const caption = hasRating ? label : [label, rating].filter(Boolean).join(" · ");
+        const textX = statusX + 8;
+        if (right - textX > 4)
+          text(
+            textX,
+            baseline,
+            ellipsize(caption, font, right - textX),
+            { "font-size": font, fill: palette().text },
+            group,
+          );
+      } else {
+        el(
+          "line",
+          {
+            x1: statusX,
+            y1: y + row / 2,
+            x2: statusX + 12,
+            y2: y + row / 2,
+            stroke: palette().textDim,
+            "stroke-width": 1,
+            "stroke-dasharray": "2 2",
+          },
+          group,
+        );
+        const empty = this.t("equipment.fuse.empty");
+        const textX = statusX + 16;
+        if (right - textX > 4)
+          text(
+            textX,
+            baseline,
+            ellipsize(empty, font, right - textX),
+            { "font-size": font, fill: palette().textDim },
+            group,
+          );
+      }
+    });
   }
 
   /** The handle can move inward or outward; its logical wire attachment stays on the edge. */

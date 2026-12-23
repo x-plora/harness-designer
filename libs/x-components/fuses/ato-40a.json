@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-40a",
+  "type": "fuse",
+  "partNumber": "ATO-40",
+  "series": "ATO",
+  "order": 14,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 40 А",
+    "en": "ATO blade fuse, 40 A",
+    "it": "Fusibile a lama ATO, 40 A"
+  },
+  "shortName": {
+    "ru": "Пред. 40 А",
+    "en": "Fuse 40 A",
+    "it": "Fus. 40 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 40,
+    "style": "ato",
+    "color": "#eb9145"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_40A_top.svg"
+  }
+}

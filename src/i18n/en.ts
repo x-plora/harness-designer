@@ -424,6 +424,18 @@ export const en = {
   "equipment.shared.deleteBlocked": "Detach individual cables from the shared connector first.",
   "equipment.shared.deleteBody":
     "This equipment, its cable and conductors will be deleted. The connector shared by the remaining devices will be retained.",
+  "equipment.directDetail": "Pins: {pins} · slots: {slots}",
+  "equipment.deleteDirectBody":
+    "The block, its installed fuses and the wires connected to its contacts will be deleted.",
+  "equipment.fuse.title": "Fuse in slot {slot}",
+  "equipment.fuse.position": "Position",
+  "equipment.fuse.empty": "Slot empty",
+  "equipment.fuse.emptyChoice": "No fuse",
+  "equipment.fuse.rating": "{value} A",
+  "equipment.fuse.color": "Colour",
+  "equipment.fuse.current": "Selected: {name}",
+  "equipment.fuse.hint": "Choose an ATO fuse for slot {slot}. An empty slot stays open.",
+  "equipment.fuse.slotTip": "{slot} · {state}",
   "equipment.designation": "Device designation",
   "equipment.displayName": "Device name",
   "equipment.insert": "Insert electrical equipment",

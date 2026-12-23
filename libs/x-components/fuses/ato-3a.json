@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-3a",
+  "type": "fuse",
+  "partNumber": "ATO-3",
+  "series": "ATO",
+  "order": 4,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 3 А",
+    "en": "ATO blade fuse, 3 A",
+    "it": "Fusibile a lama ATO, 3 A"
+  },
+  "shortName": {
+    "ru": "Пред. 3 А",
+    "en": "Fuse 3 A",
+    "it": "Fus. 3 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 3,
+    "style": "ato",
+    "color": "#9a6aba"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_03A_top.svg"
+  }
+}

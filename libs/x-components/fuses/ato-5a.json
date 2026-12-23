@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-5a",
+  "type": "fuse",
+  "partNumber": "ATO-5",
+  "series": "ATO",
+  "order": 6,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 5 А",
+    "en": "ATO blade fuse, 5 A",
+    "it": "Fusibile a lama ATO, 5 A"
+  },
+  "shortName": {
+    "ru": "Пред. 5 А",
+    "en": "Fuse 5 A",
+    "it": "Fus. 5 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 5,
+    "style": "ato",
+    "color": "#d1b281"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_05A_top.svg"
+  }
+}

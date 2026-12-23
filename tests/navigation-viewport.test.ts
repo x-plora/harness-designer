@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Store } from "@/core/store";
 import { componentShortName, componentSnapshot } from "@/core/component-library";
 import { normalizeDoc, tableForNode } from "@/core/doc";
-import { placeEquipment, setEquipmentName } from "@/core/equipment";
+import { isCableEquipmentInstance, placeEquipment, setEquipmentName } from "@/core/equipment";
 import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
 import * as routing from "@/core/routing";
@@ -678,7 +678,9 @@ describe("retaining the drawn SVG during navigation", () => {
     let internalId = "";
     let endTableId = "";
     store.edit((doc) => {
-      const instance = placeEquipment(doc, t, generic, { x: 300, y: 120 })!;
+      const placed = placeEquipment(doc, t, generic, { x: 300, y: 120 })!;
+      if (!isCableEquipmentInstance(placed)) throw new Error("Expected cable equipment");
+      const instance = placed;
       setEquipmentName(doc, instance.id, "Travel limit");
       internalId = tableForNode(doc, instance.equipmentNodeId)!.id;
       endTableId = tableForNode(doc, instance.cableEndNodeId)!.id;

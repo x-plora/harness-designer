@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-2a",
+  "type": "fuse",
+  "partNumber": "ATO-2",
+  "series": "ATO",
+  "order": 3,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 2 А",
+    "en": "ATO blade fuse, 2 A",
+    "it": "Fusibile a lama ATO, 2 A"
+  },
+  "shortName": {
+    "ru": "Пред. 2 А",
+    "en": "Fuse 2 A",
+    "it": "Fus. 2 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 2,
+    "style": "ato",
+    "color": "#949ba3"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_02A_top.svg"
+  }
+}

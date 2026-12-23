@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-10a",
+  "type": "fuse",
+  "partNumber": "ATO-10",
+  "series": "ATO",
+  "order": 8,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 10 А",
+    "en": "ATO blade fuse, 10 A",
+    "it": "Fusibile a lama ATO, 10 A"
+  },
+  "shortName": {
+    "ru": "Пред. 10 А",
+    "en": "Fuse 10 A",
+    "it": "Fus. 10 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 10,
+    "style": "ato",
+    "color": "#dc5151"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_10A_top.svg"
+  }
+}

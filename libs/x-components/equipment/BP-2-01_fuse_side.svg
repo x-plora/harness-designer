@@ -13,7 +13,7 @@
 <rect x="116.9" y="106" width="6.2" height="22" rx="1" fill="#343b42" stroke="#20252a" stroke-width="1"/>
 <path d="M112 109 V126 M128 109 V126" fill="none" stroke="#8d979f" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M103.5 88 H136.5 V96 H103.5 Z" fill="#eff2f4" stroke="#20252a" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="120" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">6</text>
+<text x="120" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">1</text>
 </g>
 <g>
 <rect x="176" y="29" width="40" height="118" rx="2" fill="#dce2e6" stroke="#20252a" stroke-width="1.8"/>
@@ -25,7 +25,7 @@
 <rect x="192.9" y="106" width="6.2" height="22" rx="1" fill="#343b42" stroke="#20252a" stroke-width="1"/>
 <path d="M188 109 V126 M204 109 V126" fill="none" stroke="#8d979f" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M179.5 88 H212.5 V96 H179.5 Z" fill="#eff2f4" stroke="#20252a" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="196" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">5</text>
+<text x="196" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">2</text>
 </g>
 <g>
 <rect x="252" y="29" width="40" height="118" rx="2" fill="#dce2e6" stroke="#20252a" stroke-width="1.8"/>
@@ -37,7 +37,7 @@
 <rect x="268.9" y="106" width="6.2" height="22" rx="1" fill="#343b42" stroke="#20252a" stroke-width="1"/>
 <path d="M264 109 V126 M280 109 V126" fill="none" stroke="#8d979f" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M255.5 88 H288.5 V96 H255.5 Z" fill="#eff2f4" stroke="#20252a" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="272" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">4</text>
+<text x="272" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">3</text>
 </g>
 <g>
 <rect x="328" y="29" width="40" height="118" rx="2" fill="#dce2e6" stroke="#20252a" stroke-width="1.8"/>
@@ -49,7 +49,7 @@
 <rect x="344.9" y="106" width="6.2" height="22" rx="1" fill="#343b42" stroke="#20252a" stroke-width="1"/>
 <path d="M340 109 V126 M356 109 V126" fill="none" stroke="#8d979f" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M331.5 88 H364.5 V96 H331.5 Z" fill="#eff2f4" stroke="#20252a" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="348" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">3</text>
+<text x="348" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">4</text>
 </g>
 <g>
 <rect x="404" y="29" width="40" height="118" rx="2" fill="#dce2e6" stroke="#20252a" stroke-width="1.8"/>
@@ -61,7 +61,7 @@
 <rect x="420.9" y="106" width="6.2" height="22" rx="1" fill="#343b42" stroke="#20252a" stroke-width="1"/>
 <path d="M416 109 V126 M432 109 V126" fill="none" stroke="#8d979f" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M407.5 88 H440.5 V96 H407.5 Z" fill="#eff2f4" stroke="#20252a" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="424" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">2</text>
+<text x="424" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">5</text>
 </g>
 <g>
 <rect x="480" y="29" width="40" height="118" rx="2" fill="#dce2e6" stroke="#20252a" stroke-width="1.8"/>
@@ -73,7 +73,7 @@
 <rect x="496.9" y="106" width="6.2" height="22" rx="1" fill="#343b42" stroke="#20252a" stroke-width="1"/>
 <path d="M492 109 V126 M508 109 V126" fill="none" stroke="#8d979f" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M483.5 88 H516.5 V96 H483.5 Z" fill="#eff2f4" stroke="#20252a" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="500" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">1</text>
+<text x="500" y="12" fill="#20252a" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">6</text>
 </g>
 
 </svg>

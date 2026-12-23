@@ -261,7 +261,11 @@ export interface UnitChange {
 export function setWireUnit(doc: HarnessDoc, unit: WireUnit, read?: WireUnit): UnitChange {
   const current = read ?? wireUnitOf(doc);
   const change: UnitChange = { converted: 0, skipped: 0 };
-  const factoryWireIds = new Set((doc.equipment ?? []).flatMap(({ wireIds }) => Object.values(wireIds)));
+  const factoryWireIds = new Set(
+    (doc.equipment ?? []).flatMap((instance) =>
+      "wireIds" in instance ? Object.values(instance.wireIds) : [],
+    ),
+  );
   const factoryRows = new Set(
     (doc.wires ?? [])
       .filter(({ id }) => factoryWireIds.has(id))

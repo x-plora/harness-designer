@@ -1,5 +1,16 @@
 import type { Translate } from "@/i18n";
-import { isLibraryComponent, type LibraryComponent } from "./component-library";
+import {
+  componentSnapshot,
+  fuseColor,
+  fuseRating,
+  isCableEquipmentComponent,
+  isDirectEquipmentComponent,
+  isLibraryComponent,
+  type CableEquipmentComponent,
+  type DirectEquipmentComponent,
+  type EquipmentComponent,
+  type FuseComponent,
+} from "./component-library";
 import { nextConnectorName, placeTypedConnector } from "./connector-types";
 import {
   findNode,
@@ -22,12 +33,15 @@ import {
   documentConnectorTypes,
   findComponentChoice,
   resolveEquipmentChoice,
+  sourceComponentId,
   storeComponentSnapshot,
 } from "./document-components";
 import { cavityTableFor } from "./factories";
 import { uid } from "./ids";
 import { parseLengthMm, setUnconfirmedLength } from "./length";
 import type {
+  CableEquipmentInstance,
+  DirectEquipmentInstance,
   DocumentComponent,
   EquipmentInstance,
   HarnessDoc,
@@ -42,7 +56,16 @@ import { createPhysicalWire, removePhysicalWire, updatePhysicalWire } from "./wi
 import { labelColumn } from "./wiring";
 import { sameSize, unitLabel, wireUnitOf } from "./wiresize";
 
-export type EquipmentComponent = DocumentComponent & Extract<LibraryComponent, { type: "equipment" }>;
+export type { CableEquipmentComponent, DirectEquipmentComponent, EquipmentComponent, FuseComponent };
+export { fuseColor, fuseRating, isCableEquipmentComponent, isDirectEquipmentComponent };
+
+export function isDirectEquipmentInstance(instance: EquipmentInstance): instance is DirectEquipmentInstance {
+  return (instance as { connection?: unknown }).connection === "direct";
+}
+
+export function isCableEquipmentInstance(instance: EquipmentInstance): instance is CableEquipmentInstance {
+  return !isDirectEquipmentInstance(instance);
+}
 
 function isEquipmentComponent(component: unknown): component is EquipmentComponent {
   return isLibraryComponent(component) && component.type === "equipment";
@@ -62,8 +85,101 @@ export function equipmentComponent(
 
 export const equipmentDefinition = equipmentComponent;
 
-export function equipmentAtConnector(doc: HarnessDoc, nodeId: string): EquipmentInstance[] {
-  return (doc.equipment ?? []).filter(({ cableEndNodeId }) => cableEndNodeId === nodeId);
+export interface EquipmentSlot {
+  id: string;
+  x: number;
+  y: number;
+  from: string;
+  to: string;
+  fuseComponentId?: string;
+  fuse?: FuseComponent;
+}
+
+function libraryFuse(component: DocumentComponent | undefined): FuseComponent | undefined {
+  return component && isLibraryComponent(component) && component.type === "fuse" ? component : undefined;
+}
+
+export function equipmentSlots(doc: HarnessDoc, instance: EquipmentInstance): EquipmentSlot[] {
+  if (!isDirectEquipmentInstance(instance)) return [];
+  const rawComponent = equipmentComponent(doc, instance);
+  const component = isDirectEquipmentComponent(rawComponent) ? rawComponent : undefined;
+  if (!component) return [];
+  return component.properties.fuseSlots.map((slot) => {
+    const fuseComponentId = Object.hasOwn(instance.fuseSlots, slot.id)
+      ? instance.fuseSlots[slot.id]
+      : undefined;
+    const fuse = libraryFuse(
+      fuseComponentId ? assignedComponentSnapshot(doc, fuseComponentId, "fuse") : undefined,
+    );
+    return {
+      id: slot.id,
+      x: slot.x,
+      y: slot.y,
+      from: slot.from,
+      to: slot.to,
+      ...(fuseComponentId ? { fuseComponentId } : {}),
+      ...(fuse ? { fuse } : {}),
+    };
+  });
+}
+
+export function equipmentFuseChoices(doc: HarnessDoc, instance: EquipmentInstance): DocumentComponent[] {
+  if (!isDirectEquipmentInstance(instance)) return [];
+  const rawComponent = equipmentComponent(doc, instance);
+  const component = isDirectEquipmentComponent(rawComponent) ? rawComponent : undefined;
+  const style = component?.properties.fuseStyle;
+  return documentComponentChoices(doc, "fuse")
+    .filter(
+      (choice): choice is FuseComponent =>
+        isLibraryComponent(choice) &&
+        choice.type === "fuse" &&
+        (style === undefined || choice.properties.style === style),
+    )
+    .sort(
+      (a, b) => a.properties.ratedCurrentA - b.properties.ratedCurrentA || a.id.localeCompare(b.id, "en"),
+    );
+}
+
+export function setEquipmentFuse(
+  doc: HarnessDoc,
+  instanceId: string,
+  slotId: string,
+  componentId: string | null,
+): boolean {
+  const instance = doc.equipment?.find(({ id }) => id === instanceId);
+  if (!instance || !isDirectEquipmentInstance(instance)) return false;
+  const rawComponent = equipmentComponent(doc, instance);
+  const component = isDirectEquipmentComponent(rawComponent) ? rawComponent : undefined;
+  if (!component || !component.properties.fuseSlots.some(({ id }) => id === slotId)) return false;
+  if (componentId === null) {
+    if (!Object.hasOwn(instance.fuseSlots, slotId)) return false;
+    delete instance.fuseSlots[slotId];
+    return true;
+  }
+  const choice = findComponentChoice(doc, componentId, "fuse");
+  if (!choice || !isLibraryComponent(choice) || choice.type !== "fuse") return false;
+  const fuseStyle = component.properties.fuseStyle;
+  if (fuseStyle !== undefined && choice.properties.style !== fuseStyle) return false;
+  const before = instance.fuseSlots[slotId];
+  const beforeCount = doc.components?.length ?? 0;
+  const library = componentSnapshot(sourceComponentId(choice));
+  const snapshot =
+    (!choice.artwork || Object.keys(choice.artwork).length === 0) &&
+    library?.type === "fuse" &&
+    library.artwork
+      ? { ...choice, artwork: library.artwork }
+      : choice;
+  const localId = storeComponentSnapshot(doc, snapshot);
+  const added = (doc.components?.length ?? 0) > beforeCount;
+  if (before === localId && !added) return false;
+  instance.fuseSlots[slotId] = localId;
+  return true;
+}
+
+export function equipmentAtConnector(doc: HarnessDoc, nodeId: string): CableEquipmentInstance[] {
+  return (doc.equipment ?? [])
+    .filter(isCableEquipmentInstance)
+    .filter(({ cableEndNodeId }) => cableEndNodeId === nodeId);
 }
 
 export function equipmentForNode(doc: HarnessDoc, nodeId: string): EquipmentInstance | undefined {
@@ -73,21 +189,37 @@ export function equipmentForNode(doc: HarnessDoc, nodeId: string): EquipmentInst
   );
 }
 
+export function isDirectEquipmentBody(doc: HarnessDoc, nodeId: string): boolean {
+  return (doc.equipment ?? []).some(
+    (instance) => isDirectEquipmentInstance(instance) && instance.equipmentNodeId === nodeId,
+  );
+}
+
 export function isEquipmentBodyTable(doc: HarnessDoc, tableId: string): boolean {
   const table = doc.tables.find(({ id }) => id === tableId);
   const node = table && nodeForTable(doc, table);
   return !!node && equipmentForNode(doc, node.id)?.equipmentNodeId === node.id;
 }
 
-export function nextEquipmentName(doc: HarnessDoc): string {
-  const taken = new Set([
-    ...doc.nodes.map(({ name }) => name.trim().toUpperCase()),
-    ...cavityTables(doc).map(({ owner }) => owner.toUpperCase()),
-    ...(doc.contacts ?? []).map(({ owner }) => owner.toUpperCase()),
-  ]);
+export function nextEquipmentName(doc: HarnessDoc, prefix = "S"): string {
+  const base = prefix.trim() || "S";
+  const taken = new Set<string>();
+  const add = (name: string | undefined): void => {
+    const value = name?.trim().toUpperCase();
+    if (value) taken.add(value);
+  };
+  for (const node of doc.nodes) add(node.name);
+  for (const table of doc.tables) add(table.title);
+  for (const { owner } of cavityTables(doc)) add(owner);
+  for (const contact of doc.contacts ?? []) add(contact.owner);
   let suffix = 1;
-  while (taken.has(`S${suffix}`)) suffix++;
-  return `S${suffix}`;
+  while (taken.has(`${base}${suffix}`.toUpperCase())) suffix++;
+  return `${base}${suffix}`;
+}
+
+export function equipmentDesignationPrefix(component: unknown): string {
+  if (!isDirectEquipmentComponent(component)) return "S";
+  return component.properties.designationPrefix?.trim() || "S";
 }
 
 export function setEquipmentName(doc: HarnessDoc, instanceId: string, name: string): boolean {
@@ -104,6 +236,7 @@ export function setEquipmentName(doc: HarnessDoc, instanceId: string, name: stri
 export function migrateEquipmentDesignations(doc: HarnessDoc): void {
   if (doc.equipmentDesignationsMigrated || !doc.equipment?.length) return;
   for (const instance of doc.equipment) {
+    if (!isCableEquipmentInstance(instance)) continue;
     const body = findNode(doc, instance.equipmentNodeId);
     if (!body || !/^C\d+$/.test(body.name)) continue;
     const old = body.name;
@@ -135,15 +268,20 @@ export function isSharedEquipmentEnd(doc: HarnessDoc, nodeId: string): boolean {
   );
 }
 
-export function equipmentForSegment(doc: HarnessDoc, segmentId: string): EquipmentInstance | undefined {
-  return doc.equipment?.find(({ cableSegmentId }) => cableSegmentId === segmentId);
+export function equipmentForSegment(doc: HarnessDoc, segmentId: string): CableEquipmentInstance | undefined {
+  return (doc.equipment ?? [])
+    .filter(isCableEquipmentInstance)
+    .find(({ cableSegmentId }) => cableSegmentId === segmentId);
 }
 
-export function equipmentForWire(doc: HarnessDoc, wireId: string): EquipmentInstance | undefined {
-  return doc.equipment?.find(({ wireIds }) => Object.values(wireIds).includes(wireId));
+export function equipmentForWire(doc: HarnessDoc, wireId: string): CableEquipmentInstance | undefined {
+  return (doc.equipment ?? [])
+    .filter(isCableEquipmentInstance)
+    .find(({ wireIds }) => Object.values(wireIds).includes(wireId));
 }
 
 export function equipmentActualLengthMm(doc: HarnessDoc, instance: EquipmentInstance): number | null {
+  if (!isCableEquipmentInstance(instance)) return null;
   const length = parseLengthMm(findSegment(doc, instance.cableSegmentId)?.len);
   return length !== null && Number.isFinite(length) ? length : null;
 }
@@ -153,9 +291,11 @@ const lengthText = (lengthMm: number): string =>
 
 export function setEquipmentCableLength(doc: HarnessDoc, instanceId: string, lengthMm: number): boolean {
   const instance = doc.equipment?.find(({ id }) => id === instanceId);
-  if (!instance) return false;
+  if (!instance || !isCableEquipmentInstance(instance)) return false;
   const segment = findSegment(doc, instance.cableSegmentId);
-  const nominal = equipmentComponent(doc, instance)?.properties.nominalLengthMm;
+  const component = equipmentComponent(doc, instance);
+  const nominal =
+    component && isCableEquipmentComponent(component) ? component.properties.nominalLengthMm : undefined;
   if (!segment || nominal === undefined || !Number.isFinite(lengthMm) || lengthMm <= 0 || lengthMm > nominal)
     return false;
   if (equipmentActualLengthMm(doc, instance) === lengthMm) return false;
@@ -198,6 +338,42 @@ function addContact(doc: HarnessDoc, node: HNode, table: Table, cavity: string):
   return contact;
 }
 
+function placeDirectEquipment(
+  doc: HarnessDoc,
+  t: Translate,
+  choice: DirectEquipmentComponent,
+  at: Point,
+): DirectEquipmentInstance {
+  const componentId = storeComponentSnapshot(doc, choice);
+  const name = nextEquipmentName(doc, choice.properties.designationPrefix ?? "S");
+  const node: HNode = {
+    id: uid("n"),
+    kind: "connector",
+    name,
+    style: "none",
+    refs: "",
+    ...at,
+  };
+  const table = cavityTableFor(t, node, doc.wireUnit);
+  table.rows = choice.properties.pins.map((pin) => [
+    pin.id,
+    ...Array<string>((table.head?.length ?? 1) - 1).fill(""),
+  ]);
+  doc.nodes.push(node);
+  doc.tables.push(table);
+  for (const pin of choice.properties.pins) addContact(doc, node, table, pin.id);
+  const instance: DirectEquipmentInstance = {
+    id: uid("equipment-"),
+    componentId,
+    equipmentNodeId: node.id,
+    connection: "direct",
+    fuseSlots: {},
+  };
+  (doc.equipment ??= []).push(instance);
+  doc.equipmentDesignationsMigrated = true;
+  return instance;
+}
+
 /** Place an item and its individual conductors in the caller's single store transaction. */
 export function placeEquipment(
   doc: HarnessDoc,
@@ -208,6 +384,8 @@ export function placeEquipment(
   if (!isEquipmentComponent(component)) return undefined;
   const choice = resolveEquipmentChoice(doc, component);
   if (!isEquipmentComponent(choice)) return undefined;
+  if (isDirectEquipmentComponent(choice)) return placeDirectEquipment(doc, t, choice, at);
+  if (!isCableEquipmentComponent(choice)) return undefined;
   const { conductors, connector, nominalLengthMm } = choice.properties;
   const connectorChoice =
     connector &&
@@ -268,7 +446,7 @@ export function placeEquipment(
     })!;
     return [id, wire.id] as const;
   });
-  const instance: EquipmentInstance = {
+  const instance: CableEquipmentInstance = {
     id: uid("equipment-"),
     componentId,
     equipmentNodeId: body.node.id,
@@ -296,10 +474,35 @@ export class EquipmentIntegrityError extends TypeError {
 export function normalizeEquipment(raw: unknown): EquipmentInstance[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw new EquipmentIntegrityError("Invalid equipment records");
-  return raw.map((item: unknown) => {
+  return raw.map((item: unknown): EquipmentInstance => {
+    if (!record(item) || !nonempty(item.id)) throw new EquipmentIntegrityError("Invalid equipment record");
+    if (Object.hasOwn(item, "connection")) {
+      if (
+        item.connection !== "direct" ||
+        !nonempty(item.componentId) ||
+        !nonempty(item.equipmentNodeId) ||
+        !record(item.fuseSlots) ||
+        Object.hasOwn(item, "cableEndNodeId") ||
+        Object.hasOwn(item, "cableSegmentId") ||
+        Object.hasOwn(item, "wireIds")
+      )
+        throw new EquipmentIntegrityError("Invalid equipment record");
+      const fuseSlots = Object.entries(item.fuseSlots).map(([slot, fuse]) => {
+        if (!nonempty(slot) || !nonempty(fuse))
+          throw new EquipmentIntegrityError("Invalid equipment fuse slot");
+        return [slot, fuse] as const;
+      });
+      return {
+        id: item.id,
+        ...(nonempty(item.displayName) ? { displayName: item.displayName.trim() } : {}),
+        componentId: item.componentId,
+        equipmentNodeId: item.equipmentNodeId,
+        connection: "direct",
+        fuseSlots: Object.fromEntries(fuseSlots),
+      };
+    }
+    if (Object.hasOwn(item, "fuseSlots")) throw new EquipmentIntegrityError("Invalid equipment record");
     if (
-      !record(item) ||
-      !nonempty(item.id) ||
       !nonempty(item.componentId) ||
       !nonempty(item.equipmentNodeId) ||
       !nonempty(item.cableEndNodeId) ||
@@ -333,10 +536,46 @@ export interface EquipmentConflict {
 export function equipmentConflicts(doc: HarnessDoc): EquipmentConflict[] {
   const result: EquipmentConflict[] = [];
   const used = new Set<string>();
-  const endIds = new Set((doc.equipment ?? []).map(({ cableEndNodeId }) => cableEndNodeId));
+  const endIds = new Set(
+    (doc.equipment ?? []).filter(isCableEquipmentInstance).map(({ cableEndNodeId }) => cableEndNodeId),
+  );
   for (const instance of doc.equipment ?? []) {
+    if (isDirectEquipmentInstance(instance)) {
+      const { id, equipmentNodeId } = instance;
+      const rawComponent = equipmentComponent(doc, instance);
+      const directComponent = isDirectEquipmentComponent(rawComponent) ? rawComponent : undefined;
+      const body = findNode(doc, equipmentNodeId);
+      const table = tableForNode(doc, equipmentNodeId);
+      let valid = !!directComponent && !!body && body.kind === "connector" && !!table;
+      if (valid && directComponent && table) {
+        const cavity = tableColumns(table).cavity;
+        const pins = directComponent.properties.pins;
+        valid =
+          cavity !== undefined &&
+          table.rows.length === pins.length &&
+          table.rows.every((row, index) => cell(row, cavity) === pins[index]?.id) &&
+          pins.every((pin) =>
+            (doc.contacts ?? []).some(
+              (contact) =>
+                contact.cavity === pin.id &&
+                contact.nodeId === equipmentNodeId &&
+                contact.tableId === table.id,
+            ),
+          );
+        if (valid) {
+          const slotIds = new Set(directComponent.properties.fuseSlots.map(({ id: slotId }) => slotId));
+          valid = Object.entries(instance.fuseSlots).every(
+            ([slotId, fuseId]) => slotIds.has(slotId) && nonempty(fuseId),
+          );
+        }
+      }
+      if (!valid) result.push({ kind: "ownership", equipmentId: id });
+      continue;
+    }
+    if (!isCableEquipmentInstance(instance)) continue;
     const { id, cableSegmentId, equipmentNodeId, cableEndNodeId, wireIds } = instance;
-    const component = equipmentComponent(doc, instance);
+    const rawComponent = equipmentComponent(doc, instance);
+    const component = isCableEquipmentComponent(rawComponent) ? rawComponent : undefined;
     const body = findNode(doc, equipmentNodeId);
     const end = findNode(doc, cableEndNodeId);
     const segment = findSegment(doc, cableSegmentId);
@@ -467,6 +706,21 @@ export function equipmentEditConflict(doc: HarnessDoc, previous: HarnessDoc): Eq
   cableTransitions.delete(doc);
   for (const old of previous.equipment ?? []) {
     const current = doc.equipment?.find(({ id }) => id === old.id);
+    if (isDirectEquipmentInstance(old)) {
+      if (!current) {
+        if (findNode(doc, old.equipmentNodeId)) return { kind: "ownership", equipmentId: old.id };
+        continue;
+      }
+      if (
+        !isDirectEquipmentInstance(current) ||
+        old.componentId !== current.componentId ||
+        old.equipmentNodeId !== current.equipmentNodeId ||
+        JSON.stringify(equipmentComponent(doc, current)) !== JSON.stringify(equipmentComponent(previous, old))
+      )
+        return { kind: "ownership", equipmentId: old.id };
+      continue;
+    }
+    if (!isCableEquipmentInstance(old)) continue;
     if (!current) {
       const endStillUsed = equipmentAtConnector(doc, old.cableEndNodeId).length > 0;
       if (
@@ -478,6 +732,7 @@ export function equipmentEditConflict(doc: HarnessDoc, previous: HarnessDoc): Eq
         return { kind: "ownership", equipmentId: old.id };
       continue;
     }
+    if (!isCableEquipmentInstance(current)) return { kind: "ownership", equipmentId: old.id };
     const move = transitions?.get(old.id);
     const transfer =
       move?.source === old.cableEndNodeId && move.target === current.cableEndNodeId ? move : undefined;
@@ -515,6 +770,8 @@ export function equipmentEditConflict(doc: HarnessDoc, previous: HarnessDoc): Eq
       issue.kind === "length" &&
       old &&
       current &&
+      isCableEquipmentInstance(old) &&
+      isCableEquipmentInstance(current) &&
       findSegment(previous, old.cableSegmentId)?.len !== findSegment(doc, current.cableSegmentId)?.len
     );
   });
@@ -558,7 +815,7 @@ export function releaseEquipmentCableRows(
   }
 }
 
-function factoryWires(doc: HarnessDoc, instance: EquipmentInstance): PhysicalWire[] {
+function factoryWires(doc: HarnessDoc, instance: CableEquipmentInstance): PhysicalWire[] {
   const ids = new Set(Object.values(instance.wireIds));
   return (doc.wires ?? []).filter(({ id }) => ids.has(id));
 }
@@ -617,7 +874,8 @@ function removeDepartedWireProtection(node: HNode, wires: readonly PhysicalWire[
 /** Whether moving the last cable would discard physical source-end parts. */
 export function equipmentCableSourceHasParts(doc: HarnessDoc, instanceId: string): boolean {
   const instance = doc.equipment?.find(({ id }) => id === instanceId);
-  if (!instance || equipmentAtConnector(doc, instance.cableEndNodeId).length !== 1) return false;
+  if (!instance || !isCableEquipmentInstance(instance)) return false;
+  if (equipmentAtConnector(doc, instance.cableEndNodeId).length !== 1) return false;
   const node = findNode(doc, instance.cableEndNodeId);
   const table = tableForNode(doc, instance.cableEndNodeId);
   return !!(
@@ -631,7 +889,7 @@ export function equipmentCableSourceHasParts(doc: HarnessDoc, instanceId: string
 
 function moveCable(
   doc: HarnessDoc,
-  instance: EquipmentInstance,
+  instance: CableEquipmentInstance,
   target: HNode,
   targetTable: Table,
   pins: Readonly<Record<string, string>>,
@@ -717,7 +975,13 @@ export function attachEquipmentCable(
 ): boolean {
   const instance = doc.equipment?.find(({ id }) => id === instanceId);
   const targetEquipment = equipmentAtConnector(doc, targetNodeId);
-  if (!instance || !targetEquipment.length || instance.cableEndNodeId === targetNodeId) return false;
+  if (
+    !instance ||
+    !isCableEquipmentInstance(instance) ||
+    !targetEquipment.length ||
+    instance.cableEndNodeId === targetNodeId
+  )
+    return false;
   const source = findNode(doc, instance.cableEndNodeId);
   const target = findNode(doc, targetNodeId);
   const targetTable = tableForNode(doc, targetNodeId);
@@ -764,7 +1028,12 @@ export function attachEquipmentCable(
 /** Move just this cable away from a shared connector into a new unassigned cable end. */
 export function detachEquipmentCable(doc: HarnessDoc, t: Translate, instanceId: string): boolean {
   const instance = doc.equipment?.find(({ id }) => id === instanceId);
-  if (!instance || equipmentAtConnector(doc, instance.cableEndNodeId).length < 2) return false;
+  if (
+    !instance ||
+    !isCableEquipmentInstance(instance) ||
+    equipmentAtConnector(doc, instance.cableEndNodeId).length < 2
+  )
+    return false;
   const source = findNode(doc, instance.cableEndNodeId);
   if (
     !source ||
@@ -787,6 +1056,29 @@ export function detachEquipmentCable(doc: HarnessDoc, t: Translate, instanceId: 
 
 /** Remove this purchased item, retaining a connector still used by another cable. */
 export function deleteEquipment(doc: HarnessDoc, instance: EquipmentInstance): void {
+  if (isDirectEquipmentInstance(instance)) {
+    const body = findNode(doc, instance.equipmentNodeId);
+    const table = tableForNode(doc, instance.equipmentNodeId);
+    const contactIds = new Set(
+      (doc.contacts ?? [])
+        .filter(
+          (contact) =>
+            contact.nodeId === instance.equipmentNodeId ||
+            (table ? contact.tableId === table.id : false) ||
+            (!contact.nodeId && !contact.tableId && !!body?.name && contact.owner === body.name),
+        )
+        .map(({ id }) => id),
+    );
+    for (const wire of [...(doc.wires ?? [])]) {
+      if (contactIds.has(wire.from) || contactIds.has(wire.to)) removePhysicalWire(doc, wire.id);
+    }
+    doc.equipment = doc.equipment?.filter(({ id }) => id !== instance.id);
+    removeEquipmentNodes(doc, new Set([instance.equipmentNodeId]));
+    if (!doc.equipment?.length) delete doc.equipment;
+    normalizeMates(doc);
+    return;
+  }
+  if (!isCableEquipmentInstance(instance)) return;
   const wires = factoryWires(doc, instance);
   const end = findNode(doc, instance.cableEndNodeId);
   const endTable = tableForNode(doc, instance.cableEndNodeId);

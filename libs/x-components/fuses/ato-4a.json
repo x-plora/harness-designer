@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-4a",
+  "type": "fuse",
+  "partNumber": "ATO-4",
+  "series": "ATO",
+  "order": 5,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 4 А",
+    "en": "ATO blade fuse, 4 A",
+    "it": "Fusibile a lama ATO, 4 A"
+  },
+  "shortName": {
+    "ru": "Пред. 4 А",
+    "en": "Fuse 4 A",
+    "it": "Fus. 4 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 4,
+    "style": "ato",
+    "color": "#ef91b2"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_04A_top.svg"
+  }
+}

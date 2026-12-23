@@ -429,6 +429,18 @@ export const it = {
   "equipment.shared.deleteBlocked": "Scollega prima i singoli cavi dal connettore condiviso.",
   "equipment.shared.deleteBody":
     "Verranno eliminati questa apparecchiatura, il suo cavo e i relativi conduttori. Il connettore condiviso dalle altre apparecchiature verrà mantenuto.",
+  "equipment.directDetail": "Contatti: {pins} · slot: {slots}",
+  "equipment.deleteDirectBody":
+    "Verranno eliminati il blocco, i fusibili installati e i fili collegati ai suoi contatti.",
+  "equipment.fuse.title": "Fusibile nello slot {slot}",
+  "equipment.fuse.position": "Posizione",
+  "equipment.fuse.empty": "Slot vuoto",
+  "equipment.fuse.emptyChoice": "Nessun fusibile",
+  "equipment.fuse.rating": "{value} A",
+  "equipment.fuse.color": "Colore",
+  "equipment.fuse.current": "Selezionato: {name}",
+  "equipment.fuse.hint": "Scegli un fusibile ATO per lo slot {slot}. Uno slot vuoto resta aperto.",
+  "equipment.fuse.slotTip": "{slot} · {state}",
   "equipment.designation": "Sigla del dispositivo",
   "equipment.displayName": "Nome del dispositivo",
   "equipment.insert": "Inserisci apparecchiatura elettrica",

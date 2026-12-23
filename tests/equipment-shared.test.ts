@@ -29,7 +29,7 @@ import {
 import { prepareReleaseSnapshot } from "@/core/production-revision";
 import { routeWires } from "@/core/routing";
 import { Store } from "@/core/store";
-import type { EquipmentInstance, HarnessDoc } from "@/core/types";
+import type { CableEquipmentInstance, HarnessDoc } from "@/core/types";
 import { validateDoc } from "@/core/validate";
 import { t } from "@/i18n";
 import { serializeDoc } from "@/io/file";
@@ -62,33 +62,33 @@ const secondPins = { "1": "1", "2": "4", "3": "2" };
 
 function fixture() {
   const store = new Store();
-  let first: EquipmentInstance | undefined;
-  let second: EquipmentInstance | undefined;
+  let first: CableEquipmentInstance | undefined;
+  let second: CableEquipmentInstance | undefined;
   expect(
     store.edit((doc) => {
-      first = placeEquipment(doc, t, equipment(), { x: 0, y: 0 });
-      second = placeEquipment(doc, t, equipment(), { x: 0, y: 300 });
+      first = placeEquipment(doc, t, equipment(), { x: 0, y: 0 }) as CableEquipmentInstance;
+      second = placeEquipment(doc, t, equipment(), { x: 0, y: 300 }) as CableEquipmentInstance;
       expect(first && second).toBeTruthy();
-      const target = findNode(doc, first!.cableEndNodeId)!;
+      const target = findNode(doc, first.cableEndNodeId)!;
       expect(assignTypedConnector(doc, t, target.name, connector, new Map(Object.entries(firstPins)))).toBe(
         true,
       );
-      expect(setEquipmentCableLength(doc, first!.id, 800)).toBe(true);
-      expect(setEquipmentCableLength(doc, second!.id, 600)).toBe(true);
-      expect(setEquipmentName(doc, first!.id, "  Front sensor  ")).toBe(true);
-      expect(setEquipmentName(doc, second!.id, "Rear sensor")).toBe(true);
+      expect(setEquipmentCableLength(doc, first.id, 800)).toBe(true);
+      expect(setEquipmentCableLength(doc, second.id, 600)).toBe(true);
+      expect(setEquipmentName(doc, first.id, "  Front sensor  ")).toBe(true);
+      expect(setEquipmentName(doc, second.id, "Rear sensor")).toBe(true);
       renameNode(doc, target, "C4");
     }),
   ).toBe(true);
   return { store, first: first!, second: second! };
 }
 
-function contactFor(doc: HarnessDoc, instance: EquipmentInstance, conductor: string) {
+function contactFor(doc: HarnessDoc, instance: CableEquipmentInstance, conductor: string) {
   const wire = doc.wires?.find(({ id }) => id === instance.wireIds[conductor]);
   return doc.contacts!.find(({ id }) => id === wire?.to)!;
 }
 
-function join(store: Store, first: EquipmentInstance, second: EquipmentInstance): void {
+function join(store: Store, first: CableEquipmentInstance, second: CableEquipmentInstance): void {
   expect(
     store.edit((doc) => {
       expect(attachEquipmentCable(doc, second.id, first.cableEndNodeId, secondPins)).toBe(true);
@@ -121,7 +121,7 @@ describe("equipment sharing a physical connector", () => {
     expect(findNode(store.doc, targetId)).toMatchObject({ name: "C4", kind: "connector", mate: mateId });
     expect(findNode(store.doc, mateId)?.mate).toBe(targetId);
     expect(store.doc.wires?.map(({ id }) => id).sort()).toEqual(oldWireIds);
-    const [a, b] = store.doc.equipment!;
+    const [a, b] = store.doc.equipment! as CableEquipmentInstance[];
     expect(a && b).toBeTruthy();
     expect(contactFor(store.doc, a!, "1").id).toBe(contactFor(store.doc, b!, "1").id);
     expect(contactFor(store.doc, a!, "3").id).toBe(contactFor(store.doc, b!, "3").id);
@@ -165,7 +165,7 @@ describe("equipment sharing a physical connector", () => {
         expect(detachEquipmentCable(doc, t, second.id)).toBe(true);
       }),
     ).toBe(true);
-    const detached = store.doc.equipment!.find(({ id }) => id === second.id)!;
+    const detached = store.doc.equipment!.find(({ id }) => id === second.id) as CableEquipmentInstance;
     expect(detached.cableEndNodeId).not.toBe(targetId);
     expect(tableForNode(store.doc, detached.cableEndNodeId)?.connectorTypeId).toBeUndefined();
     expect(detached.wireIds).toEqual(second.wireIds);
@@ -237,7 +237,7 @@ describe("equipment sharing a physical connector", () => {
     const snapshot = store.snapshot();
     expect(
       store.edit((doc) => {
-        doc.equipment![1]!.cableEndNodeId = first.cableEndNodeId;
+        (doc.equipment![1] as CableEquipmentInstance).cableEndNodeId = first.cableEndNodeId;
       }),
     ).toBe(false);
     expect(store.doc).toEqual(snapshot);
@@ -322,7 +322,7 @@ describe("equipment sharing a physical connector", () => {
     const dest = new Store();
     expect(dest.edit((doc) => pasteClipping(doc, clip, { x: 0, y: 0 }, false))).toBe(true);
     expect(dest.doc.equipmentDesignationsMigrated).toBe(true);
-    const copy = dest.doc.equipment![0]!;
+    const copy = dest.doc.equipment![0] as CableEquipmentInstance;
     expect(findNode(dest.doc, copy.equipmentNodeId)?.name).toBe("S1");
     expect(copy.displayName).toBe(first.displayName);
     expect(dest.edit((doc) => renameNode(doc, findNode(doc, copy.equipmentNodeId)!, "C77"))).toBe(true);

@@ -133,6 +133,7 @@
       }
     },
     "positiveNumber": { "type": "number", "exclusiveMinimum": 0 },
+    "nonnegativeNumber": { "type": "number", "minimum": 0 },
     "positiveInteger": { "type": "integer", "minimum": 1 },
     "coordinate": { "type": "number", "minimum": 0, "maximum": 100 },
     "point": {
@@ -301,7 +302,8 @@
       "required": ["ratedCurrentA"],
       "properties": {
         "ratedCurrentA": { "$ref": "#/definitions/positiveNumber" },
-        "style": { "$ref": "#/definitions/nonemptyText" }
+        "style": { "$ref": "#/definitions/nonemptyText" },
+        "color": { "$ref": "#/definitions/nonemptyText" }
       }
     },
     "heatShrinkProperties": {
@@ -326,37 +328,102 @@
     },
     "equipmentProperties": {
       "type": "object",
-      "required": ["nominalLengthMm", "outerDiameterMm", "conductors"],
-      "properties": {
-        "nominalLengthMm": { "$ref": "#/definitions/positiveNumber" },
-        "outerDiameterMm": { "$ref": "#/definitions/positiveNumber" },
-        "conductors": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "object",
-            "required": ["id", "color", "section", "sectionUnit", "func"],
-            "properties": {
-              "id": { "type": "string", "pattern": "^[A-Za-z0-9]+$" },
-              "color": { "$ref": "#/definitions/nonemptyText" },
-              "section": { "type": "number" },
-              "sectionUnit": { "enum": ["mm2", "awg"] },
-              "func": { "type": "string" }
-            },
-            "if": { "properties": { "sectionUnit": { "const": "mm2" } } },
-            "then": { "properties": { "section": { "$ref": "#/definitions/positiveNumber" } } },
-            "else": { "properties": { "section": { "type": "integer", "minimum": -3, "maximum": 40 } } }
-          }
+      "if": {
+        "properties": { "connection": { "const": "direct" } },
+        "required": ["connection"]
+      },
+      "then": {
+        "required": ["connection", "nodes", "pins", "fuseSlots"],
+        "not": {
+          "anyOf": [
+            { "required": ["nominalLengthMm"] },
+            { "required": ["outerDiameterMm"] },
+            { "required": ["conductors"] },
+            { "required": ["connector"] }
+          ]
         },
-        "connector": {
-          "type": "object",
-          "required": ["componentId", "pins"],
-          "properties": {
-            "componentId": { "$ref": "#/definitions/nonemptyText" },
-            "pins": {
+        "properties": {
+          "connection": { "const": "direct" },
+          "designationPrefix": { "$ref": "#/definitions/nonemptyText" },
+          "fuseStyle": { "$ref": "#/definitions/nonemptyText" },
+          "nodes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "#/definitions/nonemptyText" }
+          },
+          "pins": {
+            "description": "Pin ids must be unique and each pin.node must reference a declared node; the geometry verifier enforces these checks.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
               "type": "object",
-              "propertyNames": { "pattern": "^[A-Za-z0-9]+$" },
-              "additionalProperties": { "$ref": "#/definitions/nonemptyText" }
+              "required": ["id", "x", "y", "node"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "$ref": "#/definitions/nonemptyText" },
+                "x": { "$ref": "#/definitions/nonnegativeNumber" },
+                "y": { "$ref": "#/definitions/nonnegativeNumber" },
+                "node": { "$ref": "#/definitions/nonemptyText" }
+              }
+            }
+          },
+          "fuseSlots": {
+            "description": "Slot ids must be unique and from/to must reference distinct declared nodes; the geometry verifier enforces these checks.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "required": ["id", "x", "y", "from", "to"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "$ref": "#/definitions/nonemptyText" },
+                "x": { "$ref": "#/definitions/nonnegativeNumber" },
+                "y": { "$ref": "#/definitions/nonnegativeNumber" },
+                "from": { "$ref": "#/definitions/nonemptyText" },
+                "to": { "$ref": "#/definitions/nonemptyText" }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "required": ["nominalLengthMm", "outerDiameterMm", "conductors"],
+        "not": {
+          "anyOf": [{ "required": ["connection"] }, { "required": ["fuseSlots"] }]
+        },
+        "properties": {
+          "nominalLengthMm": { "$ref": "#/definitions/positiveNumber" },
+          "outerDiameterMm": { "$ref": "#/definitions/positiveNumber" },
+          "conductors": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["id", "color", "section", "sectionUnit", "func"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^[A-Za-z0-9]+$" },
+                "color": { "$ref": "#/definitions/nonemptyText" },
+                "section": { "type": "number" },
+                "sectionUnit": { "enum": ["mm2", "awg"] },
+                "func": { "type": "string" }
+              },
+              "if": { "properties": { "sectionUnit": { "const": "mm2" } } },
+              "then": { "properties": { "section": { "$ref": "#/definitions/positiveNumber" } } },
+              "else": { "properties": { "section": { "type": "integer", "minimum": -3, "maximum": 40 } } }
+            }
+          },
+          "connector": {
+            "type": "object",
+            "required": ["componentId", "pins"],
+            "properties": {
+              "componentId": { "$ref": "#/definitions/nonemptyText" },
+              "pins": {
+                "type": "object",
+                "propertyNames": { "pattern": "^[A-Za-z0-9]+$" },
+                "additionalProperties": { "$ref": "#/definitions/nonemptyText" }
+              }
             }
           }
         }

@@ -61,9 +61,13 @@ Nelle descrizioni dei corpi connettore, in `properties` si possono indicare anch
 
 Usa dati di compatibilità verificati. In **Terminale…**, l’editor limita le nuove assegnazioni ai terminali indicati nell’elenco applicabile. Se non si applica alcun elenco, l’editor usa la regola precedente `terminalSelection` quando è presente in una descrizione salvata nei disegni. In assenza di entrambi, la scelta del terminale è libera. Quando si cambia il corpo connettore, l’editor conserva le assegnazioni dei terminali già presenti anche se incompatibili e le segnala nei controlli del disegno.
 
-## Apparecchiature elettriche con cavo originale
+## Apparecchiature elettriche
 
-Per le apparecchiature fornite con il proprio cavo, usa `type: "equipment"` e `unit: "piece"`. La cartella della categoria è `equipment/`. La vista SVG con ruolo `body` rappresenta il corpo dell’apparecchiatura. È possibile creare un componente personalizzato anche senza SVG.
+Per le apparecchiature elettriche usa `type: "equipment"` e `unit: "piece"`. La cartella della categoria è `equipment/`. È possibile creare un componente personalizzato anche senza SVG. Sono supportate apparecchiature con cavo originale e apparecchiature con collegamento diretto dei fili.
+
+### Cavo originale
+
+La vista SVG con ruolo `body` rappresenta il corpo dell’apparecchiatura.
 
 In `properties` specifica i campi seguenti.
 
@@ -79,6 +83,22 @@ I nuovi dispositivi ricevono le sigle S1, S2 e così via. Per ciascun dispositiv
 Usa **Unisci i cavi in un unico connettore** per scegliere il connettore da mantenere e assegnare ogni conduttore aggiunto a una delle sue cavità. Più conduttori possono condividere la stessa cavità. Ogni cavo conserva la propria lunghezza effettiva e il connettore mantenuto conserva l’accoppiamento esistente. Puoi scollegare singoli cavi o eliminare un dispositivo mantenendo il connettore condiviso per gli altri dispositivi.
 
 La distinta materiali considera ogni dispositivo con il suo cavo originale come un unico articolo da acquistare. Il corpo del connettore condiviso e i relativi terminali vengono conteggiati in base al connettore fisico e alle cavità occupate. I conduttori dei cavi originali sono esclusi dalla distinta di taglio dei fili. Nella scheda di montaggio del connettore e nella relativa esportazione, accanto alle proiezioni e alla tabella dei terminali, vengono mostrati i dispositivi collegati con le loro sigle, i nomi, i disegni SVG, le lunghezze effettive dei cavi, i colori dei conduttori e i numeri delle cavità.
+
+### Collegamento diretto dei fili
+
+Per le apparecchiature i cui contatti ricevono singoli fili del cablaggio, imposta `connection: "direct"` in `properties`. La vista SVG `body` rappresenta il lato di collegamento, mentre la vista facoltativa `front` rappresenta il lato di servizio.
+
+In `properties` specifica i campi seguenti.
+
+- `nodes` — elenco non vuoto di sigle univoche dei nodi elettrici interni.
+- `pins` — array non vuoto di contatti fisici. Ogni contatto ha un `id` univoco (per esempio `A1.1`), coordinate `x` e `y` non negative nel sistema di coordinate SVG della vista `body` o `front` e `node`, una sigla di `nodes`.
+- `fuseSlots` — array di alloggiamenti dei fusibili. Ogni alloggiamento ha un `id` univoco, le coordinate `x` e `y` e i nodi `from` e `to` di `nodes` che collega quando è installato un fusibile. Un alloggiamento vuoto resta aperto; per apparecchiature senza fusibili usa un array vuoto.
+- `fuseStyle` — stile facoltativo dei fusibili (`properties.style` nella descrizione di un fusibile) ammessi negli alloggiamenti.
+- `designationPrefix` — prefisso facoltativo per le sigle automatiche, per esempio `FB`. Se non indicato, si usa `S`.
+
+Durante l’inserimento vengono creati un nodo con la sigla basata sul prefisso, una tabella nascosta con una riga per ogni contatto fisico e i contatti per assegnare terminali e guaina termorestringente. I fili si collegano nello schema con l’indirizzo del contatto, per esempio `FB1.A1.1`. Il fusibile si sceglie facendo clic su un alloggiamento nel foglio: la vista frontale mostra i fusibili colorati installati e lo schema mostra la commutazione attraverso di essi. La distinta materiali considera un’apparecchiatura e i fusibili installati; i bus interni non sono voci separate.
+
+Per un fusibile specifica `ratedCurrentA` — la corrente nominale in ampere, lo `style` facoltativo e il `color` facoltativo — il colore del corpo mostrato nel disegno e nella finestra di scelta.
 
 ## Aggiungere un componente
 

@@ -16,12 +16,45 @@ export interface EquipmentConductor {
   func: string;
 }
 
-export interface EquipmentProperties {
+export interface EquipmentPin {
+  id: string;
+  x: number;
+  y: number;
+  node: string;
+}
+
+export interface EquipmentFuseSlot {
+  id: string;
+  x: number;
+  y: number;
+  from: string;
+  to: string;
+}
+
+export interface EquipmentCableProperties {
   nominalLengthMm: number;
   outerDiameterMm: number;
   conductors: EquipmentConductor[];
   /** Optional connector supplied as a suggested installation, with conductor IDs mapped to cavity labels. */
   connector?: { componentId: string; pins: Record<string, string> };
+}
+
+export interface EquipmentDirectProperties {
+  connection: "direct";
+  designationPrefix?: string;
+  fuseStyle?: string;
+  nodes: string[];
+  pins: EquipmentPin[];
+  fuseSlots: EquipmentFuseSlot[];
+}
+
+export type EquipmentProperties = EquipmentCableProperties | EquipmentDirectProperties;
+
+export interface FuseProperties {
+  ratedCurrentA: number;
+  style?: string;
+  color?: string;
+  [key: string]: unknown;
 }
 
 interface ComponentProperties {
@@ -45,7 +78,7 @@ interface ComponentProperties {
   insulator: { terminalId: string };
   boot: Record<string, unknown>;
   tape: Record<string, unknown>;
-  fuse: Record<string, unknown>;
+  fuse: FuseProperties;
   "heat-shrink": { adhesiveLined?: boolean };
   wire: { wireType: string; color: string; section: number; sectionUnit: WireUnit };
   equipment: EquipmentProperties;
@@ -79,6 +112,8 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 const positive = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
+const nonnegative = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
 const localized = (value: unknown): value is LocalizedText =>
   record(value) && nonempty(value.ru) && nonempty(value.en) && nonempty(value.it);
 
@@ -108,6 +143,65 @@ function validSection(section: unknown, unit: unknown): boolean {
 }
 
 function validEquipmentProperties(props: Record<string, unknown>): boolean {
+  if (props.connection === "direct") {
+    if (
+      Object.hasOwn(props, "nominalLengthMm") ||
+      Object.hasOwn(props, "outerDiameterMm") ||
+      Object.hasOwn(props, "conductors") ||
+      Object.hasOwn(props, "connector")
+    )
+      return false;
+    if (
+      (props.designationPrefix !== undefined && !nonempty(props.designationPrefix)) ||
+      (props.fuseStyle !== undefined && !nonempty(props.fuseStyle))
+    )
+      return false;
+    if (!Array.isArray(props.nodes) || !props.nodes.length) return false;
+    const nodes = new Set<string>();
+    for (const node of props.nodes as unknown[]) {
+      if (!nonempty(node) || nodes.has(node)) return false;
+      nodes.add(node);
+    }
+    if (!Array.isArray(props.pins) || !props.pins.length) return false;
+    const pinIds = new Set<string>();
+    for (const pin of props.pins as unknown[]) {
+      if (
+        !record(pin) ||
+        Object.keys(pin).some((key) => key !== "id" && key !== "x" && key !== "y" && key !== "node") ||
+        !nonempty(pin.id) ||
+        pinIds.has(pin.id) ||
+        !nonnegative(pin.x) ||
+        !nonnegative(pin.y) ||
+        !nonempty(pin.node) ||
+        !nodes.has(pin.node)
+      )
+        return false;
+      pinIds.add(pin.id);
+    }
+    if (!Array.isArray(props.fuseSlots)) return false;
+    const slotIds = new Set<string>();
+    for (const slot of props.fuseSlots as unknown[]) {
+      if (
+        !record(slot) ||
+        Object.keys(slot).some(
+          (key) => key !== "id" && key !== "x" && key !== "y" && key !== "from" && key !== "to",
+        ) ||
+        !nonempty(slot.id) ||
+        slotIds.has(slot.id) ||
+        !nonnegative(slot.x) ||
+        !nonnegative(slot.y) ||
+        !nonempty(slot.from) ||
+        !nonempty(slot.to) ||
+        !nodes.has(slot.from) ||
+        !nodes.has(slot.to) ||
+        slot.from === slot.to
+      )
+        return false;
+      slotIds.add(slot.id);
+    }
+    return true;
+  }
+  if (Object.hasOwn(props, "connection") || Object.hasOwn(props, "fuseSlots")) return false;
   if (!positive(props.nominalLengthMm) || !positive(props.outerDiameterMm)) return false;
   if (!Array.isArray(props.conductors) || !props.conductors.length) return false;
   const ids = new Set<string>();
@@ -181,9 +275,14 @@ function validProperties(type: unknown, props: Record<string, unknown>): boolean
         )
       );
     }
+    case "fuse":
+      return (
+        positive(props.ratedCurrentA) &&
+        (props.style === undefined || nonempty(props.style)) &&
+        (props.color === undefined || nonempty(props.color))
+      );
     case "boot":
     case "tape":
-    case "fuse":
       return true;
     case "heat-shrink":
       return (
@@ -227,6 +326,38 @@ export function isLibraryComponent(raw: unknown): raw is LibraryComponent {
     record(views) &&
     Object.values(views).every((file) => nonempty(file) && /^[^/\\]+\.svg$/i.test(file))
   );
+}
+
+export type EquipmentComponent = DocumentComponent & Extract<LibraryComponent, { type: "equipment" }>;
+export type CableEquipmentComponent = EquipmentComponent & { properties: EquipmentCableProperties };
+export type DirectEquipmentComponent = EquipmentComponent & { properties: EquipmentDirectProperties };
+export type FuseComponent = DocumentComponent & Extract<LibraryComponent, { type: "fuse" }>;
+
+function isEquipmentLibraryComponent(component: unknown): component is EquipmentComponent {
+  return isLibraryComponent(component) && component.type === "equipment";
+}
+
+export function isDirectEquipmentComponent(component: unknown): component is DirectEquipmentComponent {
+  return (
+    isEquipmentLibraryComponent(component) &&
+    (component.properties as Record<string, unknown>).connection === "direct"
+  );
+}
+
+export function isCableEquipmentComponent(component: unknown): component is CableEquipmentComponent {
+  return isEquipmentLibraryComponent(component) && !isDirectEquipmentComponent(component);
+}
+
+export function fuseRating(component: unknown): number | undefined {
+  if (!isLibraryComponent(component) || component.type !== "fuse") return undefined;
+  return positive(component.properties.ratedCurrentA) ? component.properties.ratedCurrentA : undefined;
+}
+
+export function fuseColor(component: unknown): string | undefined {
+  if (!isLibraryComponent(component) || component.type !== "fuse") return undefined;
+  return component.properties.color !== undefined && nonempty(component.properties.color)
+    ? component.properties.color
+    : undefined;
 }
 
 export interface LibraryEntry {

@@ -38,6 +38,7 @@ import {
   equipmentAtConnector,
   equipmentForNode,
   equipmentForSegment,
+  isCableEquipmentInstance,
   isEquipmentBodyTable,
 } from "@/core/equipment";
 import { activeConnectorEndProtection, hasConnectorEndMergeConflict } from "@/core/connector-end-protection";
@@ -276,22 +277,33 @@ function nodeItems(app: AppContext, id: string): MenuItem[] {
 
   if (equipment) {
     const body = equipment.equipmentNodeId === id;
+    const cable = isCableEquipmentInstance(equipment) ? equipment : undefined;
     const shared = attached.length > 1;
-    if (!shared)
-      items.push({
-        label: t("equipment.actualLength"),
-        run: () => void editEquipmentLength(app, equipment.id),
-      });
-    if (body) {
-      items.push({ label: t("equipment.displayName"), run: () => void editEquipmentName(app, equipment.id) });
-      if (equipmentAtConnector(app.doc, equipment.cableEndNodeId).length > 1)
+    if (cable) {
+      if (!shared)
         items.push({
-          label: t("equipment.shared.detach"),
-          run: () => detachEquipmentCableFlow(app, equipment.id),
+          label: t("equipment.actualLength"),
+          run: () => void editEquipmentLength(app, equipment.id),
         });
+      if (body) {
+        items.push({
+          label: t("equipment.displayName"),
+          run: () => void editEquipmentName(app, equipment.id),
+        });
+        if (equipmentAtConnector(app.doc, cable.cableEndNodeId).length > 1)
+          items.push({
+            label: t("equipment.shared.detach"),
+            run: () => detachEquipmentCableFlow(app, equipment.id),
+          });
+      } else {
+        items.push(
+          { label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, id) },
+          { label: t("connectorEnd.title"), run: () => void openConnectorEndProtection(app, id, app.doc) },
+        );
+      }
     } else {
       items.push(
-        { label: t("connectorTypes.assign"), run: () => void assignConnectorFromCatalogue(app, id) },
+        { label: t("equipment.displayName"), run: () => void editEquipmentName(app, equipment.id) },
         { label: t("connectorEnd.title"), run: () => void openConnectorEndProtection(app, id, app.doc) },
       );
     }

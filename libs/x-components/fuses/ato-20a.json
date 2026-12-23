@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-20a",
+  "type": "fuse",
+  "partNumber": "ATO-20",
+  "series": "ATO",
+  "order": 10,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 20 А",
+    "en": "ATO blade fuse, 20 A",
+    "it": "Fusibile a lama ATO, 20 A"
+  },
+  "shortName": {
+    "ru": "Пред. 20 А",
+    "en": "Fuse 20 A",
+    "it": "Fus. 20 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 20,
+    "style": "ato",
+    "color": "#f1cc43"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_20A_top.svg"
+  }
+}

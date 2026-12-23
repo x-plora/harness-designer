@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-15a",
+  "type": "fuse",
+  "partNumber": "ATO-15",
+  "series": "ATO",
+  "order": 9,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 15 А",
+    "en": "ATO blade fuse, 15 A",
+    "it": "Fusibile a lama ATO, 15 A"
+  },
+  "shortName": {
+    "ru": "Пред. 15 А",
+    "en": "Fuse 15 A",
+    "it": "Fus. 15 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 15,
+    "style": "ato",
+    "color": "#3982cb"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_15A_top.svg"
+  }
+}

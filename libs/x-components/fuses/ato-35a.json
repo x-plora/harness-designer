@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ato-35a",
+  "type": "fuse",
+  "partNumber": "ATO-35",
+  "series": "ATO",
+  "order": 13,
+  "name": {
+    "ru": "Предохранитель ножевой ATO, 35 А",
+    "en": "ATO blade fuse, 35 A",
+    "it": "Fusibile a lama ATO, 35 A"
+  },
+  "shortName": {
+    "ru": "Пред. 35 А",
+    "en": "Fuse 35 A",
+    "it": "Fus. 35 A"
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 35,
+    "style": "ato",
+    "color": "#327449"
+  },
+  "views": {
+    "top": "BP-2-01_ATO_35A_top.svg"
+  }
+}

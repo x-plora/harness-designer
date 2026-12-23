@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { verifyGeometry } from "../shared/component-library.mjs";
 import {
   componentById,
   componentName,
@@ -37,6 +38,34 @@ const artwork = import.meta.glob<string>("../libs/x-components/*/*.svg", {
   eager: true,
   import: "default",
   query: "?raw",
+});
+
+describe("shared component library verifier", () => {
+  it("rejects extra pin and slot keys, duplicate ids and unknown node references", () => {
+    const valid = structuredClone(componentById("bp-2-01")!);
+    expect(() => verifyGeometry(valid)).not.toThrow();
+    const invalid = (
+      target: "pins" | "fuseSlots",
+      index: number,
+      patch: Record<string, unknown>,
+    ): unknown => {
+      const descriptor = structuredClone(valid) as unknown as Record<string, unknown>;
+      const properties = descriptor.properties as Record<string, unknown>;
+      const items = [...(properties[target] as Record<string, unknown>[])];
+      items[index] = { ...items[index], ...patch };
+      properties[target] = items;
+      return descriptor;
+    };
+    expect(() => verifyGeometry(invalid("pins", 0, { extra: true }))).toThrow(/equipment pin/i);
+    expect(() => verifyGeometry(invalid("fuseSlots", 0, { extra: true }))).toThrow(/equipment fuse slot/i);
+    expect(() => verifyGeometry(invalid("pins", 1, { id: "A1.1" }))).toThrow(/equipment pin/i);
+    expect(() => verifyGeometry(invalid("fuseSlots", 1, { id: "F1" }))).toThrow(/equipment fuse slot/i);
+    expect(() => verifyGeometry(invalid("pins", 0, { node: "missing" }))).toThrow(/equipment pin/i);
+    expect(() => verifyGeometry(invalid("fuseSlots", 0, { from: "missing" }))).toThrow(
+      /equipment fuse slot/i,
+    );
+    expect(() => verifyGeometry(invalid("fuseSlots", 0, { to: "A1" }))).toThrow(/equipment fuse slot/i);
+  });
 });
 
 describe("X-Components library", () => {

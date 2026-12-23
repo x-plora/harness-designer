@@ -19,14 +19,31 @@
  */
 
 import { cavityTables, cell, isOrphanTable, nodeForTable, DEST_RE } from "./doc";
-import { equipmentComponent, equipmentForNode } from "./equipment";
+import {
+  equipmentComponent,
+  equipmentForNode,
+  equipmentSlots,
+  fuseColor,
+  fuseRating,
+  isDirectEquipmentComponent,
+  isDirectEquipmentInstance,
+} from "./equipment";
+import { documentComponentLabel } from "./component-library";
 import { colorsOf } from "./colors";
 import { connectorTypeConflicts, connectorTypeForTable } from "./connector-types";
 import { endpointConnector, routeWires } from "./routing";
 import { compareContactLabels, projectTerminationTable } from "./termination-table";
 import { t as translate, type Translate } from "@/i18n";
 import type { RoutedWire } from "./routing";
-import type { ConnectorTypeDefinition, HarnessDoc, Point, Rect, Selection, WireContact } from "./types";
+import type {
+  ConnectorTypeDefinition,
+  DirectEquipmentInstance,
+  HarnessDoc,
+  Point,
+  Rect,
+  Selection,
+  WireContact,
+} from "./types";
 
 /* ---------------- shape of a box ---------------- */
 
@@ -38,6 +55,29 @@ export const PIN_H = 18;
 export const BOX_PAD = 6;
 /** Fixed projection panels, with a common image limit and gap for every view. */
 export const CONNECTOR_PROJECTION_MARGIN = 8;
+export const EQUIPMENT_INTERNAL_ROW = 18;
+export const EQUIPMENT_INTERNAL_MIN_W = 176;
+
+export interface EquipmentInternalFuse {
+  label: string;
+  color?: string;
+  ratedCurrentA?: number;
+}
+
+export interface EquipmentInternalSlot {
+  id: string;
+  from: string;
+  to: string;
+  fuse?: EquipmentInternalFuse;
+}
+
+export interface EquipmentInternal {
+  slots: EquipmentInternalSlot[];
+}
+
+export function equipmentInternalPanelHeight(internal: EquipmentInternal): number {
+  return internal.slots.length * EQUIPMENT_INTERNAL_ROW;
+}
 const CONNECTOR_PROJECTION_PANEL_WIDTH = 114;
 const CONNECTOR_PROJECTION_PANEL_HEIGHT = 108;
 const CONNECTOR_PROJECTION_PANEL_STEP = CONNECTOR_PROJECTION_PANEL_WIDTH + 12;
@@ -146,6 +186,7 @@ export interface SchemBox {
   tableId?: string;
   connectorType?: ConnectorTypeDefinition;
   equipmentArtworkHeight?: number;
+  equipmentInternal?: EquipmentInternal;
   /** physical contact for a splice or terminal named without a cavity */
   contactId?: string;
   pins: SchemPin[];
@@ -224,7 +265,7 @@ const trimmed = (v: string): string => v.trim();
  * the name of the thing, it is what the other view calls it, and it is the one
  * piece of text on the box that has to be read whole.
  */
-function boxWidth(title: string, pins: readonly SchemPin[]): number {
+function boxWidth(title: string, pins: readonly SchemPin[], minWidth = 0): number {
   let rows = MIN_W;
   for (const pin of pins) {
     // cavity, label and the colour swatch, which is drawn at a fixed size
@@ -234,7 +275,7 @@ function boxWidth(title: string, pins: readonly SchemPin[]): number {
     );
   }
   const head = title.length * TITLE_CHAR_W + 22;
-  return Math.round(Math.max(MIN_W, Math.min(MAX_W, rows), Math.min(MAX_TITLE_W, head)));
+  return Math.round(Math.max(MIN_W, Math.min(MAX_W, rows), Math.min(MAX_TITLE_W, head), minWidth));
 }
 
 /**
@@ -245,16 +286,25 @@ function boxWidth(title: string, pins: readonly SchemPin[]): number {
  * spliced together take the room to be shown as nine, and a box sized for one
  * would have them arriving in a bundle nobody could count.
  */
-const boxHeight = (pins: readonly SchemPin[], landings = 0, projectionHeight = 0): number =>
+const boxHeight = (
+  pins: readonly SchemPin[],
+  landings = 0,
+  projectionHeight = 0,
+  internalHeight = 0,
+): number =>
   HEAD_H +
   projectionHeight +
+  internalHeight +
   (pins.length ? pins.length * PIN_H : Math.max(PIN_H, landings * PORT_LANE + 10)) +
   BOX_PAD;
 
 const projectionsHeight = (box: SchemBox): number =>
   box.equipmentArtworkHeight ?? (box.connectorType ? connectorProjectionsSize(box.connectorType).h : 0);
+const equipmentInternalHeight = (box: SchemBox): number =>
+  box.equipmentInternal ? equipmentInternalPanelHeight(box.equipmentInternal) : 0;
 const terminationHeadHeight = (box: SchemBox): number => (box.terminationWidth ? PIN_H : 0);
-const bodyTop = (box: SchemBox): number => HEAD_H + projectionsHeight(box) + terminationHeadHeight(box);
+const bodyTop = (box: SchemBox): number =>
+  HEAD_H + projectionsHeight(box) + equipmentInternalHeight(box) + terminationHeadHeight(box);
 const bodyHeight = (box: SchemBox): number => box.h - bodyTop(box) - BOX_PAD;
 const bodyCentre = (box: SchemBox): number => bodyTop(box) + bodyHeight(box) / 2;
 
@@ -375,9 +425,12 @@ function buildBoxes(doc: HarnessDoc, t: Translate): SchemBox[] {
           .filter(Boolean)
           .join(" · ");
         if (component.artwork?.body) box.equipmentArtworkHeight = 72;
+        if (isDirectEquipmentInstance(equipment) && isDirectEquipmentComponent(component)) {
+          box.equipmentInternal = equipmentInternalFor(doc, equipment);
+        }
       }
     }
-    box.w = boxWidth(box.title, box.pins);
+    box.w = boxWidth(box.title, box.pins, box.equipmentInternal ? EQUIPMENT_INTERNAL_MIN_W : 0);
     if (box.pins.some((pin) => pin.termination || (pin.terminationSpan ?? 1) > 1)) {
       box.terminationWidth = Math.min(
         MAX_W,
@@ -389,9 +442,34 @@ function buildBoxes(doc: HarnessDoc, t: Translate): SchemBox[] {
       box.w += box.terminationWidth;
     }
     if (box.connectorType) box.w = Math.max(box.w, connectorProjectionsSize(box.connectorType).w);
-    box.h = boxHeight(box.pins, 0, projectionsHeight(box) + terminationHeadHeight(box));
+    box.h = boxHeight(
+      box.pins,
+      0,
+      projectionsHeight(box) + terminationHeadHeight(box),
+      equipmentInternalHeight(box),
+    );
   }
   return [...boxes.values()];
+}
+
+function equipmentInternalFor(doc: HarnessDoc, instance: DirectEquipmentInstance): EquipmentInternal {
+  const slots = equipmentSlots(doc, instance).map((slot) => {
+    const saved = slot.fuse;
+    const color = fuseColor(saved);
+    const ratedCurrentA = fuseRating(saved);
+    const fuse = saved
+      ? {
+          label:
+            documentComponentLabel(doc.components, saved.id, "fuse", "shortName") ||
+            saved.partNumber.trim() ||
+            saved.id,
+          ...(color ? { color } : {}),
+          ...(ratedCurrentA !== undefined ? { ratedCurrentA } : {}),
+        }
+      : undefined;
+    return { id: slot.id, from: slot.from, to: slot.to, ...(fuse ? { fuse } : {}) };
+  });
+  return { slots };
 }
 
 /* ---------------- layout ---------------- */
@@ -657,7 +735,7 @@ export const pinOffset = (pin: number): number => (pin < 0 ? HEAD_H / 2 : HEAD_H
  */
 export const portOffset = (box: SchemBox, pin: number): number =>
   pin >= 0
-    ? pinOffset(pin) + projectionsHeight(box) + terminationHeadHeight(box)
+    ? pinOffset(pin) + projectionsHeight(box) + equipmentInternalHeight(box) + terminationHeadHeight(box)
     : box.pins.length
       ? HEAD_H / 2
       : bodyCentre(box);
@@ -1041,7 +1119,8 @@ export function buildSchematic(doc: HarnessDoc, t: Translate = translate): Schem
     }
   }
   for (const box of boxes) {
-    if (!box.pins.length) box.h = boxHeight([], landings.get(box.id) ?? 0, projectionsHeight(box));
+    if (!box.pins.length)
+      box.h = boxHeight([], landings.get(box.id) ?? 0, projectionsHeight(box), equipmentInternalHeight(box));
   }
 
   // The whole schematic is arranged first, and only then does anything somebody

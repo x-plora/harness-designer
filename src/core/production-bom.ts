@@ -3,8 +3,18 @@ import { wireColorKey } from "./colors";
 import { componentById, isLibraryComponent, type LibraryComponent } from "./component-library";
 import { activeConnectorEndProtection, connectorEndTargets } from "./connector-end-protection";
 import { tableForNode } from "./doc";
-import { captureComponentChoice, findComponentChoice, storeComponentSnapshot } from "./document-components";
-import { equipmentForNode, equipmentForWire } from "./equipment";
+import {
+  assignedComponentSnapshot,
+  captureComponentChoice,
+  findComponentChoice,
+  storeComponentSnapshot,
+} from "./document-components";
+import {
+  equipmentForNode,
+  equipmentForWire,
+  isCableEquipmentInstance,
+  isDirectEquipmentInstance,
+} from "./equipment";
 import { uid } from "./ids";
 import { assemblyTargets, type AssemblyTarget } from "./production-assembly";
 import { productionContactNode } from "./production-crimp";
@@ -176,7 +186,8 @@ export function heatShrinkTargets(
   const result: HeatShrinkTarget[] = [];
   const byNode = new Map(assemblies.map((target) => [target.nodeId, target]));
   for (const node of doc.nodes) {
-    if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) continue;
+    const equipment = equipmentForNode(doc, node.id);
+    if (equipment && equipment.equipmentNodeId === node.id && isCableEquipmentInstance(equipment)) continue;
     for (const { contactId, contactIds, label, heatShrink } of activeConnectorEndProtection(doc, node)
       .contacts) {
       if (!heatShrink) continue;
@@ -209,6 +220,7 @@ interface Contribution {
   ref: string;
   target?: Selection;
   statuses?: string[];
+  resolvedPart?: DocumentComponent;
 }
 
 interface Tally {
@@ -290,8 +302,18 @@ export function buildBomReport(doc: HarnessDoc, t: Translate): ProductionReport 
   const note = (code: string, ref: string, target?: Selection): void => {
     issues.push(productionIssue(t, code, ref, target));
   };
-  const add = ({ type, id, unit, amount, known, ref, target, statuses = [] }: Contribution): void => {
-    const part = componentPart(doc, type, id);
+  const add = ({
+    type,
+    id,
+    unit,
+    amount,
+    known,
+    ref,
+    target,
+    statuses = [],
+    resolvedPart,
+  }: Contribution): void => {
+    const part = resolvedPart ?? componentPart(doc, type, id);
     const codes = [...new Set([...statuses, ...partCodes(doc, part, id, type, unit)])];
     const subtotal = known ?? amount ?? 0;
     const validQuantity =
@@ -345,14 +367,28 @@ export function buildBomReport(doc: HarnessDoc, t: Translate): ProductionReport 
 
   for (const instance of doc.equipment ?? []) {
     const node = doc.nodes.find(({ id }) => id === instance.equipmentNodeId);
+    const ref = node?.name || instance.id;
     add({
       type: "equipment",
       id: instance.componentId,
       unit: "piece",
       amount: 1,
-      ref: node?.name || instance.id,
+      ref,
       target: { type: "node", id: instance.equipmentNodeId },
     });
+    if (isDirectEquipmentInstance(instance)) {
+      for (const [slotId, fuseId] of Object.entries(instance.fuseSlots)) {
+        add({
+          type: "fuse",
+          id: fuseId,
+          unit: "piece",
+          amount: 1,
+          ref: `${ref}.${slotId}`,
+          target: { type: "node", id: instance.equipmentNodeId },
+          resolvedPart: assignedComponentSnapshot(doc, fuseId, "fuse"),
+        });
+      }
+    }
   }
 
   const assemblyRecords = assemblyTargets(doc);
@@ -433,7 +469,9 @@ export function buildBomReport(doc: HarnessDoc, t: Translate): ProductionReport 
   };
   for (const node of doc.nodes) {
     if (node.kind !== "connector" || node.style === "splice") continue;
-    if (equipmentForNode(doc, node.id)?.equipmentNodeId === node.id) continue;
+    const nodeEquipment = equipmentForNode(doc, node.id);
+    if (nodeEquipment && nodeEquipment.equipmentNodeId === node.id && isCableEquipmentInstance(nodeEquipment))
+      continue;
     const target: Selection = { type: "node", id: node.id };
     const ref = node.name || node.id;
     const table = tableForNode(doc, node.id);

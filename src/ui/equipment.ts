@@ -1,5 +1,12 @@
 import type { AppContext } from "@/app/context";
-import { isLibraryComponent, type EquipmentConductor } from "@/core/component-library";
+import {
+  fuseColor,
+  fuseRating,
+  isCableEquipmentComponent,
+  isDirectEquipmentComponent,
+  isLibraryComponent,
+  type EquipmentConductor,
+} from "@/core/component-library";
 import { cell, findNode, tableColumns, tableForNode } from "@/core/doc";
 import {
   attachEquipmentCable,
@@ -10,17 +17,25 @@ import {
   equipmentCableSourceHasParts,
   equipmentChoices,
   equipmentComponent,
+  equipmentFuseChoices,
+  equipmentForNode,
+  equipmentSlots,
+  isCableEquipmentInstance,
+  type EquipmentSlot,
+  isDirectEquipmentInstance,
   isEquipmentBodyTable,
   placeEquipment,
   setEquipmentCableLength,
+  setEquipmentFuse,
   setEquipmentName,
 } from "@/core/equipment";
 import { componentChoiceLabel } from "@/core/document-components";
 import { GRID, snapTo } from "@/core/geometry";
 import { uid } from "@/core/ids";
 import { freeSpot } from "@/core/overlap";
-import type { DocumentComponent, EquipmentInstance, Point, Rect } from "@/core/types";
+import type { DocumentComponent, EquipmentInstance, HarnessDoc, Point, Rect } from "@/core/types";
 import { parseSize, unitLabel } from "@/core/wiresize";
+import { getLocale } from "@/i18n";
 import { artworkUrl, safeComponentArtwork } from "@/render/component-artwork";
 import { pickFrom } from "./catalog";
 import { componentChoiceVersionLabels } from "./component-choice";
@@ -265,13 +280,25 @@ export async function insertEquipmentFromCatalogue(app: AppContext, at?: Point):
         "equipment",
         componentChoiceLabel(opened, component.id, "equipment", "name") ?? component.partNumber,
       ),
-      detail: [
-        component.partNumber,
-        `${component.properties.nominalLengthMm} mm`,
-        `Ø ${component.properties.outerDiameterMm} mm`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      detail: isDirectEquipmentComponent(component)
+        ? [
+            component.partNumber,
+            app.t("equipment.directDetail", {
+              pins: component.properties.pins.length,
+              slots: component.properties.fuseSlots.length,
+            }),
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : isCableEquipmentComponent(component)
+          ? [
+              component.partNumber,
+              `${component.properties.nominalLengthMm} mm`,
+              `Ø ${component.properties.outerDiameterMm} mm`,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : component.partNumber,
     })),
   });
   if (!selected || selected.type === "none") return;
@@ -295,14 +322,15 @@ export async function insertEquipmentFromCatalogue(app: AppContext, at?: Point):
     const equipment = placeEquipment(doc, app.t, component, origin);
     if (!equipment) return;
     nodeId = equipment.equipmentNodeId;
-    cableEndId = equipment.cableEndNodeId;
-    const nodes = [equipment.equipmentNodeId, equipment.cableEndNodeId].flatMap(
+    const cable = isCableEquipmentInstance(equipment) ? equipment : undefined;
+    cableEndId = cable?.cableEndNodeId;
+    const nodes = [equipment.equipmentNodeId, ...(cable ? [cable.cableEndNodeId] : [])].flatMap(
       (id) => findNode(doc, id) ?? [],
     );
     const tables = nodes.flatMap(({ id }) => tableForNode(doc, id) ?? []);
     const bounds = [
       ...nodes.map(({ id }) => ({ type: "node" as const, id })),
-      { type: "segment" as const, id: equipment.cableSegmentId },
+      ...(cable ? [{ type: "segment" as const, id: cable.cableSegmentId }] : []),
     ].flatMap((selection) => app.renderer.entityBBox(selection) ?? []);
     if (bounds.length) {
       const x = Math.min(...bounds.map((rect) => rect.x));
@@ -322,8 +350,10 @@ export async function insertEquipmentFromCatalogue(app: AppContext, at?: Point):
         element.y += spot.y - y;
       }
     }
-    for (const table of tables) {
-      if (!isEquipmentBodyTable(doc, table.id)) settleNewTable(doc, app.renderer, snap, table.id);
+    if (cable) {
+      for (const table of tables) {
+        if (!isEquipmentBodyTable(doc, table.id)) settleNewTable(doc, app.renderer, snap, table.id);
+      }
     }
   }, "insert-equipment");
   if (changed && nodeId) {
@@ -339,7 +369,7 @@ export async function insertEquipmentFromCatalogue(app: AppContext, at?: Point):
         w: Math.max(body.x + body.w, end.x + end.w) - x,
         h: Math.max(body.y + body.h, end.y + end.h) - y,
       });
-    }
+    } else if (body) app.renderer.centerOn(body);
   } else app.toast.error(app.t("equipment.insertError"));
 }
 
@@ -351,9 +381,11 @@ export async function deleteEquipmentFlow(app: AppContext, equipmentId: string):
   const accepted = await app.dialogs.confirm({
     title: app.t("equipment.deleteTitle"),
     body: app.t(
-      equipmentAtConnector(opened, instance.cableEndNodeId).length > 1
-        ? "equipment.shared.deleteBody"
-        : "equipment.deleteBody",
+      isCableEquipmentInstance(instance)
+        ? equipmentAtConnector(opened, instance.cableEndNodeId).length > 1
+          ? "equipment.shared.deleteBody"
+          : "equipment.deleteBody"
+        : "equipment.deleteDirectBody",
     ),
     confirmLabel: app.t("props.delete"),
     danger: true,
@@ -383,11 +415,12 @@ export async function combineEquipmentCables(app: AppContext, targetId: string):
   const opened = app.doc;
   const original = JSON.stringify(opened);
   const instance = selectedSourceCable(app, targetId);
-  const source = instance && findNode(opened, instance.cableEndNodeId);
+  if (!instance || !isCableEquipmentInstance(instance)) return;
+  const source = findNode(opened, instance.cableEndNodeId);
   const target = findNode(opened, targetId);
   const targetTable = tableForNode(opened, targetId);
-  const component = instance && equipmentComponent(opened, instance);
-  if (!instance || !source || !target || !targetTable || !component) return;
+  const component = equipmentComponent(opened, instance);
+  if (!source || !target || !targetTable || !isCableEquipmentComponent(component)) return;
   if (source.mate) {
     app.toast.error(t("equipment.shared.unmateSource", { source: source.name }));
     return;
@@ -525,7 +558,8 @@ export function detachEquipmentCableFlow(app: AppContext, equipmentId: string): 
   let newEndId: string | undefined;
   const changed = app.store.edit((doc) => {
     if (!detachEquipmentCable(doc, app.t, equipmentId)) return;
-    newEndId = doc.equipment?.find(({ id }) => id === equipmentId)?.cableEndNodeId;
+    const instance = doc.equipment?.find(({ id }) => id === equipmentId);
+    newEndId = instance && isCableEquipmentInstance(instance) ? instance.cableEndNodeId : undefined;
     const table = newEndId && tableForNode(doc, newEndId);
     if (table) settleNewTable(doc, app.renderer, app.store.snapEnabled, table.id);
   }, "detach-equipment-cable");
@@ -536,8 +570,10 @@ export function detachEquipmentCableFlow(app: AppContext, equipmentId: string): 
 export async function editEquipmentLength(app: AppContext, equipmentId: string): Promise<void> {
   const opened = app.doc;
   const instance = opened.equipment?.find(({ id }) => id === equipmentId);
-  const max = instance && equipmentComponent(opened, instance)?.properties.nominalLengthMm;
-  if (!instance || max === undefined) return;
+  if (!instance || !isCableEquipmentInstance(instance)) return;
+  const component = equipmentComponent(opened, instance);
+  const max = isCableEquipmentComponent(component) ? component.properties.nominalLengthMm : undefined;
+  if (max === undefined) return;
   const original = JSON.stringify(opened);
   let value: number | undefined;
   const initial = equipmentActualLengthMm(opened, instance);
@@ -579,4 +615,164 @@ export async function editEquipmentLength(app: AppContext, equipmentId: string):
   });
   if (result === null || app.doc !== opened || JSON.stringify(opened) !== original) return;
   app.store.edit((doc) => setEquipmentCableLength(doc, equipmentId, result), "equipment-cable-length");
+}
+
+export interface EquipmentFuseChoice {
+  id: string;
+  name: string;
+  article: string;
+  rating: number | undefined;
+  color: string | undefined;
+}
+
+export function equipmentFuseDialogChoices(
+  doc: HarnessDoc,
+  instance: EquipmentInstance,
+  slot: EquipmentSlot,
+): { choices: EquipmentFuseChoice[]; selected: string } {
+  const choices = equipmentFuseChoices(doc, instance).map((component) => {
+    const name =
+      componentChoiceLabel(doc, component.id, "fuse", "name") ??
+      (isLibraryComponent(component) ? component.partNumber : component.id);
+    return {
+      id: component.id,
+      name,
+      article: isLibraryComponent(component) ? component.partNumber : "",
+      rating: fuseRating(component),
+      color: fuseColor(component),
+    };
+  });
+  let selected =
+    slot.fuseComponentId && choices.some(({ id }) => id === slot.fuseComponentId) ? slot.fuseComponentId : "";
+  if (!selected && slot.fuse) {
+    const match = choices.find(({ id }) => id === slot.fuse?.id || id === slot.fuse?.sourceComponentId);
+    if (match) selected = match.id;
+  }
+  if (!selected && slot.fuse) {
+    const fuse = slot.fuse;
+    choices.push({
+      id: fuse.id,
+      name: componentChoiceLabel(doc, fuse.id, "fuse", "name") ?? fuse.partNumber ?? fuse.id,
+      article: isLibraryComponent(fuse) ? fuse.partNumber : "",
+      rating: fuseRating(fuse),
+      color: fuseColor(fuse),
+    });
+    selected = fuse.id;
+  }
+  return { choices, selected };
+}
+
+export async function editEquipmentFuse(app: AppContext, nodeId: string, slotId: string): Promise<boolean> {
+  const { t } = app;
+  const ratingText = (value: number): string =>
+    t("equipment.fuse.rating", {
+      value: Number.isInteger(value)
+        ? String(value)
+        : String(value).replace(".", getLocale() === "en" ? "." : ","),
+    });
+  const opened = app.doc;
+  if (app.store.readOnly) return false;
+  const instance = equipmentForNode(opened, nodeId);
+  if (!instance || !isDirectEquipmentInstance(instance) || instance.equipmentNodeId !== nodeId) return false;
+  const slot = equipmentSlots(opened, instance).find(({ id }) => id === slotId);
+  if (!slot) return false;
+  const original = JSON.stringify(opened);
+  const { choices, selected: initialSelected } = equipmentFuseDialogChoices(opened, instance, slot);
+  let selected = initialSelected;
+  const chosenId = await openDialog<string | null>({
+    title: t("equipment.fuse.title", { slot: slotId }),
+    confirmLabel: t("dialog.confirm"),
+    cancelLabel: t("dialog.cancel"),
+    width: 600,
+    height: 620,
+    canConfirm: () => true,
+    confirmValue: () => selected,
+    cancelValue: () => null,
+    fillBody: (body) => {
+      const doc = body.ownerDocument;
+      const intro = doc.createElement("p");
+      intro.textContent = t("equipment.fuse.hint", { slot: slotId });
+      const summary = doc.createElement("div");
+      summary.className = "equipment-fuse__summary";
+      const list = doc.createElement("div");
+      list.className = "picker__list";
+      list.setAttribute("role", "listbox");
+      list.setAttribute("aria-label", t("equipment.fuse.title", { slot: slotId }));
+      const entries = [
+        { id: "", name: t("equipment.fuse.emptyChoice"), article: "", rating: undefined, color: undefined },
+        ...choices,
+      ];
+      const swatch = (color: string | undefined): HTMLElement => {
+        const chip = doc.createElement("span");
+        chip.className = "swatch" + (color ? "" : " swatch--empty");
+        chip.style.width = "16px";
+        chip.style.height = "11px";
+        if (color) chip.style.background = color;
+        return chip;
+      };
+      const renderSummary = (): void => {
+        const current = entries.find(({ id }) => id === selected);
+        const chosen = current && current.id ? current : undefined;
+        summary.replaceChildren();
+        const state = doc.createElement("div");
+        state.textContent = chosen
+          ? t("equipment.fuse.current", { name: chosen.name })
+          : t("equipment.fuse.empty");
+        const meta = doc.createElement("div");
+        meta.className = "small";
+        meta.append(doc.createTextNode(`${t("equipment.fuse.position")}: ${slotId}`));
+        if (chosen) {
+          meta.append(doc.createTextNode(` · ${t("equipment.fuse.color")}: `));
+          meta.append(swatch(chosen.color));
+          if (chosen.rating !== undefined) {
+            meta.append(doc.createTextNode(` · ${ratingText(chosen.rating)}`));
+          }
+        }
+        summary.append(state, meta);
+      };
+      const drawList = (): HTMLElement | null => {
+        list.replaceChildren();
+        let first: HTMLElement | null = null;
+        for (const entry of entries) {
+          const row = doc.createElement("button");
+          row.type = "button";
+          row.className = "picker__item" + (entry.id === selected ? " is-active" : "");
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-selected", String(entry.id === selected));
+          const label = doc.createElement("span");
+          label.style.display = "inline-flex";
+          label.style.alignItems = "center";
+          label.style.gap = "8px";
+          label.append(swatch(entry.color));
+          const name = doc.createElement("span");
+          name.textContent = entry.name;
+          label.append(name);
+          row.append(label);
+          const detail = doc.createElement("small");
+          detail.textContent = [entry.article, entry.rating !== undefined ? ratingText(entry.rating) : ""]
+            .filter(Boolean)
+            .join(" · ");
+          if (detail.textContent) row.append(detail);
+          row.addEventListener("click", () => {
+            selected = entry.id;
+            drawList();
+            renderSummary();
+            void focusWhenReady(list.querySelector<HTMLElement>(".is-active"));
+          });
+          list.append(row);
+          first ??= row;
+        }
+        return first;
+      };
+      body.append(intro, summary, list);
+      renderSummary();
+      const first = drawList();
+      return first;
+    },
+  });
+  if (chosenId === null || app.doc !== opened || JSON.stringify(opened) !== original) return false;
+  return app.store.edit(
+    (doc) => setEquipmentFuse(doc, instance.id, slotId, chosenId || null),
+    "equipment-fuse",
+  );
 }
