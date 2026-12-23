@@ -11,7 +11,7 @@ import {
   type LibraryComponentType,
 } from "./component-library";
 import { builtInConnectorTypes, normalizeConnectorTypes } from "./connector-types";
-import { cell } from "./doc";
+import { cell, jsonEqual } from "./doc";
 import type { ConnectorTypeDefinition, DocumentComponent, HarnessDoc } from "./types";
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -669,8 +669,20 @@ function collectDocumentComponents(
   );
 }
 
+function sameCaptureReferences(doc: HarnessDoc, previous: HarnessDoc): boolean {
+  if (doc.componentAssignments !== true || previous.componentAssignments !== true) return false;
+  if (!jsonEqual(doc.components, previous.components)) return false;
+  if (!jsonEqual(doc.connectorTypes, previous.connectorTypes)) return false;
+  const keys = componentReferenceKeys(doc);
+  const old = componentReferenceKeys(previous);
+  if (keys.size !== old.size) return false;
+  for (const key of keys) if (!old.has(key)) return false;
+  return true;
+}
+
 /** Commit the snapshots at load and edit boundaries, before the next library update. */
 export function captureDocumentComponents(doc: HarnessDoc, previous?: HarnessDoc): void {
+  if (previous && sameCaptureReferences(doc, previous)) return;
   const components = collectDocumentComponents(doc, true, previous);
   if (components.length) {
     doc.components = components;

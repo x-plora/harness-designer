@@ -3,7 +3,15 @@ import { cleanupSharedContactRows, standardizeCavityTables } from "./cavity-tabl
 import { reconcileRemovedConnectorEndGroupMembers } from "./connector-end-protection";
 import { connectorTypeConflicts } from "./connector-types";
 import type { ConnectorTypeConflict } from "./connector-types";
-import { cloneDoc, emptyDoc, isCavityTable, normalizeConnectors, normalizeDoc, normalizeMates } from "./doc";
+import {
+  cloneDoc,
+  emptyDoc,
+  isCavityTable,
+  jsonEqual,
+  normalizeConnectors,
+  normalizeDoc,
+  normalizeMates,
+} from "./doc";
 import { equipmentEditConflict, type EquipmentConflict } from "./equipment";
 import { captureDocumentComponents, refreshDocumentComponents } from "./document-components";
 import { hasRevisionRelease, loadRevisionSnapshot } from "./production-revision";
@@ -37,12 +45,35 @@ const HISTORY_BYTES = 24 * 1024 * 1024;
 const connectorConflictKey = ({ kind, tableId, pin, wireId, housingField }: ConnectorTypeConflict): string =>
   JSON.stringify([kind, tableId, pin, wireId, housingField]);
 
-function wiringInput(doc: HarnessDoc): string {
-  const nodes = doc.nodes.map(({ id, name, kind, style, mate }) => ({ id, name, kind, style, mate }));
-  const tables = doc.tables
-    .filter(isCavityTable)
-    .map(({ id, head, node, rows, title, spliced }) => ({ id, head, node, rows, title, spliced }));
-  return JSON.stringify([doc.wireUnit, nodes, tables]);
+function sameWiringInput(doc: HarnessDoc, previous: HarnessDoc): boolean {
+  if (doc.wireUnit !== previous.wireUnit) return false;
+  if (doc.nodes.length !== previous.nodes.length) return false;
+  for (let index = 0; index < doc.nodes.length; index++) {
+    const node = doc.nodes[index]!;
+    const old = previous.nodes[index]!;
+    if (
+      node.id !== old.id ||
+      node.name !== old.name ||
+      node.kind !== old.kind ||
+      node.style !== old.style ||
+      node.mate !== old.mate
+    )
+      return false;
+  }
+  const tables = doc.tables.filter(isCavityTable);
+  const oldTables = previous.tables.filter(isCavityTable);
+  if (tables.length !== oldTables.length) return false;
+  return tables.every((table, index) => {
+    const old = oldTables[index]!;
+    return (
+      table.id === old.id &&
+      table.title === old.title &&
+      table.node === old.node &&
+      table.spliced === old.spliced &&
+      jsonEqual(table.head, old.head) &&
+      jsonEqual(table.rows, old.rows)
+    );
+  });
 }
 
 /** Freeze a released drawing, including nested assignments exposed to plugins. */
@@ -86,6 +117,10 @@ export class Store {
 
   get readOnly(): boolean {
     return hasRevisionRelease(this.doc);
+  }
+
+  get liveActive(): boolean {
+    return this.liveSnapshot !== null;
   }
 
   /** Wires up the autosave function, injected by the I/O layer. */
@@ -150,23 +185,26 @@ export class Store {
     if (this.doc.equipment?.length) this.doc.equipmentDesignationsMigrated = true;
     normalizeConnectors(this.doc);
     normalizeMates(this.doc);
-    const previous = before !== JSON.stringify(this.doc) ? (JSON.parse(before) as HarnessDoc) : undefined;
+    const normalized = JSON.stringify(this.doc);
+    const previous = before !== normalized ? (JSON.parse(before) as HarnessDoc) : undefined;
     if (previous) {
       // Reconcile edits submitted through the old table interface. Geometry and
       // model-only edits must preserve canonical wire data.
-      if (!this.doc.wires || wiringInput(this.doc) !== wiringInput(previous)) {
+      if (!this.doc.wires || !sameWiringInput(this.doc, previous)) {
         syncWiringFromTables(this.doc, previous);
       }
-      if (JSON.stringify(previous.wires) !== JSON.stringify(this.doc.wires)) {
+      if (!jsonEqual(previous.wires, this.doc.wires)) {
         projectWiringToTables(this.doc);
+        cleanupSharedContactRows(this.doc, previous);
       }
-      cleanupSharedContactRows(this.doc, previous);
-      reconcileRemovedConnectorEndGroupMembers(this.doc, previous);
+      if (previous.contacts?.length && !jsonEqual(previous.contacts, this.doc.contacts)) {
+        reconcileRemovedConnectorEndGroupMembers(this.doc, previous);
+      }
     }
     migrateLegacyComponents(this.doc);
     if (previous) captureDocumentComponents(this.doc, previous);
     syncCatalogs(this.doc, previous);
-    if (before === JSON.stringify(this.doc)) return false;
+    if ((!previous || jsonEqual(this.doc, previous)) && JSON.stringify(this.doc) === before) return false;
     if (previous) {
       const equipmentConflict = equipmentEditConflict(this.doc, previous);
       if (equipmentConflict) {
@@ -176,17 +214,19 @@ export class Store {
         return false;
       }
     }
-    const conflicts = connectorTypeConflicts(this.doc);
-    if (conflicts.length) {
-      const original = previous ?? (JSON.parse(before) as HarnessDoc);
-      const known = new Set(connectorTypeConflicts(original).map(connectorConflictKey));
-      const conflict = conflicts.find((item) => !known.has(connectorConflictKey(item)));
-      if (conflict) {
-        this.doc = original;
-        const { kind, name, part, pin } = conflict;
-        this.emit("connectorTypeConflict", { kind, name, part, pin });
-        if (live) this.emit("doc", { reason: "cancel" });
-        return false;
+    if (this.doc.tables.some((table) => table.kind === "table" && table.connectorTypeId)) {
+      const conflicts = connectorTypeConflicts(this.doc);
+      if (conflicts.length) {
+        const original = previous ?? (JSON.parse(before) as HarnessDoc);
+        const known = new Set(connectorTypeConflicts(original).map(connectorConflictKey));
+        const conflict = conflicts.find((item) => !known.has(connectorConflictKey(item)));
+        if (conflict) {
+          this.doc = original;
+          const { kind, name, part, pin } = conflict;
+          this.emit("connectorTypeConflict", { kind, name, part, pin });
+          if (live) this.emit("doc", { reason: "cancel" });
+          return false;
+        }
       }
     }
     return true;

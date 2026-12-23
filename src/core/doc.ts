@@ -73,6 +73,23 @@ export function emptyDoc(): HarnessDoc {
 
 export const cloneDoc = (d: HarnessDoc): HarnessDoc => JSON.parse(JSON.stringify(d)) as HarnessDoc;
 
+export function jsonEqual(first: unknown, second: unknown): boolean {
+  if (first === second) return true;
+  if (first === null || second === null || typeof first !== "object" || typeof second !== "object")
+    return false;
+  if (Array.isArray(first) || Array.isArray(second)) {
+    if (!Array.isArray(first) || !Array.isArray(second) || first.length !== second.length) return false;
+    return first.every((value, index) => jsonEqual(value, second[index]));
+  }
+  const left = first as Record<string, unknown>;
+  const right = second as Record<string, unknown>;
+  const keys = Object.keys(left).filter((key) => left[key] !== undefined);
+  if (keys.length !== Object.keys(right).filter((key) => right[key] !== undefined).length) return false;
+  return keys.every(
+    (key) => Object.hasOwn(right, key) && right[key] !== undefined && jsonEqual(left[key], right[key]),
+  );
+}
+
 /** The four ways a connector can be told to point. */
 export const FACINGS = ["right", "left", "up", "down"] as const;
 export type Facing = (typeof FACINGS)[number];

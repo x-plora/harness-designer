@@ -1,4 +1,4 @@
-import { cell, nodeForTable, ownerName, tableColumns, tableForNode } from "./doc";
+import { cell, jsonEqual, nodeForTable, ownerName, tableColumns, tableForNode } from "./doc";
 import { componentName, documentComponentLabel } from "./component-library";
 import {
   assignedComponentSnapshot,
@@ -268,6 +268,33 @@ function symbolOf(table: Table, name: string): string | undefined {
   return key === undefined ? undefined : table.symbols?.[key];
 }
 
+function sameCatalogNodes(doc: HarnessDoc, previous: HarnessDoc): boolean {
+  if (doc.nodes.length !== previous.nodes.length) return false;
+  return doc.nodes.every((node, index) => {
+    const old = previous.nodes[index];
+    return (
+      old !== undefined &&
+      node.id === old.id &&
+      node.name === old.name &&
+      node.kind === old.kind &&
+      node.style === old.style &&
+      jsonEqual(node.endProtection, old.endProtection)
+    );
+  });
+}
+
+function sameCatalogState(doc: HarnessDoc, previous: HarnessDoc): boolean {
+  return (
+    doc.wireUnit === previous.wireUnit &&
+    sameCatalogNodes(doc, previous) &&
+    jsonEqual(doc.components, previous.components) &&
+    jsonEqual(doc.connectorTypes, previous.connectorTypes) &&
+    jsonEqual(doc.tables, previous.tables) &&
+    jsonEqual(doc.contacts, previous.contacts) &&
+    jsonEqual(doc.wires, previous.wires)
+  );
+}
+
 /**
  * Brings everything worked out from the cavity tables up to date, and is cheap
  * enough to run after every edit (the store does).
@@ -283,9 +310,15 @@ function symbolOf(table: Table, name: string): string | undefined {
  */
 export function syncCatalogs(doc: HarnessDoc, previous?: HarnessDoc): void {
   if (doc.componentAssignments) {
+    if (previous?.componentAssignments && sameCatalogState(doc, previous)) return;
     syncComponentCatalogs(doc, previous);
     return;
   }
+  if (
+    !doc.tables.some(isCatalog) &&
+    !doc.tables.some((table) => table.kind === "table" && table.housing !== undefined)
+  )
+    return;
   const housings = catalogOf(doc, "housings");
   for (const table of cavityLike(doc)) {
     if (table.housing === undefined) continue;
