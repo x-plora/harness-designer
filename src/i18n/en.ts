@@ -839,10 +839,11 @@ export const en = {
   "desktop.tabs.closeBody": "Save your changes to {name} before closing?",
   "desktop.tabs.discard": "Don’t save",
   "desktop.tabs.recoveryFailed": "Could not save recovery data.",
-  "desktop.tabs.restoreFailed": "Could not restore {name}.",
+  "desktop.tabs.restoreFailed": "Could not restore {name}. Check the file or open it again.",
   "desktop.tabs.fileAlreadyOpen": "This file is already open.",
   "desktop.tabs.sourceUnavailable":
-    "The original file for {name} is unavailable. The local drawing has been recovered.",
+    "The original file {name} is unavailable. The local recovery copy was restored: check the drawing and save it if needed.",
+  "desktop.tabs.recovered": "Recovery copy of {name} restored: check the drawing and save it if needed.",
   "desktop.tabs.dirty": "Unsaved changes",
   "desktop.tabs.stale": "File changed on disk",
   "desktop.tabs.protectedSource": "Protected original file",
@@ -890,7 +891,7 @@ export const en = {
   "plugins.contrib.i18n": "translations",
 
   /* ---------------- transient messages ---------------- */
-  "toast.saved": "Document saved",
+  "toast.saved": "Drawing saved",
   "toast.opened": "Document opened",
   "toast.exported": "File exported",
   "toast.renamedRefs": "Updated {n} references in the tables",
@@ -1016,31 +1017,50 @@ export const en = {
     "A recovery copy is kept in the local application profile. Choose Open or Save to link a .hdraw file and autosave changes to it.",
   "topbar.file.linked.tip": "Every edit is saved to {name} automatically",
   "topbar.file.readonly.tip": "Write access to {name} was refused: edits are not saved to it",
+  "topbar.file.revisionReadOnly.tip":
+    "This approved revision is read-only. Choose New revision to continue editing.",
+  "topbar.file.status.autosave": "Autosave",
+  "topbar.file.status.saved": "Saved",
+  "topbar.file.status.paused": "Paused",
+  "topbar.file.status.stale": "Changed on disk",
+  "topbar.file.status.saveAs": "Save as… needed",
+  "topbar.file.status.failed": "Write failed",
+  "topbar.file.status.noAutosave": "Autosave off",
+  "topbar.file.stale.tip":
+    "The file changed on disk. Autosave is paused: choose Reload to load the changes, or Save to overwrite the file.",
+  "topbar.file.paused.tip":
+    "Autosave is paused after undo. Choose Reload to load the file again, or Save to overwrite it.",
+  "topbar.file.autosaveFailed.tip":
+    "Could not write to {name}. Choose Save to try again, or Save as… to save a copy.",
   "toast.openedFile": "Opened {name}: edits are saved to it automatically",
   "toast.savedFile": "Saved to {name}: edits are saved to it automatically",
   "toast.reloaded": "Reloaded {name} (Ctrl+Z undoes it)",
   "toast.fileChanged":
     "The file changed on disk. Autosave is paused: Reload to take the changes, or Save to overwrite them.",
   "file.jsonType": "Harness drawing",
-  "file.error.permission": "permission to access the file was not given",
-  "file.error.stale": "the file changed during the operation",
-  "file.error.notFound": "the file no longer exists",
-  "file.error.exists": "a file with that name already exists",
-  "file.error.invalid": "the file operation is invalid",
-  "file.error.io": "the file operation failed",
+  "file.error.permission":
+    "permission to access the file was not given. Allow access or choose Save as… to save a copy.",
+  "file.error.stale": "the file changed during the operation. Reload the file and try again.",
+  "file.error.notFound": "the file no longer exists. Choose Save as… to save the drawing to a new file.",
+  "file.error.exists": "a file with that name already exists. Choose another name in the save dialog.",
+  "file.error.invalid": "the file operation is invalid. Check the file and try again.",
+  "file.error.io": "the file operation failed. Try saving again.",
   "file.error.invalidJson": "the file does not contain valid JSON",
-  "file.error.noFile": "no file is linked to this drawing",
-  "file.error.migratedSaveAs": "This file uses an older format. Choose Save as… to save a new copy.",
+  "file.error.noFile": "no file is linked to this drawing. Choose Save as… to save it to a file.",
+  "file.error.migratedSaveAs":
+    "This file uses an older format. Choose Save as… to save the drawing as .hdraw.",
   "file.error.folderUnavailable": "This browser cannot open a folder picker to save the copy.",
   "file.error.tooLarge": "The file is too large to open.",
   "file.error.archiveDamaged": "The drawing archive is damaged or cannot be read.",
   "file.error.archiveVersion": "This drawing uses an archive version this application cannot open.",
   "file.error.archiveAsset": "The drawing archive contains an invalid component image.",
   "file.error.archiveRevision": "A revision inside the drawing archive is invalid.",
-  "toast.saveFailed": "Could not save to the file: {error}",
+  "toast.saveFailed":
+    "Could not save to the file: {error}. Try Save again or choose Save as… to save a copy.",
   "toast.undoReload":
     "Undo brought back the drawing from before Reload. Autosave is paused so it does not replace the file: Reload to take the file again, or Save to overwrite it.",
-  "toast.autosaveFailed": "Could not write to the file. Use Save to try again.",
+  "toast.autosaveFailed":
+    "Could not write to the file. Choose Save to try again, or Save as… to save a copy.",
   "dialog.overwrite.title": "Overwrite the file?",
   "dialog.overwrite.body":
     "{name} was changed outside this window since it was last read. Saving replaces those changes with what is on screen.",
@@ -1437,9 +1457,10 @@ export const en = {
   "revision.blocked": "Resolve all required issues before publishing.",
   "revision.confirmPublish":
     "Publish revision {revision} to the drawing file? Existing approved revisions cannot be overwritten.",
-  "revision.published": "Revision added to file {file}",
+  "revision.published":
+    "Revision {revision} added to file {file}. Production reports are available on request.",
   "revision.sourceChanged":
-    "Revision added to file {file}. The working document changed during publication, so its revision history was not updated.",
+    "Revision {revision} added to file {file}. The working document changed during publication, so its revision history was not updated. Check the drawing and save it again if needed.",
   "revision.current": "Current document",
   "revision.from": "From revision",
   "revision.to": "To revision",
@@ -1448,13 +1469,20 @@ export const en = {
   "revision.empty": "No revisions found.",
   "revision.integrityError": "{name}: integrity check failed ({reason}).",
   "revision.wrongProject": "{name} belongs to a different project.",
-  "revision.parentMissing": "Previous revision {id} is missing.",
+  "revision.parentMissing":
+    "Previous revision {id} is missing from the archive. Open Browse revisions to check the file, then publish from the correct working draft.",
   "revision.selectParent": "Select the previous revision",
   "revision.noChanges": "No changes found.",
   "revision.desktopOnly": "Revision management requires the desktop application.",
-  "revision.operationFailed": "Revision operation failed: {reason}",
+  "revision.operationFailed": "Revision operation failed: {reason}. Check the file and try again.",
   "revision.draftSave": "Save the new working copy to a separate file?",
-  "revision.needHdraw": "Revisions are stored in the drawing file. Save the drawing as a .hdraw file first?",
+  "revision.needHdraw":
+    "Revisions are stored in the .hdraw drawing file. Choose Save as… to save the drawing as .hdraw and continue?",
+  "revision.fileRevisionMissing":
+    "The linked file has no saved revision yet. Choose Save as… to save it as .hdraw and try again.",
+  "revision.publishStale":
+    "The file changed outside this window before publication. Reload the file, check the changes and publish again.",
+  "revision.fileStale": "The file changed outside this window. Reload the file and open the revision again.",
   "revision.notArchive": "The linked file is not a .hdraw drawing archive.",
   "revision.readOnlyLabel": "Revision {id} (read-only)",
   "production.issue.missingCutSettings": "{ref}: complete the cut length settings.",
@@ -1529,11 +1557,11 @@ export const en = {
   "production.issue.assemblyWiringUnknown": "{ref}: physical wiring must be defined.",
   "production.open": "Production reports",
   "revision.sourceStale":
-    "The working document changed during preparation. Publication was cancelled. Run the command again.",
+    "The working document changed during preparation. Publication was cancelled. Check the changes and run Publish revision again.",
   "production.comparison.heatShrinkLength": "Heat shrink cut length",
   "production.column.cavityState": "Cavity state",
   "revision.publishWarning":
-    "The revision was added to file {file}, but the operation ended with an error: {reason}",
+    "Revision {revision} was added to file {file}, but the archive update ended with an error: {reason}. Check the revision list; if revision {revision} is missing, publish it again.",
   "revision.publishWarningSourceChanged":
-    "The revision was added to file {file}, but the operation ended with an error: {reason}. The working document changed, so its revision history was not updated.",
+    "Revision {revision} was added to file {file}, but the archive update ended with an error: {reason}. The working document changed, so its revision history was not updated. Check the drawing and save it again if needed.",
 } as const;

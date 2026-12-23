@@ -197,7 +197,7 @@ describe("revision publication", () => {
     expect(fileState.fileRevision).toBe("rev-2");
     expect(alert).toHaveBeenCalledWith({
       title: t("revision.publish"),
-      body: t("revision.published", { file: "drawing.hdraw" }),
+      body: t("revision.published", { revision: "B", file: "drawing.hdraw" }),
     });
   });
 
@@ -216,7 +216,7 @@ describe("revision publication", () => {
     expect(bridge.publish).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: "rev-saved" }));
     expect(alert).toHaveBeenCalledWith({
       title: t("revision.publish"),
-      body: t("revision.published", { file: "drawing.hdraw" }),
+      body: t("revision.published", { revision: "B", file: "drawing.hdraw" }),
     });
   });
 
@@ -259,7 +259,11 @@ describe("revision publication", () => {
     expect(store.readOnly).toBe(false);
     expect(alert).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(
-      t("revision.publishWarning", { file: "drawing.hdraw", reason: "Cleanup failed" }),
+      t("revision.publishWarning", {
+        revision: "B",
+        file: "drawing.hdraw",
+        reason: "Cleanup failed",
+      }),
     );
   });
 
@@ -277,6 +281,7 @@ describe("revision publication", () => {
     expect(alert).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(
       t("revision.publishWarningSourceChanged", {
+        revision: "B",
         file: "drawing.hdraw",
         reason: "Cleanup failed",
       }),
@@ -295,9 +300,23 @@ describe("revision publication", () => {
     expect(store.doc).toEqual(original);
     expect(acceptPublishedRevision).not.toHaveBeenCalled();
     expect(alert).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith(
-      t("revision.operationFailed", { reason: "The selected file changed." }),
-    );
+    expect(error).toHaveBeenCalledWith(t("revision.publishStale"));
+  });
+
+  it("explains how to retry publication when the file has no saved revision yet", async () => {
+    const { app, error, fileState } = fixture();
+    fileState.fileRevision = null;
+    await publishRevision(app);
+    expect(error).toHaveBeenCalledWith(t("revision.fileRevisionMissing"));
+    expect(bridge.publish).not.toHaveBeenCalled();
+  });
+
+  it("explains that the file changed before publication and how to retry", async () => {
+    const { app, error, acceptPublishedRevision } = fixture();
+    bridge.publish.mockResolvedValue({ ok: false, code: "stale", message: "The selected file changed." });
+    await publishRevision(app);
+    expect(error).toHaveBeenCalledWith(t("revision.publishStale"));
+    expect(acceptPublishedRevision).not.toHaveBeenCalled();
   });
 
   it("uses the verified parent snapshot for the comparison included in the release", async () => {
@@ -362,7 +381,7 @@ describe("revision publication", () => {
     expect(store.doc.revisionInfo).toBeUndefined();
     expect(alert).toHaveBeenCalledWith({
       title: t("revision.publish"),
-      body: t("revision.sourceChanged", { file: "drawing.hdraw" }),
+      body: t("revision.sourceChanged", { revision: "B", file: "drawing.hdraw" }),
     });
   });
 });

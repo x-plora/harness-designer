@@ -1443,3 +1443,58 @@ describe("hdraw files", () => {
     expect(s.session.attached).toBe(false);
   });
 });
+
+describe("save status", () => {
+  it("reports dirty, failure and saved transitions and notifies subscribers", async () => {
+    const s = setup();
+    const changes: string[] = [];
+    const off = s.session.onChange(() => changes.push(JSON.stringify(s.session.status())));
+    expect(s.session.status()).toMatchObject({
+      dirty: false,
+      paused: false,
+      pauseReason: null,
+      autosaveFailed: false,
+      savedAt: null,
+    });
+    await s.session.open();
+    await s.pass();
+    expect(s.session.status()).toMatchObject({ dirty: false, paused: false, autosaveFailed: false });
+    expect(s.session.status().savedAt).not.toBeNull();
+    expect(changes.length).toBeGreaterThan(0);
+
+    s.edit("dirty");
+    expect(s.session.status()).toMatchObject({ dirty: true, paused: false });
+    await s.pass();
+    expect(s.session.status()).toMatchObject({ dirty: false, autosaveFailed: false });
+
+    s.file.state.failWrites = true;
+    s.edit("fails");
+    await s.pass();
+    expect(s.session.status()).toMatchObject({ dirty: true, autosaveFailed: true });
+
+    s.file.state.failWrites = false;
+    s.edit("works");
+    await s.pass();
+    expect(s.session.status()).toMatchObject({ dirty: false, autosaveFailed: false });
+    off();
+  });
+
+  it("reports an outside change and an undo rollback as pauses until the file is taken or overwritten", async () => {
+    const s = await opened();
+    s.file.outside(drawing("theirs"));
+    await s.pass(2100);
+    expect(s.session.status()).toMatchObject({ paused: true, pauseReason: "external" });
+
+    await s.session.save();
+    expect(s.session.status()).toMatchObject({ paused: false, pauseReason: null });
+
+    s.file.outside(drawing("again"));
+    await s.session.reload();
+    s.store.undo();
+    await s.pass(200);
+    expect(s.session.status()).toMatchObject({ paused: true, pauseReason: "undo" });
+
+    await s.session.reload();
+    expect(s.session.status()).toMatchObject({ paused: false, pauseReason: null });
+  });
+});

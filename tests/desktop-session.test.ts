@@ -112,6 +112,13 @@ function fixture(startup: DesktopTabStartup) {
     get fileRevision() {
       return checkpoint.acceptedRevision ?? null;
     },
+    status: () => ({
+      dirty: checkpoint.dirty,
+      paused: checkpoint.stale,
+      pauseReason: checkpoint.stale ? "external" : null,
+      autosaveFailed: false,
+      savedAt: null,
+    }),
     acceptPublishedRevision: vi.fn(() => Promise.resolve(true)),
     archiveState: vi.fn(() => undefined),
     supported: true,
@@ -494,6 +501,16 @@ describe("desktop editor tab lifecycle", () => {
     expect(decodeDesktopRecovery((await readRecovery(DOC_KEY)) ?? "")?.doc).toMatchObject({
       meta: { title: "Edited in IndexedDB" },
     });
+  });
+
+  it("announces a restored recovery copy and what to check", async () => {
+    const doc = emptyDoc();
+    doc.meta.title = "Recovered copy";
+    storage.set(DOC_KEY, encodeDesktopRecovery(doc, { ...clean, dirty: true }));
+    const { start, store, toast } = fixture({ kind: "restore" });
+    await start();
+    expect(store.doc.meta.title).toBe("Recovered copy");
+    expect(toast.show).toHaveBeenCalledWith("desktop.tabs.recovered", expect.any(Object));
   });
 
   it("reads legacy localStorage recovery when IndexedDB cannot be opened", async () => {

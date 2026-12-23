@@ -528,6 +528,10 @@ body {
   font-style: normal;
   color: var(--amber-text);
 }
+.filetag.is-error {
+  font-style: normal;
+  color: var(--red-text);
+}
 .btn.is-active {
   background: var(--accent-soft);
   color: var(--accent-text-on-soft);

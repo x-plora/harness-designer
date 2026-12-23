@@ -210,6 +210,22 @@ export type SidebarSection = (container: HTMLElement, selection: Selection | nul
 
 /* ---------------- file on disk ---------------- */
 
+/** Why autosave is on hold while a file is linked. */
+export type FilePauseReason = "external" | "undo" | null;
+
+/** Extra save-state shown by the command bar beside the linked file name. */
+export interface FileStatus {
+  /** the drawing differs from what was last written to the linked file */
+  dirty: boolean;
+  /** autosave is suspended until the person chooses Reload or Save */
+  paused: boolean;
+  pauseReason: FilePauseReason;
+  /** the last automatic or explicit write failed */
+  autosaveFailed: boolean;
+  /** timestamp of the last successful write or load, null when unlinked */
+  savedAt: number | null;
+}
+
 /**
  * The file the drawing is linked to, where the browser allows linking one.
  *
@@ -236,6 +252,8 @@ export interface FileApi {
   readonly revision?: string | null;
   /** accepted compare-and-swap revision of the linked file */
   readonly fileRevision?: string | null;
+  /** current save state; optional for file fakes and older implementations */
+  status?(): FileStatus;
   /** called whenever any of the above changes; returns the unsubscribe */
   onChange(fn: () => void): () => void;
   /** writes pending edits now */

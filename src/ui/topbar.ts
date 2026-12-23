@@ -359,6 +359,132 @@ export function languageMenuItems(app: AppContext): CheckedMenuAction[] {
   }));
 }
 
+export type FileTagStateKind =
+  | "unsupported"
+  | "readOnly"
+  | "unattached"
+  | "requiresNewCopy"
+  | "failed"
+  | "stale"
+  | "paused"
+  | "autosaving"
+  | "saved"
+  | "noAutosave";
+
+export interface FileTagState {
+  hidden: boolean;
+  reloadDisabled: boolean;
+  reloadTip: string;
+  stale: boolean;
+  off: boolean;
+  failed: boolean;
+  state: FileTagStateKind;
+  text: string;
+  tip: string;
+}
+
+/**
+ * What the document group says about the linked file. Kept apart from the DOM so
+ * every save state can be checked without a browser.
+ */
+export function fileTagState(app: AppContext): FileTagState {
+  const { file, store, t } = app;
+  const unsupported: FileTagState = {
+    hidden: true,
+    reloadDisabled: true,
+    reloadTip: t("topbar.reload.none"),
+    stale: false,
+    off: true,
+    failed: false,
+    state: "unsupported",
+    text: "",
+    tip: "",
+  };
+  if (!file.supported) return unsupported;
+  const status = file.status?.();
+  const reloadTip = file.stale
+    ? t("topbar.reload.stale")
+    : file.attached
+      ? t("topbar.reload.tip")
+      : t("topbar.reload.none");
+  const base = {
+    hidden: false,
+    reloadDisabled: !file.attached,
+    reloadTip,
+    stale: file.stale,
+    failed: false,
+  };
+  const title = file.name ?? t("topbar.file.none");
+  if (store.readOnly) {
+    const readOnlyLabel = file.revision
+      ? t("revision.readOnlyLabel", { id: file.revision })
+      : t("production.status.approved");
+    return {
+      ...base,
+      off: true,
+      state: "readOnly",
+      text: `${title} · ${readOnlyLabel}`,
+      tip: t("topbar.file.revisionReadOnly.tip"),
+    };
+  }
+  if (!file.attached) {
+    return {
+      ...base,
+      off: true,
+      state: "unattached",
+      text: t("topbar.file.none"),
+      tip: t("topbar.file.none.tip"),
+    };
+  }
+  if (file.requiresNewCopy) {
+    return {
+      ...base,
+      off: true,
+      state: "requiresNewCopy",
+      text: `${title} · ${t("topbar.file.status.saveAs")}`,
+      tip: t("file.error.migratedSaveAs"),
+    };
+  }
+  if (status?.autosaveFailed === true) {
+    return {
+      ...base,
+      off: true,
+      failed: true,
+      state: "failed",
+      text: `${title} · ${t("topbar.file.status.failed")}`,
+      tip: t("topbar.file.autosaveFailed.tip", { name: file.name ?? "" }),
+    };
+  }
+  if (file.stale || status?.paused === true) {
+    const undo = status?.pauseReason === "undo";
+    return {
+      ...base,
+      off: true,
+      stale: true,
+      state: undo ? "paused" : "stale",
+      text: `${title} · ${undo ? t("topbar.file.status.paused") : t("topbar.file.status.stale")}`,
+      tip: undo ? t("topbar.file.paused.tip") : t("topbar.file.stale.tip"),
+    };
+  }
+  if (file.autosaving) {
+    const saved = status?.dirty !== true;
+    return {
+      ...base,
+      off: false,
+      state: saved ? "saved" : "autosaving",
+      text: `${title} · ${saved ? t("topbar.file.status.saved") : t("topbar.file.status.autosave")}`,
+      tip: t("topbar.file.linked.tip", { name: file.name ?? "" }),
+    };
+  }
+  return {
+    ...base,
+    off: true,
+    state: "noAutosave",
+    text: `${title} · ${t("topbar.file.status.noAutosave")}`,
+    tip: t("topbar.file.readonly.tip", { name: file.name ?? "" }),
+  };
+}
+
 /**
  * Below the breakpoint the controls move into a drawer instead of being crammed
  * into one row. The markup is the same in both cases: only the container
@@ -774,41 +900,23 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
   };
 
   const syncFile = (): void => {
-    const { file } = app;
+    const view = fileTagState(app);
     // where the browser cannot keep a link to a file there is nothing to name, reload or autosave
-    reload.hidden = !file.supported;
-    fileTag.hidden = !file.supported;
-    if (!file.supported) return;
-    const tip = file.stale
-      ? t("topbar.reload.stale")
-      : file.attached
-        ? t("topbar.reload.tip")
-        : t("topbar.reload.none");
-    reload.disabled = !file.attached;
-    reload.classList.toggle("is-stale", file.stale);
-    setTip(reload, tip);
-    buttonAria(reload, { "aria-label": tip });
+    reload.hidden = view.hidden;
+    fileTag.hidden = view.hidden;
+    if (view.hidden) return;
+    reload.disabled = view.reloadDisabled;
+    reload.classList.toggle("is-stale", view.stale);
+    setTip(reload, view.reloadTip);
+    buttonAria(reload, { "aria-label": view.reloadTip });
 
-    const readOnlyLabel = file.revision
-      ? t("revision.readOnlyLabel", { id: file.revision })
-      : t("production.status.approved");
-    fileTag.textContent = `${file.name ?? t("topbar.file.none")}${store.readOnly ? ` · ${readOnlyLabel}` : ""}`;
-    fileTag.classList.toggle("is-off", !file.attached || !file.autosaving);
-    fileTag.classList.toggle("is-stale", file.stale);
-    setTip(
-      fileTag,
-      store.readOnly
-        ? t("file.error.revisionReadOnly")
-        : !file.attached
-          ? t("topbar.file.none.tip")
-          : file.stale
-            ? t("topbar.reload.stale")
-            : file.requiresNewCopy
-              ? t("file.error.migratedSaveAs")
-              : file.autosaving
-                ? t("topbar.file.linked.tip", { name: file.name ?? "" })
-                : t("topbar.file.readonly.tip", { name: file.name ?? "" }),
-    );
+    fileTag.textContent = view.text;
+    fileTag.classList.toggle("is-off", view.off);
+    fileTag.classList.toggle("is-stale", view.stale);
+    fileTag.classList.toggle("is-error", view.failed);
+    fileTag.dataset["state"] = view.state;
+    setTip(fileTag, view.tip);
+    fileTag.setAttribute("aria-label", view.tip);
   };
 
   syncEdit();
@@ -832,5 +940,6 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
     store.on("settings", syncSnap),
     store.on("load", syncCheck),
     store.on("load", syncUnit),
+    store.on("load", syncFile),
   );
 }

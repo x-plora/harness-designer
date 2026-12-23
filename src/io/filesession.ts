@@ -14,7 +14,7 @@
  * - the source of a migrated drawing stays read-only until saved as a new copy;
  * - writes go one at a time, in order, and a failed Save says so.
  */
-import type { DialogsApi, FileApi, ToastApi } from "@/app/context";
+import type { DialogsApi, FileApi, FilePauseReason, FileStatus, ToastApi } from "@/app/context";
 import type { DesktopFileCheckpoint } from "@/app/desktop";
 import { hasRevisionRelease, RevisionIntegrityError } from "@/core/production-revision";
 import { Store } from "@/core/store";
@@ -55,6 +55,8 @@ export interface FileSession extends FileApi {
   readonly format: DrawingFileFormat | null;
   readonly revision: string | null;
   readonly fileRevision: string | null;
+  /** current save state, safe to read from the interface */
+  status(): FileStatus;
   /** called after every change to the drawing */
   queueAutosave(): void;
   flush(): Promise<void>;
@@ -139,8 +141,16 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   const queue = createWriteQueue();
   // what the file is asked at any other moment waits behind the writes
   disk.serializeWith(queue);
+  const listeners = new Set<() => void>();
+  const emit = (): void => {
+    for (const fn of listeners) fn();
+  };
   let timer: number | undefined;
   let failedOnce = false;
+  let autosaveFailed = false;
+  let dirtyState = false;
+  let pauseReason: FilePauseReason = null;
+  let savedAt: number | null = null;
   let pausedTold = false;
   /** the drawing is being replaced by what the file holds: the autosave that raises has nothing to write */
   let loading = false;
@@ -157,6 +167,24 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   const archiveForLinked = (): DrawingArchiveState | undefined =>
     linkedFormat === "hdraw" ? linkedArchive : undefined;
   const archiveForNewFile = (): DrawingArchiveState | undefined => linkedArchive ?? carriedArchive;
+
+  const scheduleAutosave = (): void => {
+    if (!disk.attached || loading || disk.requiresNewCopy || store.readOnly) return;
+    // asked at every change, not when the write is due: an edit made after an
+    // undo past a Reload would otherwise bring the position back up in time
+    if (guard.wouldRevert(store.historyPosition)) {
+      holdForUndo();
+      return;
+    }
+    if (disk.isStale) {
+      tellPaused();
+      return;
+    }
+    if (!disk.canAutosave) return;
+    emit();
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void flush(), AUTOSAVE_MS);
+  };
 
   const flush = (): Promise<void> => {
     window.clearTimeout(timer);
@@ -178,11 +206,19 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         if (revision !== disk.attachmentVersion || store.readOnly || !disk.canAutosave) return;
         const result = await disk.write(bytes, false, undefined, docKey);
         failedOnce = false;
+        if (result !== "stale") dirtyState = false;
+        if (result === "written") {
+          autosaveFailed = false;
+          savedAt = Date.now();
+        }
         if (result === "stale") tellPaused();
+        emit();
       } catch (err) {
         console.error("[harness] autosave to file failed", err);
         if (!failedOnce) toast.error(t("toast.autosaveFailed"));
         failedOnce = true;
+        autosaveFailed = true;
+        emit();
       }
     });
   };
@@ -195,7 +231,9 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   const holdForUndo = (): void => {
     window.clearTimeout(timer);
     timer = undefined;
+    pauseReason = "undo";
     disk.flagChanged();
+    emit();
     if (pausedTold) return;
     pausedTold = true;
     toast.show(t("toast.undoReload"), { duration: 8000 });
@@ -203,13 +241,19 @@ export function createFileSession(options: FileSessionOptions): FileSession {
 
   /** Said once per outside change: the button is lit, but nobody watches a button. */
   const tellPaused = (): void => {
+    if (pauseReason !== "undo") pauseReason = "external";
+    emit();
     if (pausedTold) return;
     pausedTold = true;
     toast.show(t("toast.fileChanged"), { duration: 8000 });
   };
 
   disk.onChange(() => {
-    if (!disk.isStale) pausedTold = false;
+    if (!disk.isStale) {
+      pausedTold = false;
+      pauseReason = null;
+    }
+    emit();
   });
 
   /** Loads bytes read from the file as the drawing; throws if it is not a drawing. */
@@ -239,6 +283,10 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     disk.markLoaded(after);
     if (reason === "reload") guard.arm(before, after, store.historyPosition);
     else guard.clear();
+    autosaveFailed = false;
+    dirtyState = false;
+    savedAt = Date.now();
+    emit();
   };
 
   const complain = (title: string, err: unknown): Promise<void> => {
@@ -252,6 +300,8 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   /** A Save the person asked for did not happen: the file is not up to date, and they must know. */
   const reportSaveFailure = (err: unknown): void => {
     console.error("[harness] save to file failed", err);
+    autosaveFailed = true;
+    emit();
     toast.error(t("toast.saveFailed", { error: describeFileError(err, t) }));
   };
 
@@ -309,7 +359,20 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     get fileRevision() {
       return disk.attached ? (disk.acceptedRevision ?? null) : null;
     },
-    onChange: (fn) => disk.onChange(fn),
+    status(): FileStatus {
+      const paused = disk.attached && disk.isStale;
+      return {
+        dirty: dirtyState,
+        paused,
+        pauseReason: paused ? (pauseReason ?? "external") : null,
+        autosaveFailed,
+        savedAt,
+      };
+    },
+    onChange: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
     flush,
     openHandle: (handle, revision) => openWith((receive) => disk.attach(handle, receive), revision),
 
@@ -326,6 +389,8 @@ export function createFileSession(options: FileSessionOptions): FileSession {
 
     restoreUnlinkedDirty(dirty: boolean): void {
       unlinkedBaseline = dirty ? null : serializeDocCompact(store.doc);
+      dirtyState = dirty;
+      emit();
     },
 
     async restoreHandle(handle, recoveredDoc, checkpoint, revision): Promise<boolean> {
@@ -398,33 +463,26 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         linkedFormat = restoredFormat ?? (/\.json$/i.test(handle.name) ? "json" : "hdraw");
         linkedArchive = restoredFormat === "hdraw" ? restoredArchive : undefined;
         selectedRevision = revision;
+        autosaveFailed = false;
+        savedAt = Date.now();
         if (unavailable) {
+          pauseReason = "external";
           pausedTold = true;
           toast.show(t("desktop.tabs.sourceUnavailable", { name: handle.name }), { duration: 8000 });
         } else if (disk.isStale) {
           tellPaused();
-        } else {
-          session.queueAutosave();
+        } else if (disk.canAutosave) {
+          scheduleAutosave();
         }
+        emit();
       }
       return restored;
     },
 
     queueAutosave(): void {
-      if (!disk.attached || loading || disk.requiresNewCopy || store.readOnly) return;
-      // asked at every change, not when the write is due: an edit made after an
-      // undo past a Reload would otherwise bring the position back up in time
-      if (guard.wouldRevert(store.historyPosition)) {
-        holdForUndo();
-        return;
-      }
-      if (disk.isStale) {
-        tellPaused();
-        return;
-      }
-      if (!disk.canAutosave) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => void flush(), AUTOSAVE_MS);
+      if (!disk.attached || loading || store.readOnly) return;
+      dirtyState = true;
+      scheduleAutosave();
     },
 
     setArchiveState(state: DrawingArchiveState | null): void {
@@ -513,7 +571,11 @@ export function createFileSession(options: FileSessionOptions): FileSession {
           });
           if (!saved) return;
           guard.clear();
-          toast.show(t("toast.saved"));
+          autosaveFailed = false;
+          dirtyState = false;
+          savedAt = Date.now();
+          emit();
+          toast.show(t("toast.savedFile", { name: base() }));
           return;
         }
       } catch (err) {
@@ -570,8 +632,12 @@ export function createFileSession(options: FileSessionOptions): FileSession {
             linkedArchive = archive;
             carriedArchive = undefined;
           }
+          autosaveFailed = false;
+          dirtyState = false;
+          savedAt = Date.now();
+          emit();
           // Edits can follow the snapshot while the migrated copy is being written.
-          if (safeCopy || options.platform) session.queueAutosave();
+          if (safeCopy || options.platform) scheduleAutosave();
           toast.show(t("toast.savedFile", { name: base() }));
         }
       } catch (err) {
@@ -579,7 +645,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       } finally {
         // A cancelled or failed native Save as leaves edits with the old file.
         if (options.platform && hadPendingAutosave && revision === disk.attachmentVersion) {
-          session.queueAutosave();
+          scheduleAutosave();
         }
       }
     },
@@ -596,6 +662,8 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         if (revision !== disk.attachmentVersion) return;
         // read, but not usable: keep what is on screen, and keep the file safe from autosave
         disk.flagChanged();
+        if (pauseReason === null) pauseReason = "external";
+        emit();
         await complain(t("topbar.reload"), err);
         return;
       }
@@ -611,7 +679,12 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       linkedArchive = undefined;
       carriedArchive = undefined;
       selectedRevision = undefined;
+      autosaveFailed = false;
+      pauseReason = null;
+      savedAt = null;
+      dirtyState = false;
       disk.detach();
+      emit();
     },
   };
   return session;

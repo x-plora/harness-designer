@@ -853,10 +853,12 @@ export const it = {
   "desktop.tabs.closeBody": "Salvare le modifiche a {name} prima di chiudere?",
   "desktop.tabs.discard": "Non salvare",
   "desktop.tabs.recoveryFailed": "Impossibile salvare i dati di recupero.",
-  "desktop.tabs.restoreFailed": "Impossibile ripristinare {name}.",
+  "desktop.tabs.restoreFailed": "Impossibile ripristinare {name}. Controlla il file o aprilo di nuovo.",
   "desktop.tabs.fileAlreadyOpen": "Questo file è già aperto.",
   "desktop.tabs.sourceUnavailable":
-    "Il file originale di {name} è indisponibile. Il disegno locale è stato recuperato.",
+    "Il file originale di {name} è indisponibile. La copia di recupero locale è stata ripristinata: controlla il disegno e salvalo se necessario.",
+  "desktop.tabs.recovered":
+    "Copia di recupero di {name} ripristinata: controlla il disegno e salvalo se necessario.",
   "desktop.tabs.dirty": "Modifiche da salvare",
   "desktop.tabs.stale": "File modificato su disco",
   "desktop.tabs.protectedSource": "File originale protetto",
@@ -904,7 +906,7 @@ export const it = {
   "plugins.contrib.i18n": "traduzioni",
 
   /* ---------------- messaggi temporanei ---------------- */
-  "toast.saved": "Documento salvato",
+  "toast.saved": "Disegno salvato",
   "toast.opened": "Documento aperto",
   "toast.exported": "File esportato",
   "toast.renamedRefs": "Aggiornati {n} riferimenti nelle tabelle",
@@ -1036,22 +1038,41 @@ export const it = {
   "topbar.file.linked.tip": "Ogni modifica viene salvata automaticamente su {name}",
   "topbar.file.readonly.tip":
     "L'accesso in scrittura a {name} è stato negato: le modifiche non vengono salvate",
+  "topbar.file.revisionReadOnly.tip":
+    "Questa revisione approvata è in sola lettura. Scegli Nuova revisione per continuare a modificare.",
+  "topbar.file.status.autosave": "Salvataggio automatico",
+  "topbar.file.status.saved": "Salvato",
+  "topbar.file.status.paused": "In pausa",
+  "topbar.file.status.stale": "Modificato su disco",
+  "topbar.file.status.saveAs": "Serve Salva con nome",
+  "topbar.file.status.failed": "Scrittura non riuscita",
+  "topbar.file.status.noAutosave": "Salvataggio automatico off",
+  "topbar.file.stale.tip":
+    "Il file è cambiato sul disco. Il salvataggio automatico è in pausa: scegli Ricarica per caricare le modifiche, oppure Salva per sovrascrivere il file.",
+  "topbar.file.paused.tip":
+    "Il salvataggio automatico è in pausa dopo Annulla. Scegli Ricarica per riprendere il file, oppure Salva per sovrascriverlo.",
+  "topbar.file.autosaveFailed.tip":
+    "Impossibile scrivere su {name}. Scegli Salva per riprovare, oppure «Salva con nome…» per salvare una copia.",
   "toast.openedFile": "Aperto {name}: da ora le modifiche si salvano lì in automatico",
   "toast.savedFile": "Salvato su {name}: da ora le modifiche si salvano lì in automatico",
   "toast.reloaded": "Ricaricato {name} (Ctrl+Z annulla)",
   "toast.fileChanged":
     "Il file è cambiato sul disco. Il salvataggio automatico è in pausa: Ricarica per caricare le modifiche, oppure Salva per sovrascriverle.",
   "file.jsonType": "Disegno del cablaggio",
-  "file.error.permission": "il permesso di accedere al file non è stato dato",
-  "file.error.stale": "il file è cambiato durante l'operazione",
-  "file.error.notFound": "il file non esiste più",
-  "file.error.exists": "esiste già un file con questo nome",
-  "file.error.invalid": "operazione sul file non valida",
-  "file.error.io": "operazione sul file non riuscita",
+  "file.error.permission":
+    "il permesso di accedere al file non è stato dato. Consenti l'accesso o scegli «Salva con nome…» per salvare una copia.",
+  "file.error.stale": "il file è cambiato durante l'operazione. Ricarica il file e riprova.",
+  "file.error.notFound":
+    "il file non esiste più. Scegli «Salva con nome…» per salvare il disegno in un nuovo file.",
+  "file.error.exists":
+    "esiste già un file con questo nome. Scegli un altro nome nella finestra di salvataggio.",
+  "file.error.invalid": "operazione sul file non valida. Controlla il file e riprova.",
+  "file.error.io": "operazione sul file non riuscita. Riprova a salvare.",
   "file.error.invalidJson": "il file non contiene JSON valido",
-  "file.error.noFile": "nessun file è collegato a questo disegno",
+  "file.error.noFile":
+    "nessun file è collegato a questo disegno. Scegli «Salva con nome…» per salvarlo su un file.",
   "file.error.migratedSaveAs":
-    "Questo file usa un formato precedente. Scegli «Salva con nome…» per salvare una nuova copia.",
+    "Questo file usa un formato precedente. Scegli «Salva con nome…» per salvare il disegno come .hdraw.",
   "file.error.folderUnavailable":
     "Questo browser non permette di scegliere una cartella in cui salvare la copia.",
   "file.error.tooLarge": "Il file è troppo grande per essere aperto.",
@@ -1060,10 +1081,12 @@ export const it = {
     "Questo disegno usa una versione dell'archivio che l'applicazione non può aprire.",
   "file.error.archiveAsset": "L'archivio del disegno contiene un'immagine componente non valida.",
   "file.error.archiveRevision": "Una revisione nell'archivio del disegno non è valida.",
-  "toast.saveFailed": "Impossibile salvare sul file: {error}",
+  "toast.saveFailed":
+    "Impossibile salvare sul file: {error}. Riprova con Salva oppure scegli «Salva con nome…» per salvare una copia.",
   "toast.undoReload":
     "Annulla ha riportato il disegno di prima di Ricarica. Il salvataggio automatico è in pausa per non sostituire il file: Ricarica per riprendere il file, oppure Salva per sovrascriverlo.",
-  "toast.autosaveFailed": "Impossibile scrivere sul file. Usa Salva per riprovare.",
+  "toast.autosaveFailed":
+    "Impossibile scrivere sul file. Scegli Salva per riprovare, oppure «Salva con nome…» per salvare una copia.",
   "dialog.overwrite.title": "Sovrascrivere il file?",
   "dialog.overwrite.body":
     "{name} è stato modificato fuori da questa finestra dopo l'ultima lettura. Salvando, quelle modifiche vengono sostituite con ciò che è sullo schermo.",
@@ -1462,9 +1485,10 @@ export const it = {
   "revision.blocked": "Risolvi tutti i problemi obbligatori prima di pubblicare.",
   "revision.confirmPublish":
     "Pubblicare la revisione {revision} nel file del disegno? Le revisioni approvate esistenti non possono essere sovrascritte.",
-  "revision.published": "Revisione aggiunta al file {file}",
+  "revision.published":
+    "Revisione {revision} aggiunta al file {file}. I report di produzione sono disponibili su richiesta.",
   "revision.sourceChanged":
-    "Revisione aggiunta al file {file}. Il documento di lavoro è cambiato durante la pubblicazione, quindi la sua cronologia delle revisioni non è stata aggiornata.",
+    "Revisione {revision} aggiunta al file {file}. Il documento di lavoro è cambiato durante la pubblicazione, quindi la sua cronologia delle revisioni non è stata aggiornata. Controlla il disegno e salvalo di nuovo se necessario.",
   "revision.current": "Documento corrente",
   "revision.from": "Dalla revisione",
   "revision.to": "Alla revisione",
@@ -1473,14 +1497,22 @@ export const it = {
   "revision.empty": "Nessuna revisione trovata.",
   "revision.integrityError": "{name}: verifica di integrità non riuscita ({reason}).",
   "revision.wrongProject": "{name} appartiene a un altro progetto.",
-  "revision.parentMissing": "Manca la revisione precedente {id}.",
+  "revision.parentMissing":
+    "Manca la revisione precedente {id} dall'archivio. Apri Sfoglia revisioni per controllare il file, poi pubblica dalla bozza di lavoro corretta.",
   "revision.selectParent": "Seleziona la revisione precedente",
   "revision.noChanges": "Nessuna modifica rilevata.",
   "revision.desktopOnly": "La gestione delle revisioni richiede l’applicazione desktop.",
-  "revision.operationFailed": "Operazione sulla revisione non riuscita: {reason}",
+  "revision.operationFailed":
+    "Operazione sulla revisione non riuscita: {reason}. Controlla il file e riprova.",
   "revision.draftSave": "Salvare la nuova copia di lavoro in un file separato?",
   "revision.needHdraw":
-    "Le revisioni sono salvate nel file del disegno. Salvare prima il disegno come file .hdraw?",
+    "Le revisioni sono salvate nel file .hdraw del disegno. Scegli «Salva con nome…» per salvare il disegno come .hdraw e continuare?",
+  "revision.fileRevisionMissing":
+    "Il file collegato non ha ancora una revisione salvata. Scegli «Salva con nome…» per salvarlo come .hdraw e riprova.",
+  "revision.publishStale":
+    "Il file è cambiato fuori da questa finestra prima della pubblicazione. Ricarica il file, controlla le modifiche e pubblica di nuovo.",
+  "revision.fileStale":
+    "Il file è cambiato fuori da questa finestra. Ricarica il file e apri di nuovo la revisione.",
   "revision.notArchive": "Il file collegato non è un archivio di disegno .hdraw.",
   "revision.readOnlyLabel": "Revisione {id} (sola lettura)",
   "production.issue.missingCutSettings": "{ref}: completa le impostazioni delle lunghezze di taglio.",
@@ -1557,11 +1589,11 @@ export const it = {
   "production.issue.assemblyWiringUnknown": "{ref}: definisci i collegamenti fisici.",
   "production.open": "Documenti di produzione",
   "revision.sourceStale":
-    "Il documento di lavoro è cambiato durante la preparazione. Pubblicazione annullata. Ripeti il comando.",
+    "Il documento di lavoro è cambiato durante la preparazione. Pubblicazione annullata. Controlla le modifiche e ripeti Pubblica revisione.",
   "production.comparison.heatShrinkLength": "Lunghezza di taglio della guaina termorestringente",
   "production.column.cavityState": "Stato cavità",
   "revision.publishWarning":
-    "La revisione è stata aggiunta al file {file}, ma l’operazione è terminata con un errore: {reason}",
+    "La revisione {revision} è stata aggiunta al file {file}, ma l'aggiornamento dell'archivio è terminato con un errore: {reason}. Controlla l'elenco delle revisioni; se la revisione {revision} manca, pubblicala di nuovo.",
   "revision.publishWarningSourceChanged":
-    "La revisione è stata aggiunta al file {file}, ma l’operazione è terminata con un errore: {reason}. Il documento di lavoro è cambiato e la sua cronologia delle revisioni non è stata aggiornata.",
+    "La revisione {revision} è stata aggiunta al file {file}, ma l'aggiornamento dell'archivio è terminato con un errore: {reason}. Il documento di lavoro è cambiato, quindi la sua cronologia delle revisioni non è stata aggiornata. Controlla il disegno e salvalo di nuovo se necessario.",
 } as const;

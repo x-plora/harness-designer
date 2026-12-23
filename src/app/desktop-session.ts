@@ -176,6 +176,8 @@ async function loadTab(
   const raw = await readRecovery(DOC_KEY);
   const recovery = raw === null ? null : decodeDesktopRecovery(raw);
   const name = startup.sourceName ?? startup.source?.name ?? t("desktop.tabs.untitled");
+  const recoveredWork = recovery !== null && (recovery.checkpoint.dirty || recovery.checkpoint.stale);
+  let announcedRecovery = false;
   const unreadable = raw !== null && !recovery;
   if (unreadable) toast.error(t("desktop.tabs.restoreFailed", { name }));
   if (startup.source) {
@@ -185,10 +187,14 @@ async function loadTab(
       restoredCheckpoint(startup, recovery?.checkpoint),
       startup.revision,
     );
-    if (restored) return { unreadable: false, raw };
+    if (restored) {
+      if (recoveredWork && !file.stale) toast.show(t("desktop.tabs.recovered", { name }), { duration: 8000 });
+      return { unreadable: false, raw };
+    }
     if (file.attached) file.detach();
     if (!unreadable) toast.error(t("desktop.tabs.restoreFailed", { name }));
   } else if (startup.sourceName && recovery) {
+    announcedRecovery = true;
     toast.show(t("desktop.tabs.sourceUnavailable", { name }), { duration: 8000 });
   } else if (!recovery && !unreadable && (tabId !== "main" || startup.sourceName)) {
     toast.error(t("desktop.tabs.restoreFailed", { name }));
@@ -197,6 +203,9 @@ async function loadTab(
   if (recovery) {
     store.load(recovery.doc, { reason: "restore" });
     file.restoreUnlinkedDirty(recovery.checkpoint.dirty || recovery.checkpoint.attached);
+    if (!announcedRecovery && recoveredWork) {
+      toast.show(t("desktop.tabs.recovered", { name }), { duration: 8000 });
+    }
   } else {
     store.load(
       tabId === "main" && raw === null && !startup.source && !startup.sourceName

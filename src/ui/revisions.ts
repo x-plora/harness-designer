@@ -177,7 +177,7 @@ export async function publishRevision(app: AppContext): Promise<void> {
     }
     const expectedRevision = app.file.fileRevision;
     if (!expectedRevision) {
-      app.toast.error(t("revision.needHdraw"));
+      app.toast.error(t("revision.fileRevisionMissing"));
       return;
     }
     const result = await bridge.publish({
@@ -185,7 +185,13 @@ export async function publishRevision(app: AppContext): Promise<void> {
       data,
       expectedRevision,
     });
-    if (!result.ok) throw new Error(result.message);
+    if (!result.ok) {
+      if (result.code === "stale") {
+        app.toast.error(t("revision.publishStale"));
+        return;
+      }
+      throw new Error(result.message);
+    }
     if (!result.value) return;
     const { fileRevision, fileName, warning } = result.value;
     const sourceUnchanged = unchanged();
@@ -198,6 +204,7 @@ export async function publishRevision(app: AppContext): Promise<void> {
     if (warning !== undefined) {
       app.toast.error(
         t(sourceUnchanged ? "revision.publishWarning" : "revision.publishWarningSourceChanged", {
+          revision,
           file,
           reason: warning,
         }),
@@ -205,7 +212,7 @@ export async function publishRevision(app: AppContext): Promise<void> {
     } else {
       await app.dialogs.alert({
         title,
-        body: t(sourceUnchanged ? "revision.published" : "revision.sourceChanged", { file }),
+        body: t(sourceUnchanged ? "revision.published" : "revision.sourceChanged", { revision, file }),
       });
     }
   } catch (error) {
@@ -372,6 +379,10 @@ export async function openRevisions(app: AppContext): Promise<void> {
     if ("open" in action) {
       const opened = await bridge.openRevision(action.open);
       if (!opened.ok) {
+        if (opened.code === "stale") {
+          app.toast.error(app.t("revision.fileStale"));
+          return;
+        }
         throw new Error(opened.code === "too-large" ? app.t("file.error.tooLarge") : opened.message);
       }
       return;
