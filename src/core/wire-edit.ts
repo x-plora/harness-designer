@@ -34,7 +34,10 @@ function ends(
 ): [WireContact, WireContact] | undefined {
   const a = doc.contacts?.find((contact) => contact.id === from);
   const b = doc.contacts?.find((contact) => contact.id === to);
-  if (!a || !b || a.id === b.id || (!unchanged && a.owner === b.owner)) return undefined;
+  if (!a || !b || a.id === b.id) return undefined;
+  // different cavities of one connector are allowed; the same contact is not,
+  // except that an unchanged historical declaration stays editable
+  if (!unchanged && a.owner === b.owner && a.cavity === b.cavity) return undefined;
   return [a, b];
 }
 
@@ -207,5 +210,80 @@ export function removePhysicalWire(doc: HarnessDoc, id: string): boolean {
   if (!wires || !wire) return false;
   projectEdit(doc, wire, [], { ...wire });
   wires.splice(index, 1);
+  return true;
+}
+
+/** A projection with nothing but its cavity, and optionally a matching terminal, left. */
+function vacated(ct: CavityTable, row: string[]): boolean {
+  return row.every(
+    (_, column) => column === ct.cols.cavity || column === ct.cols.termination || !cell(row, column),
+  );
+}
+
+/** Remove a redundant row and keep every wire source index pointing at the same row. */
+function dropProjectionRow(doc: HarnessDoc, ct: CavityTable, row: string[], wire?: PhysicalWire): void {
+  const index = ct.table.rows.indexOf(row);
+  if (index < 0) return;
+  if (wire?.sources) {
+    wire.sources = wire.sources.filter((source) => !(source.tableId === ct.table.id && source.row === index));
+    if (!wire.sources.length) delete wire.sources;
+  }
+  ct.table.rows.splice(index, 1);
+  for (const candidate of doc.wires ?? [])
+    for (const source of candidate.sources ?? [])
+      if (source.tableId === ct.table.id && source.row > index) source.row--;
+}
+
+/** Remove a mirror that became an empty duplicate of another row of its cavity. */
+function dropIfDuplicate(doc: HarnessDoc, ct: CavityTable, row: string[], wire?: PhysicalWire): void {
+  const cavity = cell(row, ct.cols.cavity);
+  if (!cavity || !vacated(ct, row)) return;
+  if (!ct.table.rows.some((candidate) => candidate !== row && cell(candidate, ct.cols.cavity) === cavity))
+    return;
+  dropProjectionRow(doc, ct, row, wire);
+}
+
+/**
+ * Release what a row's address points at before that cell is rewritten: the
+ * mirror row of the same physical wire is cleared the way a move clears it, and
+ * a projection that became an empty duplicate is removed. A row without a wire
+ * (the historical format) clears the row that points back at it. Mutates the
+ * document, so it must be called from inside a store edit, and returns whether
+ * anything changed.
+ */
+export function releaseCellLink(doc: HarnessDoc, tableId: string, rowIndex: number): boolean {
+  const tables = cavityTables(doc);
+  const ct = tables.find((candidate) => candidate.table.id === tableId);
+  const row = ct?.table.rows[rowIndex];
+  const cavity = ct && cell(row, ct.cols.cavity);
+  if (!ct || !row || !cavity) return false;
+  const contactAt = (found: CavityTable, at: string[]): WireContact | undefined => {
+    const value = cell(at, found.cols.cavity);
+    return doc.contacts?.find((contact) => contact.owner === found.owner && contact.cavity === value);
+  };
+  const wire = (doc.wires ?? []).find((candidate) =>
+    candidate.sources?.some((source) => source.tableId === tableId && source.row === rowIndex),
+  );
+  const other = wire?.sources?.find((source) => source.tableId !== tableId || source.row !== rowIndex);
+  const otherCt = other ? tables.find((candidate) => candidate.table.id === other.tableId) : undefined;
+  const otherRow = otherCt && other ? otherCt.table.rows[other.row] : undefined;
+  const self = contactAt(ct, row);
+  if (!self) return false;
+  if (wire && otherCt && otherRow) {
+    if (!unlink(otherCt, otherRow, self, cell(otherRow, otherCt.cols.dest))) return false;
+    clearReleasedWireProjection(doc, otherCt, otherRow, wire, true);
+    dropIfDuplicate(doc, otherCt, otherRow, wire);
+    return true;
+  }
+  const dest = resolveDest(row, ct.cols);
+  if (!dest) return false;
+  const target = tables.find((candidate) => candidate.owner === dest.connector);
+  const back = target?.table.rows.find((candidate) => {
+    if (cell(candidate, target.cols.cavity) !== dest.cavity) return false;
+    const reverse = resolveDest(candidate, target.cols);
+    return reverse?.connector === ct.owner && reverse.cavity === cavity;
+  });
+  if (!target || !back || !unlink(target, back, self, cell(back, target.cols.dest))) return false;
+  dropIfDuplicate(doc, target, back);
   return true;
 }

@@ -161,8 +161,8 @@ function projectedWire(doc: HarnessDoc, ct: CavityTable, index: number): Physica
   );
 }
 
-/** Find the confirmed mirror first, and never adopt a row owned by another
- * wire even when its written destination is identical. */
+/** Find the confirmed mirror first, then a free row of the needed cavity, and
+ * never adopt a row owned by another wire when nothing free is left. */
 function mirrorCandidate(
   doc: HarnessDoc,
   source: CavityTable,
@@ -171,16 +171,35 @@ function mirrorCandidate(
   cavity: string,
 ): { row?: string[]; foreign: boolean } {
   const wire = projectedWire(doc, source, rowIndex);
+  const sameTable = target.table.id === source.table.id;
   const linked =
-    !wire?.ambiguous &&
-    wire?.sources?.find(
-      ({ tableId, row }) => tableId === target.table.id && projectedWire(doc, target, row)?.id === wire.id,
-    );
-  const row =
-    (linked ? target.table.rows[linked.row] : undefined) ??
-    target.table.rows.find((candidate) => cell(candidate, target.cols.cavity) === cavity);
-  const owner = row ? projectedWire(doc, target, target.table.rows.indexOf(row)) : undefined;
-  return { row, foreign: !!owner && owner.id !== wire?.id };
+    wire && !wire.ambiguous
+      ? wire.sources?.find(
+          ({ tableId, row }) =>
+            tableId === target.table.id &&
+            !(sameTable && row === rowIndex) &&
+            projectedWire(doc, target, row)?.id === wire.id,
+        )
+      : undefined;
+  if (linked) {
+    const row = target.table.rows[linked.row];
+    if (row) return { row, foreign: false };
+  }
+  const free = target.table.rows.findIndex(
+    (candidate, index) =>
+      cell(candidate, target.cols.cavity) === cavity &&
+      !(sameTable && index === rowIndex) &&
+      !cell(candidate, target.cols.dest) &&
+      !cell(candidate, target.cols.destPin),
+  );
+  if (free >= 0) return { row: target.table.rows[free], foreign: false };
+  const fallback = target.table.rows.findIndex(
+    (candidate, index) =>
+      cell(candidate, target.cols.cavity) === cavity && !(sameTable && index === rowIndex),
+  );
+  if (fallback < 0) return { row: undefined, foreign: false };
+  const owner = projectedWire(doc, target, fallback);
+  return { row: target.table.rows[fallback], foreign: !!owner && owner.id !== wire?.id };
 }
 
 /**
@@ -211,7 +230,6 @@ export function autoLinkRow(
 
   const target = tables.find((c) => c.owner === dest.connector);
   if (!target) return { status: "no-target-table", from, to };
-  if (target.table.id === source.table.id) return { status: "no-destination", from, to };
   if (!isAutoLinkEnabled(target.table)) return { status: "target-disabled", from, to };
 
   const candidate = mirror

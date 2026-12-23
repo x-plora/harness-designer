@@ -293,6 +293,44 @@ describe("navigation while interacting with the drawing", () => {
     expect(schematic.pan()).toEqual({ x: -20, y: -10 });
   });
 
+  it("redraws the schematic frame on every live shift and reverts it on Escape", () => {
+    hit = schematicSvg;
+    setViewMode("schematic");
+    store.load(interactionDoc());
+    const invalidate = vi.spyOn(schematic, "invalidate");
+    const redraw = vi.spyOn(schematic, "requestRedraw");
+    const box = schematic.model().byName.get("A")!;
+    const start = structuredClone(store.doc.schematic!.A!);
+    const target = new ElementStub({ "data-sch": "box", "data-id": box.id }, schematicSvg);
+    pointer(schematicSvg, "pointerdown", { x: box.x + 10, y: box.y + 10 }, target);
+
+    // under the drag threshold neither the model nor the frame moves
+    pointer(schematicSvg, "pointermove", { x: box.x + 12, y: box.y + 11 });
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(redraw).not.toHaveBeenCalled();
+    expect(store.doc.schematic?.A).toEqual(start);
+    expect(store.historyPosition).toBe(0);
+
+    // every live shift rebuilds and redraws the frame before the pointer is released
+    pointer(schematicSvg, "pointermove", { x: box.x + 20, y: box.y + 30 });
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(store.doc.schematic?.A).toEqual({ x: box.x + 10, y: box.y + 20 });
+    expect(store.historyPosition).toBe(0);
+
+    pointer(schematicSvg, "pointermove", { x: box.x + 40, y: box.y + 50 });
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(redraw).toHaveBeenCalledTimes(2);
+    expect(store.doc.schematic?.A).toEqual({ x: box.x + 30, y: box.y + 40 });
+    expect(store.historyPosition).toBe(0);
+
+    // Escape puts the frame back and leaves no history step behind
+    window.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+    expect(store.doc.schematic?.A).toEqual(start);
+    expect(store.historyPosition).toBe(0);
+    expect(schematicSvg.hasPointerCapture(1)).toBe(false);
+  });
+
   it("collects two connectors with Ctrl-click on either view without dragging them", () => {
     store.load({
       nodes: [
@@ -375,6 +413,7 @@ describe("navigation while interacting with the drawing", () => {
     const overB1 = { x: b.x + 20, y: b.y + portOffset(b, 0) };
     const overB2 = { x: b.x + 20, y: b.y + portOffset(b, 1) };
     const overA2 = { x: a.x + 20, y: a.y + portOffset(a, 1) };
+    const overA1 = { x: a.x + 20, y: a.y + portOffset(a, 0) };
     const stringify = vi.spyOn(JSON, "stringify");
     pointer(schematicSvg, "pointerdown", start, port);
     stringify.mockClear();
@@ -388,7 +427,10 @@ describe("navigation while interacting with the drawing", () => {
     pointer(schematicSvg, "pointermove", overB2);
     expect(schematic.ghost?.hot).toEqual({ box: "B", pin: 1, ok: true });
     pointer(schematicSvg, "pointermove", overA2);
-    expect(schematic.ghost?.hot).toEqual({ box: "A", pin: 1, ok: false });
+    expect(schematic.ghost?.hot).toEqual({ box: "A", pin: 1, ok: true });
+    // the very same cavity of the same connector is not a wire
+    pointer(schematicSvg, "pointermove", overA1);
+    expect(schematic.ghost?.hot).toEqual({ box: "A", pin: 0, ok: false });
     expect(stringify).not.toHaveBeenCalled();
     expect(store.doc).toEqual(snapshot);
     expect(store.historyPosition).toBe(history);

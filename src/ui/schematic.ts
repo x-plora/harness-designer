@@ -495,6 +495,8 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       const placed: Record<string, Point> = doc.schematic ?? (doc.schematic = {});
       placed[name] = { x, y };
     }, "schematic");
+    schematic.invalidate();
+    schematic.requestRedraw();
   };
 
   const endPointer = (ev: PointerEvent, aborted: boolean): void => {
@@ -614,7 +616,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   // but only while the schematic is on screen and nobody is typing
   const onKeyDown = (ev: KeyboardEvent): void => {
     if (isDialogOpen() || isComposingKey(ev) || isTypingEvent(ev)) return;
-    if (ev.key === "Escape" && wireDrag) {
+    if (ev.key === "Escape" && (wireDrag || drag)) {
       cancelGestures();
       return;
     }

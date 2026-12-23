@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { findTable, normalizeDoc } from "@/core/doc";
+import { emptyDoc, findTable, normalizeDoc } from "@/core/doc";
 import { connectorEndRowBindings } from "@/core/termination-table";
-import { connectorTypeChoices } from "@/core/connector-types";
+import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
 import {
   boardHighlight,
   buildSchematic,
@@ -19,6 +19,7 @@ import { connectEnds, moveWireEnd } from "@/core/rewire";
 import { Store } from "@/core/store";
 import type { HarnessDoc, Point } from "@/core/types";
 import { schematicDropTarget, schematicEndAt } from "@/render/schematic";
+import { t } from "@/i18n";
 import { sharedTerminationHarness } from "./fixtures/production-harness";
 
 const HEAD = ["Cavità", "Verso", "Funzione", "Colore", "Sezione"];
@@ -980,5 +981,30 @@ describe("indexed lookups", () => {
         expect(overlaps(model.boxes[i]!, model.boxes[j]!)).toBe(false);
       }
     }
+  });
+});
+
+describe("a jumper inside one connector", () => {
+  const relay = (): Store => {
+    const store = new Store();
+    store.load(emptyDoc());
+    store.edit((doc) => {
+      const type = connectorTypeChoices(doc).find(({ id }) => id === "bosch-3334485008")!;
+      placeTypedConnector(doc, t, type, { x: 0, y: 0 }, { x: 100, y: 0 });
+    });
+    return store;
+  };
+
+  it("draws the wire between two cavities of the same box", () => {
+    const store = relay();
+    store.edit((doc) => {
+      expect(connectEnds(doc, "C1.30", "C1.86").ok).toBe(true);
+    });
+    const model = buildSchematic(store.doc);
+    expect(model.wires).toHaveLength(1);
+    const [wire] = model.wires;
+    expect([wire!.fromLabel, wire!.toLabel].sort()).toEqual(["C1.30", "C1.86"]);
+    expect(wire!.from.box).toBe(wire!.to.box);
+    expect(wire!.points.length).toBeGreaterThan(1);
   });
 });

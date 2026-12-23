@@ -14,6 +14,7 @@ Qui sono raccolte le modifiche principali del progetto. Il formato segue [Keep a
 
 ### Modificato
 
+- Nello schema il riquadro di un componente segue di nuovo il puntatore. Un ponte tra due contatti di uno stesso connettore è ammesso e un secondo filo sullo stesso morsetto del relè viene confermato. Cancellare o sostituire l'indirizzo del secondo filo non lascia più il campo nella tabella.
 - Una tabella di pinout lunga viene disposta in blocchi e sta in una pagina stampata. L’intestazione si ripete sopra ogni blocco e una cavità unita continua nel blocco seguente.
 - Fili e contatti ora hanno ID stabili. L’apertura di un disegno in formato precedente conserva la geometria e la disposizione. Il pannello Verifica segnala gli abbinamenti incerti e conserva le righe originali per il controllo. Con **Salva con nome…**, scegli una cartella per creare una copia con un nome libero. Da quel momento il salvataggio automatico scrive nella copia e il file originale resta intatto.
 - La regola dei due capi è ora un avviso facoltativo sui colori. È disattivata per impostazione predefinita e si può attivare nel pannello Verifica.

@@ -3,6 +3,7 @@ import type { AppContext } from "@/app/context";
 import { normalizeDoc } from "@/core/doc";
 import { Store } from "@/core/store";
 import { t } from "@/i18n";
+import { setSelectValue } from "@/ui/form-controls";
 import { openPanel, type PanelOptions } from "@/ui/panel";
 import { openWireEditor } from "@/ui/wire-editor";
 
@@ -253,6 +254,40 @@ const open = async (mode: "connection" | "label"): Promise<void> => {
   await flush();
 };
 
+describe("the wire editor on ends without a table", () => {
+  it("takes two ends that have no cavity table yet", async () => {
+    store.load(
+      normalizeDoc({
+        nodes: [
+          { id: "s1", name: "S1", kind: "connector" },
+          { id: "s2", name: "S2", kind: "connector" },
+        ],
+        contacts: [
+          { id: "cs1", owner: "S1", cavity: "" },
+          { id: "cs2", owner: "S2", cavity: "" },
+        ],
+        wires: [],
+      }),
+    );
+    openWireEditor(app);
+    await flush();
+    const add = document.body
+      .querySelectorAll("[data-wire-text]")
+      .find((element) => element.dataset["wireText"] === "wire.editor.add")!;
+    add.dispatchEvent(new Event("click"));
+    await flush();
+    const selects = form()!.querySelectorAll("wa-select");
+    setSelectValue(selects[0] as unknown as Parameters<typeof setSelectValue>[0], "cs1");
+    selects[0]!.dispatchEvent(new Event("change"));
+    setSelectValue(selects[1] as unknown as Parameters<typeof setSelectValue>[0], "cs2");
+    selects[1]!.dispatchEvent(new Event("change"));
+    form()!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flush();
+    expect(app.toast.error).not.toHaveBeenCalled();
+    expect(store.doc.wires).toHaveLength(1);
+  });
+});
+
 describe("the wire editor opened for one wire", () => {
   it("keeps the marking and hides the other properties when editing the connection", async () => {
     await open("connection");
@@ -287,5 +322,55 @@ describe("the wire editor opened for one wire", () => {
       func: before.func,
       type: before.type,
     });
+  });
+
+  it("takes two cavities of one relay and refuses the same contact", async () => {
+    store.load(
+      normalizeDoc({
+        nodes: [
+          { id: "a", name: "A", kind: "connector" },
+          { id: "b", name: "B", kind: "connector" },
+        ],
+        contacts: [
+          { id: "ca1", owner: "A", cavity: "1", nodeId: "a", tableId: "ta" },
+          { id: "ca2", owner: "A", cavity: "2", nodeId: "a", tableId: "ta" },
+          { id: "cb1", owner: "B", cavity: "1", nodeId: "b", tableId: "tb" },
+        ],
+        tables: [
+          {
+            id: "ta",
+            node: "a",
+            kind: "table",
+            head,
+            rows: [
+              ["1", "B.1", "", "W1"],
+              ["2", "", "", ""],
+            ],
+          },
+          { id: "tb", node: "b", kind: "table", head, rows: [["1", "A.1", "", "W1"]] },
+        ],
+        wires: [{ id: "w1", from: "ca1", to: "cb1", label: "W1" }],
+      }),
+    );
+    await open("connection");
+    const selects = form()!.querySelectorAll("wa-select");
+    expect(selects).toHaveLength(2);
+    const connected = (): string[] => store.doc.wires!.map((wire) => `${wire.from}-${wire.to}`);
+
+    // a jumper to the second cavity of the same relay is a wire
+    setSelectValue(selects[1] as unknown as Parameters<typeof setSelectValue>[0], "ca2");
+    form()!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flush();
+    expect(app.toast.error).not.toHaveBeenCalled();
+    expect(connected()).toContain("ca1-ca2");
+
+    // the very same contact on both ends is refused
+    await open("connection");
+    const again = form()!.querySelectorAll("wa-select");
+    setSelectValue(again[1] as unknown as Parameters<typeof setSelectValue>[0], "ca1");
+    form()!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await flush();
+    expect(app.toast.error).toHaveBeenCalledWith(t("toast.rewire.same-connector"));
+    expect(connected()).not.toContain("ca1-ca1");
   });
 });

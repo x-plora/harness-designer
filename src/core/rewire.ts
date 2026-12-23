@@ -434,11 +434,14 @@ function pointedAt(tables: readonly CavityTable[], end: End, besides?: End): str
 type ConnectCheck =
   { ok: false; outcome: RewireOutcome } | { ok: true; a: End; b: End; tables: CavityTable[] };
 
+/** The very same contact: the same cavity of the same connector. Different cavities join. */
+const sameContact = (a: End, b: End): boolean => a.connector === b.connector && a.cavity === b.cavity;
+
 function checkConnect(doc: HarnessDoc, from: string, to: string): ConnectCheck {
   const a = parseEnd(from);
   const b = parseEnd(to);
   if (!a || !b) return { ok: false, outcome: { ok: false, reason: "no-end" } };
-  if (a.connector === b.connector) return { ok: false, outcome: { ok: false, reason: "same-connector" } };
+  if (sameContact(a, b)) return { ok: false, outcome: { ok: false, reason: "same-connector" } };
 
   const tables = cavityTables(doc);
   if (!hasTable(tables, a) && !hasTable(tables, b))
@@ -478,7 +481,9 @@ export function connectEnds(doc: HarnessDoc, from: string, to: string, prefer?: 
   if (!row) return { ok: false, reason: "no-table" };
   const mirror = mirrorRow(doc, tables, row, far, farShared);
   writeEnd(row, far);
-  autoLinkRow(doc, row.ct.table.id, row.index, mirror?.row);
+  // mirrorRow may insert a row before this one, so its index is re-read
+  const rowIndex = row.ct.table.rows.indexOf(row.row);
+  autoLinkRow(doc, row.ct.table.id, rowIndex, mirror?.row);
   // a wire made here is a new wire: it starts from the defaults, at both ends
   const unit = wireUnitOf(doc);
   const defaultsRow = (found: Found) => ({ row: found.row, cols: found.ct.cols, head: found.ct.table.head });
@@ -488,9 +493,9 @@ export function connectEnds(doc: HarnessDoc, from: string, to: string, prefer?: 
 
   // Bind the new pair explicitly even when another parallel wire has exactly
   // the same endpoints and properties (and so cannot be identified by text).
-  const sources = [{ tableId: row.ct.table.id, row: row.index }];
+  const sources = [{ tableId: row.ct.table.id, row: rowIndex }];
   if (mirror && destText(mirror) === endLabel(near))
-    sources.push({ tableId: mirror.ct.table.id, row: mirror.index });
+    sources.push({ tableId: mirror.ct.table.id, row: mirror.ct.table.rows.indexOf(mirror.row) });
   const wireId = bindNewWireRows(doc, sources);
   return wireId ? { ok: true, wireId } : { ok: true };
 }
@@ -525,17 +530,55 @@ export function disconnectWire(doc: HarnessDoc, ends: readonly [string, string],
   const b = parseEnd(ends[1]);
   if (!a || !b) return 0;
   let cleared = 0;
+  const clearSide = (mine: End, other: End): void => {
+    const wanted = endLabel(other);
+    if (!mine.cavity) {
+      const found = rowOf(tables, mine);
+      if (found && destText(found) === wanted) {
+        clearEnd(found, true);
+        cleared++;
+      }
+      return;
+    }
+    for (const ct of tables) {
+      if (ct.owner !== mine.connector) continue;
+      let touched = false;
+      // every row of the cavity that still points at the other end goes, not just the first
+      for (let index = ct.table.rows.length - 1; index >= 0; index--) {
+        const row = ct.table.rows[index]!;
+        if (cell(row, ct.cols.cavity) !== mine.cavity) continue;
+        if (destText({ ct, index, row }) !== wanted) continue;
+        clearEnd({ ct, index, row }, true);
+        touched = true;
+        cleared++;
+      }
+      if (touched) dropDuplicateRows(doc, ct, mine.cavity);
+    }
+  };
   for (const [mine, other] of [
     [a, b],
     [b, a],
-  ] as const) {
-    const row = rowOf(tables, mine);
-    if (row && destText(row) === endLabel(other)) {
-      clearEnd(row, true);
-      cleared++;
-    }
-  }
+  ] as const)
+    clearSide(mine, other);
   return cleared;
+}
+
+/** Remove rows of the cavity that repeat an earlier row exactly, remapping wire sources. */
+function dropDuplicateRows(doc: HarnessDoc, ct: CavityTable, cavity: string): void {
+  const seen = new Set<string>();
+  for (let index = ct.table.rows.length - 1; index >= 0; index--) {
+    const row = ct.table.rows[index]!;
+    if (cell(row, ct.cols.cavity) !== cavity) continue;
+    const key = JSON.stringify(row.filter((_, column) => column !== ct.cols.cavity));
+    if (!seen.has(key)) {
+      seen.add(key);
+      continue;
+    }
+    ct.table.rows.splice(index, 1);
+    for (const wire of doc.wires ?? [])
+      for (const source of wire.sources ?? [])
+        if (source.tableId === ct.table.id && source.row > index) source.row--;
+  }
 }
 
 /** A row that sends its wire to the connector, including annotated bare destinations. */
@@ -757,8 +800,7 @@ function checkMoveWireEnd(
   const target = parseEnd(to);
   if (!kept || !old || !target) return { ok: false, outcome: { ok: false, reason: "no-end" } };
   if (endLabel(target) === endLabel(old)) return { ok: false, outcome: { ok: false, reason: "unchanged" } };
-  if (target.connector === kept.connector)
-    return { ok: false, outcome: { ok: false, reason: "same-connector" } };
+  if (sameContact(target, kept)) return { ok: false, outcome: { ok: false, reason: "same-connector" } };
 
   const wire = doc.wires?.find((w) => w.id === wireId);
   if (wireId !== undefined && doc.wires && !wire)
@@ -855,11 +897,14 @@ export function moveWireEnd(
   let far: Found | null;
   if (fk) {
     far = mirrorRow(doc, tables, fk, target, targetShared, wire);
+    // the mirror may have been inserted before the kept row: re-read its index
+    const fkIndex = fk.ct.table.rows.indexOf(fk.row);
     writeEnd(fk, target);
     for (const prop of PROPS) fill(fk, prop, props[prop], unit);
-    autoLinkRow(doc, fk.ct.table.id, fk.index, far?.row);
+    autoLinkRow(doc, fk.ct.table.id, fkIndex, far?.row);
     // the far end fills in by linking, which leaves a dash where one was typed
     if (far) for (const prop of PROPS) fill(far, prop, props[prop], unit);
+    fk.index = fkIndex;
   } else {
     const row = rowForWire(doc, tables, target, targetShared, wire);
     if (!row) return { ok: false, reason: "no-table" };
@@ -877,8 +922,9 @@ export function moveWireEnd(
     // A one-way move can replace the only source row. Keep the new row with
     // the selected ID before the store reconciles the document.
     const sources: NonNullable<PhysicalWire["sources"]> = [];
-    if (fk) sources.push({ tableId: fk.ct.table.id, row: fk.index });
-    if (far && destText(far) === endLabel(kept)) sources.push({ tableId: far.ct.table.id, row: far.index });
+    if (fk) sources.push({ tableId: fk.ct.table.id, row: fk.ct.table.rows.indexOf(fk.row) });
+    if (far && destText(far) === endLabel(kept))
+      sources.push({ tableId: far.ct.table.id, row: far.ct.table.rows.indexOf(far.row) });
     const previous = { ...wire };
     wire.sources = sources;
     if (targetShared) {
@@ -900,7 +946,9 @@ export function moveWireEnd(
         }
         delete wire.ambiguous;
         const addedRows =
-          far && destText(far) === endLabel(kept) ? [{ tableId: far.ct.table.id, row: far.index }] : [];
+          far && destText(far) === endLabel(kept)
+            ? [{ tableId: far.ct.table.id, row: far.ct.table.rows.indexOf(far.row) }]
+            : [];
         projectWiringToTables(doc, { wire, previous, addedRows });
       }
     }
@@ -927,7 +975,7 @@ export function connectViaSplice(
   if (!kept?.cavity || !target?.cavity || (op.kind === "move" && !old))
     return { ok: false, reason: "no-end" };
   if (old && endLabel(target) === endLabel(old)) return { ok: false, reason: "unchanged" };
-  if (target.connector === kept.connector) return { ok: false, reason: "same-connector" };
+  if (sameContact(target, kept)) return { ok: false, reason: "same-connector" };
 
   const wireId = op.kind === "move" ? op.wireId : undefined;
   const wire = doc.wires?.find((w) => w.id === wireId);

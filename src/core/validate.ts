@@ -259,12 +259,16 @@ const crossReferences: ValidationRule = {
 
         const wire = sourceWires.get(`${table.id}\u0000${index}`);
         if (wire?.ambiguous) continue;
-        const mirror = wire?.sources?.find(({ tableId }) => tableId === target.table.id);
+        const mirror = wire?.sources?.find(
+          ({ tableId, row }) =>
+            tableId === target.table.id && !(target.table.id === table.id && row === index),
+        );
         let targetRow = mirror ? target.table.rows[mirror.row] : undefined;
         let bm: Destination | null = resolveDest(targetRow, target.cols);
         if (!targetRow) {
           // Legacy or one-way declarations may have no recorded mirror.
-          for (const candidate of target.table.rows) {
+          for (const [candidateIndex, candidate] of target.table.rows.entries()) {
+            if (target.table.id === table.id && candidateIndex === index) continue;
             if (cell(candidate, target.cols.cavity) !== targetCavity) continue;
             const backRef = resolveDest(candidate, target.cols);
             const matches = backRef?.connector === owner && backRef.cavity === cavity;

@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A component frame follows the pointer again on the schematic. A jumper between two contacts of one connector is allowed, and a second wire into the same relay terminal is confirmed. Clearing or replacing the second wire's address no longer leaves the field behind in the table.
 - A long pinout table is laid out in blocks and fits one printed page. The head repeats above every block and a merged cavity continues in the next one.
 - Wires and contacts now have stable IDs. Opening an older drawing preserves its geometry and layout. The Check panel reports ambiguous wire matches and keeps the original rows for review. In **Save as…**, choose a folder to create a copy under an unused name. Autosave then writes to that copy, and the original file is preserved.
 - The two-ends rule is now an optional colour-convention warning. It is off by default and can be enabled in the Check panel.

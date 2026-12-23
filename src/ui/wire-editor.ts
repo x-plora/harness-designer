@@ -1,5 +1,6 @@
 import type { AppContext } from "@/app/context";
 import { colorsOf } from "@/core/colors";
+import { canConnectEnds } from "@/core/rewire";
 import { routeWires } from "@/core/routing";
 import type { PhysicalWire, WireContact } from "@/core/types";
 import { createPhysicalWire, updatePhysicalWire, type WireFields } from "@/core/wire-edit";
@@ -357,11 +358,12 @@ function createEditor(app: AppContext, document: Document) {
       app.toast.error(t("wire.editor.invalid"));
       return;
     }
-    const sameConnector =
-      fromContact.owner === toContact.owner ||
-      (fromContact.nodeId && fromContact.nodeId === toContact.nodeId);
-    if (sameConnector && (from !== previous?.from || to !== previous?.to)) {
-      app.toast.error(t("toast.rewire.same-connector"));
+    // a historic declaration that breaks today's rules stays editable while untouched
+    if (previous && from === previous.from && to === previous.to) return [fromContact, toContact];
+    const outcome = canConnectEnds(app.doc, contactLabel(fromContact), contactLabel(toContact));
+    // the editor also takes pairs the tables cannot hold yet, like two splices
+    if (!outcome.ok && (outcome.reason === "same-connector" || outcome.reason === "no-end")) {
+      app.toast.error(t(`toast.rewire.${outcome.reason}`));
       return;
     }
     return [fromContact, toContact];

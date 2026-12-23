@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { applyBirthDefaults, autoLinkRow } from "@/core/autolink";
 import { componentTerminalName } from "@/core/catalog";
 import { connectorEndProtectionProblems, setConnectorEndProtection } from "@/core/connector-end-protection";
-import { cell, normalizeDoc, tableColumns } from "@/core/doc";
+import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
+import { cell, emptyDoc, normalizeDoc, resolveDest, tableColumns } from "@/core/doc";
 import { HEAD_H, PIN_H, buildSchematic, targetAt, targetLabel } from "@/core/schematic";
 import {
   canConnectEnds,
@@ -22,9 +23,10 @@ import {
 import { routeWires } from "@/core/routing";
 import { Store } from "@/core/store";
 import { connectorEndRowBindings, projectTerminationTable } from "@/core/termination-table";
-import type { HarnessDoc } from "@/core/types";
+import type { HarnessDoc, Table } from "@/core/types";
 import { updatePhysicalWire } from "@/core/wire-edit";
 import { syncWiringFromTables } from "@/core/wiring";
+import { validateDoc } from "@/core/validate";
 import { serializeDoc } from "@/io/file";
 import { t } from "@/i18n";
 import { sharedTerminationHarness } from "./fixtures/production-harness";
@@ -101,6 +103,33 @@ const parallel = (): HarnessDoc => {
   syncWiringFromTables(doc);
   return doc;
 };
+
+const JUMPER_HEAD = ["Cavity", "To", "PIN", "Colour", "Section", "Wire type"];
+
+/** A Bosch relay with its five-cavity table, plus two plain connectors A and B. */
+const relay = (): Store => {
+  const store = new Store();
+  store.load({
+    ...emptyDoc(),
+    nodes: [
+      { id: "a", name: "A", kind: "connector", style: "plug", x: 400, y: 0 },
+      { id: "b", name: "B", kind: "connector", style: "plug", x: 600, y: 0 },
+    ],
+    tables: [
+      { id: "ta", node: "a", kind: "table", head: JUMPER_HEAD, rows: [["1"], ["2"]] },
+      { id: "tb", node: "b", kind: "table", head: JUMPER_HEAD, rows: [["1"]] },
+    ],
+  });
+  store.edit((doc) => {
+    const type = connectorTypeChoices(doc).find(({ id }) => id === "bosch-3334485008")!;
+    placeTypedConnector(doc, t, type, { x: 0, y: 0 }, { x: 100, y: 0 });
+  });
+  return store;
+};
+
+const relayTable = (store: Store): Table =>
+  store.doc.tables.find(({ connectorTypeId }) => connectorTypeId === "bosch-3334485008")!;
+const pinIndex = (table: Table, pin: string): number => table.rows.findIndex((row) => row[0] === pin);
 
 describe("parseEnd", () => {
   it("reads a cavity and a bare name", () => {
@@ -188,9 +217,12 @@ describe("connectEnds", () => {
     expect(doc.tables[0]!.rows.filter((row) => row[0] === "3" && row[1] === "C.2")).toHaveLength(2);
   });
 
-  it("refuses a connector wired to itself", () => {
+  it("allows another cavity of one connector but refuses the very same contact", () => {
     const doc = harness();
-    expect(connectEnds(doc, "A.2", "A.3")).toEqual({ ok: false, reason: "same-connector" });
+    expect(connectEnds(doc, "A.2", "A.3")).toEqual({ ok: true });
+    expect(rowOf(doc, "ta", "2")[1]).toBe("A.3");
+    expect(rowOf(doc, "ta", "3")[1]).toBe("A.2");
+    expect(connectEnds(doc, "A.9", "A.9")).toEqual({ ok: false, reason: "same-connector" });
   });
 
   it("refuses two ends with no table between them", () => {
@@ -1211,9 +1243,16 @@ describe("moveWireEnd", () => {
     expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "B.1")).toEqual({ ok: false, reason: "unchanged" });
   });
 
-  it("refuses to bring the two ends onto one connector", () => {
+  it("moves the far end to another cavity of the same connector", () => {
     const doc = harness();
-    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "A.2")).toEqual({ ok: false, reason: "same-connector" });
+    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "A.2")).toEqual({ ok: true });
+    expect(rowOf(doc, "ta", "1")[1]).toBe("A.2");
+    expect(rowOf(doc, "ta", "2")[1]).toBe("A.1");
+  });
+
+  it("refuses to bring the two ends onto the very same contact", () => {
+    const doc = harness();
+    expect(moveWireEnd(doc, ["A.1", "B.1"], 1, "A.1")).toEqual({ ok: false, reason: "same-connector" });
   });
 
   it("writes the destination in the form the table uses", () => {
@@ -1287,6 +1326,30 @@ describe("disconnectWire", () => {
     expect(buildSchematic(doc).wires).toHaveLength(0);
   });
 
+  it("clears every row of a shared contact on both sides without a wire ID", () => {
+    const store = relay();
+    store.edit((doc) => {
+      expect(connectEnds(doc, "C1.30", "A.1").ok).toBe(true);
+    });
+    store.edit((doc) => {
+      expect(connectEnds(doc, "C1.30", "A.1").ok).toBe(true);
+    });
+    const relayRows = () => relayTable(store).rows.filter((row) => row[0] === "30");
+    const aRows = () => store.doc.tables.find(({ id }) => id === "ta")!.rows.filter((row) => row[0] === "1");
+    expect(relayRows()).toHaveLength(2);
+    expect(aRows()).toHaveLength(2);
+    expect(
+      store.edit((doc) => {
+        expect(disconnectWire(doc, ["C1.30", "A.1"])).toBe(4);
+      }),
+    ).toBe(true);
+    expect(relayRows()).toHaveLength(1);
+    expect(relayRows()[0]![6]).toBe("");
+    expect(aRows()).toHaveLength(1);
+    expect(aRows()[0]![1]).toBe("");
+    expect(store.doc.wires).toHaveLength(0);
+  });
+
   it("clears the one end that has a row when the other is a splice", () => {
     const doc = harness();
     connectEnds(doc, "A.2", "S1");
@@ -1306,6 +1369,96 @@ describe("disconnectWire", () => {
     disconnectWire(doc, ["A.1", "B.1"]);
     expect(connectEnds(doc, "A.1", "B.1")).toEqual({ ok: true });
     expect(rowOf(doc, "tb", "1")[1]).toBe("A.1");
+  });
+});
+
+describe("a jumper inside one connector", () => {
+  const jumper = (): Store => {
+    const store = relay();
+    store.edit((doc) => {
+      expect(connectEnds(doc, "C1.30", "C1.86")).toEqual({ ok: true });
+    });
+    return store;
+  };
+
+  it("connects two cavities of one relay with one wire and a clean check", () => {
+    const store = jumper();
+    const table = relayTable(store);
+    const thirty = table.rows[pinIndex(table, "30")]!;
+    const eightySix = table.rows[pinIndex(table, "86")]!;
+    expect([cell(thirty, 6), cell(thirty, 7)]).toEqual(["C1", "86"]);
+    expect([cell(eightySix, 6), cell(eightySix, 7)]).toEqual(["C1", "30"]);
+    expect(store.doc.wires).toHaveLength(1);
+    expect(store.doc.wires![0]!.sources).toHaveLength(2);
+    expect(validateDoc(store.doc, t).filter(({ severity }) => severity === "error")).toEqual([]);
+  });
+
+  it("refuses the very same relay contact", () => {
+    const store = relay();
+    store.edit((doc) => {
+      expect(connectEnds(doc, "C1.30", "C1.30")).toEqual({ ok: false, reason: "same-connector" });
+    });
+  });
+
+  it("links the mirror when its insertion shifts the source row index", () => {
+    const store = new Store();
+    store.load(
+      normalizeDoc({
+        nodes: [{ id: "a", x: 0, y: 0, kind: "connector", name: "A" }],
+        tables: [{ id: "ta", x: 0, y: 0, kind: "table", node: "a", head: HEAD, rows: [["5"]] }],
+      }),
+    );
+    expect(
+      store.edit((doc) => {
+        expect(connectEnds(doc, "A.5", "A.3")).toEqual({ ok: true });
+      }),
+    ).toBe(true);
+    const table = store.doc.tables.find(({ id }) => id === "ta")!;
+    const cols = tableColumns(table);
+    expect(resolveDest(rowOf(store.doc, "ta", "5"), cols)).toEqual({ connector: "A", cavity: "3" });
+    expect(resolveDest(rowOf(store.doc, "ta", "3"), cols)).toEqual({ connector: "A", cavity: "5" });
+    expect(store.doc.wires).toHaveLength(1);
+    expect(store.doc.wires![0]!.sources).toHaveLength(2);
+    expect(validateDoc(store.doc, t, true).filter(({ severity }) => severity === "error")).toEqual([]);
+  });
+
+  it("moves the far end of a common wire to another relay cavity", () => {
+    const store = jumper();
+    store.edit((doc) => {
+      expect(moveWireEnd(doc, ["C1.30", "C1.86"], 1, "C1.85")).toEqual({ ok: true });
+    });
+    const table = relayTable(store);
+    expect(table.rows[pinIndex(table, "86")]!.slice(6, 8)).toEqual(["", ""]);
+    expect(table.rows[pinIndex(table, "85")]!.slice(6, 8)).toEqual(["C1", "30"]);
+    expect(table.rows[pinIndex(table, "30")]!.slice(6, 8)).toEqual(["C1", "85"]);
+    expect(store.doc.wires).toHaveLength(1);
+    expect(validateDoc(store.doc, t).filter(({ severity }) => severity === "error")).toEqual([]);
+  });
+
+  it("merges two relay cavities through a new splice", () => {
+    const store = relay();
+    store.edit((doc) => {
+      expect(connectViaSplice(doc, { kind: "new", from: "C1.30" }, "C1.86")).toMatchObject({ ok: true });
+    });
+    const table = relayTable(store);
+    const thirty = cell(table.rows[pinIndex(table, "30")], 6);
+    const eightySix = cell(table.rows[pinIndex(table, "86")], 6);
+    expect(thirty).toBe(eightySix);
+    expect(store.doc.nodes.some(({ style, name }) => style === "splice" && name === thirty)).toBe(true);
+  });
+
+  it("keeps two wires on one cavity allowed", () => {
+    const store = jumper();
+    store.edit((doc) => {
+      expect(connectEnds(doc, "C1.30", "C1.85")).toMatchObject({ ok: true });
+    });
+    expect(store.doc.wires).toHaveLength(2);
+    const table = relayTable(store);
+    expect(table.rows.filter((row) => row[0] === "30")).toHaveLength(2);
+    const model = buildSchematic(store.doc);
+    expect(model.wires.map(({ id }) => id).sort()).toEqual(store.doc.wires!.map(({ id }) => id).sort());
+    for (const wire of store.doc.wires!) expect(wire.sources).toHaveLength(2);
+    expect(validateDoc(store.doc, t).filter(({ severity }) => severity === "error")).toEqual([]);
   });
 });
 

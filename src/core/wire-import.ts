@@ -288,7 +288,7 @@ export function previewWireImport(
     const to = resolveEndpoint(contacts, get("to") || routeTo);
     if (typeof from === "string") return { line, status: "conflict", reason: from };
     if (typeof to === "string") return { line, status: "conflict", reason: to };
-    if (from.id === to.id || from.owner === to.owner || (from.nodeId && from.nodeId === to.nodeId)) {
+    if (from.id === to.id || (from.owner === to.owner && from.cavity === to.cavity)) {
       return { line, status: "invalid", reason: "same-endpoint" };
     }
 

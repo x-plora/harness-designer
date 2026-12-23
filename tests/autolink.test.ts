@@ -483,3 +483,55 @@ describe("the size at the far end", () => {
     expect(cellsOf(doc, "t3", "3")?.[2]).toBe("1.5");
   });
 });
+
+describe("two cavities of one connector", () => {
+  const doc = (rows: string[][]): HarnessDoc =>
+    normalizeDoc({
+      nodes: [
+        { id: "n1", x: 0, y: 0, kind: "connector", name: "C1", style: "plug", refs: "" },
+        { id: "nd", x: 100, y: 0, kind: "connector", name: "D", style: "plug", refs: "" },
+      ],
+      tables: [
+        {
+          id: "t1",
+          node: "n1",
+          x: 0,
+          y: 0,
+          kind: "table",
+          title: "C1",
+          head: ["Cavity", "To", "PIN", "Colour", "Section"],
+          rows,
+        },
+      ],
+    });
+
+  it("writes the mirror row of the same table instead of the source row", () => {
+    const d = doc([
+      ["30", "C1", "86"],
+      ["86", "", ""],
+      ["85", "", ""],
+    ]);
+    expect(autoLinkRow(d, "t1", 0).status).toBe("linked");
+    expect(cellsOf(d, "t1", "30")!.slice(1, 3)).toEqual(["C1", "86"]);
+    expect(cellsOf(d, "t1", "86")!.slice(1, 3)).toEqual(["C1", "30"]);
+  });
+
+  it("takes a free row of the cavity instead of an occupied one of another wire", () => {
+    const d = doc([
+      ["30", "C1", "86"],
+      ["30", "D.1"],
+      ["86", "", ""],
+    ]);
+    expect(autoLinkRow(d, "t1", 0).status).toBe("linked");
+    expect(cellsOf(d, "t1", "86")!.slice(1, 3)).toEqual(["C1", "30"]);
+  });
+
+  it("reports a conflict when the only mirror row belongs to another wire", () => {
+    const d = doc([
+      ["30", "C1", "86"],
+      ["30", "D.1"],
+      ["86", "D.2"],
+    ]);
+    expect(autoLinkRow(d, "t1", 0)).toMatchObject({ status: "conflict", conflictWith: "D.2" });
+  });
+});

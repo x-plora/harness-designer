@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { autoLinkRow } from "@/core/autolink";
 import { componentTerminalName } from "@/core/catalog";
+import { connectorTypeChoices, placeTypedConnector } from "@/core/connector-types";
 import { buildSchematic } from "@/core/schematic";
+import { emptyDoc, normalizeDoc, tableColumns } from "@/core/doc";
+import { connectEnds } from "@/core/rewire";
 import { Store } from "@/core/store";
-import type { HarnessDoc, PhysicalWire } from "@/core/types";
-import { createPhysicalWire, removePhysicalWire, updatePhysicalWire } from "@/core/wire-edit";
+import type { HarnessDoc, PhysicalWire, Table } from "@/core/types";
+import {
+  createPhysicalWire,
+  releaseCellLink,
+  removePhysicalWire,
+  updatePhysicalWire,
+} from "@/core/wire-edit";
 import type { WireFields } from "@/core/wire-edit";
+import { validateDoc } from "@/core/validate";
 import { applyWireImport, previewWireImport } from "@/core/wire-import";
+import { t } from "@/i18n";
 
 const head = [
   "Cavity",
@@ -81,7 +92,7 @@ const fields = (doc: HarnessDoc): WireFields => ({
 });
 
 describe("physical wire editing", () => {
-  it("edits details of a saved same-owner wire without allowing new same-owner endpoints", () => {
+  it("edits details and endpoints of a saved same-owner wire, allowing another cavity", () => {
     const store = new Store();
     store.load({
       nodes: [{ id: "a", name: "A", kind: "connector" }],
@@ -127,8 +138,14 @@ describe("physical wire editing", () => {
     check();
     const changed = store.snapshot();
     const to = contact(store.doc, "A", "3");
-    expect(updatePhysicalWire(store.doc, wire.id, { to })).toBe(false);
-    expect(createPhysicalWire(store.doc, { ...patch, to })).toBeUndefined();
+    expect(store.edit((doc) => updatePhysicalWire(doc, wire.id, { to }))).toBe(true);
+    expect(store.doc.wires).toHaveLength(1);
+    expect(store.doc.wires![0]).toMatchObject({ id: wire.id, from: wire.from, to });
+    const movedTable = store.doc.tables.find(({ id }) => id === "ta")!;
+    const movedCols = tableColumns(movedTable);
+    const movedRow = movedTable.rows.find((row) => row[movedCols.cavity!] === "3")!;
+    expect(movedRow[movedCols.dest!]).toBe("A");
+    expect(store.undo()).toBe(true);
     expect(store.doc).toEqual(changed);
     expect(store.undo()).toBe(true);
     expect(store.doc).toEqual(before);
@@ -594,13 +611,16 @@ describe("physical wire editing", () => {
     expect(reopened.doc.tables).toEqual(store.doc.tables);
   });
 
-  it("operates on bare contacts without inventing cavity rows and rejects invalid self-connections", () => {
+  it("operates on bare contacts without inventing cavity rows and refuses the very same contact", () => {
     const store = harness();
     const start = store.snapshot();
-    const invalid = { ...fields(store.doc), to: contact(store.doc, "A", "2") };
-    expect(createPhysicalWire(store.doc, invalid)).toBeUndefined();
-    expect(createPhysicalWire(store.doc, { ...invalid, to: "unknown" })).toBeUndefined();
+    const same = { ...fields(store.doc), to: contact(store.doc, "A", "1") };
+    expect(createPhysicalWire(store.doc, same)).toBeUndefined();
+    expect(createPhysicalWire(store.doc, { ...fields(store.doc), to: "unknown" })).toBeUndefined();
     expect(store.doc).toEqual(start);
+    // another cavity of the same connector is a valid wire
+    const doc = structuredClone(store.doc);
+    expect(createPhysicalWire(doc, { ...fields(doc), to: contact(doc, "A", "2") })).toBeDefined();
 
     let id = "";
     store.edit((doc) => {
@@ -661,5 +681,108 @@ describe("physical wire editing", () => {
     });
     expect(store.doc.wires!.find((wire) => wire.id === id)).toMatchObject({ label: "W99", color: "violet" });
     expect(store.doc.wires!.filter((wire) => wire.from === from && wire.to === to)).toHaveLength(2);
+  });
+});
+
+describe("releasing a cell link", () => {
+  const head = ["Cavity", "To", "PIN", "Colour", "Section", "Wire type"];
+  const setup = (): { store: Store; relayId: string } => {
+    const store = new Store();
+    store.load({
+      ...emptyDoc(),
+      nodes: [
+        { id: "a", name: "A", kind: "connector", style: "plug", x: 400, y: 0 },
+        { id: "b", name: "B", kind: "connector", style: "plug", x: 600, y: 0 },
+      ],
+      tables: [
+        { id: "ta", node: "a", kind: "table", head, rows: [["1"], ["2"]] },
+        { id: "tb", node: "b", kind: "table", head, rows: [["1"]] },
+      ],
+    });
+    let relayId = "";
+    store.edit((doc) => {
+      const type = connectorTypeChoices(doc).find(({ id }) => id === "bosch-3334485008")!;
+      relayId = placeTypedConnector(doc, t, type, { x: 0, y: 0 }, { x: 0, y: 0 }).table.id;
+    });
+    store.edit((doc) => {
+      expect(connectEnds(doc, "C1.30", "A.1").ok).toBe(true);
+    });
+    store.edit((doc) => {
+      expect(connectEnds(doc, "C1.30", "B.1").ok).toBe(true);
+    });
+    expect(
+      store.doc.tables.find(({ id }) => id === relayId)!.rows.filter((row) => row[0] === "30"),
+    ).toHaveLength(2);
+    return { store, relayId };
+  };
+  const duplicateIndex = (table: Table): number => table.rows.map((row) => row[0]).lastIndexOf("30");
+
+  it("clears the released far row when the second address is emptied", () => {
+    const { store, relayId } = setup();
+    expect(
+      store.edit((doc) => {
+        const table = doc.tables.find(({ id }) => id === relayId)!;
+        const index = duplicateIndex(table);
+        const cells = table.rows[index]!;
+        expect(releaseCellLink(doc, relayId, index)).toBe(true);
+        cells[6] = "";
+        cells[7] = "";
+        expect(autoLinkRow(doc, relayId, index).status).toBe("no-destination");
+      }),
+    ).toBe(true);
+    const relay = store.doc.tables.find(({ id }) => id === relayId)!;
+    expect(relay.rows.filter((row) => row[0] === "30")).toHaveLength(1);
+    expect(store.doc.tables.find(({ id }) => id === "tb")!.rows[0]![1]).toBe("");
+    expect(store.doc.wires).toHaveLength(1);
+    expect(validateDoc(store.doc, t).filter(({ severity }) => severity === "error")).toEqual([]);
+  });
+
+  it("rewrites the second wire through its new address and clears the old far row", () => {
+    const { store, relayId } = setup();
+    expect(
+      store.edit((doc) => {
+        const table = doc.tables.find(({ id }) => id === relayId)!;
+        const index = duplicateIndex(table);
+        const cells = table.rows[index]!;
+        expect(releaseCellLink(doc, relayId, index)).toBe(true);
+        cells[6] = "A";
+        cells[7] = "2";
+        expect(autoLinkRow(doc, relayId, index).status).toBe("linked");
+      }),
+    ).toBe(true);
+    const relay = store.doc.tables.find(({ id }) => id === relayId)!;
+    expect(relay.rows.filter((row) => row[0] === "30")).toHaveLength(2);
+    expect(store.doc.tables.find(({ id }) => id === "tb")!.rows[0]![1]).toBe("");
+    expect(store.doc.tables.find(({ id }) => id === "ta")!.rows[1]!.slice(6, 8)).toEqual(["C1", "30"]);
+    const wire = store.doc.wires!.find(({ from, to }) => {
+      const ends = [from, to].map((id) => store.doc.contacts!.find(({ id: contactId }) => contactId === id)!);
+      return (
+        ends.some(({ owner, cavity }) => owner === "A" && cavity === "2") &&
+        ends.some(({ owner, cavity }) => owner === "C1" && cavity === "30")
+      );
+    });
+    expect(wire).toBeDefined();
+    expect(validateDoc(store.doc, t).filter(({ severity }) => severity === "error")).toEqual([]);
+  });
+
+  it("clears the back row of a legacy declaration without a physical wire", () => {
+    const store = new Store();
+    store.load(
+      normalizeDoc({
+        nodes: [
+          { id: "a", name: "A", kind: "connector", style: "plug" },
+          { id: "b", name: "B", kind: "connector", style: "plug" },
+        ],
+        tables: [
+          { id: "ta", node: "a", kind: "table", head: ["Cavity", "To"], rows: [["1", "B.1"]] },
+          { id: "tb", node: "b", kind: "table", head: ["Cavity", "To"], rows: [["1", "A.1"]] },
+        ],
+      }),
+    );
+    const doc = store.doc;
+    for (const wire of doc.wires ?? []) delete wire.sources;
+    const back = doc.tables.find(({ id }) => id === "tb")!;
+    expect(releaseCellLink(doc, "ta", 0)).toBe(true);
+    expect(back.rows[0]![tableColumns(back).dest!]).toBe("");
   });
 });

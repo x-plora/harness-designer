@@ -28,6 +28,7 @@ import { t } from "@/i18n";
 import { columnUnit, parseSize, sameSize, sizeChoices, wireUnitOf } from "@/core/wiresize";
 import { connectorEndTargetForRow, openConnectorEndProtection } from "./connector-end-protection";
 import { WIRE_TYPES } from "@/core/wiretype";
+import { releaseCellLink } from "@/core/wire-edit";
 import { openColorPicker } from "./colorpicker";
 import { editEquipmentName } from "./equipment";
 import { openInlineEditor } from "./inline-edit";
@@ -199,6 +200,7 @@ const readCell = (table: Table, row: number, col: number): string => {
 function commitCell(app: AppContext, id: string, row: number, col: number, value: string): void {
   let refused: TitleProblem | null = null;
   let owner = "";
+  let target = row;
   // a destination written into a row that had none makes a new wire
   const before = findTable(app.store.doc, id);
   const hadWire = !!before && row >= 0 && rowHasDestination(before, row);
@@ -220,15 +222,24 @@ function commitCell(app: AppContext, id: string, row: number, col: number, value
     }
     const cells = table.rows[row];
     if (!cells) return;
-    while (cells.length <= col) cells.push("");
-    cells[col] = value;
+    const cols = tableColumns(table);
+    if ((col === cols.dest || col === cols.destPin) && cells[col] !== value) {
+      releaseCellLink(doc, table.id, row);
+    }
+    // releasing may have dropped a row above, so the edited array is looked up again
+    const index = table.rows.indexOf(cells);
+    if (index < 0) return;
+    const targetRow = table.rows[index]!;
+    while (targetRow.length <= col) targetRow.push("");
+    targetRow[col] = value;
+    target = index;
   }, "cell");
 
   if (refused) {
     app.toast.error(app.t(refused === "taken" ? "toast.titleTaken" : "toast.titleUnlinked", { name: owner }));
     return;
   }
-  if (changed && row >= 0) runAutoLink(app, id, row, !hadWire);
+  if (changed && target >= 0) runAutoLink(app, id, target, !hadWire);
 }
 
 /** Mutual linking after a row is edited, along with its feedback. */
@@ -236,8 +247,8 @@ export function runAutoLink(app: AppContext, tableId: string, rowIndex: number, 
   const { t } = app;
   const table = findTable(app.store.doc, tableId);
   if (!table || table.kind !== "table" || !isAutoLinkEnabled(table)) return;
-  if (!rowHasDestination(table, rowIndex)) return;
 
+  // a cleared address still goes through, so the row that pointed back is released
   let status = "no-destination";
   let to = "";
   let conflictWith = "";

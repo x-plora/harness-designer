@@ -192,6 +192,15 @@ describe("wire import preview and apply", () => {
     expect(selected[0]).toMatchObject({ status: "add", fields: { to: "c7b" } });
   });
 
+  it("accepts two cavities of one connector and still refuses the same contact", () => {
+    const { doc } = document();
+    expect(plan(doc, "from;to\nE7.1;E7.2")).toEqual([expect.objectContaining({ status: "add" })]);
+    expect(plan(doc, "from;to\nE7.1;E7.1")[0]).toMatchObject({
+      status: "invalid",
+      reason: "same-endpoint",
+    });
+  });
+
   it("applies the valid rows atomically and reports malformed or unknown rows", () => {
     const store = document();
     const text =

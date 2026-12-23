@@ -1183,3 +1183,26 @@ describe("the names of tables", () => {
     expect(issuesOf(doc)).toEqual(["validate.duplicateTitle"]);
   });
 });
+
+describe("cross-references inside one table", () => {
+  const same = (rows: string[][]): HarnessDoc =>
+    docWith(["C1"], [{ id: "tc", node: "c1", title: "C1", rows }]);
+
+  it("accepts a back reference between two cavities of the same connector", () => {
+    const doc = same([
+      ["30", "C1.86", "", ""],
+      ["86", "C1.30", "", ""],
+      ["85", "", "", ""],
+    ]);
+    expect(validateDoc(doc, t).filter(({ rule }) => rule === "cross-references")).toEqual([]);
+  });
+
+  it("reports a same-table back reference that points at another cavity", () => {
+    const doc = same([
+      ["30", "C1.86", "", ""],
+      ["86", "C1.85", "", ""],
+      ["85", "", "", ""],
+    ]);
+    expect(messages(errors(validateDoc(doc, t)))).toContain("validate.crossMismatch");
+  });
+});

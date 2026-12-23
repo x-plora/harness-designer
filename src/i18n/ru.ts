@@ -390,7 +390,7 @@ export const ru = {
   "wire.editor.value": "Новое значение",
   "wire.editor.import": "Импорт CSV или TSV",
   "wire.editor.empty": "Подходящих проводов нет",
-  "wire.editor.invalid": "Выберите контакты на разных разъёмах",
+  "wire.editor.invalid": "Выберите оба контакта",
   "wire.editor.sharedTitle": "Добавить провод к общему контакту?",
   "wire.editor.sharedBody":
     "К {contacts} будут подключены несколько проводов. Все провода останутся подключёнными.",
@@ -738,7 +738,7 @@ export const ru = {
   "wire.import.reason.unknown-endpoint": "Один из концов провода отсутствует на чертеже",
   "wire.import.reason.ambiguous-endpoint":
     "Один конец провода соответствует нескольким контактам. Выберите нужный контакт.",
-  "wire.import.reason.same-endpoint": "Укажите контакты на разных разъёмах",
+  "wire.import.reason.same-endpoint": "Оба конца указывают на один и тот же контакт",
   "wire.import.reason.invalid-combined": "Не удалось определить цвет и сечение из одного поля",
   "wire.import.reason.invalid-color": "Укажите допустимый цвет провода",
   "wire.import.reason.invalid-section": "Укажите допустимое сечение провода",
@@ -929,7 +929,7 @@ export const ru = {
   "toast.rewire.moved": "Провод перенесён с {from} на {to}",
   "toast.rewire.made": "{from} подключён к {to}",
   "toast.rewire.occupied": "{to} уже подключён проводом к {other}",
-  "toast.rewire.same-connector": "Провод не может соединять контакты одного разъёма",
+  "toast.rewire.same-connector": "Концу провода нужен другой контакт",
   "toast.rewire.no-table": "Для {to} нет таблицы контактов, в которую можно записать провод",
   "toast.rewire.no-end": "Провод нельзя подключить сюда",
   "menu.wireDelete": "Удалить провод",
