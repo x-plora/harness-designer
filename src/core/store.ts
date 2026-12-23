@@ -126,8 +126,14 @@ export class Store {
   edit(mutate: (doc: HarnessDoc) => void, reason = "edit"): boolean {
     if (this.readOnly) return false;
     const before = JSON.stringify(this.doc);
-    mutate(this.doc);
-    if (!this.finishEdit(before)) return false;
+    try {
+      mutate(this.doc);
+      if (!this.finishEdit(before)) return false;
+    } catch (err) {
+      this.doc = JSON.parse(before) as HarnessDoc;
+      this.emit("doc", { reason: "cancel" });
+      throw err;
+    }
     this.pushHistory(before);
     this.afterChange(reason);
     return true;
@@ -196,12 +202,19 @@ export class Store {
   live(mutate: (doc: HarnessDoc) => void, reason = "live"): void {
     if (this.readOnly) return;
     const before = this.liveSnapshot ?? JSON.stringify(this.doc);
-    mutate(this.doc);
-    if (hasRevisionRelease(this.doc)) {
+    try {
+      mutate(this.doc);
+      if (hasRevisionRelease(this.doc)) {
+        this.doc = JSON.parse(before) as HarnessDoc;
+        this.liveSnapshot = null;
+        this.emit("doc", { reason: "cancel" });
+        return;
+      }
+    } catch (err) {
       this.doc = JSON.parse(before) as HarnessDoc;
       this.liveSnapshot = null;
       this.emit("doc", { reason: "cancel" });
-      return;
+      throw err;
     }
     this.emit("doc", { reason });
   }
@@ -212,7 +225,13 @@ export class Store {
     const before = this.liveSnapshot;
     this.liveSnapshot = null;
     if (before === null) return false;
-    if (!this.finishEdit(before, true)) return false;
+    try {
+      if (!this.finishEdit(before, true)) return false;
+    } catch (err) {
+      this.doc = JSON.parse(before) as HarnessDoc;
+      this.emit("doc", { reason: "cancel" });
+      throw err;
+    }
     this.pushHistory(before);
     this.afterChange(reason);
     return true;
