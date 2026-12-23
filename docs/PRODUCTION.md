@@ -28,26 +28,30 @@ Use the desktop application to export PDF, Excel (.xlsx) and CSV. CSV contains t
 
 ## Publish a revision
 
-In the desktop application, choose **Publish revision**, enter the revision number and author, and select the project folder. The number accepts 1–64 ASCII characters. Start with a letter or digit, then use letters, digits, dots, underscores or hyphens. The number cannot end with a dot or match the previous revision. Publication requires all blocking issues to be resolved.
+In the desktop application, choose **Publish revision**, enter the revision number and author. The number accepts 1–64 ASCII characters. Start with a letter or digit, then use letters, digits, dots, underscores or hyphens. The number cannot end with a dot or match the previous revision. Publication requires all blocking issues to be resolved.
 
-The application creates a complete revision in the selected project folder:
+Approved revisions are stored in the same `.hdraw` file as the working drawing. If the drawing is new, unlinked or linked to a legacy `.json` file, the application first offers to save it as `.hdraw` and continues publication only after that save. No project folder is selected.
+
+The application adds the revision snapshot as `revisions/Rev-<number>.json` in the linked archive:
 
 ```text
-revisions/
-  Rev-<number>/
-    harness.json
-    … production reports in PDF, XLSX and CSV
-    … label pages in SVG
+drawing.hdraw
+  manifest.json
+  document.json
+  revisions/
+    Rev-<number>.json
+  assets/
+    <sha256>.svg
 ```
 
-Each revision contains its own complete harness JSON, including saved component data, project identifier, previous revision reference (when applicable), author, approval date and SHA-256 integrity checksum. If a report contains several tables, their CSV files are saved separately in the revision folder.
+Each revision is a complete harness snapshot, including saved component data, project identifier, previous revision reference (when applicable), author, approval date and SHA-256 integrity checksum. Component artwork is stored once in the archive asset pool and is not duplicated in the snapshot. Publication creates no revision folders or report files; reports are generated on demand from the approved snapshot.
 
-Publication prepares the complete set before making the revision available. An existing approved revision cannot be overwritten. If publication fails, the application reports the error and preserves the previously published revisions. If the complete revision package already exists when a final operation fails, the warning includes its path and the error. After successful publication, the working document records the published revision in its revision history. This metadata update is independent of Undo and Redo for drawing changes. If the working document changes during preparation, publication is cancelled. Run the command again. If it changes after the actual publication has started, publication can succeed while the application leaves the working document’s revision history as it was and reports this condition.
+Before adding the revision, the application checks blocking issues, flushes pending edits, validates the whole archive and its revisions and writes the new archive atomically through a temporary file. An existing approved revision is never overwritten, and previous snapshots and their assets remain unchanged. If the revision number already exists, the parent is missing, the project does not match or the file changed externally, the application reports the error and leaves the file unchanged; run the command again. After successful publication, the working document records the published revision in its revision history. This update is independent of Undo and Redo for drawing changes. If the working document changes during preparation, publication is cancelled without changing the file and no history update is needed. If the document changes after writing has started, the revision may be added while the application leaves the working document’s revision history as it was and reports this condition.
 
 ## Work with approved revisions
 
-Use **Revisions** to browse the selected project folder and open a published revision. The application checks its integrity and opens it in read-only mode. To make changes, create a new draft based on the approved revision. The draft keeps the project identity and the reference to its predecessor. Enter a new revision number and, when prompted, save the working copy in a separate JSON file.
+Use **Revisions** to list the published revisions of the current linked `.hdraw`. The application checks their integrity and opens a selected revision in a new read-only tab with a revision selector. To make changes, create a new draft based on the approved revision. The draft keeps the project identity and the reference to its predecessor and carries the source archive’s revision history into the next save. Enter a new revision number and save the working copy as a separate `.hdraw` file; the next publication adds a revision to that file.
 
-Select a published revision and compare it with another revision from the same project or the current document. The comparison uses stable identifiers to locate additions, removals and changed fields, including physical wires, contacts, drawing elements, components and production settings. Export the comparison to retain a record of the changes. When a new revision has a predecessor, its published package includes the comparison with that predecessor.
+Select a published revision and compare it with another revision from the same project or the current document. The comparison uses stable identifiers to locate additions, removals and changed fields, including physical wires, contacts, drawing elements, components and production settings. Export the comparison to retain a record of the changes. When a revision has a predecessor, the comparison with it is generated on demand with the other reports.
 
-Older harness JSON files can be opened as working documents. Fill in the required physical wiring and manufacturing data before publishing them as approved revisions.
+Older harness `.json` files open as working documents, and **Save JSON** exports the current drawing without revision history. Old `revisions/Rev-*` folders are not read or migrated; standalone `harness.json` files open as ordinary approved documents and are not listed as archive revisions. Fill in the required physical wiring and manufacturing data before publishing them as approved revisions.

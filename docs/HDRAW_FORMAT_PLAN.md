@@ -2,7 +2,7 @@
 
 [Italiano](HDRAW_FORMAT_PLAN.it.md) · [Русский](HDRAW_FORMAT_PLAN.ru.md)
 
-Prepared on 23 December 2026. Status: awaiting approval.
+Prepared on 23 December 2026. Status: implemented on 23 December 2026 (stages F1a–F1d complete).
 
 ## Decisions and scope
 

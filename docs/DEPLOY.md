@@ -11,6 +11,12 @@ npm run desktop
 
 The `desktop` command first builds `dist-library/x-components.hdlib`, then builds the renderer in `dist/` and opens the local Electron application. Use `npm run build:renderer` to build the renderer alone and `npm run library:build` to build the library independently.
 
+## File format
+
+New drawings are saved as `.hdraw`, a ZIP container that holds the drawing, shared SVG assets and approved revisions. Legacy `.json` drawings still open, linked `.json` files keep saving as JSON and the current drawing can be exported as JSON. See the [file format description](FILE_FORMAT.md) for the archive layout, limits and compatibility rules.
+
+Desktop packages include the runtime dependencies used by the main process, including `fflate` and `@noble/hashes`, and the shared modules `shared/drawing-archive.mjs`, `shared/limits.mjs` and the other files in `shared/`. This lets packaged applications open, save and publish `.hdraw` revisions offline.
+
 ## Windows 10/11 x64
 
 ```bash

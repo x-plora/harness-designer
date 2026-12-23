@@ -161,7 +161,7 @@ interface Exporter {
 }
 
 interface ConnectorSymbol {
-  id: string; // Хранится в node.style и в файле .json
+  id: string; // Хранится в node.style и в файле чертежа
   labelKey: string; // Ключ перевода названия в меню
   tip: number; // Расстояние от начала координат до конца обозначения для размещения подписи
   draw(group: SVGGElement): void;

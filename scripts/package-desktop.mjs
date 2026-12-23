@@ -21,7 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
-const runtimeDependencies = ["@xmldom/xmldom", "ajv", "yauzl", "yazl"];
+const runtimeDependencies = ["@noble/hashes", "@xmldom/xmldom", "ajv", "fflate", "yauzl", "yazl"];
 
 function assertWithin(parent, target) {
   const relative = path.relative(parent, target);
@@ -104,6 +104,8 @@ async function stageApp(stage, project, pkg) {
     "component-library.mjs",
     "component-rules.mjs",
     "component-svg.mjs",
+    "drawing-archive.mjs",
+    "limits.mjs",
     "production-export.mjs",
     "production-table.mjs",
     "revision-checksum.mjs",
@@ -140,6 +142,8 @@ async function stageApp(stage, project, pkg) {
     "shared/component-library.mjs",
     "shared/component-rules.mjs",
     "shared/component-svg.mjs",
+    "shared/drawing-archive.mjs",
+    "shared/limits.mjs",
     "shared/production-export.mjs",
     "shared/production-table.mjs",
     "shared/revision-checksum.mjs",

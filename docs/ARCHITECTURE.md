@@ -38,8 +38,8 @@ Dependencies between layers point downwards.
 The Electron main process (`electron/main.mjs`) owns the native window, tab views, file dialogs and menus. Each drawing uses its own instance of the same Vite editor in a sandboxed `WebContentsView`. The local `harness://app/` protocol serves the packaged `dist/` files. The preload exposes the narrow `DesktopBridge` contract in `src/app/desktop.ts`; the shared editor uses it only in the desktop environment.
 
 - `electron/library-service.mjs` discovers `.hdlib` archives in the program and user Documents directories, reads validated data in the main process and sends catalogue updates to the editor tabs through `DesktopBridge`. The builder, installer and loader share the checks in `shared/component-library.mjs`.
-- `electron/files.mjs` grants file and folder tokens to the requesting view. Actual paths and revision checks stay in the main process. `src/io/desktop-files.ts` adapts these capabilities to the same `DiskFile` and `FileSession` used by the renderer.
-- `electron/tabs-state.mjs` stores the tab order, selection and bound file revisions in `desktop-tabs.json` under the application's profile. `src/app/desktop-session.ts` maintains a recovery snapshot and file checkpoint under each tab's `harness.doc.desktop.ID` key. A dirty recovery with an external file change pauses autosave.
+- `electron/files.mjs` grants file and folder tokens to the requesting view. Actual paths, archive inspection and revision checks stay in the main process. It validates `.hdraw`/legacy JSON contents, protects approved drawings from writes, performs atomic archive updates and grants read-only revision capabilities to revision tabs. `src/io/desktop-files.ts` adapts these capabilities to the same `DiskFile` and `FileSession` used by the renderer.
+- `electron/tabs-state.mjs` stores the tab order, selection, bound file revisions and the revision selector of read-only revision tabs in `desktop-tabs.json` under the application's profile. `electron/production.mjs` reads revision snapshots from the linked `.hdraw`, validates them and publishes a new revision into the same archive. `src/app/desktop-session.ts` maintains a recovery snapshot and file checkpoint under each tab's `harness.doc.desktop.ID` key. A dirty recovery with an external file change pauses autosave.
 - `electron/menus.mjs` receives menu descriptors and returns selected action IDs. The shared `CommandRegistry` and renderer callbacks execute those actions. The desktop toolbar uses the same controls with styles scoped to `data-desktop`.
 - `electron/popup-windows.mjs` manages child windows and system message boxes for each editor tab. `src/ui/popup-host.ts` mounts forms and panels into the trusted `harness://app/popup.html` document. Their callbacks use the owning tab's Store. The main process controls modality, visibility when switching tabs, window bounds and cleanup. Each child registers its own Web Awesome components and receives the owning editor's theme and language.
 - `electron/print.mjs` prints inline SVG in an isolated session and sends PDF bytes to a destination chosen in a system dialog. The print template is shared in `shared/print-document.mjs`.
@@ -123,12 +123,12 @@ can generate indistinguishable events, so overlapping sequences of that kind can
 
 ### `src/io/` handles files and browser services
 
-| File           | Contents                                                                                     |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| `storage.ts`   | `localStorage` access with `try/catch`, distinguishing unavailable storage from a full quota |
-| `file.ts`      | Downloads and reads `.json` files and derives the filename from the title block              |
-| `tabs.ts`      | Listens for `storage` events to detect the same drawing in another tab                       |
-| `exporters.ts` | Built-in exporters for SVG, PNG rendered from SVG at 2× scale, wire-list CSV and print       |
+| File           | Contents                                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `storage.ts`   | `localStorage` access with `try/catch`, distinguishing unavailable storage from a full quota                               |
+| `file.ts`      | Reads and writes `.hdraw` archives and legacy `.json` drawings, exports JSON and derives the filename from the title block |
+| `tabs.ts`      | Listens for `storage` events to detect the same drawing in another tab                                                     |
+| `exporters.ts` | Built-in exporters for SVG, PNG rendered from SVG at 2× scale, wire-list CSV and print                                     |
 
 ### `src/plugins/` manages extensions
 
@@ -191,7 +191,9 @@ emit("doc")
 
 ## 4. Data model and invariants
 
-The entire drawing state is a single serialisable object, `HarnessDoc`. It is the `.json` file format, the contents of the autosave and the unit of undo. **Keep it serialisable with `JSON.stringify`** using plain objects, arrays and primitive values. `Map`, `Set`, functions, circular references and classes are excluded.
+The entire drawing state is a single serialisable object, `HarnessDoc`. It is the logical document stored in `.hdraw` archives and `.json` files, the contents of the autosave and the unit of undo. **Keep it serialisable with `JSON.stringify`** using plain objects, arrays and primitive values. `Map`, `Set`, functions, circular references and classes are excluded.
+
+Inside `.hdraw`, the saved document and approved revision snapshots are JSON entries in the archive. Shared SVG artwork is stored once in `assets/<sha256>.svg` and referenced from `components[].artwork[role]` as `asset:sha256:<hex>`, then hydrated back to SVG strings before the model sees the drawing. `shared/drawing-archive.mjs` implements packing, validation, asset deduplication and revision appending; see [the file format description](FILE_FORMAT.md) for the container layout, limits and compatibility rules.
 
 ```ts
 doc = {
@@ -220,7 +222,7 @@ Several conventions are implemented by functions outside the type definitions. T
 
 ### Backwards compatibility
 
-`normalizeDoc()` accepts any object, including `.json` files produced by the former single-file version. Keep existing fields and their names when extending the model. Give each new field a sensible default for older files that lack it. This keeps older files readable and lets older copies of the editor open newer files.
+`normalizeDoc()` accepts any object, including `.json` files produced by the former single-file version. Keep existing fields and their names when extending the model. Give each new field a sensible default for older files that lack it. This keeps older `.json` and `.hdraw` files readable and lets older copies of the editor open newer files. New saves use `.hdraw`; legacy `.json` stays readable and exportable.
 
 ---
 

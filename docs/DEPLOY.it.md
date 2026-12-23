@@ -11,6 +11,12 @@ npm run desktop
 
 Il comando `desktop` compila prima `dist-library/x-components.hdlib`, poi il renderer in `dist/` e apre l’applicazione Electron locale. Usa `npm run build:renderer` per compilare solo il renderer e `npm run library:build` per compilare la libreria separatamente.
 
+## Formato dei file
+
+I nuovi disegni vengono salvati come `.hdraw`, un contenitore ZIP con il disegno, gli asset SVG condivisi e le revisioni approvate. I vecchi disegni `.json` si aprono ancora, i file `.json` collegati continuano a salvare in JSON e il disegno corrente può essere esportato in JSON. Struttura dell’archivio, limiti e regole di compatibilità sono descritti nella [descrizione del formato file](FILE_FORMAT.it.md).
+
+I pacchetti desktop includono le dipendenze di runtime del processo principale, tra cui `fflate` e `@noble/hashes`, e i moduli condivisi `shared/drawing-archive.mjs`, `shared/limits.mjs` e gli altri file di `shared/`. L’applicazione pacchettizzata può quindi aprire, salvare e pubblicare revisioni `.hdraw` offline.
+
 ## Windows 10/11 x64
 
 ```bash

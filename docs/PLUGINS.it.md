@@ -182,7 +182,7 @@ interface Exporter {
 }
 
 interface ConnectorSymbol {
-  id: string; // finisce in node.style, quindi nel file .json
+  id: string; // finisce in node.style, quindi nel file del disegno
   labelKey: string; // chiave i18n del nome nei menù
   tip: number; // distanza dall'origine alla punta, per collocare l'etichetta
   draw(group: SVGGElement): void;

@@ -8,7 +8,7 @@ consistency checks and wire lists.
 
 [Italiano](README.it.md) · [Русский](README.ru.md)
 
-Harness Designer is a local Electron application for Windows and macOS. It works without a backend, account or sign-up. Your drawing lives on your computer and can be saved as a `.json` file.
+Harness Designer is a local Electron application for Windows and macOS. It works without a backend, account or sign-up. Your drawing lives on your computer and is saved as a `.hdraw` file, which keeps the drawing and its approved revisions together. Older `.json` drawings still open, and the current drawing can be exported as JSON.
 
 ![The sheet and the schematic side by side, showing a four-cylinder engine harness](docs/images/overview.png)
 
@@ -72,8 +72,9 @@ The TypeScript editor uses Web Awesome Free 3.16 (MIT) for interface components.
 
 After installing the dependencies, run `npm run desktop` to build the component library and renderer and open the local Electron app. Each document has its own tab.
 The app restores tabs and their recovery data, uses native file dialogs and autosaves to the linked file.
-If the file changes on disk, the tab flags the change for review. When saving a migrated document, use
-**Save as…** to select a folder and create a copy under an unused name. Autosave then follows the copy.
+If the file changes on disk, the tab flags the change for review. Use
+**Save as…** to choose the `.hdraw` file name for a new copy. When a document from an older format needs a new copy, the
+app asks for a folder and creates a `.hdraw` file there under an unused name. Autosave then follows the copy.
 The desktop app has native menus, printing and PDF export. On macOS, launch it from the application icon
 or Dock after installation.
 
@@ -136,7 +137,7 @@ conflict is reported and nothing is overwritten: silently losing a link is worse
 
 ## Production and revisions
 
-The **Production** section provides manufacturing reports, wire labels and revision management. See the [production and revision guide](docs/PRODUCTION.md) for preparation, export and publication.
+The **Production** section provides manufacturing reports, wire labels and revision management. Approved revisions are stored inside the same `.hdraw` file as the working drawing: publication adds an immutable snapshot and does not create revision folders or save reports; reports are generated on demand. Legacy `.json` files open as working drawings, and **Save JSON** exports the current drawing without revision history. See the [production and revision guide](docs/PRODUCTION.md) for preparation, export and publication, and the [file format description](docs/FILE_FORMAT.md).
 
 ## Plugin API
 

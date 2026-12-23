@@ -2,7 +2,7 @@
 
 [English](HDRAW_FORMAT_PLAN.md) · [Русский](HDRAW_FORMAT_PLAN.ru.md)
 
-Redatto il 23 dicembre 2026. Stato: in attesa di approvazione.
+Redatto il 23 dicembre 2026. Stato: realizzato il 23 dicembre 2026 (fasi F1a–F1d completate).
 
 ## Decisioni e ambito
 

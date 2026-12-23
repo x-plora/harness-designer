@@ -28,26 +28,30 @@ L’applicazione desktop esporta in PDF, Excel (.xlsx) e CSV. Il CSV contiene da
 
 ## Pubblica una revisione
 
-Nell’applicazione desktop, scegli **Pubblica revisione**, inserisci il numero di revisione e l’autore, quindi seleziona la cartella del progetto. Il numero ammette 1–64 caratteri ASCII. Inizia con una lettera o cifra, poi usa lettere, cifre, punti, trattini bassi o trattini. Il numero non può terminare con un punto né coincidere con la revisione precedente. Per pubblicare, occorre risolvere tutti i problemi bloccanti.
+Nell’applicazione desktop, scegli **Pubblica revisione**, inserisci il numero di revisione e l’autore. Il numero ammette 1–64 caratteri ASCII. Inizia con una lettera o cifra, poi usa lettere, cifre, punti, trattini bassi o trattini. Il numero non può terminare con un punto né coincidere con la revisione precedente. Per pubblicare, occorre risolvere tutti i problemi bloccanti.
 
-L’applicazione crea una revisione completa nella cartella del progetto selezionata:
+Le revisioni approvate sono memorizzate nello stesso file `.hdraw` del disegno di lavoro. Se il disegno è nuovo, non collegato o collegato a un vecchio file `.json`, l’applicazione propone prima di salvarlo come `.hdraw` e continua la pubblicazione solo dopo quel salvataggio. Non si sceglie alcuna cartella di progetto.
+
+L’applicazione aggiunge l’istantanea della revisione come `revisions/Rev-<numero>.json` nell’archivio collegato:
 
 ```text
-revisions/
-  Rev-<numero>/
-    harness.json
-    … documenti di produzione in PDF, XLSX e CSV
-    … pagine delle etichette in SVG
+drawing.hdraw
+  manifest.json
+  document.json
+  revisions/
+    Rev-<numero>.json
+  assets/
+    <sha256>.svg
 ```
 
-Ogni revisione contiene il JSON completo del cablaggio, con i dati salvati dei componenti, l’identificativo del progetto, il riferimento alla revisione precedente (se presente), l’autore, la data di approvazione e il checksum SHA-256. Se un documento contiene più tabelle, i rispettivi CSV vengono salvati separatamente nella cartella della revisione.
+Ogni revisione contiene un’istantanea completa del cablaggio, con i dati salvati dei componenti, l’identificativo del progetto, il riferimento alla revisione precedente (se presente), l’autore, la data di approvazione e il checksum SHA-256. La grafica dei componenti è memorizzata una sola volta nel pool di asset dell’archivio e non viene duplicata nell’istantanea. La pubblicazione non crea cartelle di revisione né file di documenti; i documenti si generano su richiesta dall’istantanea approvata.
 
-La pubblicazione prepara l’intero pacchetto prima di rendere disponibile la revisione. Una revisione approvata esistente non può essere sovrascritta. In caso di errore, l’applicazione lo segnala e conserva le revisioni pubblicate in precedenza. Se il pacchetto completo della revisione esiste già quando un’operazione finale non riesce, l’avviso riporta il percorso e l’errore. Dopo una pubblicazione riuscita, il documento di lavoro registra la revisione pubblicata nella propria cronologia delle revisioni. L’aggiornamento di questi metadati è indipendente dai comandi Annulla e Ripristina delle modifiche al disegno. Se il documento di lavoro cambia durante la preparazione, la pubblicazione viene annullata. Ripeti il comando. Se cambia dopo l’avvio della pubblicazione vera e propria, questa può riuscire e l’applicazione conserva la cronologia delle revisioni del documento di lavoro, segnalando la situazione.
+Prima di aggiungere la revisione, l’applicazione controlla i problemi bloccanti, salva le modifiche in attesa, verifica l’intero archivio e le sue revisioni e scrive il nuovo archivio in modo atomico tramite un file temporaneo. Una revisione già approvata non viene mai sovrascritta e le istantanee precedenti con i loro asset restano invariate. Se il numero di revisione esiste già, manca il genitore, il progetto non corrisponde o il file è cambiato esternamente, l’applicazione segnala l’errore e lascia il file invariato; ripeti il comando. Dopo una pubblicazione riuscita, il documento di lavoro registra la revisione pubblicata nella propria cronologia delle revisioni. L’aggiornamento è indipendente dai comandi Annulla e Ripristina delle modifiche al disegno. Se il documento di lavoro cambia durante la preparazione, la pubblicazione viene annullata senza modificare il file e non serve aggiornare la cronologia. Se il documento cambia dopo l’avvio della scrittura, la revisione può essere aggiunta mentre l’applicazione conserva la cronologia precedente del documento di lavoro e segnala la situazione.
 
 ## Lavora con le revisioni approvate
 
-Usa **Revisioni** per consultare la cartella del progetto selezionata e aprire una revisione pubblicata. L’applicazione ne verifica l’integrità e la apre in sola lettura. Per effettuare modifiche, crea una nuova bozza a partire dalla revisione approvata. La bozza conserva l’identificativo del progetto e il riferimento alla revisione precedente. Inserisci un nuovo numero di revisione e, quando richiesto, salva la copia di lavoro in un file JSON separato.
+Usa **Revisioni** per elencare le revisioni pubblicate dell’attuale `.hdraw` collegato. L’applicazione ne verifica l’integrità e apre una revisione scelta in una nuova scheda di sola lettura con un selettore di revisione. Per effettuare modifiche, crea una nuova bozza a partire dalla revisione approvata. La bozza conserva l’identificativo del progetto e il riferimento alla revisione precedente e porta la cronologia di revisioni dell’archivio di origine nel salvataggio successivo. Inserisci un nuovo numero di revisione e salva la copia di lavoro in un file `.hdraw` separato; la pubblicazione successiva aggiungerà una revisione a quel file.
 
-Seleziona una revisione pubblicata e confrontala con un’altra revisione dello stesso progetto o con il documento corrente. Il confronto usa identificativi stabili per individuare aggiunte, rimozioni e campi modificati, compresi fili fisici, contatti, elementi del disegno, componenti e parametri di produzione. Esporta il confronto per conservare un registro delle modifiche. Quando esiste una revisione precedente, il pacchetto pubblicato include il confronto con questa.
+Seleziona una revisione pubblicata e confrontala con un’altra revisione dello stesso progetto o con il documento corrente. Il confronto usa identificativi stabili per individuare aggiunte, rimozioni e campi modificati, compresi fili fisici, contatti, elementi del disegno, componenti e parametri di produzione. Esporta il confronto per conservare un registro delle modifiche. Quando esiste una revisione precedente, il confronto con questa si genera su richiesta insieme agli altri documenti.
 
-I file JSON dei cablaggi delle versioni precedenti si aprono come documenti di lavoro. Completa i dati dei collegamenti fisici e di fabbricazione richiesti prima di pubblicarli come revisioni approvate.
+I vecchi file `.json` dei cablaggi si aprono come documenti di lavoro e **Salva JSON** esporta il disegno corrente senza cronologia delle revisioni. Le vecchie cartelle `revisions/Rev-*` non vengono lette né migrate; i file `harness.json` separati si aprono come normali documenti approvati e non compaiono fra le revisioni dell’archivio. Completa i dati dei collegamenti fisici e di fabbricazione richiesti prima di pubblicarli come revisioni approvate.

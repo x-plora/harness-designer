@@ -8,7 +8,7 @@ verifica di coerenza e distinta fili.
 
 [English](README.md) · [Русский](README.ru.md)
 
-Harness Designer è un’applicazione Electron per Windows e macOS. Funziona senza backend o registrazione. Il disegno resta sul computer e si può salvare in un file `.json`.
+Harness Designer è un’applicazione Electron per Windows e macOS. Funziona senza backend o registrazione. Il disegno resta sul computer e viene salvato in un file `.hdraw`, che conserva insieme disegno e revisioni approvate. I vecchi disegni `.json` si aprono ancora e il disegno corrente può essere esportato in JSON.
 
 ![Il foglio e lo schema affiancati, con un cablaggio motore a quattro cilindri](docs/images/overview.png)
 
@@ -73,8 +73,9 @@ L’editor TypeScript usa Web Awesome Free 3.16 (MIT) per i componenti dell’in
 Dopo aver installato le dipendenze, esegui `npm run desktop` per compilare la libreria di componenti e il renderer e aprire l’app Electron locale. Ogni documento ha una
 propria scheda. L’app ripristina le schede e i dati di recupero, usa i dialoghi di sistema per i file
 e salva automaticamente nel file collegato. Se il file cambia su disco, la scheda segnala la modifica
-da verificare. Per salvare un documento migrato, usa **Salva con nome…** e scegli una cartella per
-creare una copia con un nome libero. Da quel momento il salvataggio automatico scrive nella copia.
+da verificare. Con **Salva con nome…** scegli il nome del file `.hdraw` per una nuova copia. Quando un documento in un
+formato precedente ha bisogno di una nuova copia, l’app chiede una cartella e crea lì un file `.hdraw` con un nome
+libero. Da quel momento il salvataggio automatico scrive nella copia.
 L’app offre menu nativi, stampa ed esportazione in PDF. Su macOS, dopo l’installazione, puoi avviarla
 dall’icona dell’applicazione o dal Dock.
 
@@ -139,7 +140,7 @@ segnalato e non si sovrascrive nulla: perdere un collegamento in silenzio è peg
 
 ## Produzione e revisioni
 
-La sezione **Produzione** raccoglie i documenti di fabbricazione, le etichette dei fili e la gestione delle revisioni. La [guida alla produzione e alle revisioni](docs/PRODUCTION.it.md) descrive preparazione, esportazione e pubblicazione.
+La sezione **Produzione** raccoglie i documenti di fabbricazione, le etichette dei fili e la gestione delle revisioni. Le revisioni approvate sono memorizzate nello stesso file `.hdraw` del disegno di lavoro: la pubblicazione aggiunge un’istantanea immutabile e non crea cartelle di revisione né file di documenti; i documenti si generano su richiesta. I vecchi file `.json` si aprono come disegni di lavoro e **Salva JSON** esporta il disegno corrente senza cronologia delle revisioni. La [guida alla produzione e alle revisioni](docs/PRODUCTION.it.md) descrive preparazione, esportazione e pubblicazione; il [formato del file](docs/FILE_FORMAT.it.md) è descritto a parte.
 
 ## API dei plugin
 

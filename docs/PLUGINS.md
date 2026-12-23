@@ -172,7 +172,7 @@ interface Exporter {
 }
 
 interface ConnectorSymbol {
-  id: string; // ends up in node.style, hence in the .json file
+  id: string; // ends up in node.style, hence in the saved drawing file
   labelKey: string; // i18n key of the name shown in menus
   tip: number; // origin-to-tip distance, used to place the node label
   draw(group: SVGGElement): void;
