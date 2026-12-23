@@ -9,6 +9,7 @@ import Ajv from "ajv";
 import yauzl from "yauzl";
 import yazl from "yazl";
 import { assertSafeComponentSvg } from "./component-svg.mjs";
+import { equipmentPropertiesProblem } from "./component-rules.mjs";
 
 const MAX_FILE_SIZE = 8 * 1024 * 1024;
 const MAX_ARCHIVE_SIZE = 128 * 1024 * 1024;
@@ -260,6 +261,43 @@ function validateManifest(manifest) {
   }
 }
 
+function equipmentGeometryMessage(problem, id) {
+  switch (problem) {
+    case "properties":
+      return `Invalid equipment properties: ${id}`;
+    case "mixed":
+      return `Mixed equipment properties: ${id}`;
+    case "designation":
+      return `Invalid equipment designation or fuse style: ${id}`;
+    case "nodes":
+      return `Invalid equipment nodes: ${id}`;
+    case "node":
+      return `Invalid equipment node: ${id}`;
+    case "pins":
+      return `Invalid equipment pins: ${id}`;
+    case "pin":
+      return `Invalid equipment pin: ${id}`;
+    case "fuseSlots":
+      return `Invalid equipment fuse slots: ${id}`;
+    case "fuseSlot":
+      return `Invalid equipment fuse slot: ${id}`;
+    case "cable":
+      return `Invalid equipment cable dimensions: ${id}`;
+    case "conductors":
+      return `Invalid equipment conductors: ${id}`;
+    case "conductor":
+      return `Invalid equipment conductor: ${id}`;
+    case "duplicateConductor":
+      return `Duplicate equipment conductor ID: ${id}`;
+    case "connector":
+      return `Invalid equipment connector: ${id}`;
+    case "connectorMapping":
+      return `Invalid equipment connector mapping: ${id}`;
+    default:
+      return `Invalid equipment properties: ${id}`;
+  }
+}
+
 export function verifyGeometry(descriptor) {
   const { type, id, order, properties: props } = descriptor;
   if (id !== id.trim() || (order !== undefined && !Number.isSafeInteger(order)))
@@ -269,85 +307,8 @@ export function verifyGeometry(descriptor) {
   if (type === "terminal" && props.wireSectionMinMm2 > props.wireSectionMaxMm2)
     throw new Error(`Invalid terminal wire section range: ${id}`);
   if (type === "equipment") {
-    if (props.connection === "direct") {
-      const nonempty = (value) => typeof value === "string" && value.trim() !== "";
-      const coordinate = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
-      if (
-        (props.designationPrefix !== undefined && !nonempty(props.designationPrefix)) ||
-        (props.fuseStyle !== undefined && !nonempty(props.fuseStyle))
-      )
-        throw new Error(`Invalid equipment designation or fuse style: ${id}`);
-      if (!Array.isArray(props.nodes) || !props.nodes.length)
-        throw new Error(`Invalid equipment nodes: ${id}`);
-      const nodes = new Set();
-      for (const node of props.nodes) {
-        if (!nonempty(node) || nodes.has(node)) throw new Error(`Invalid equipment node: ${id}`);
-        nodes.add(node);
-      }
-      if (!Array.isArray(props.pins) || !props.pins.length) throw new Error(`Invalid equipment pins: ${id}`);
-      const pinIds = new Set();
-      for (const pin of props.pins) {
-        if (
-          !pin ||
-          typeof pin !== "object" ||
-          Array.isArray(pin) ||
-          Object.keys(pin).some((key) => key !== "id" && key !== "x" && key !== "y" && key !== "node") ||
-          !nonempty(pin.id) ||
-          pinIds.has(pin.id) ||
-          !coordinate(pin.x) ||
-          !coordinate(pin.y) ||
-          !nonempty(pin.node) ||
-          !nodes.has(pin.node)
-        )
-          throw new Error(`Invalid equipment pin: ${id}`);
-        pinIds.add(pin.id);
-      }
-      if (
-        Object.hasOwn(props, "nominalLengthMm") ||
-        Object.hasOwn(props, "outerDiameterMm") ||
-        Object.hasOwn(props, "conductors") ||
-        Object.hasOwn(props, "connector")
-      )
-        throw new Error(`Mixed equipment properties: ${id}`);
-      if (!Array.isArray(props.fuseSlots)) throw new Error(`Invalid equipment fuse slots: ${id}`);
-      const slotIds = new Set();
-      for (const slot of props.fuseSlots) {
-        if (
-          !slot ||
-          typeof slot !== "object" ||
-          Array.isArray(slot) ||
-          Object.keys(slot).some(
-            (key) => key !== "id" && key !== "x" && key !== "y" && key !== "from" && key !== "to",
-          ) ||
-          !nonempty(slot.id) ||
-          slotIds.has(slot.id) ||
-          !coordinate(slot.x) ||
-          !coordinate(slot.y) ||
-          !nonempty(slot.from) ||
-          !nonempty(slot.to) ||
-          !nodes.has(slot.from) ||
-          !nodes.has(slot.to) ||
-          slot.from === slot.to
-        )
-          throw new Error(`Invalid equipment fuse slot: ${id}`);
-        slotIds.add(slot.id);
-      }
-    } else {
-      if (Object.hasOwn(props, "connection") || Object.hasOwn(props, "fuseSlots"))
-        throw new Error(`Mixed equipment properties: ${id}`);
-      const conductorIds = new Set(props.conductors.map(({ id: conductorId }) => conductorId));
-      if (conductorIds.size !== props.conductors.length)
-        throw new Error(`Duplicate equipment conductor ID: ${id}`);
-      if (props.connector) {
-        const entries = Object.entries(props.connector.pins);
-        if (
-          entries.length !== conductorIds.size ||
-          entries.some(([conductor, pin]) => !conductorIds.has(conductor) || pin !== pin.trim()) ||
-          new Set(entries.map(([, pin]) => pin)).size !== entries.length
-        )
-          throw new Error(`Invalid equipment connector mapping: ${id}`);
-      }
-    }
+    const problem = equipmentPropertiesProblem(props);
+    if (problem) throw new Error(equipmentGeometryMessage(problem, id));
   }
   if (type !== "connector") return;
   const pins = new Set(props.pins);

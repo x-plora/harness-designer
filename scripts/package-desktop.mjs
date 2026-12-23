@@ -102,6 +102,7 @@ async function stageApp(stage, project, pkg) {
   for (const file of [
     "print-document.mjs",
     "component-library.mjs",
+    "component-rules.mjs",
     "component-svg.mjs",
     "production-export.mjs",
     "production-table.mjs",
@@ -137,6 +138,7 @@ async function stageApp(stage, project, pkg) {
     "electron/tabs-state.mjs",
     "shared/print-document.mjs",
     "shared/component-library.mjs",
+    "shared/component-rules.mjs",
     "shared/component-svg.mjs",
     "shared/production-export.mjs",
     "shared/production-table.mjs",

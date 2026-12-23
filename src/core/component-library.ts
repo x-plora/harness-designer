@@ -1,4 +1,5 @@
 import { getLocale } from "@/i18n";
+import { equipmentPropertiesProblem } from "../../shared/component-rules.mjs";
 import type { DocumentComponent, JunctionOutlet, WireUnit } from "./types";
 
 type LocalizedText = Record<"ru" | "en" | "it", string>;
@@ -112,8 +113,6 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 const positive = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
-const nonnegative = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0;
 const localized = (value: unknown): value is LocalizedText =>
   record(value) && nonempty(value.ru) && nonempty(value.en) && nonempty(value.it);
 
@@ -143,90 +142,7 @@ function validSection(section: unknown, unit: unknown): boolean {
 }
 
 function validEquipmentProperties(props: Record<string, unknown>): boolean {
-  if (props.connection === "direct") {
-    if (
-      Object.hasOwn(props, "nominalLengthMm") ||
-      Object.hasOwn(props, "outerDiameterMm") ||
-      Object.hasOwn(props, "conductors") ||
-      Object.hasOwn(props, "connector")
-    )
-      return false;
-    if (
-      (props.designationPrefix !== undefined && !nonempty(props.designationPrefix)) ||
-      (props.fuseStyle !== undefined && !nonempty(props.fuseStyle))
-    )
-      return false;
-    if (!Array.isArray(props.nodes) || !props.nodes.length) return false;
-    const nodes = new Set<string>();
-    for (const node of props.nodes as unknown[]) {
-      if (!nonempty(node) || nodes.has(node)) return false;
-      nodes.add(node);
-    }
-    if (!Array.isArray(props.pins) || !props.pins.length) return false;
-    const pinIds = new Set<string>();
-    for (const pin of props.pins as unknown[]) {
-      if (
-        !record(pin) ||
-        Object.keys(pin).some((key) => key !== "id" && key !== "x" && key !== "y" && key !== "node") ||
-        !nonempty(pin.id) ||
-        pinIds.has(pin.id) ||
-        !nonnegative(pin.x) ||
-        !nonnegative(pin.y) ||
-        !nonempty(pin.node) ||
-        !nodes.has(pin.node)
-      )
-        return false;
-      pinIds.add(pin.id);
-    }
-    if (!Array.isArray(props.fuseSlots)) return false;
-    const slotIds = new Set<string>();
-    for (const slot of props.fuseSlots as unknown[]) {
-      if (
-        !record(slot) ||
-        Object.keys(slot).some(
-          (key) => key !== "id" && key !== "x" && key !== "y" && key !== "from" && key !== "to",
-        ) ||
-        !nonempty(slot.id) ||
-        slotIds.has(slot.id) ||
-        !nonnegative(slot.x) ||
-        !nonnegative(slot.y) ||
-        !nonempty(slot.from) ||
-        !nonempty(slot.to) ||
-        !nodes.has(slot.from) ||
-        !nodes.has(slot.to) ||
-        slot.from === slot.to
-      )
-        return false;
-      slotIds.add(slot.id);
-    }
-    return true;
-  }
-  if (Object.hasOwn(props, "connection") || Object.hasOwn(props, "fuseSlots")) return false;
-  if (!positive(props.nominalLengthMm) || !positive(props.outerDiameterMm)) return false;
-  if (!Array.isArray(props.conductors) || !props.conductors.length) return false;
-  const ids = new Set<string>();
-  for (const conductor of props.conductors as unknown[]) {
-    if (
-      !record(conductor) ||
-      !nonempty(conductor.id) ||
-      !/^[A-Za-z0-9]+$/.test(conductor.id) ||
-      ids.has(conductor.id) ||
-      !nonempty(conductor.color) ||
-      !validSection(conductor.section, conductor.sectionUnit) ||
-      typeof conductor.func !== "string"
-    )
-      return false;
-    ids.add(conductor.id);
-  }
-  if (props.connector === undefined) return true;
-  if (!record(props.connector) || !nonempty(props.connector.componentId) || !record(props.connector.pins))
-    return false;
-  const entries = Object.entries(props.connector.pins);
-  return (
-    entries.length === ids.size &&
-    entries.every(([id, pin]) => ids.has(id) && nonempty(pin) && pin === pin.trim()) &&
-    new Set(entries.map(([, pin]) => pin)).size === entries.length
-  );
+  return equipmentPropertiesProblem(props) === null;
 }
 
 function validProperties(type: unknown, props: Record<string, unknown>): boolean {
