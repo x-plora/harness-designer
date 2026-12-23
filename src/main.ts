@@ -42,9 +42,10 @@ import type { ReportFocus } from "./ui/report";
 import { renderPluginsPanel } from "./ui/pluginsPanel";
 import { createPluginHost } from "./plugins/host";
 import { builtinExporters } from "./io/exporters";
-import { DOC_KEY, adoptAutosaveFrom, safeGet, safeSet } from "./io/storage";
+import { DOC_KEY } from "./io/storage";
+import { adoptRecoveryFrom, readRecovery, recoveryDigest, writeRecovery } from "./io/recovery";
 import { announceDocSaved, watchOtherTabs } from "./io/tabs";
-import { readDocFile, serializeDoc } from "./io/file";
+import { readDocFile, serializeDocCompact } from "./io/file";
 import { createFileSession, describeFileError } from "./io/filesession";
 import { createDesktopFilePlatform } from "./io/desktop-files";
 import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanel, refreshPanels } from "./ui/panel";
@@ -290,22 +291,72 @@ app.plugins = createPluginHost({
 
 let storageWarned = false;
 let saveTimer: number | undefined;
+let autosaveReady = false;
+let lastDigest: string | null = null;
+let saveVersion = 0;
+let saveChain: Promise<void> = Promise.resolve();
+let initialRecoveryText: string | null = null;
+
+const recoveryText = (doc: HarnessDoc): string =>
+  hasRevisionRelease(doc) ? serializeDocCompact(doc) : JSON.stringify(doc);
+
+const persistAutosave = (force = false): Promise<boolean> => {
+  window.clearTimeout(saveTimer);
+  saveTimer = undefined;
+  if (desktopBridge?.tabs || !autosaveReady) return Promise.resolve(true);
+  let text: string;
+  try {
+    text = recoveryText(store.doc);
+  } catch (err) {
+    console.error("[harness] failed to encode autosave", err);
+    return Promise.resolve(false);
+  }
+  const digest = recoveryDigest(text);
+  const version = ++saveVersion;
+  const write = async (): Promise<boolean> => {
+    if (version !== saveVersion && !force) return true;
+    if (!force && digest === lastDigest) return true;
+    const result = await writeRecovery(DOC_KEY, text);
+    if (result === "ok") {
+      lastDigest = digest;
+      if (!isDesktop) announceDocSaved();
+      return true;
+    }
+    if (storageWarned) return false;
+    storageWarned = true;
+    toast.error(t(result === "quota" ? "toast.storageFull" : "toast.storageOff"));
+    return false;
+  };
+  const next = saveChain.then(write, write);
+  saveChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next.catch((err: unknown) => {
+    console.error("[harness] failed to save autosave", err);
+    if (!storageWarned) {
+      storageWarned = true;
+      toast.error(t("toast.storageOff"));
+    }
+    return false;
+  });
+};
+
+const scheduleSave = (): void => {
+  if (desktopBridge?.tabs || !autosaveReady) return;
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    saveTimer = undefined;
+    void persistAutosave();
+  }, 250);
+};
 
 if (!desktopBridge?.tabs) {
-  store.setPersister((doc) => {
+  store.setPersister(() => {
     // the file on disk, when one is linked, is where the work really lives; the
     // browser's own copy below stays as the safety net for a drawing with no file
     file.queueAutosave();
-    window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => {
-      const result = safeSet(DOC_KEY, hasRevisionRelease(doc) ? serializeDoc(doc) : JSON.stringify(doc));
-      // the other tabs share the same storage, so they have to be told the
-      // latest autosave is no longer theirs
-      if (result === "ok" && !isDesktop) announceDocSaved();
-      if (result === "ok" || storageWarned) return;
-      storageWarned = true;
-      toast.error(t(result === "quota" ? "toast.storageFull" : "toast.storageOff"));
-    }, 250);
+    scheduleSave();
   });
 }
 
@@ -596,11 +647,12 @@ if (!isDesktop) watchOtherTabs(() => toast.show(t("toast.otherTab")));
 
 /* ---------------- startup ---------------- */
 
-function initialDoc(): unknown {
+async function initialDoc(): Promise<unknown> {
   // a drawing left open under a key another build used is carried over rather
   // than silently abandoned
-  if (!isDesktop) adoptAutosaveFrom(["harness.doc.v2", "harnessDoc"]);
-  const saved = safeGet(DOC_KEY);
+  if (!isDesktop) await adoptRecoveryFrom(["harness.doc.v2", "harnessDoc"]);
+  const saved = await readRecovery(DOC_KEY);
+  initialRecoveryText = saved;
   if (saved) {
     try {
       const parsed: unknown = JSON.parse(saved);
@@ -719,10 +771,13 @@ async function startup(): Promise<void> {
     });
   } else {
     try {
-      store.load(initialDoc(), { reason: "init" });
+      store.load(await initialDoc(), { reason: "init" });
     } catch (error) {
       toast.error(describeFileError(error, t));
     }
+    autosaveReady = true;
+    lastDigest = initialRecoveryText === null ? null : recoveryDigest(initialRecoveryText);
+    scheduleSave();
   }
   finishStartup();
   libraryStarted = true;

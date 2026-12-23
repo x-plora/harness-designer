@@ -6,6 +6,7 @@
  * fact that a save happened, not the document itself: the tab being told
  * decides what to offer the user.
  */
+import { RECOVERY_LOCALSTORAGE_LIMIT } from "./recovery";
 import { DOC_KEY } from "./storage";
 
 const CHANNEL_NAME = "harness-designer";
@@ -67,9 +68,11 @@ export function watchOtherTabs(onOtherTabSaved: () => void): () => void {
   };
   channel?.addEventListener("message", onMessage);
 
-  // The event only ever comes from other tabs; key removal is ignored.
+  // The event only ever comes from other tabs and only covers the small
+  // localStorage fallback; larger IndexedDB saves use the channel.
   const onStorage = (ev: StorageEvent): void => {
     if (ev.key !== DOC_KEY || ev.newValue === null) return;
+    if (ev.newValue.length > RECOVERY_LOCALSTORAGE_LIMIT) return;
     fire();
   };
   window.addEventListener("storage", onStorage);

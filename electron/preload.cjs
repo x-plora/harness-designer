@@ -78,6 +78,11 @@ if (process.isMainFrame) {
     publish: (request) => ipcRenderer.invoke("harness:production:publish", request),
     openRevision: (token) => ipcRenderer.invoke("harness:production:open", token),
   });
+  const recovery = Object.freeze({
+    read: () => ipcRenderer.invoke("harness:recovery:read"),
+    write: (text) => ipcRenderer.invoke("harness:recovery:write", text),
+    remove: () => ipcRenderer.invoke("harness:recovery:remove"),
+  });
   contextBridge.exposeInMainWorld(
     "harnessDesktop",
     Object.freeze({
@@ -92,6 +97,7 @@ if (process.isMainFrame) {
       print,
       libraries,
       production,
+      recovery,
     }),
   );
 }

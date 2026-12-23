@@ -17,9 +17,11 @@ import {
 import { emptyDoc } from "@/core/doc";
 import { Store } from "@/core/store";
 import type { FileSession } from "@/io/filesession";
+import { readRecovery, RECOVERY_LOCALSTORAGE_LIMIT } from "@/io/recovery";
 import { DOC_KEY } from "@/io/storage";
 import { attachKeyboard } from "@/ui/keyboard";
 import * as dialogLifecycle from "@/ui/dialogs";
+import { createFakeIndexedDb } from "./fake-indexeddb";
 
 const clean: DesktopFileCheckpoint = { attached: false, dirty: false, stale: false, requiresNewCopy: false };
 
@@ -196,6 +198,11 @@ describe("desktop editor tab lifecycle", () => {
   let write: ReturnType<typeof vi.fn<(key: string, value: string) => void>>;
   const recovered = () => decodeDesktopRecovery(storage.get(DOC_KEY) ?? "");
 
+  const flush = async (): Promise<void> => {
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+  };
+  const quotaError = (): Error => Object.assign(new Error("full"), { name: "QuotaExceededError", code: 22 });
+
   beforeEach(() => {
     vi.useFakeTimers();
     storage = new Map();
@@ -203,7 +210,11 @@ describe("desktop editor tab lifecycle", () => {
       storage.set(key, value);
     });
     vi.stubGlobal("window", { setTimeout, clearTimeout });
-    vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: write });
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: write,
+      removeItem: (key: string) => storage.delete(key),
+    });
   });
 
   afterEach(() => {
@@ -253,6 +264,7 @@ describe("desktop editor tab lifecycle", () => {
       expect(write).not.toHaveBeenCalled();
       setCheckpoint({ ...clean });
       await vi.advanceTimersByTimeAsync(250);
+      await flush();
       expect(await close("window")).toEqual({ requestId: "close", ready: true });
       expect(storage.get(DOC_KEY)).toBe(raw);
       expect(write).not.toHaveBeenCalled();
@@ -263,6 +275,7 @@ describe("desktop editor tab lifecycle", () => {
         }),
       ).toBe(true);
       await vi.advanceTimersByTimeAsync(250);
+      await flush();
       expect(recovered()?.doc).toMatchObject({ meta: { title: "New drawing" } });
       expect(storage.get(DOC_KEY)).not.toBe(raw);
     } finally {
@@ -319,6 +332,7 @@ describe("desktop editor tab lifecycle", () => {
     const checkpoint = { ...clean, attached: true, acceptedRevision: "accepted" };
     setCheckpoint(checkpoint);
     await vi.advanceTimersByTimeAsync(250);
+    await flush();
     expect(recovered()?.checkpoint).toEqual(checkpoint);
     write.mockImplementation(() => {
       throw new DOMException("full", "QuotaExceededError");
@@ -407,6 +421,128 @@ describe("desktop editor tab lifecycle", () => {
     } finally {
       logger.mockRestore();
     }
+  });
+
+  it("writes recovery to IndexedDB and migrates a legacy localStorage entry", async () => {
+    const doc = emptyDoc();
+    doc.meta.title = "Legacy recovery";
+    storage.set(DOC_KEY, encodeDesktopRecovery(doc, { ...clean, dirty: false }));
+    vi.stubGlobal("indexedDB", createFakeIndexedDb());
+    const { start, store, setCheckpoint, toast } = fixture({ kind: "restore" });
+    await start();
+    expect(store.doc.meta.title).toBe("Legacy recovery");
+    expect(storage.has(DOC_KEY)).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalledWith("desktop.tabs.restoreFailed");
+    expect(decodeDesktopRecovery((await readRecovery(DOC_KEY)) ?? "")?.doc).toMatchObject({
+      meta: { title: "Legacy recovery" },
+    });
+    store.edit((current) => {
+      current.meta.title = "Edited in IndexedDB";
+    });
+    setCheckpoint({ ...clean, dirty: true });
+    await vi.advanceTimersByTimeAsync(250);
+    await flush();
+    expect(write).not.toHaveBeenCalled();
+    expect(decodeDesktopRecovery((await readRecovery(DOC_KEY)) ?? "")?.doc).toMatchObject({
+      meta: { title: "Edited in IndexedDB" },
+    });
+  });
+
+  it("reads legacy localStorage recovery when IndexedDB cannot be opened", async () => {
+    const doc = emptyDoc();
+    doc.meta.title = "Fallback recovery";
+    const raw = encodeDesktopRecovery(doc, { ...clean, dirty: false });
+    storage.set(DOC_KEY, raw);
+    vi.stubGlobal("indexedDB", createFakeIndexedDb({ failOpen: new Error("unavailable") }));
+    const { start, store } = fixture({ kind: "restore" });
+    await start();
+    expect(store.doc.meta.title).toBe("Fallback recovery");
+    expect(storage.get(DOC_KEY)).toBeTruthy();
+  });
+
+  it("does not rewrite recovery when the compact digest and length are unchanged", async () => {
+    storage.set(DOC_KEY, encodeDesktopRecovery(emptyDoc(), clean));
+    const { start, setCheckpoint } = fixture({ kind: "restore" });
+    await start();
+    const writes = write.mock.calls.length;
+    setCheckpoint({ ...clean });
+    await vi.advanceTimersByTimeAsync(250);
+    await flush();
+    expect(write).toHaveBeenCalledTimes(writes);
+  });
+
+  it("serializes pending recovery writes and keeps the latest edit", async () => {
+    let blockFirst = true;
+    let release: (() => void) | undefined;
+    const wait = (operation: "get" | "put" | "delete"): Promise<void> | undefined => {
+      if (operation !== "put" || !blockFirst) return undefined;
+      blockFirst = false;
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+    vi.stubGlobal("indexedDB", createFakeIndexedDb({ wait }));
+    const { start, store, setCheckpoint } = fixture({ kind: "new" });
+    const starting = start();
+    for (let turn = 0; turn < 20 && !release; turn++) await flush();
+    expect(release).toBeDefined();
+    store.edit((doc) => {
+      doc.meta.title = "Latest edit";
+    });
+    setCheckpoint({ ...clean, dirty: true });
+    await vi.advanceTimersByTimeAsync(250);
+    await flush();
+    release?.();
+    await starting;
+    await flush();
+    expect(decodeDesktopRecovery((await readRecovery(DOC_KEY)) ?? "")?.doc).toMatchObject({
+      meta: { title: "Latest edit" },
+    });
+  });
+
+  it("falls back to localStorage for a small recovery copy when IndexedDB is full", async () => {
+    vi.stubGlobal(
+      "indexedDB",
+      createFakeIndexedDb({
+        failWrite: (_key, value) => (value !== undefined ? quotaError() : null),
+      }),
+    );
+    const { start, store, setCheckpoint, toast } = fixture({ kind: "new" });
+    await start();
+    store.edit((doc) => {
+      doc.meta.title = "Small fallback";
+    });
+    setCheckpoint({ ...clean, dirty: true });
+    await vi.advanceTimersByTimeAsync(250);
+    await flush();
+    expect(toast.error).not.toHaveBeenCalledWith("desktop.tabs.recoveryFailed");
+    expect(write).toHaveBeenCalled();
+    expect(recovered()?.doc).toMatchObject({ meta: { title: "Small fallback" } });
+  });
+
+  it("reports quota for a large recovery copy without writing localStorage", async () => {
+    const title = "z".repeat(RECOVERY_LOCALSTORAGE_LIMIT + 1);
+    const doc = emptyDoc();
+    doc.meta.title = title;
+    storage.set(DOC_KEY, encodeDesktopRecovery(doc, { ...clean, dirty: false }));
+    vi.stubGlobal(
+      "indexedDB",
+      createFakeIndexedDb({
+        failWrite: (_key, value) => (value !== undefined ? quotaError() : null),
+      }),
+    );
+    const { start, store, setCheckpoint, toast } = fixture({ kind: "restore" });
+    await start();
+    store.edit((current) => {
+      current.meta.title = `${current.meta.title}x`;
+    });
+    setCheckpoint({ ...clean, dirty: true });
+    await vi.advanceTimersByTimeAsync(250);
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith("desktop.tabs.recoveryFailed");
+    expect(write).not.toHaveBeenCalled();
+    expect(storage.get(DOC_KEY)).toBe(encodeDesktopRecovery(doc, { ...clean, dirty: false }));
   });
 
   it("settles a closing editor before flushing recovery and rescans follow-up dialogs", async () => {

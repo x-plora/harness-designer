@@ -167,6 +167,14 @@ export interface DesktopLibrariesBridge {
   onChanged(fn: (snapshot: DesktopLibrarySnapshot) => void): () => void;
 }
 
+export type DesktopRecoveryResult = "ok" | "quota" | "unavailable";
+
+export interface DesktopRecoveryBridge {
+  read(): Promise<string | null>;
+  write(text: string): Promise<DesktopRecoveryResult>;
+  remove(): Promise<void>;
+}
+
 export interface DesktopProductionBridge {
   exportReport(request: {
     data: ProductionReportSet;
@@ -199,6 +207,7 @@ export interface DesktopBridge {
   readonly print?: DesktopPrintBridge;
   readonly libraries?: DesktopLibrariesBridge;
   readonly production?: DesktopProductionBridge;
+  readonly recovery?: DesktopRecoveryBridge;
 }
 
 declare global {

@@ -22,7 +22,7 @@ import { DOC_VERSION } from "@/core/types";
 import type { MessageKey, Translate } from "@/i18n";
 import { DiskFile, DiskFileError } from "./diskfile";
 import type { DiskFileProblem, FileHandleLike, FilePlatform } from "./diskfile";
-import { documentFileName, saveDocToFile, serializeDoc } from "./file";
+import { documentFileName, saveDocToFile, serializeDoc, serializeDocCompact } from "./file";
 import { ReloadGuard } from "./reloadguard";
 import { createWriteQueue } from "./writequeue";
 
@@ -107,9 +107,9 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   let pausedTold = false;
   /** the drawing is being replaced by what the file holds: the autosave that raises has nothing to write */
   let loading = false;
-  let unlinkedBaseline: string | null = serializeDoc(store.doc);
+  let unlinkedBaseline: string | null = serializeDocCompact(store.doc);
   store.on("load", () => {
-    if (!disk.attached && !loading) unlinkedBaseline = serializeDoc(store.doc);
+    if (!disk.attached && !loading) unlinkedBaseline = serializeDocCompact(store.doc);
   });
 
   const base = (): string => disk.name ?? "";
@@ -125,7 +125,12 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         return;
       }
       try {
-        const result = await disk.write(serializeDoc(store.doc));
+        const result = await disk.write(
+          serializeDoc(store.doc),
+          false,
+          undefined,
+          serializeDocCompact(store.doc),
+        );
         failedOnce = false;
         if (result === "stale") tellPaused();
       } catch (err) {
@@ -167,7 +172,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     if (isLegacy(parsed) || hasRevisionRelease(parsed)) disk.protectOriginal();
     window.clearTimeout(timer);
     timer = undefined;
-    const before = serializeDoc(store.doc);
+    const before = serializeDocCompact(store.doc);
     // `load` raises an autosave, which would find the guard still tripped by the undo
     // that the Reload or Open is putting right, and put the file straight back on hold
     loading = true;
@@ -176,7 +181,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     } finally {
       loading = false;
     }
-    const after = serializeDoc(store.doc);
+    const after = serializeDocCompact(store.doc);
     // the drawing now is the file: the autosave that load queued has nothing to write
     disk.markLoaded(after);
     if (reason === "reload") guard.arm(before, after, store.historyPosition);
@@ -246,7 +251,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     openHandle: (handle) => openWith((receive) => disk.attach(handle, receive)),
 
     captureCheckpoint(): DesktopFileCheckpoint {
-      const docText = serializeDoc(store.doc);
+      const docText = serializeDocCompact(store.doc);
       return {
         attached: disk.attached,
         dirty: disk.attached ? disk.isDirty(docText) : docText !== unlinkedBaseline,
@@ -257,7 +262,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     },
 
     restoreUnlinkedDirty(dirty: boolean): void {
-      unlinkedBaseline = dirty ? null : serializeDoc(store.doc);
+      unlinkedBaseline = dirty ? null : serializeDocCompact(store.doc);
     },
 
     async restoreHandle(handle, recoveredDoc, checkpoint): Promise<boolean> {
@@ -286,15 +291,20 @@ export function createFileSession(options: FileSessionOptions): FileSession {
           unavailable = !diskDoc;
           if (!diskDoc && recoveredDoc === undefined) throw new Error("No usable source or recovery drawing");
           if (diskDoc && (recoveredDoc === undefined || (!checkpoint.dirty && !checkpoint.stale))) {
-            store.load(JSON.parse(serializeDoc(diskDoc.doc)), {
+            store.load(JSON.parse(serializeDocCompact(diskDoc.doc)), {
               reason: "restore",
               refreshLibraryComponents: true,
             });
-            return { acceptDisk: true, docText: serializeDoc(store.doc), stale: false, protectedSource };
+            return {
+              acceptDisk: true,
+              docText: serializeDocCompact(store.doc),
+              stale: false,
+              protectedSource,
+            };
           }
           store.load(recoveredDoc, { reason: "restore" });
-          const diskText = diskDoc ? serializeDoc(diskDoc.doc) : undefined;
-          const recoveredText = serializeDoc(store.doc);
+          const diskText = diskDoc ? serializeDocCompact(diskDoc.doc) : undefined;
+          const recoveredText = serializeDocCompact(store.doc);
           const matches =
             diskText !== undefined &&
             ((checkpoint.acceptedRevision !== undefined &&
@@ -386,7 +396,12 @@ export function createFileSession(options: FileSessionOptions): FileSession {
           // what is on screen when the turn comes, not what was when Save was pressed
           const saved = await queue(async () => {
             if (revision !== disk.attachmentVersion || store.readOnly) return false;
-            const result = await disk.write(serializeDoc(store.doc), true, decision.expectedRevision);
+            const result = await disk.write(
+              serializeDoc(store.doc),
+              true,
+              decision.expectedRevision,
+              serializeDocCompact(store.doc),
+            );
             if (result === "stale") {
               pausedTold = true;
               toast.show(t("toast.fileChanged"), { duration: 8000 });
@@ -427,14 +442,25 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         }
         const safeCopy = migrating || detachedRevisionDraft;
         const ok = safeCopy
-          ? await disk.pickFolderToSaveCopy(documentFileName(store.doc, "json"), () => {
-              if (store.readOnly) throw new DiskFileError("permission");
-              return serializeDoc(store.doc);
-            })
+          ? await disk.pickFolderToSaveCopy(
+              documentFileName(store.doc, "json"),
+              () => {
+                if (store.readOnly) throw new DiskFileError("permission");
+                return serializeDoc(store.doc);
+              },
+              () => {
+                if (store.readOnly) throw new DiskFileError("permission");
+                return serializeDocCompact(store.doc);
+              },
+            )
           : await queue(() =>
               store.readOnly
                 ? Promise.resolve(false)
-                : disk.pickToSave(documentFileName(store.doc, "json"), serializeDoc(store.doc)),
+                : disk.pickToSave(
+                    documentFileName(store.doc, "json"),
+                    serializeDoc(store.doc),
+                    serializeDocCompact(store.doc),
+                  ),
             );
         if (ok) {
           guard.clear();

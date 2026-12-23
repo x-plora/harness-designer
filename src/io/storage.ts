@@ -33,7 +33,7 @@ function store(): Storage | null {
  * Firefox uses `NS_ERROR_DOM_QUOTA_REACHED` and older browsers expose only the
  * numeric code: 22, or 1014 on Firefox.
  */
-function isQuotaError(err: unknown): boolean {
+export function isQuotaError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   const name = err.name;
   if (name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED") return true;

@@ -9,6 +9,7 @@ import { createMenuService } from "./menus.mjs";
 import { createPrintService } from "./print.mjs";
 import { createProductionService } from "./production.mjs";
 import { createPopupService } from "./popup-windows.mjs";
+import { createRecoveryService } from "./recovery.mjs";
 import { assertWritableRevisionPathSync } from "./revision-path.mjs";
 import { buildTrustedReleaseReports } from "../dist-native/production-native.mjs";
 import { APP_SCHEME, APP_URL, serveBundle } from "./protocol.mjs";
@@ -110,6 +111,7 @@ let manifestStore;
 let printService;
 let libraryService;
 let productionService;
+let recoveryService;
 let selectionQueue = Promise.resolve();
 const fileOwners = new Map();
 
@@ -708,7 +710,15 @@ function destroyTab(context, tab) {
 }
 
 async function forgetRecovery(tab) {
-  if (!validTabId(tab.id) || tab.view.webContents.isDestroyed()) return;
+  if (!validTabId(tab.id)) return;
+  if (recoveryService) {
+    try {
+      await recoveryService.remove(tab.id);
+    } catch (error) {
+      console.warn("[harness desktop] closed tab recovery cleanup failed", error);
+    }
+  }
+  if (tab.view.webContents.isDestroyed()) return;
   try {
     await tab.view.webContents.executeJavaScript(
       `localStorage.removeItem(${JSON.stringify("harness.doc.desktop." + tab.id)})`,
@@ -873,6 +883,25 @@ ipcMain.handle("harness:tabs:update-state", (event, value) => {
   tab.ready = Promise.resolve(true);
   if (localeChanged && isActiveTab(tab)) menuService.install(tab);
   pushState(tab.context);
+});
+
+ipcMain.handle("harness:recovery:read", async (event) => {
+  const tab = trustedTab(event);
+  if (!tab || !recoveryService) return null;
+  return recoveryService.read(tab.id);
+});
+
+ipcMain.handle("harness:recovery:write", async (event, text) => {
+  const tab = trustedTab(event);
+  if (!tab || !recoveryService || typeof text !== "string") return "unavailable";
+  const result = await recoveryService.write(tab.id, text);
+  return result === "ok" || result === "quota" || result === "unavailable" ? result : "unavailable";
+});
+
+ipcMain.handle("harness:recovery:remove", async (event) => {
+  const tab = trustedTab(event);
+  if (!tab || !recoveryService) return;
+  await recoveryService.remove(tab.id);
 });
 
 ipcMain.handle("harness:tabs:close-result", (event, result) => {
@@ -1135,6 +1164,9 @@ if (!app.requestSingleInstanceLock()) {
       });
       await libraryService.start();
       manifestStore = createTabsManifestStore(path.join(app.getPath("userData"), "desktop-tabs.json"));
+      recoveryService = createRecoveryService({
+        directory: path.join(app.getPath("userData"), "recovery"),
+      });
       await createMainWindow();
       app.on("activate", () => {
         if (!desktop || desktop.window.isDestroyed()) void createMainWindow().catch(reportStartupFailure);

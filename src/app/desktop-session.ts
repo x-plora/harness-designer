@@ -12,9 +12,10 @@ import { sampleDoc } from "@/core/sample";
 import type { HarnessDoc } from "@/core/types";
 import { getLocale, onLocaleChange } from "@/i18n";
 import { desktopFileHandle } from "@/io/desktop-files";
-import { serializeDoc } from "@/io/file";
+import { serializeDocCompact } from "@/io/file";
 import type { FileSession } from "@/io/filesession";
-import { DOC_KEY, safeGet, safeSet } from "@/io/storage";
+import { readRecovery, recoveryDigest, writeRecovery } from "@/io/recovery";
+import { DOC_KEY } from "@/io/storage";
 import { startingCatalogs } from "@/ui/catalog";
 import { waitForClosingDialogs } from "@/ui/dialogs";
 import { deepActiveElement } from "@/ui/focus";
@@ -79,7 +80,7 @@ export function decodeDesktopRecovery(raw: string): Recovery | null {
 }
 
 export function encodeDesktopRecovery(doc: HarnessDoc, checkpoint: DesktopFileCheckpoint): string {
-  const drawing: unknown = hasRevisionRelease(doc) ? JSON.parse(serializeDoc(doc)) : doc;
+  const drawing: unknown = hasRevisionRelease(doc) ? JSON.parse(serializeDocCompact(doc)) : doc;
   return JSON.stringify({ recoveryVersion: 1, doc: drawing, checkpoint });
 }
 
@@ -159,20 +160,20 @@ async function loadTab(
   files: DesktopFileBridge,
   tabs: DesktopTabsBridge,
   tabId: string,
-): Promise<boolean> {
+): Promise<{ unreadable: boolean; raw: string | null }> {
   const { store, t, toast } = app;
   const startup = await tabs.startup();
   if (startup.kind === "new" || startup.kind === "sample") {
     store.load(startup.kind === "new" ? emptyDrawing(app) : sampleDoc(t), { reason: "init" });
-    return false;
+    return { unreadable: false, raw: null };
   }
   if (startup.kind === "open" && startup.source) {
     await file.openHandle(desktopFileHandle(files, startup.source));
     if (!file.attached) store.load(emptyDrawing(app), { reason: "init" });
-    return false;
+    return { unreadable: false, raw: null };
   }
 
-  const raw = safeGet(DOC_KEY);
+  const raw = await readRecovery(DOC_KEY);
   const recovery = raw === null ? null : decodeDesktopRecovery(raw);
   const name = startup.sourceName ?? startup.source?.name ?? t("desktop.tabs.untitled");
   const unreadable = raw !== null && !recovery;
@@ -183,7 +184,7 @@ async function loadTab(
       recovery?.doc,
       restoredCheckpoint(startup, recovery?.checkpoint),
     );
-    if (restored) return false;
+    if (restored) return { unreadable: false, raw };
     if (file.attached) file.detach();
     if (!unreadable) toast.error(t("desktop.tabs.restoreFailed", { name }));
   } else if (startup.sourceName && recovery) {
@@ -205,7 +206,7 @@ async function loadTab(
       },
     );
   }
-  return unreadable;
+  return { unreadable, raw };
 }
 
 interface DesktopSessionOptions {
@@ -232,12 +233,14 @@ export async function startDesktopSession({
 }: DesktopSessionOptions): Promise<void> {
   const { store, dialogs, t, toast } = app;
   let timer: number | undefined;
-  let lastSaved: string | null = null;
+  let lastDigest: string | null = null;
   let lastState = "";
   let warned = false;
   let ready = false;
   let unreadableRecovery = false;
   let pendingClose: string | null = null;
+  let persistVersion = 0;
+  let writeChain: Promise<void> = Promise.resolve();
   const updateInput = (): void => setInputBlocked(!ready || pendingClose !== null);
   const releaseClose = (requestId: string): void => {
     if (pendingClose !== requestId) return;
@@ -279,39 +282,67 @@ export async function startDesktopSession({
     });
   };
 
-  const persist = (force = false): boolean => {
+  const persist = (force = false): Promise<boolean> => {
     window.clearTimeout(timer);
     timer = undefined;
     const checkpoint = file.captureCheckpoint();
     publish(checkpoint);
     // Keep an unreadable old snapshot until the user actually edits the drawing.
-    if (unreadableRecovery) return true;
-    const text = encodeDesktopRecovery(store.doc, checkpoint);
-    if (!force && text === lastSaved) return true;
-    if (safeSet(DOC_KEY, text) === "ok") {
-      lastSaved = text;
+    if (unreadableRecovery) return Promise.resolve(true);
+    let text: string;
+    try {
+      text = encodeDesktopRecovery(store.doc, checkpoint);
+    } catch (err) {
+      console.error("[harness desktop] failed to encode recovery", err);
+      if (!warned || force) toast.error(t("desktop.tabs.recoveryFailed"));
+      warned = true;
+      return Promise.resolve(false);
+    }
+    const digest = recoveryDigest(text);
+    const version = ++persistVersion;
+    const write = async (): Promise<boolean> => {
+      if (version !== persistVersion && !force) return true;
+      if (!force && digest === lastDigest) return true;
+      const result = await writeRecovery(DOC_KEY, text);
+      if (result !== "ok") {
+        if (!warned || force) toast.error(t("desktop.tabs.recoveryFailed"));
+        warned = true;
+        return false;
+      }
+      lastDigest = digest;
       warned = false;
       return true;
-    }
-    if (!warned || force) toast.error(t("desktop.tabs.recoveryFailed"));
-    warned = true;
-    return false;
+    };
+    const next = writeChain.then(write, write);
+    writeChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next.catch((err: unknown) => {
+      console.error("[harness desktop] failed to save recovery", err);
+      if (!warned || force) toast.error(t("desktop.tabs.recoveryFailed"));
+      warned = true;
+      return false;
+    });
   };
 
   const schedule = (): void => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => persist(), 250);
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      void persist();
+    }, 250);
   };
 
   const initialized = loadTab(app, file, files, tabs, tabId)
-    .catch((err: unknown) => {
+    .catch(async (err: unknown) => {
       console.error("[harness desktop] failed to restore tab", err);
       toast.error(
         err instanceof RevisionIntegrityError
           ? t("file.error.revisionIntegrity")
           : t("desktop.tabs.restoreFailed", { name: t("desktop.tabs.untitled") }),
       );
-      const raw = safeGet(DOC_KEY);
+      const raw = await readRecovery(DOC_KEY);
       const recovery = raw === null ? null : decodeDesktopRecovery(raw);
       if (recovery) {
         if (file.attached) file.detach();
@@ -322,15 +353,16 @@ export async function startDesktopSession({
           if (error instanceof RevisionIntegrityError) toast.error(t("file.error.revisionIntegrity"));
           else if (!(error instanceof EquipmentIntegrityError)) throw error;
           store.load(emptyDrawing(app), { reason: "init" });
-          return true; // do not overwrite the unreadable recovery entry
+          return { unreadable: true, raw }; // do not overwrite the unreadable recovery entry
         }
       } else {
         store.load(emptyDrawing(app), { reason: "init" });
       }
-      return raw !== null && !recovery;
+      return { unreadable: raw !== null && !recovery, raw };
     })
-    .then((unreadable) => {
+    .then(async ({ unreadable, raw }) => {
       unreadableRecovery = unreadable;
+      if (raw !== null) lastDigest = recoveryDigest(raw);
       ready = true;
       store.setPersister(() => {
         unreadableRecovery = false;
@@ -340,7 +372,7 @@ export async function startDesktopSession({
       file.onChange(schedule);
       onLocaleChange(() => publish());
       onThemeChange(() => publish());
-      persist();
+      await persist();
       updateInput();
     });
 
@@ -376,7 +408,7 @@ export async function startDesktopSession({
         await file.flush();
         if (!current()) return;
         if (request.reason === "window") {
-          accepted = persist(true);
+          accepted = await persist(true);
         } else {
           const checkpoint = file.captureCheckpoint();
           if (!checkpoint.dirty && !checkpoint.stale) {
@@ -401,7 +433,7 @@ export async function startDesktopSession({
             }
           }
           // Keep the recovery copy until Main commits the removal of this tab.
-          persist();
+          await persist();
         }
       } catch (err) {
         if (current()) {

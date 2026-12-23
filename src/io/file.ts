@@ -78,17 +78,27 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** The object a saved `.json` holds, with the same section order in every format. */
+function savedDocObject(doc: HarnessDoc): Record<string, unknown> {
+  const drawing = { ...doc };
+  delete drawing.connectorTypes;
+  if (hasRevisionRelease(doc)) return drawing;
+  // Keep the new section last to make serialization stable after reopening.
+  delete drawing.components;
+  return { ...drawing, components: savedDocumentComponents(doc) };
+}
+
 /**
  * The text a saved `.json` holds. One-character indentation keeps the file
  * readable and diffable in version control without bloating it.
  */
 export function serializeDoc(doc: HarnessDoc): string {
-  const drawing = { ...doc };
-  delete drawing.connectorTypes;
-  if (hasRevisionRelease(doc)) return JSON.stringify(drawing, null, 1);
-  // Keep the new section last to make serialization stable after reopening.
-  delete drawing.components;
-  return JSON.stringify({ ...drawing, components: savedDocumentComponents(doc) }, null, 1);
+  return JSON.stringify(savedDocObject(doc), null, 1);
+}
+
+/** Compact form for recovery copies and internal comparisons; saved files stay pretty. */
+export function serializeDocCompact(doc: HarnessDoc): string {
+  return JSON.stringify(savedDocObject(doc));
 }
 
 /** Saves the document as a `.json` download. */

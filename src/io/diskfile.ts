@@ -60,6 +60,7 @@ export interface FilePlatform {
 interface RestoredDrawing {
   acceptDisk: boolean;
   docText?: string;
+  docKey?: string;
   stale: boolean;
   protectedSource: boolean;
 }
@@ -130,6 +131,8 @@ export class DiskFile {
   private fileText = "";
   /** the drawing as last written or loaded: writing the same thing again is skipped */
   private docText = "";
+  /** compact comparison form of the same drawing for dirty checks */
+  private docKey = "";
   private changed = false;
   private canWrite = false;
   private timer: number | undefined;
@@ -182,8 +185,8 @@ export class DiskFile {
     return this.handle !== null && this.canWrite && !this.changed && !this.protectedSource;
   }
 
-  isDirty(docText: string): boolean {
-    return this.docText !== docText;
+  isDirty(docKey: string): boolean {
+    return this.docKey !== docKey;
   }
 
   onChange(fn: () => void): () => void {
@@ -221,7 +224,7 @@ export class DiskFile {
    * Shows the save dialog and writes the drawing there. Resolves false if the
    * dialog was dismissed, in which case nothing is attached or written.
    */
-  async pickToSave(suggestedName: string, text: string): Promise<boolean> {
+  async pickToSave(suggestedName: string, text: string, docKey = text): Promise<boolean> {
     if (this.protectedSource) throw new DiskFileError("migrated-save-as");
     const w = this.platform;
     if (!w.showSaveFilePicker) return false;
@@ -239,7 +242,7 @@ export class DiskFile {
       if (!(await this.askToWrite(handle))) throw new DiskFileError("permission");
       const before = await handle.getFile();
       if (revision !== this.revision) return false;
-      linked = await this.saveNewHandle(handle, text, before.revision, revision);
+      linked = await this.saveNewHandle(handle, text, before.revision, revision, docKey);
       return linked;
     } finally {
       if (!linked) await this.release(handle);
@@ -247,7 +250,11 @@ export class DiskFile {
   }
 
   /** A save-file picker can truncate an existing file before returning its handle. */
-  async pickFolderToSaveCopy(suggestedName: string, getText: () => string): Promise<boolean> {
+  async pickFolderToSaveCopy(
+    suggestedName: string,
+    getText: () => string,
+    getKey: () => string = getText,
+  ): Promise<boolean> {
     const source = this.handle;
     const revision = this.revision;
     const w = this.platform;
@@ -292,7 +299,7 @@ export class DiskFile {
           const before = await copy.getFile();
           if (before.size !== 0) continue;
           if (revision !== this.revision) return false;
-          linked = await this.saveNewHandle(copy, getText(), before.revision, revision);
+          linked = await this.saveNewHandle(copy, getText(), before.revision, revision, getKey());
           return linked;
         } finally {
           if (!linked && copy !== source) await this.release(copy);
@@ -314,6 +321,7 @@ export class DiskFile {
     text: string,
     expectedRevision: string | undefined,
     revision: number,
+    docKey: string,
   ): Promise<boolean> {
     const written = await this.writeText(handle, text, expectedRevision);
     const file = written ?? (await handle.getFile());
@@ -324,6 +332,7 @@ export class DiskFile {
     const previous = this.handle;
     this.useHandle(handle, true);
     this.docText = text;
+    this.docKey = docKey;
     this.fileText = text;
     if (matches) {
       this.stamp = stampOf(file);
@@ -392,6 +401,7 @@ export class DiskFile {
         this.changed = state.stale;
         this.savedRevision = acceptedRevision;
         this.docText = state.docText ?? "";
+        this.docKey = state.docKey ?? state.docText ?? "";
         if (state.acceptDisk && contents) {
           this.stamp = stampOf(contents.file);
           this.savedRevision = this.observedRevision = contents.file.revision;
@@ -430,6 +440,7 @@ export class DiskFile {
     this.observedRevision = undefined;
     this.fileText = "";
     this.docText = "";
+    this.docKey = "";
     this.startWatching();
   }
 
@@ -518,11 +529,14 @@ export class DiskFile {
   ): string {
     // Keep the accepted fingerprint and drawing baseline if parsing/loading fails.
     const previousDocText = this.docText;
+    const previousDocKey = this.docKey;
     this.docText = "";
+    this.docKey = "";
     try {
       receive?.(text);
     } catch (err) {
       this.docText = previousDocText;
+      this.docKey = previousDocKey;
       throw err;
     }
     this.stamp = stampOf(file);
@@ -550,8 +564,9 @@ export class DiskFile {
    * the file byte for byte. Without this the first edit-free save after a load
    * would rewrite a file nobody had changed.
    */
-  markLoaded(docText: string): void {
+  markLoaded(docText: string, docKey = docText): void {
     this.docText = docText;
+    this.docKey = docKey;
   }
 
   /** Keeps the original handle read-only through reload and history changes. */
@@ -572,6 +587,7 @@ export class DiskFile {
     text: string,
     force = false,
     expectedRevision?: string,
+    docKey = text,
   ): Promise<"written" | "skipped" | "stale"> {
     const handle = this.requireHandle();
     const revision = this.revision;
@@ -581,7 +597,7 @@ export class DiskFile {
     }
     if (!force) {
       if (!this.canWrite) return "skipped";
-      if (text === this.docText) return "skipped";
+      if (docKey === this.docKey) return "skipped";
       if (await this.checkNow()) return "stale";
       expectedRevision = this.observedRevision;
     }
@@ -615,6 +631,7 @@ export class DiskFile {
     if (revision !== this.revision) return "skipped";
     if (!matches) {
       this.docText = text;
+      this.docKey = docKey;
       await this.checkNow();
       return "written";
     }
@@ -624,6 +641,7 @@ export class DiskFile {
     this.savedRevision = this.observedRevision = file.revision;
     this.fileText = text;
     this.docText = text;
+    this.docKey = docKey;
     const wasStale = this.changed;
     this.changed = false;
     if (wasStale || handle.capability !== undefined) this.emit();
