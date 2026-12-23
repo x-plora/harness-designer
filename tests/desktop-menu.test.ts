@@ -65,6 +65,7 @@ describe("desktop application menu", () => {
       "export.svg",
       "export.png",
       "export.csv",
+      "export.json",
       "protectionSpec.title",
       "export.print",
       "export.cutList",

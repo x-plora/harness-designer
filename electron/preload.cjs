@@ -33,7 +33,8 @@ if (process.isMainFrame) {
     pickFolder: () => ipcRenderer.invoke("harness:files:pickFolder"),
     child: (folder, name, create) => ipcRenderer.invoke("harness:files:child", folder, name, create),
     read: (token) => ipcRenderer.invoke("harness:files:read", token),
-    write: (token, text, revision) => ipcRenderer.invoke("harness:files:write", token, text, revision),
+    // Bytes travel as Uint8Array through Electron's structured-clone IPC.
+    write: (token, bytes, revision) => ipcRenderer.invoke("harness:files:write", token, bytes, revision),
     sameEntry: (first, second) => ipcRenderer.invoke("harness:files:sameEntry", first, second),
     release: (token) => ipcRenderer.invoke("harness:files:release", token),
     protect: (token) => ipcRenderer.invoke("harness:files:protect", token),

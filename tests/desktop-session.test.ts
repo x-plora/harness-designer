@@ -102,6 +102,7 @@ function fixture(startup: DesktopTabStartup) {
       return checkpoint.attached && !checkpoint.stale && !checkpoint.requiresNewCopy;
     },
     supported: true,
+    setArchiveState: vi.fn(),
     queueAutosave: vi.fn(),
     flush: vi.fn(async () => {}),
     onChange: (listener) => {

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
+import { unzipSync, zipSync } from "fflate";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { readLibrarySource } from "../shared/component-library.mjs";
 import type { ToastApi } from "@/app/context";
 import { setLibraryComponents } from "@/core/component-library";
@@ -13,6 +16,7 @@ import type { Translate } from "@/i18n";
 import { DiskFileError } from "@/io/diskfile";
 import type { DiskFileProblem, FileHandleLike } from "@/io/diskfile";
 import { serializeDoc } from "@/io/file";
+import { packDrawingArchive, unpackDrawingArchive } from "../shared/drawing-archive.mjs";
 import { createFileSession, describeFileError } from "@/io/filesession";
 import type { FileSession } from "@/io/filesession";
 
@@ -26,28 +30,65 @@ import type { FileSession } from "@/io/filesession";
  * at every two seconds, and both are wound forward by hand.
  */
 
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function concat(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const out = new Uint8Array(total);
+  let position = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, position);
+    position += chunk.length;
+  }
+  return out;
+}
+
+function isZip(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x50 && bytes[1] === 0x4b;
+}
+
+function docFromBytes(bytes: Uint8Array): HarnessDoc {
+  if (isZip(bytes)) {
+    const entries = unzipSync(bytes);
+    const document = entries["document.json"];
+    if (!document) throw new Error("missing document.json");
+    return JSON.parse(decoder.decode(document)) as HarnessDoc;
+  }
+  return JSON.parse(decoder.decode(bytes)) as HarnessDoc;
+}
+
 /** A file that lives in memory. Somebody else can rewrite it, or make writing to it fail. */
-function memoryFile(initial: string, name = "harness.json") {
+function memoryFile(initial: string | Uint8Array, name = "harness.json") {
   const state = {
-    text: initial,
+    bytes: typeof initial === "string" ? encoder.encode(initial) : initial,
     modified: 1000,
     writes: 0,
     permission: "granted" as PermissionState,
     failWrites: false,
+    get text(): string {
+      return decoder.decode(state.bytes);
+    },
+    set text(value: string) {
+      state.bytes = encoder.encode(value);
+    },
   };
   const handle: FileHandleLike = {
     name,
-    getFile: () => Promise.resolve(new File([state.text], name, { lastModified: state.modified })),
+    getFile: () => {
+      const copy = new Uint8Array(state.bytes);
+      return Promise.resolve(new File([copy.buffer], name, { lastModified: state.modified }));
+    },
     createWritable: () => {
       if (state.failWrites) return Promise.reject(new Error("disk full"));
-      let buffer = "";
+      const chunks: Uint8Array[] = [];
       return Promise.resolve({
-        write: (data: string) => {
-          buffer += data;
+        write: (data: Uint8Array) => {
+          chunks.push(data);
           return Promise.resolve();
         },
         close: () => {
-          state.text = buffer;
+          state.bytes = concat(chunks);
           state.modified += 10;
           state.writes++;
           return Promise.resolve();
@@ -57,11 +98,11 @@ function memoryFile(initial: string, name = "harness.json") {
     queryPermission: () => Promise.resolve(state.permission),
     requestPermission: () => Promise.resolve(state.permission),
   };
-  const outside = (text: string): void => {
-    state.text = text;
+  const outside = (text: string | Uint8Array): void => {
+    state.bytes = typeof text === "string" ? encoder.encode(text) : text;
     state.modified += 500;
   };
-  const title = (): string => (JSON.parse(state.text) as { meta: { title: string } }).meta.title;
+  const title = (): string => docFromBytes(state.bytes).meta.title;
   return { state, handle, outside, title };
 }
 
@@ -192,14 +233,26 @@ describe("localized file picker filters", () => {
     const s = setup({ translate: (key) => (key === "file.jsonType" ? description : key) });
     await s.session.open();
     expect(s.showOpenFilePicker).toHaveBeenCalledWith({
-      types: [{ description, accept: { "application/json": [".json"] } }],
+      types: [
+        {
+          description,
+          accept: { "application/json": [".json"], "application/zip": [".hdraw"] },
+        },
+      ],
       multiple: false,
     });
 
     description = "Disegno cablaggio";
     await s.session.saveAs();
     expect(s.showSaveFilePicker).toHaveBeenCalledWith(
-      expect.objectContaining({ types: [{ description, accept: { "application/json": [".json"] } }] }),
+      expect.objectContaining({
+        types: [
+          {
+            description,
+            accept: { "application/json": [".json"], "application/zip": [".hdraw"] },
+          },
+        ],
+      }),
     );
     expect(s.second.title()).toBe("mine");
   });
@@ -237,7 +290,7 @@ describe("approved revision files", () => {
     expect(s.showSaveFilePicker).not.toHaveBeenCalled();
     expect(s.showDirectoryPicker).toHaveBeenCalledOnce();
     const copy = [...s.folder.values()][0]!;
-    expect((JSON.parse(copy.state.text) as HarnessDoc).revisionInfo).toEqual({
+    expect(docFromBytes(copy.state.bytes).revisionInfo).toEqual({
       projectId: release.doc.revisionInfo!.projectId,
       parentId: "B",
     });
@@ -312,7 +365,7 @@ describe("component definition migration on disk", () => {
       } else {
         await s.session[action]();
       }
-      const saved = JSON.parse((action === "saveAs" ? s.second : s.file).state.text) as HarnessDoc;
+      const saved = docFromBytes((action === "saveAs" ? s.second : s.file).state.bytes);
       expect(saved.connectorTypes).toBeUndefined();
       expect(saved.components).toMatchObject([{ id: connector.id, type: "connector" }]);
       expect(saved.tables).toEqual(s.store.doc.tables);
@@ -890,8 +943,8 @@ describe("saving a migrated drawing", () => {
     const s = await openedLegacy();
     const uuid = "00000000-0000-4000-8000-000000000001";
     vi.spyOn(crypto, "randomUUID").mockReturnValue(uuid);
-    const occupied = `mine-${uuid}.json`;
-    const unique = `mine-${uuid}-2.json`;
+    const occupied = `mine-${uuid}.hdraw`;
+    const unique = `mine-${uuid}-2.hdraw`;
     const existing = memoryFile(drawing("other"), occupied);
     s.folder.set(occupied, existing);
     await s.session.saveAs();
@@ -900,7 +953,7 @@ describe("saving a migrated drawing", () => {
     expect(s.session.name).toBe(unique);
     expect(s.session.autosaving).toBe(true);
     expect(s.folder.get(unique)?.title()).toBe("mine");
-    expect(JSON.parse(s.folder.get(unique)!.state.text)).toMatchObject({ version: DOC_VERSION });
+    expect(docFromBytes(s.folder.get(unique)!.state.bytes)).toMatchObject({ version: DOC_VERSION });
     expect(existing.state.writes).toBe(0);
     s.edit("after");
     await s.pass();
@@ -918,7 +971,7 @@ describe("saving a migrated drawing", () => {
     s.getFileHandle.mockRejectedValueOnce(new DOMException("not found", "NotFoundError"));
     s.getFileHandle.mockResolvedValueOnce(alias);
     await s.session.saveAs();
-    expect(s.session.name).toMatch(/^mine-[a-f\d-]{36}-2\.json$/i);
+    expect(s.session.name).toMatch(/^mine-[a-f\d-]{36}-2\.hdraw$/i);
     expect(s.file.state.text).toBe(legacyDrawing("mine"));
     expect(s.file.state.writes).toBe(0);
   });
@@ -1101,12 +1154,205 @@ describe("saving a migrated drawing", () => {
     await Promise.all([s.session.saveAs(), other.saveAs()]);
     expect(s.session.name).not.toBe(other.name);
     expect(s.folder.size).toBe(2);
-    expect(JSON.parse(s.folder.get(s.session.name!)!.state.text)).toMatchObject({
+    expect(docFromBytes(s.folder.get(s.session.name!)!.state.bytes)).toMatchObject({
       meta: { description: "first copy" },
     });
-    expect(JSON.parse(s.folder.get(other.name!)!.state.text)).toMatchObject({
+    expect(docFromBytes(s.folder.get(other.name!)!.state.bytes)).toMatchObject({
       meta: { description: "second copy" },
     });
     expect(s.file.state.writes + s.second.state.writes).toBe(0);
+  });
+});
+
+describe("hdraw files", () => {
+  const SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
+
+  async function archiveFixture(title: string) {
+    const base = normalizedDoc();
+    base.meta.partNumber = "PN-77";
+    base.meta.title = "Revision base";
+    const release = await prepareReleaseSnapshot(base, "A", "Engineer", "en");
+    const working = draftFromRevision(release.doc, "B");
+    working.meta.title = title;
+    const hash = bytesToHex(sha256(encoder.encode(SVG)));
+    const assets = { [hash]: SVG };
+    const packed = await packDrawingArchive(JSON.parse(serializeDoc(working)), {
+      revisions: [{ id: "A", text: release.text }],
+      assets,
+    });
+    return { packed, working, assets, release };
+  }
+
+  function normalizedDoc(): HarnessDoc {
+    const store = new Store();
+    store.load(emptyDoc());
+    return store.doc;
+  }
+
+  it("opens .hdraw, autosaves JSON-preserving revisions and assets, and keeps binary stale/reload/undo rules", async () => {
+    const fixture = await archiveFixture("Working");
+    const initialContents = await unpackDrawingArchive(fixture.packed);
+    const s = setup();
+    const file = memoryFile(fixture.packed, "drawing.hdraw");
+    s.pickers.open = file.handle;
+    await s.session.open();
+    expect(s.session.name).toBe("drawing.hdraw");
+    expect(s.screen()).toBe("Working");
+    expect(s.session.autosaving).toBe(true);
+
+    s.edit("Edited in hdraw");
+    await s.pass();
+    expect(file.state.writes).toBe(1);
+    const saved = await unpackDrawingArchive(file.state.bytes);
+    expect(saved.document).toMatchObject({ meta: { title: "Edited in hdraw" } });
+    expect(saved.revisions.map(({ id, bytes }) => ({ id, bytes }))).toEqual(
+      initialContents.revisions.map(({ id, bytes }) => ({ id, bytes })),
+    );
+    expect(saved.assets).toEqual(fixture.assets);
+    expect(s.session.captureCheckpoint().dirty).toBe(false);
+
+    const outside = await archiveFixture("Outside");
+    file.outside(outside.packed);
+    await s.pass(2100);
+    expect(s.session.stale).toBe(true);
+    s.edit("local");
+    await s.pass();
+    expect(file.state.writes).toBe(1);
+    await s.session.reload();
+    expect(s.screen()).toBe("Outside");
+    expect(s.session.stale).toBe(false);
+
+    const reloaded = await archiveFixture("After reload");
+    file.outside(reloaded.packed);
+    await s.session.reload();
+    s.store.undo();
+    s.edit("undo edit");
+    await s.pass(3000);
+    expect(file.state.writes).toBe(1);
+    expect(s.screen()).toBe("undo edit");
+    expect(s.session.stale).toBe(true);
+  });
+
+  it("writes a new hdraw from Save As and carries archive revisions on later autosaves", async () => {
+    const fixture = await archiveFixture("Working");
+    const s = setup();
+    const source = memoryFile(fixture.packed, "drawing.hdraw");
+    const target = memoryFile("", "copy.hdraw");
+    s.pickers.open = source.handle;
+    s.pickers.save = target.handle;
+    await s.session.open();
+    s.edit("Saved elsewhere");
+    await s.session.saveAs();
+    expect(s.session.name).toBe("copy.hdraw");
+    expect(target.state.writes).toBe(1);
+    const first = await unpackDrawingArchive(target.state.bytes);
+    expect(first.document).toMatchObject({ meta: { title: "Saved elsewhere" } });
+    expect(first.revisions).toHaveLength(1);
+    expect(first.revisions[0]!.bytes).toEqual(
+      (await unpackDrawingArchive(fixture.packed)).revisions[0]!.bytes,
+    );
+    expect(first.assets).toEqual(fixture.assets);
+
+    s.edit("Later edit");
+    await s.pass();
+    expect(target.state.writes).toBe(2);
+    const second = await unpackDrawingArchive(target.state.bytes);
+    expect(second.document).toMatchObject({ meta: { title: "Later edit" } });
+    expect(second.revisions).toHaveLength(1);
+    expect(second.assets).toEqual(fixture.assets);
+  });
+
+  it("keeps the archive history in a browser download after fallback open", async () => {
+    const fixture = await archiveFixture("Downloaded");
+    const contents = await unpackDrawingArchive(fixture.packed);
+    const s = setup();
+    const plainDrawing = { ...fixture.working };
+    delete plainDrawing.revisionInfo;
+    s.store.load({ ...plainDrawing, meta: { ...plainDrawing.meta, title: "Downloaded" } });
+    s.session.detach();
+    s.session.setArchiveState({ revisions: contents.revisions, assets: contents.assets });
+
+    const win = (globalThis as unknown as { window: Record<string, unknown> }).window;
+    win.showOpenFilePicker = undefined;
+    win.showSaveFilePicker = undefined;
+    let blob: Blob | undefined;
+    let filename = "";
+    const anchor = {
+      href: "",
+      download: "",
+      rel: "",
+      style: {} as Record<string, string>,
+      click() {
+        filename = this.download;
+      },
+      remove() {},
+    };
+    const page = (globalThis as unknown as { document: Record<string, unknown> }).document;
+    page.createElement = () => anchor;
+    page.body = { appendChild: vi.fn() };
+    vi.stubGlobal("URL", {
+      createObjectURL: (value: Blob) => {
+        blob = value;
+        return "blob:test";
+      },
+      revokeObjectURL: vi.fn(),
+    });
+
+    s.edit("Downloaded edit");
+    await s.session.saveAs();
+    expect(filename).toBe("PN-77.hdraw");
+    const saved = await unpackDrawingArchive(new Uint8Array(await blob!.arrayBuffer()));
+    expect(saved.document).toMatchObject({ meta: { title: "Downloaded edit" } });
+    expect(saved.revisions).toHaveLength(1);
+    expect(saved.assets).toEqual(fixture.assets);
+  });
+
+  it("keeps a linked .json file as JSON while saveAs defaults to .hdraw", async () => {
+    const s = setup();
+    await s.session.open();
+    s.edit("JSON edit");
+    await s.pass();
+    expect(s.file.state.text.startsWith("{")).toBe(true);
+    expect(JSON.parse(s.file.state.text)).toMatchObject({ meta: { title: "JSON edit" } });
+    await s.session.saveAs();
+    expect(isZip(s.second.state.bytes)).toBe(true);
+    expect((await unpackDrawingArchive(s.second.state.bytes)).document).toMatchObject({
+      meta: { title: "JSON edit" },
+    });
+  });
+
+  it("reports damaged and unsupported archives with archive errors", async () => {
+    const translate: Translate = (key, params) => [key, params?.error].filter(Boolean).join(":");
+    const s = setup({ translate });
+    const damaged = memoryFile(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]), "broken.hdraw");
+    s.pickers.open = damaged.handle;
+    await s.session.open();
+    expect(s.dialogs.alert).toHaveBeenCalledWith({
+      title: "topbar.open",
+      body: "dialog.invalidFile:file.error.archiveDamaged",
+    });
+    expect(s.session.attached).toBe(false);
+
+    const manifest = {
+      format: "hdraw",
+      formatVersion: 2,
+      document: "document.json",
+      documentSha256: "0".repeat(64),
+      revisions: [],
+      assets: [],
+    };
+    const unsupported = zipSync({
+      "manifest.json": encoder.encode(JSON.stringify(manifest)),
+      "document.json": encoder.encode("{}"),
+    });
+    const future = memoryFile(unsupported, "future.hdraw");
+    s.pickers.open = future.handle;
+    await s.session.open();
+    expect(s.dialogs.alert).toHaveBeenLastCalledWith({
+      title: "topbar.open",
+      body: "dialog.invalidFile:file.error.archiveVersion",
+    });
+    expect(s.session.attached).toBe(false);
   });
 });

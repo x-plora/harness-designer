@@ -26,6 +26,7 @@ const shellUrl = pathToFileURL(shellPath).href;
 const nativeMessages = {
   en: {
     drawing: "Harness drawing",
+    jsonDrawing: "JSON drawing",
     file: "File",
     quit: "Quit",
     openFailed: "The selected drawing could not be opened.",
@@ -53,6 +54,7 @@ const nativeMessages = {
   },
   it: {
     drawing: "Disegno cablaggio",
+    jsonDrawing: "Disegno JSON",
     file: "File",
     quit: "Esci",
     openFailed: "Impossibile aprire il disegno selezionato.",
@@ -81,6 +83,7 @@ const nativeMessages = {
   },
   ru: {
     drawing: "Чертёж жгута",
+    jsonDrawing: "Чертёж JSON",
     file: "Файл",
     quit: "Выход",
     openFailed: "Не удалось открыть выбранный чертёж.",
@@ -138,8 +141,15 @@ function nativeText() {
   return nativeMessages[nativeLocale()];
 }
 
-function jsonFilters() {
-  return [{ name: nativeText().drawing, extensions: ["json"] }];
+function openDrawingFilters() {
+  return [{ name: nativeText().drawing, extensions: ["hdraw", "json"] }];
+}
+
+function saveDrawingFilters() {
+  return [
+    { name: nativeText().drawing, extensions: ["hdraw"] },
+    { name: nativeText().jsonDrawing, extensions: ["json"] },
+  ];
 }
 
 function isActiveTab(tab) {
@@ -248,7 +258,10 @@ function ownerDialog(owner, run) {
 }
 
 async function pickOpenPath(win) {
-  const result = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: jsonFilters() });
+  const result = await dialog.showOpenDialog(win, {
+    properties: ["openFile"],
+    filters: openDrawingFilters(),
+  });
   return result.canceled ? null : (result.filePaths[0] ?? null);
 }
 
@@ -260,7 +273,7 @@ const fileService = createFileService({
     const result = await ownerDialog(owner, (win) =>
       dialog.showSaveDialog(win, {
         defaultPath: name,
-        filters: jsonFilters(),
+        filters: saveDrawingFilters(),
         properties: ["showOverwriteConfirmation"],
       }),
     );

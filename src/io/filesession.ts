@@ -20,10 +20,12 @@ import { hasRevisionRelease, RevisionIntegrityError } from "@/core/production-re
 import { Store } from "@/core/store";
 import { DOC_VERSION } from "@/core/types";
 import type { MessageKey, Translate } from "@/i18n";
+import { DrawingArchiveError } from "../../shared/drawing-archive.mjs";
 import { DrawingTooLargeError } from "../../shared/limits.mjs";
 import { DiskFile, DiskFileError } from "./diskfile";
 import type { DiskFileProblem, FileHandleLike, FilePlatform } from "./diskfile";
-import { documentFileName, saveDocToFile, serializeDoc, serializeDocCompact } from "./file";
+import { documentFileName, drawingBytes, readDrawingBytes, saveDocToFile, serializeDocCompact } from "./file";
+import type { DrawingArchiveState, DrawingFileFormat } from "./file";
 import { ReloadGuard } from "./reloadguard";
 import { createWriteQueue } from "./writequeue";
 
@@ -54,6 +56,11 @@ export interface FileSession extends FileApi {
     checkpoint: DesktopFileCheckpoint,
   ): Promise<boolean>;
   restoreUnlinkedDirty(dirty: boolean): void;
+  /**
+   * Archive entries to carry into the next Save As or download. Used by the
+   * browser fallback after opening `.hdraw` and by revision drafts (F1c).
+   */
+  setArchiveState(state: DrawingArchiveState | null): void;
 }
 
 const isLegacy = (parsed: unknown): boolean => {
@@ -75,6 +82,12 @@ const FILE_ERROR_KEYS: Record<DiskFileProblem, MessageKey> = {
   io: "file.error.io",
 };
 
+const ARCHIVE_ERROR_KEYS: Record<string, MessageKey> = {
+  "unsupported-version": "file.error.archiveVersion",
+  "invalid-asset": "file.error.archiveAsset",
+  "invalid-revision": "file.error.archiveRevision",
+};
+
 /** Localize file failures by their stable code rather than the browser or main-process message. */
 export function describeFileError(err: unknown, t: Translate): string {
   if (err instanceof RevisionIntegrityError) return t("file.error.revisionIntegrity");
@@ -83,6 +96,9 @@ export function describeFileError(err: unknown, t: Translate): string {
     (typeof err === "object" && err !== null && "code" in err && err.code === "too-large")
   ) {
     return t("file.error.tooLarge");
+  }
+  if (err instanceof DrawingArchiveError) {
+    return t(ARCHIVE_ERROR_KEYS[err.code] ?? "file.error.archiveDamaged");
   }
   if (err instanceof DiskFileError) return t(FILE_ERROR_KEYS[err.problem] ?? "file.error.io");
   if (err instanceof SyntaxError) return t("file.error.invalidJson");
@@ -115,12 +131,18 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   let pausedTold = false;
   /** the drawing is being replaced by what the file holds: the autosave that raises has nothing to write */
   let loading = false;
+  let linkedFormat: DrawingFileFormat = "hdraw";
+  let linkedArchive: DrawingArchiveState | undefined;
+  let carriedArchive: DrawingArchiveState | undefined;
   let unlinkedBaseline: string | null = serializeDocCompact(store.doc);
   store.on("load", () => {
     if (!disk.attached && !loading) unlinkedBaseline = serializeDocCompact(store.doc);
   });
 
   const base = (): string => disk.name ?? "";
+  const archiveForLinked = (): DrawingArchiveState | undefined =>
+    linkedFormat === "hdraw" ? linkedArchive : undefined;
+  const archiveForNewFile = (): DrawingArchiveState | undefined => linkedArchive ?? carriedArchive;
 
   const flush = (): Promise<void> => {
     window.clearTimeout(timer);
@@ -133,12 +155,14 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         return;
       }
       try {
-        const result = await disk.write(
-          serializeDoc(store.doc),
-          false,
-          undefined,
-          serializeDocCompact(store.doc),
-        );
+        const doc = store.doc;
+        const docKey = serializeDocCompact(doc);
+        const bytes = await drawingBytes(doc, {
+          format: linkedFormat,
+          ...(archiveForLinked() ? { archive: archiveForLinked() } : {}),
+        });
+        if (revision !== disk.attachmentVersion || store.readOnly || !disk.canAutosave) return;
+        const result = await disk.write(bytes, false, undefined, docKey);
         failedOnce = false;
         if (result === "stale") tellPaused();
       } catch (err) {
@@ -174,9 +198,10 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     if (!disk.isStale) pausedTold = false;
   });
 
-  /** Loads text read from the file as the drawing; throws if it is not a drawing. */
-  const adopt = (text: string, reason: "open" | "reload"): void => {
-    const parsed: unknown = JSON.parse(text);
+  /** Loads bytes read from the file as the drawing; throws if it is not a drawing. */
+  const adopt = async (bytes: Uint8Array, reason: "open" | "reload"): Promise<void> => {
+    const result = await readDrawingBytes(bytes);
+    const parsed: unknown = result.doc;
     if (isLegacy(parsed) || hasRevisionRelease(parsed)) disk.protectOriginal();
     window.clearTimeout(timer);
     timer = undefined;
@@ -189,6 +214,8 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     } finally {
       loading = false;
     }
+    linkedFormat = result.format;
+    linkedArchive = result.format === "hdraw" ? result.archive : undefined;
     const after = serializeDocCompact(store.doc);
     // the drawing now is the file: the autosave that load queued has nothing to write
     disk.markLoaded(after);
@@ -211,16 +238,16 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   };
 
   const openWith = async (
-    read: (receive: (contents: string) => void) => Promise<string | null>,
+    read: (receive: (contents: Uint8Array) => Promise<void>) => Promise<Uint8Array | null>,
   ): Promise<void> => {
     const startingRevision = disk.attachmentVersion;
     let loadedRevision: number | undefined;
     try {
-      const text = await read((contents) => {
+      const bytes = await read(async (contents) => {
         loadedRevision = disk.attachmentVersion;
-        adopt(contents, "open");
+        await adopt(contents, "open");
       });
-      if (text === null) return;
+      if (bytes === null) return;
     } catch (err) {
       if ((loadedRevision ?? startingRevision) !== disk.attachmentVersion) return;
       if (loadedRevision !== undefined) disk.detach();
@@ -280,18 +307,23 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       loading = true;
       let unavailable = false;
       let restored: boolean;
+      let restoredFormat: DrawingFileFormat | undefined;
+      let restoredArchive: DrawingArchiveState | undefined;
       try {
-        restored = await disk.restore(handle, checkpoint.acceptedRevision, (snapshot) => {
+        restored = await disk.restore(handle, checkpoint.acceptedRevision, async (snapshot) => {
           let protectedSource = checkpoint.requiresNewCopy;
           let diskDoc: Store | undefined;
           if (snapshot) {
             try {
-              const parsed: unknown = JSON.parse(snapshot.text);
+              const result = await readDrawingBytes(snapshot.bytes);
+              const parsed: unknown = result.doc;
               protectedSource ||= isLegacy(parsed) || hasRevisionRelease(parsed);
               // Normalize a saved baseline without replacing unsaved recovery or its history.
               const saved = new Store();
               saved.load(parsed, { reason: "restore" });
               diskDoc = saved;
+              restoredFormat = result.format;
+              restoredArchive = result.format === "hdraw" ? result.archive : undefined;
             } catch {
               // Invalid source content must never replace a usable recovery.
             }
@@ -332,6 +364,8 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         loading = false;
       }
       if (restored) {
+        linkedFormat = restoredFormat ?? (/\.json$/i.test(handle.name) ? "json" : "hdraw");
+        linkedArchive = restoredFormat === "hdraw" ? restoredArchive : undefined;
         if (unavailable) {
           pausedTold = true;
           toast.show(t("desktop.tabs.sourceUnavailable", { name: handle.name }), { duration: 8000 });
@@ -361,6 +395,10 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       timer = window.setTimeout(() => void flush(), AUTOSAVE_MS);
     },
 
+    setArchiveState(state: DrawingArchiveState | null): void {
+      carriedArchive = state ?? undefined;
+    },
+
     async open(): Promise<void> {
       if (options.openInTab) {
         await options.openInTab();
@@ -369,6 +407,9 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       if (!DiskFile.supported(options.platform)) {
         // the plain file input cannot give back a file to write to
         disk.detach();
+        linkedFormat = "hdraw";
+        linkedArchive = undefined;
+        carriedArchive = undefined;
         options.openWithoutLink();
         return;
       }
@@ -404,12 +445,14 @@ export function createFileSession(options: FileSessionOptions): FileSession {
           // what is on screen when the turn comes, not what was when Save was pressed
           const saved = await queue(async () => {
             if (revision !== disk.attachmentVersion || store.readOnly) return false;
-            const result = await disk.write(
-              serializeDoc(store.doc),
-              true,
-              decision.expectedRevision,
-              serializeDocCompact(store.doc),
-            );
+            const doc = store.doc;
+            const docKey = serializeDocCompact(doc);
+            const bytes = await drawingBytes(doc, {
+              format: linkedFormat,
+              ...(archiveForLinked() ? { archive: archiveForLinked() } : {}),
+            });
+            if (revision !== disk.attachmentVersion || store.readOnly) return false;
+            const result = await disk.write(bytes, true, decision.expectedRevision, docKey);
             if (result === "stale") {
               pausedTold = true;
               toast.show(t("toast.fileChanged"), { duration: 8000 });
@@ -443,35 +486,38 @@ export function createFileSession(options: FileSessionOptions): FileSession {
         // Save picker truncate the original before returning the selected handle.
         const detachedRevisionDraft =
           !options.platform && !disk.attached && !!store.doc.revisionInfo?.parentId;
+        const archive = archiveForNewFile();
         if (!DiskFile.supported(options.platform) && !detachedRevisionDraft) {
-          saveDocToFile(store.doc);
+          await saveDocToFile(store.doc, archive);
+          if (archive) carriedArchive = archive;
+          linkedFormat = "hdraw";
           toast.show(t("toast.saved"));
           return;
         }
         const safeCopy = migrating || detachedRevisionDraft;
+        const getPayload = async () => {
+          if (store.readOnly) throw new DiskFileError("permission");
+          const doc = store.doc;
+          const docKey = serializeDocCompact(doc);
+          const bytes = await drawingBytes(doc, { format: "hdraw", ...(archive ? { archive } : {}) });
+          return { bytes, docKey };
+        };
         const ok = safeCopy
-          ? await disk.pickFolderToSaveCopy(
-              documentFileName(store.doc, "json"),
-              () => {
-                if (store.readOnly) throw new DiskFileError("permission");
-                return serializeDoc(store.doc);
-              },
-              () => {
-                if (store.readOnly) throw new DiskFileError("permission");
-                return serializeDocCompact(store.doc);
-              },
-            )
-          : await queue(() =>
-              store.readOnly
-                ? Promise.resolve(false)
-                : disk.pickToSave(
-                    documentFileName(store.doc, "json"),
-                    serializeDoc(store.doc),
-                    serializeDocCompact(store.doc),
-                  ),
-            );
+          ? await disk.pickFolderToSaveCopy(documentFileName(store.doc, "hdraw"), getPayload)
+          : await queue(async () => {
+              if (store.readOnly) return false;
+              const doc = store.doc;
+              const payload = await getPayload();
+              if (store.readOnly) return false;
+              return disk.pickToSave(documentFileName(doc, "hdraw"), payload.bytes, payload.docKey);
+            });
         if (ok) {
           guard.clear();
+          if (session.attached) {
+            linkedFormat = "hdraw";
+            linkedArchive = archive;
+            carriedArchive = undefined;
+          }
           // Edits can follow the snapshot while the migrated copy is being written.
           if (safeCopy || options.platform) session.queueAutosave();
           toast.show(t("toast.savedFile", { name: base() }));
@@ -492,8 +538,8 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       timer = undefined;
       const revision = disk.attachmentVersion;
       try {
-        const text = await disk.readText((contents) => adopt(contents, "reload"));
-        if (text === null) return;
+        const bytes = await disk.readBytes((contents) => adopt(contents, "reload"));
+        if (bytes === null) return;
       } catch (err) {
         if (revision !== disk.attachmentVersion) return;
         // read, but not usable: keep what is on screen, and keep the file safe from autosave
@@ -509,6 +555,9 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       timer = undefined;
       guard.clear();
       if (disk.attached) unlinkedBaseline = null;
+      linkedFormat = "hdraw";
+      linkedArchive = undefined;
+      carriedArchive = undefined;
       disk.detach();
     },
   };

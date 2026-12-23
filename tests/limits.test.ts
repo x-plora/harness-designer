@@ -94,15 +94,15 @@ describe("drawing limits", () => {
     await expect(readDocFile(file)).rejects.toBeInstanceOf(DrawingTooLargeError);
   });
 
-  it("rejects a large snapshot in DiskFile before reading its text", async () => {
-    const text = vi.fn(() => Promise.resolve(drawing("large")));
+  it("rejects a large snapshot in DiskFile before reading its bytes", async () => {
+    const bytes = vi.fn(() => Promise.resolve(new TextEncoder().encode(drawing("large"))));
     const handle = handleWith(
-      () => Promise.resolve({ size: MAX_DRAWING_BYTES + 1, lastModified: 1, text }),
+      () => Promise.resolve({ size: MAX_DRAWING_BYTES + 1, lastModified: 1, bytes }),
       "huge.json",
     );
     const disk = new DiskFile({});
     await expect(disk.attach(handle)).rejects.toBeInstanceOf(DrawingTooLargeError);
-    expect(text).not.toHaveBeenCalled();
+    expect(bytes).not.toHaveBeenCalled();
     expect(disk.attached).toBe(false);
   });
 
@@ -112,17 +112,17 @@ describe("drawing limits", () => {
     let snapshot: FileSnapshot = {
       size: new TextEncoder().encode(initial).length,
       lastModified: 1000,
-      text: () => Promise.resolve(initial),
+      bytes: () => Promise.resolve(new TextEncoder().encode(initial)),
     };
     const disk = new DiskFile({});
     await disk.attach(handleWith(() => Promise.resolve(snapshot)));
-    const text = vi.fn(() => Promise.resolve(drawing("large")));
-    snapshot = { size: MAX_DRAWING_BYTES + 1, lastModified: 2000, text };
+    const bytes = vi.fn(() => Promise.resolve(new TextEncoder().encode(drawing("large"))));
+    snapshot = { size: MAX_DRAWING_BYTES + 1, lastModified: 2000, bytes };
     expect(await disk.check()).toBe(true);
     expect(disk.isStale).toBe(true);
-    expect(text).not.toHaveBeenCalled();
+    expect(bytes).not.toHaveBeenCalled();
     expect(await disk.write(drawing("overwrite"))).toBe("stale");
-    expect(text).not.toHaveBeenCalled();
+    expect(bytes).not.toHaveBeenCalled();
   });
 });
 
@@ -130,15 +130,15 @@ describe("file session size errors", () => {
   it("shows a localized error and keeps the drawing when opening a large snapshot", async () => {
     stubBrowser();
     const translate: Translate = (key, params) => [key, params?.error].filter(Boolean).join(":");
-    const text = vi.fn(() => Promise.resolve(drawing("large")));
+    const bytes = vi.fn(() => Promise.resolve(new TextEncoder().encode(drawing("large"))));
     const handle = handleWith(
-      () => Promise.resolve({ size: MAX_DRAWING_BYTES + 1, lastModified: 1, text }),
+      () => Promise.resolve({ size: MAX_DRAWING_BYTES + 1, lastModified: 1, bytes }),
       "huge.json",
     );
     const s = sessionFor(handle, translate);
     const before = JSON.stringify(s.store.doc);
     await s.session.open();
-    expect(text).not.toHaveBeenCalled();
+    expect(bytes).not.toHaveBeenCalled();
     expect(s.dialogs.alert).toHaveBeenCalledWith({
       title: "topbar.open",
       body: "dialog.invalidFile:file.error.tooLarge",
@@ -154,17 +154,17 @@ describe("file session size errors", () => {
     let snapshot: FileSnapshot = {
       size: new TextEncoder().encode(initial).length,
       lastModified: 1000,
-      text: () => Promise.resolve(initial),
+      bytes: () => Promise.resolve(new TextEncoder().encode(initial)),
     };
     const handle = handleWith(() => Promise.resolve(snapshot));
     const s = sessionFor(handle, translate);
     await s.session.open();
     expect(s.store.doc.meta.title).toBe("mine");
     const previous = JSON.stringify(s.store.doc);
-    const text = vi.fn(() => Promise.resolve(drawing("large")));
-    snapshot = { size: MAX_DRAWING_BYTES + 1, lastModified: 2000, text };
+    const bytes = vi.fn(() => Promise.resolve(new TextEncoder().encode(drawing("large"))));
+    snapshot = { size: MAX_DRAWING_BYTES + 1, lastModified: 2000, bytes };
     await s.session.reload();
-    expect(text).not.toHaveBeenCalled();
+    expect(bytes).not.toHaveBeenCalled();
     expect(s.dialogs.alert).toHaveBeenCalledWith({
       title: "topbar.reload",
       body: "dialog.invalidFile:file.error.tooLarge",

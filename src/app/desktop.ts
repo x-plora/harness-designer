@@ -8,7 +8,7 @@ export interface DesktopFileToken {
 }
 
 export interface DesktopFileSnapshot {
-  text: string;
+  bytes: Uint8Array;
   size: number;
   lastModified: number;
   revision: string;
@@ -27,7 +27,7 @@ export interface DesktopFileBridge {
   read(token: string): Promise<DesktopFileResult<DesktopFileSnapshot>>;
   write(
     token: string,
-    text: string,
+    bytes: Uint8Array,
     expectedRevision: string,
   ): Promise<DesktopFileResult<DesktopFileSnapshot>>;
   sameEntry(first: string, second: string): Promise<DesktopFileResult<boolean>>;

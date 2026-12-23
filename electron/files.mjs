@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import * as nodeFs from "node:fs/promises";
 import path from "node:path";
+import { DrawingArchiveError, inspectDrawingArchive } from "../shared/drawing-archive.mjs";
 import { MAX_DRAWING_BYTES } from "../shared/limits.mjs";
-import { hasRevisionRelease } from "../shared/revision-checksum.mjs";
 import { assertWritableRevisionPath, isRevisionArtifactPath, RevisionPathError } from "./revision-path.mjs";
 
 const ARG_COUNTS = {
@@ -110,16 +110,6 @@ function contentHash(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function isLegacyDrawing(text) {
-  try {
-    const parsed = JSON.parse(text);
-    // Keep this aligned with DOC_VERSION in core/types.ts and FileSession.adopt.
-    return typeof parsed?.version !== "number" || parsed.version < 2;
-  } catch {
-    return false;
-  }
-}
-
 function isReleasePackagePath(entry) {
   // The committed package remains immutable if its JSON was corrupted or its
   // approval marker was removed. Copied snapshots are recognized by metadata.
@@ -131,20 +121,33 @@ function isReleasePackagePath(entry) {
   );
 }
 
-function hasReleaseMarker(text) {
+function inspectBytes(bytes) {
   try {
-    return hasRevisionRelease(JSON.parse(text));
-  } catch {
-    return false;
+    return { ...inspectDrawingArchive(bytes), damaged: false };
+  } catch (error) {
+    if (!(error instanceof DrawingArchiveError)) throw error;
+    if (error.code === "too-large") throw new FileFailure("too-large");
+    // A damaged or malformed archive fails closed: it is never writable, while
+    // its bytes still reach the renderer so it can report the exact problem.
+    return { kind: "unknown", legacy: false, released: true, damaged: true, code: error.code };
   }
 }
 
-function isReleasedDrawing(entry, text) {
-  return isRevisionArtifactPath(entry.path) || hasReleaseMarker(text);
+function isReleasedDrawing(entry, inspection) {
+  return isRevisionArtifactPath(entry.path) || inspection.released;
 }
 
-function checkReadableRevision(entry, text) {
-  if (isReleasePackagePath(entry) && !hasReleaseMarker(text)) throw new FileFailure("invalid");
+function checkReadableRevision(entry, inspection) {
+  if (isReleasePackagePath(entry) && (!inspection.released || inspection.damaged)) {
+    throw new FileFailure("invalid");
+  }
+}
+
+function toBytes(data) {
+  if (data instanceof Uint8Array) return data;
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  throw new FileFailure("invalid");
 }
 
 /**
@@ -197,7 +200,10 @@ export function createFileService(pickers, fs = nodeFs) {
     const before = await currentFile(entry);
     if (!before) {
       if (!entry.newTarget) throw new FileFailure("not-found");
-      return { snapshot: { text: "", size: 0, lastModified: 0, revision: MISSING_REVISION } };
+      return {
+        snapshot: { bytes: new Uint8Array(0), size: 0, lastModified: 0, revision: MISSING_REVISION },
+        inspection: { kind: "unknown", legacy: false, released: false, damaged: false },
+      };
     }
     if (Number(before.size) > MAX_DRAWING_BYTES) throw new FileFailure("too-large");
 
@@ -215,10 +221,10 @@ export function createFileService(pickers, fs = nodeFs) {
       }
       const digest = contentHash(bytes);
       const revision = createHash("sha256").update(stamp).update("\0").update(digest).digest("hex");
+      const inspection = inspectBytes(bytes);
       return {
         snapshot: {
-          // Match File.text(), including a possible UTF-8 byte order mark.
-          text: new TextDecoder().decode(bytes),
+          bytes: new Uint8Array(bytes),
           size: bytes.length,
           lastModified: Number(after.mtimeMs),
           revision,
@@ -226,6 +232,7 @@ export function createFileService(pickers, fs = nodeFs) {
         identity: identity(after),
         mode: Number(after.mode & 0o777n),
         digest,
+        inspection,
       };
     } finally {
       await handle.close();
@@ -261,7 +268,7 @@ export function createFileService(pickers, fs = nodeFs) {
   function observe(entry, result) {
     const revision = result.snapshot.revision;
     entry.identity = result.identity;
-    if (result.snapshot.revision !== MISSING_REVISION && isReleasedDrawing(entry, result.snapshot.text)) {
+    if (result.snapshot.revision !== MISSING_REVISION && isReleasedDrawing(entry, result.inspection)) {
       protectEntry(entry);
     }
     entry.lastObserved = revision;
@@ -300,14 +307,17 @@ export function createFileService(pickers, fs = nodeFs) {
       return entry;
     }
     const entry = fileEntry(file, await canonicalFolder(path.dirname(file)));
-    const snapshot = observe(entry, await snapshotAt(entry));
+    const observed = await snapshotAt(entry);
+    const snapshot = observe(entry, observed);
     if (protectedSelection) protectEntry(entry);
     if (save) {
-      if (isProtected(entry) && isReleasedDrawing(entry, snapshot.text)) throw new FileFailure("permission");
+      if (isProtected(entry) && isReleasedDrawing(entry, observed.inspection)) {
+        throw new FileFailure("permission");
+      }
       entry.firstRevision = snapshot.revision;
     } else {
-      checkReadableRevision(entry, snapshot.text);
-      if (isLegacyDrawing(snapshot.text)) protectEntry(entry);
+      checkReadableRevision(entry, observed.inspection);
+      if (observed.inspection.legacy) protectEntry(entry);
     }
     return entry;
   }
@@ -341,7 +351,7 @@ export function createFileService(pickers, fs = nodeFs) {
   }
 
   function checkWrite(entry, current, expectedRevision) {
-    if (current.snapshot.revision !== MISSING_REVISION && isReleasedDrawing(entry, current.snapshot.text)) {
+    if (current.snapshot.revision !== MISSING_REVISION && isReleasedDrawing(entry, current.inspection)) {
       protectEntry({ ...entry, identity: current.identity });
     }
     if (isProtected(entry, current.identity)) throw new FileFailure("permission");
@@ -353,14 +363,13 @@ export function createFileService(pickers, fs = nodeFs) {
     }
   }
 
-  async function writeFile(entry, text, expectedRevision) {
+  async function writeFile(entry, bytes, expectedRevision) {
     await assertWritableRevisionPath(entry.path, { fs });
     const previous = await snapshotAt(entry);
     checkWrite(entry, previous, expectedRevision);
     if (expectedRevision !== MISSING_REVISION) await fs.access(entry.path, constants.W_OK);
     const temp = path.join(entry.parent.path, `.harness-${randomUUID()}.tmp`);
     const handle = await fs.open(temp, "wx", 0o600);
-    const bytes = Buffer.from(text, "utf8");
     let closed = false;
     try {
       await handle.writeFile(bytes);
@@ -470,20 +479,19 @@ export function createFileService(pickers, fs = nodeFs) {
     },
     async read(_owner, state, token) {
       const entry = requireToken(state, token, "file");
-      const snapshot = observe(entry, await snapshotAt(entry));
-      if (snapshot.revision !== MISSING_REVISION) checkReadableRevision(entry, snapshot.text);
+      const result = await snapshotAt(entry);
+      const snapshot = observe(entry, result);
+      if (snapshot.revision !== MISSING_REVISION) checkReadableRevision(entry, result.inspection);
       return snapshot;
     },
-    async write(_owner, state, token, text, expectedRevision) {
+    async write(_owner, state, token, data, expectedRevision) {
       const entry = requireToken(state, token, "file");
-      if (
-        typeof text !== "string" ||
-        typeof expectedRevision !== "string" ||
-        !REVISION.test(expectedRevision)
-      ) {
+      if (typeof expectedRevision !== "string" || !REVISION.test(expectedRevision)) {
         throw new FileFailure("invalid");
       }
-      const written = await exclusive(entry, () => writeFile(entry, text, expectedRevision));
+      const bytes = toBytes(data);
+      if (bytes.length > MAX_DRAWING_BYTES) throw new FileFailure("too-large");
+      const written = await exclusive(entry, () => writeFile(entry, bytes, expectedRevision));
       entry.accepted = written.revision;
       if (state.bound?.token === token) state.bound.revision = written.revision;
       return written;

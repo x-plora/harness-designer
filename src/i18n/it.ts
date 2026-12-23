@@ -13,9 +13,9 @@ export const it = {
   "topbar.sample": "Esempio",
   "topbar.sample.tip": "Carica lo schema di esempio",
   "topbar.open": "Apri…",
-  "topbar.open.tip": "Apri un file .json",
+  "topbar.open.tip": "Apri un file .hdraw o .json",
   "topbar.save": "Salva",
-  "topbar.save.tip": "Salva su file .json (Ctrl+S)",
+  "topbar.save.tip": "Salva su file .hdraw (Ctrl+S)",
   "topbar.insert": "Inserisci",
   "topbar.insert.tip": "Inserisci tabelle, note, revisioni, cartiglio",
   "topbar.export": "Esporta",
@@ -1031,7 +1031,7 @@ export const it = {
   "topbar.reload.none": "Per ricaricare serve un file: usa prima Apri o Salva",
   "topbar.file.none": "Nessun file",
   "topbar.file.none.tip":
-    "Una copia di recupero viene conservata nel profilo locale dell’applicazione. Scegli Apri o Salva per collegare un file .json e salvarvi automaticamente le modifiche.",
+    "Una copia di recupero viene conservata nel profilo locale dell’applicazione. Scegli Apri o Salva per collegare un file .hdraw e salvarvi automaticamente le modifiche.",
   "topbar.file.linked.tip": "Ogni modifica viene salvata automaticamente su {name}",
   "topbar.file.readonly.tip":
     "L'accesso in scrittura a {name} è stato negato: le modifiche non vengono salvate",
@@ -1054,6 +1054,11 @@ export const it = {
   "file.error.folderUnavailable":
     "Questo browser non permette di scegliere una cartella in cui salvare la copia.",
   "file.error.tooLarge": "Il file è troppo grande per essere aperto.",
+  "file.error.archiveDamaged": "L'archivio del disegno è danneggiato o non leggibile.",
+  "file.error.archiveVersion":
+    "Questo disegno usa una versione dell'archivio che l'applicazione non può aprire.",
+  "file.error.archiveAsset": "L'archivio del disegno contiene un'immagine componente non valida.",
+  "file.error.archiveRevision": "Una revisione nell'archivio del disegno non è valida.",
   "toast.saveFailed": "Impossibile salvare sul file: {error}",
   "toast.undoReload":
     "Annulla ha riportato il disegno di prima di Ricarica. Il salvataggio automatico è in pausa per non sostituire il file: Ricarica per riprendere il file, oppure Salva per sovrascriverlo.",

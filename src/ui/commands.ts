@@ -52,6 +52,7 @@ import { deleteConnectorFlow } from "@/ui/connector-delete";
 import { insertConnectorFromCatalogue } from "@/ui/connector-types";
 import { deleteEquipmentFlow, insertEquipmentFromCatalogue } from "@/ui/equipment";
 import { insertTable, viewCenter } from "@/ui/insert";
+import { exportJsonFile } from "@/io/file";
 import { openFind } from "@/ui/find";
 import { openDefaults } from "@/ui/defaults";
 import { openCommandPalette } from "@/ui/palette";
@@ -751,6 +752,14 @@ export function registerBuiltinCommands(app: AppContext): void {
     { id: "export.svg", titleKey: "cmd.exportSvg", run: (a) => exportSvgFile(a) },
     { id: "export.png", titleKey: "cmd.exportPng", run: (a) => exportPngFile(a) },
     { id: "export.csv", titleKey: "cmd.exportCsv", run: (a) => exportWireCsv(a) },
+    {
+      id: "export.json",
+      titleKey: "export.json",
+      run: (a) => {
+        exportJsonFile(a.doc);
+        a.toast.show(a.t("toast.exported"));
+      },
+    },
     { id: "export.cutList", titleKey: "export.cutList", run: (a) => exportCutList(a) },
     ...(desktopBridge?.print ? [{ id: "export.pdf", titleKey: "cmd.exportPdf", run: exportPdfFile }] : []),
     {

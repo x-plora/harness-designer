@@ -2,6 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DiskFile, DiskFileError } from "@/io/diskfile";
 import type { FileHandleLike } from "@/io/diskfile";
 
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function concat(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const out = new Uint8Array(total);
+  let position = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, position);
+    position += chunk.length;
+  }
+  return out;
+}
+
 /** A file that lives in memory, with a clock the test winds forward by hand. */
 function memoryFile(initial: string, name = "harness.json") {
   const state = {
@@ -14,16 +28,17 @@ function memoryFile(initial: string, name = "harness.json") {
   };
   const handle: FileHandleLike = {
     name,
-    getFile: () => Promise.resolve(new File([state.text], name, { lastModified: state.modified })),
+    getFile: () =>
+      Promise.resolve(new File([encoder.encode(state.text)], name, { lastModified: state.modified })),
     createWritable: () => {
-      let buffer = "";
+      const chunks: Uint8Array[] = [];
       return Promise.resolve({
-        write: (data: string) => {
-          buffer += data;
+        write: (data: Uint8Array) => {
+          chunks.push(data);
           return Promise.resolve();
         },
         close: () => {
-          state.text = buffer;
+          state.text = decoder.decode(concat(chunks));
           state.modified += 10;
           state.writes++;
           state.afterClose?.();
@@ -56,7 +71,7 @@ describe("DiskFile", () => {
   it("reads what the file holds when it is attached", async () => {
     const disk = new DiskFile();
     const file = memoryFile('{"a":1}');
-    expect(await disk.attach(file.handle)).toBe('{"a":1}');
+    expect(decoder.decode((await disk.attach(file.handle))!)).toBe('{"a":1}');
     expect(disk.attached).toBe(true);
     expect(disk.name).toBe("harness.json");
     expect(disk.canAutosave).toBe(true);
@@ -144,7 +159,7 @@ describe("DiskFile", () => {
     await disk.attach(file.handle);
     file.outside("theirs");
     await disk.check();
-    expect(await disk.readText()).toBe("theirs");
+    expect(decoder.decode((await disk.readBytes())!)).toBe("theirs");
     expect(disk.isStale).toBe(false);
     expect(await disk.check()).toBe(false);
   });

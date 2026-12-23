@@ -31,7 +31,22 @@ function setup(initial = drawing("source"), openInTab?: () => Promise<void>, tra
   });
   vi.stubGlobal("document", { addEventListener: vi.fn() });
 
-  const entries = new Map<string, { text: string; revision: number; writes: number }>();
+  const decoder = new TextDecoder();
+  const makeEntry = (initial: string | Uint8Array) => {
+    const entry = {
+      bytes: typeof initial === "string" ? new TextEncoder().encode(initial) : initial,
+      revision: 1,
+      writes: 0,
+      get text(): string {
+        return decoder.decode(this.bytes);
+      },
+      set text(value: string) {
+        this.bytes = new TextEncoder().encode(value);
+      },
+    };
+    return entry;
+  };
+  const entries = new Map<string, ReturnType<typeof makeEntry>>();
   const tokens = new Map<string, string>();
   const protectedEntries = new Set<string>();
   let tokenNumber = 0;
@@ -40,15 +55,16 @@ function setup(initial = drawing("source"), openInTab?: () => Promise<void>, tra
     tokens.set(token, name);
     return { token, name };
   };
-  const original = { text: initial, revision: 1, writes: 0 };
+  const original = makeEntry(initial);
   entries.set("source.json", original);
-  const target = { text: "", revision: 1, writes: 0 };
+  const target = makeEntry("");
   entries.set("target.json", target);
   const snapshot = (name: string): DesktopFileSnapshot => {
     const entry = entries.get(name)!;
+    const bytes = entry.bytes;
     return {
-      text: entry.text,
-      size: new TextEncoder().encode(entry.text).length,
+      bytes,
+      size: bytes.length,
       lastModified: entry.revision,
       revision: String(entry.revision),
     };
@@ -66,20 +82,20 @@ function setup(initial = drawing("source"), openInTab?: () => Promise<void>, tra
       if (tokens.get(folder) !== "folder") return Promise.resolve(failed("invalid"));
       if (entries.has(name)) return Promise.resolve(create ? failed("exists") : ok(grant(name)));
       if (!create) return Promise.resolve(failed("not-found"));
-      entries.set(name, { text: "", revision: 1, writes: 0 });
+      entries.set(name, makeEntry(""));
       return Promise.resolve(ok(grant(name)));
     }),
     read: vi.fn((token: string) => {
       const name = tokens.get(token);
       return Promise.resolve(name && entries.has(name) ? ok(snapshot(name)) : failed("not-found"));
     }),
-    write: vi.fn((token: string, text: string, expectedRevision: string) => {
+    write: vi.fn((token: string, bytes: Uint8Array, expectedRevision: string) => {
       beforeWrite();
       const name = tokens.get(token)!;
       const entry = entries.get(name)!;
       if (protectedEntries.has(name)) return Promise.resolve(failed("permission"));
       if (String(entry.revision) !== expectedRevision) return Promise.resolve(failed("stale"));
-      entry.text = text;
+      entry.bytes = bytes;
       entry.revision++;
       entry.writes++;
       return Promise.resolve(ok(snapshot(name)));
@@ -128,6 +144,7 @@ function setup(initial = drawing("source"), openInTab?: () => Promise<void>, tra
     edit: (title: string) => store.edit((doc) => void (doc.meta.title = title)),
     raceWrite: (callback: () => void) => (beforeWrite = callback),
     grant,
+    makeEntry,
     advance: (ms = 2000) => vi.advanceTimersByTimeAsync(ms),
   };
 }
@@ -189,7 +206,7 @@ describe("native file session", () => {
     s.session.onChange(observed);
     await s.session.flush();
     expect(s.original.writes).toBe(1);
-    expect(s.bridge.write).toHaveBeenLastCalledWith(token.token, expect.any(String), "1");
+    expect(s.bridge.write).toHaveBeenLastCalledWith(token.token, expect.any(Uint8Array), "1");
     expect(s.bridge.bind).toHaveBeenLastCalledWith(token.token, "2");
     expect(JSON.parse(s.original.text)).toMatchObject({ meta: { title: "first edit" } });
     expect(observed).toHaveLastReturnedWith(expect.objectContaining({ dirty: false, acceptedRevision: "2" }));
@@ -219,7 +236,7 @@ describe("native file session", () => {
     expect(s.bridge.bind).toHaveBeenCalledTimes(1);
     s.edit("local");
     await s.session.flush();
-    expect(s.bridge.write).toHaveBeenLastCalledWith("1", expect.any(String), "2");
+    expect(s.bridge.write).toHaveBeenLastCalledWith("1", expect.any(Uint8Array), "2");
     expect(s.original.writes).toBe(1);
   });
 
@@ -248,13 +265,13 @@ describe("native file session", () => {
     await s.session.save();
     expect(s.original.text).toBe(drawing("new external change"));
     expect(s.original.writes).toBe(0);
-    expect(s.bridge.write).toHaveBeenLastCalledWith("1", expect.any(String), "2");
+    expect(s.bridge.write).toHaveBeenLastCalledWith("1", expect.any(Uint8Array), "2");
     expect(s.session.stale).toBe(true);
     expect(s.toast.show).toHaveBeenCalledWith("toast.fileChanged", expect.any(Object));
     expect(s.toast.show).not.toHaveBeenCalledWith("toast.saved");
     s.dialogs.confirm.mockResolvedValue(true);
     await s.session.save();
-    expect(s.bridge.write).toHaveBeenLastCalledWith("1", expect.any(String), "3");
+    expect(s.bridge.write).toHaveBeenLastCalledWith("1", expect.any(Uint8Array), "3");
     expect(s.original.writes).toBe(1);
     expect(s.session.stale).toBe(false);
   });
@@ -274,12 +291,12 @@ describe("native file session", () => {
     // Simulate another process claiming the first proposed filename.
     s.bridge.child.mockResolvedValueOnce(failed("not-found"));
     s.bridge.child.mockImplementationOnce((_folder, name) => {
-      s.entries.set(name, { text: "occupied", revision: 1, writes: 0 });
+      s.entries.set(name, s.makeEntry("occupied"));
       return Promise.resolve(failed("exists"));
     });
     await s.session.saveAs();
     expect(s.session.requiresNewCopy).toBe(false);
-    expect(s.session.name).toMatch(/-2\.json$/);
+    expect(s.session.name).toMatch(/-2\.hdraw$/);
     expect(s.original.writes).toBe(0);
     expect(s.original.text).toBe(source);
     expect(s.bridge.bind).toHaveBeenLastCalledWith("3", "2");
@@ -347,7 +364,14 @@ describe("native file session", () => {
     await Promise.resolve();
     s.session.detach();
     s.edit("another drawing");
-    finish(ok({ text: drawing("late read"), size: 12, lastModified: 1, revision: "1" }));
+    finish(
+      ok({
+        bytes: new TextEncoder().encode(drawing("late read")),
+        size: 12,
+        lastModified: 1,
+        revision: "1",
+      }),
+    );
     await pending;
     await s.session.flush();
     expect(s.session.attached).toBe(false);

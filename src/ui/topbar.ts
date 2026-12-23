@@ -265,6 +265,7 @@ export function fileMenuItems(app: AppContext, native = false): MenuItem[] {
     item("export.svg", "export.svg"),
     item("export.png", "export.png"),
     item("export.csv", "export.csv"),
+    item("export.json", "export.json"),
     item("export.protectionSpecification", "protectionSpec.title"),
   );
   if (native && app.commands.get("export.pdf")) items.push(item("export.pdf", "export.pdf"));

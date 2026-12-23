@@ -9,17 +9,28 @@
  * can be read again on demand, and the tab can notice when something else (an
  * editor, a script, an assistant) has changed the file underneath it.
  *
- * Nothing here knows about the document model: it moves text. The caller gives
- * it the serialized drawing and gets text back, which keeps this testable with a
+ * Nothing here knows about the document model: it moves bytes. The caller gives
+ * it the encoded drawing and gets bytes back, which keeps this testable with a
  * handle made of plain objects.
  */
 
+import { DrawingArchiveError, inspectDrawingArchive } from "../../shared/drawing-archive.mjs";
 import { DrawingTooLargeError, MAX_DRAWING_BYTES } from "../../shared/limits.mjs";
-import { hasRevisionRelease } from "../../shared/revision-checksum.mjs";
+
+const encoder = new TextEncoder();
+const EMPTY = new Uint8Array(0);
+
+function bytesEqual(first: Uint8Array, second: Uint8Array): boolean {
+  if (first.length !== second.length) return false;
+  for (let index = 0; index < first.length; index++) {
+    if (first[index] !== second[index]) return false;
+  }
+  return true;
+}
 
 /** What is used of a writable stream: the real one has far more. */
 interface WritableLike {
-  write(data: string): Promise<void>;
+  write(data: Uint8Array): Promise<void>;
   close(): Promise<FileSnapshot | void>;
 }
 
@@ -28,7 +39,14 @@ export interface FileSnapshot {
   size: number;
   lastModified: number;
   revision?: string;
-  text(): Promise<string>;
+  bytes?(): Promise<Uint8Array>;
+  arrayBuffer?(): Promise<ArrayBuffer>;
+}
+
+async function snapshotBytes(file: FileSnapshot): Promise<Uint8Array> {
+  if (typeof file.bytes === "function") return file.bytes();
+  if (typeof file.arrayBuffer === "function") return new Uint8Array(await file.arrayBuffer());
+  throw new DiskFileError("invalid", "the file snapshot does not provide bytes");
 }
 
 /** The part of `FileSystemFileHandle` this module relies on. */
@@ -67,11 +85,18 @@ interface RestoredDrawing {
 }
 
 interface RestoredSnapshot {
-  text: string;
+  bytes: Uint8Array;
   revision?: string;
 }
 
-const jsonTypes = (description: string) => [{ description, accept: { "application/json": [".json"] } }];
+export interface SavePayload {
+  bytes: Uint8Array;
+  docKey: string;
+}
+
+const drawingTypes = (description: string) => [
+  { description, accept: { "application/json": [".json"], "application/zip": [".hdraw"] } },
+];
 
 /** How often the file is looked at, besides whenever the window gets focus back. */
 const WATCH_MS = 2000;
@@ -131,11 +156,9 @@ export class DiskFile {
   private savedRevision: string | undefined;
   private observedRevision: string | undefined;
   /** the file's contents as of that same moment */
-  private fileText = "";
-  /** the drawing as last written or loaded: writing the same thing again is skipped */
-  private docText = "";
-  /** compact comparison form of the same drawing for dirty checks */
-  private docKey = "";
+  private fileBytes: Uint8Array = EMPTY;
+  /** compact logical form of the drawing as last written or loaded */
+  private docKey: string | null = null;
   private changed = false;
   private canWrite = false;
   private timer: number | undefined;
@@ -202,14 +225,17 @@ export class DiskFile {
 
   /* ---------------- attaching ---------------- */
 
-  /** Shows the open dialog. Resolves to the file's text, or null if it was dismissed. */
-  async pick(receive?: (text: string) => void): Promise<string | null> {
+  /** Shows the open dialog. Resolves to the file's bytes, or null if it was dismissed. */
+  async pick(receive?: (bytes: Uint8Array) => void | Promise<void>): Promise<Uint8Array | null> {
     const w = this.platform;
     if (!w.showOpenFilePicker) return null;
     const revision = this.revision;
     let handles: FileHandleLike[];
     try {
-      handles = await w.showOpenFilePicker({ types: jsonTypes(this.jsonTypeDescription()), multiple: false });
+      handles = await w.showOpenFilePicker({
+        types: drawingTypes(this.jsonTypeDescription()),
+        multiple: false,
+      });
     } catch (err) {
       if (isCancel(err)) return null;
       throw err;
@@ -227,14 +253,17 @@ export class DiskFile {
    * Shows the save dialog and writes the drawing there. Resolves false if the
    * dialog was dismissed, in which case nothing is attached or written.
    */
-  async pickToSave(suggestedName: string, text: string, docKey = text): Promise<boolean> {
+  async pickToSave(suggestedName: string, bytes: Uint8Array, docKey?: string): Promise<boolean> {
     if (this.protectedSource) throw new DiskFileError("migrated-save-as");
     const w = this.platform;
     if (!w.showSaveFilePicker) return false;
     const revision = this.revision;
     let handle: FileHandleLike;
     try {
-      handle = await w.showSaveFilePicker({ suggestedName, types: jsonTypes(this.jsonTypeDescription()) });
+      handle = await w.showSaveFilePicker({
+        suggestedName,
+        types: drawingTypes(this.jsonTypeDescription()),
+      });
     } catch (err) {
       if (isCancel(err)) return false;
       throw err;
@@ -245,7 +274,7 @@ export class DiskFile {
       if (!(await this.askToWrite(handle))) throw new DiskFileError("permission");
       const before = await handle.getFile();
       if (revision !== this.revision) return false;
-      linked = await this.saveNewHandle(handle, text, before.revision, revision, docKey);
+      linked = await this.saveNewHandle(handle, { bytes, docKey: docKey ?? "" }, before.revision, revision);
       return linked;
     } finally {
       if (!linked) await this.release(handle);
@@ -255,8 +284,7 @@ export class DiskFile {
   /** A save-file picker can truncate an existing file before returning its handle. */
   async pickFolderToSaveCopy(
     suggestedName: string,
-    getText: () => string,
-    getKey: () => string = getText,
+    getPayload: () => SavePayload | Promise<SavePayload>,
   ): Promise<boolean> {
     const source = this.handle;
     const revision = this.revision;
@@ -273,9 +301,10 @@ export class DiskFile {
     return this.exclusive(async () => {
       if (revision !== this.revision) return false;
       // Separate tabs can choose the same folder before either sees the other's file.
-      const basename = `${suggestedName.replace(/\.json$/i, "")}-${crypto.randomUUID()}`;
+      const extension = /\.json$/i.test(suggestedName) ? "json" : "hdraw";
+      const basename = `${suggestedName.replace(/\.(?:json|hdraw)$/i, "")}-${crypto.randomUUID()}`;
       for (let number = 1; revision === this.revision; number++) {
-        const name = `${basename}${number === 1 ? "" : `-${number}`}.json`;
+        const name = `${basename}${number === 1 ? "" : `-${number}`}.${extension}`;
         try {
           await this.release(await folder.getFileHandle(name));
           continue;
@@ -302,7 +331,7 @@ export class DiskFile {
           const before = await copy.getFile();
           if (before.size !== 0) continue;
           if (revision !== this.revision) return false;
-          linked = await this.saveNewHandle(copy, getText(), before.revision, revision, getKey());
+          linked = await this.saveNewHandle(copy, await getPayload(), before.revision, revision);
           return linked;
         } finally {
           if (!linked && copy !== source) await this.release(copy);
@@ -321,22 +350,20 @@ export class DiskFile {
   /** Keep the previous binding until the new selection has really been written. */
   private async saveNewHandle(
     handle: FileHandleLike,
-    text: string,
+    payload: SavePayload,
     expectedRevision: string | undefined,
     revision: number,
-    docKey: string,
   ): Promise<boolean> {
-    const written = await this.writeText(handle, text, expectedRevision);
+    const written = await this.writeBytes(handle, payload.bytes, expectedRevision);
     const file = written ?? (await handle.getFile());
-    const matches = (await file.text()) === text;
+    const matches = bytesEqual(await snapshotBytes(file), payload.bytes);
     if (revision !== this.revision) return false;
     if (matches) await handle.bind?.(file.revision);
     if (revision !== this.revision) return false;
     const previous = this.handle;
     this.useHandle(handle, true);
-    this.docText = text;
-    this.docKey = docKey;
-    this.fileText = text;
+    this.docKey = payload.docKey;
+    this.fileBytes = payload.bytes;
     if (matches) {
       this.stamp = stampOf(file);
       this.savedRevision = this.observedRevision = file.revision;
@@ -349,7 +376,10 @@ export class DiskFile {
   }
 
   /** Attaches a handle and returns what the file holds. */
-  attach(handle: FileHandleLike, receive?: (text: string) => void): Promise<string | null> {
+  attach(
+    handle: FileHandleLike,
+    receive?: (bytes: Uint8Array) => void | Promise<void>,
+  ): Promise<Uint8Array | null> {
     const revision = this.revision;
     return this.exclusive(async () => {
       let linked = false;
@@ -364,10 +394,10 @@ export class DiskFile {
         linked = true;
         const attachedRevision = this.revision;
         try {
-          const text = this.acceptRead(contents, receive);
+          const bytes = await this.acceptRead(contents, receive);
           await this.bindAccepted(handle, contents.file.revision);
           if (attachedRevision === this.revision) this.emit();
-          return attachedRevision === this.revision ? text : null;
+          return attachedRevision === this.revision ? bytes : null;
         } finally {
           if (previous !== handle) await this.release(previous);
         }
@@ -384,7 +414,7 @@ export class DiskFile {
   restore(
     handle: FileHandleLike,
     acceptedRevision: string | undefined,
-    receive: (snapshot: RestoredSnapshot | null) => RestoredDrawing,
+    receive: (snapshot: RestoredSnapshot | null) => RestoredDrawing | Promise<RestoredDrawing>,
   ): Promise<boolean> {
     const revision = this.revision;
     return this.exclusive(async () => {
@@ -394,7 +424,7 @@ export class DiskFile {
         const writable = await this.askToWrite(handle);
         const contents = await this.readContents(handle, revision).catch(() => null);
         if (revision !== this.revision) return false;
-        const state = receive(contents && { text: contents.text, revision: contents.file.revision });
+        const state = await receive(contents && { bytes: contents.bytes, revision: contents.file.revision });
         if (revision !== this.revision) return false;
         const previous = this.handle;
         this.useHandle(handle, writable);
@@ -403,12 +433,11 @@ export class DiskFile {
         this.protectedSource = state.protectedSource;
         this.changed = state.stale;
         this.savedRevision = acceptedRevision;
-        this.docText = state.docText ?? "";
         this.docKey = state.docKey ?? state.docText ?? "";
         if (state.acceptDisk && contents) {
           this.stamp = stampOf(contents.file);
           this.savedRevision = this.observedRevision = contents.file.revision;
-          this.fileText = contents.text;
+          this.fileBytes = contents.bytes;
         }
         try {
           try {
@@ -441,9 +470,8 @@ export class DiskFile {
     this.stamp = "";
     this.savedRevision = undefined;
     this.observedRevision = undefined;
-    this.fileText = "";
-    this.docText = "";
-    this.docKey = "";
+    this.fileBytes = EMPTY;
+    this.docKey = null;
     this.startWatching();
   }
 
@@ -496,7 +524,7 @@ export class DiskFile {
   /* ---------------- reading ---------------- */
 
   /** Reads the file again. The tab now has everything the file has. */
-  readText(receive?: (text: string) => void): Promise<string | null> {
+  readBytes(receive?: (bytes: Uint8Array) => void | Promise<void>): Promise<Uint8Array | null> {
     const revision = this.revision;
     return this.exclusive(async () => {
       if (revision !== this.revision) return null;
@@ -504,50 +532,47 @@ export class DiskFile {
       const contents = await this.readContents(handle, revision);
       if (!contents || revision !== this.revision) return null;
       const wasStale = this.changed;
-      const text = this.acceptRead(contents, receive);
+      const bytes = await this.acceptRead(contents, receive);
       await this.bindAccepted(handle, contents.file.revision);
       if (revision === this.revision && (wasStale || handle.capability !== undefined)) this.emit();
-      return revision === this.revision ? text : null;
+      return revision === this.revision ? bytes : null;
     });
   }
 
   private async readContents(
     handle: FileHandleLike,
     revision: number,
-  ): Promise<{ file: FileSnapshot; text: string } | null> {
+  ): Promise<{ file: FileSnapshot; bytes: Uint8Array } | null> {
     if (revision !== this.revision) return null;
     try {
       const file = await handle.getFile();
       if (file.size > MAX_DRAWING_BYTES) throw new DrawingTooLargeError();
-      const text = await file.text();
-      return revision === this.revision ? { file, text } : null;
+      const bytes = await snapshotBytes(file);
+      return revision === this.revision ? { file, bytes } : null;
     } catch (err) {
       if (revision !== this.revision) return null;
       throw err;
     }
   }
 
-  private acceptRead(
-    { file, text }: { file: FileSnapshot; text: string },
-    receive?: (text: string) => void,
-  ): string {
+  private async acceptRead(
+    { file, bytes }: { file: FileSnapshot; bytes: Uint8Array },
+    receive?: (bytes: Uint8Array) => void | Promise<void>,
+  ): Promise<Uint8Array> {
     // Keep the accepted fingerprint and drawing baseline if parsing/loading fails.
-    const previousDocText = this.docText;
     const previousDocKey = this.docKey;
-    this.docText = "";
-    this.docKey = "";
+    this.docKey = null;
     try {
-      receive?.(text);
+      await receive?.(bytes);
     } catch (err) {
-      this.docText = previousDocText;
       this.docKey = previousDocKey;
       throw err;
     }
     this.stamp = stampOf(file);
     this.savedRevision = this.observedRevision = file.revision;
-    this.fileText = text;
+    this.fileBytes = bytes;
     this.changed = false;
-    return text;
+    return bytes;
   }
 
   /**
@@ -569,7 +594,6 @@ export class DiskFile {
    * would rewrite a file nobody had changed.
    */
   markLoaded(docText: string, docKey = docText): void {
-    this.docText = docText;
     this.docKey = docKey;
   }
 
@@ -588,20 +612,22 @@ export class DiskFile {
    * that no caller can forget to.
    */
   async write(
-    text: string,
+    data: Uint8Array | string,
     force = false,
     expectedRevision?: string,
-    docKey = text,
+    docKey?: string,
   ): Promise<"written" | "skipped" | "stale"> {
     const handle = this.requireHandle();
     const revision = this.revision;
+    const bytes = typeof data === "string" ? encoder.encode(data) : data;
+    const key = docKey ?? (typeof data === "string" ? data : null);
     if (this.protectedSource) {
       if (force) throw new DiskFileError("migrated-save-as");
       return "skipped";
     }
     if (!force) {
       if (!this.canWrite) return "skipped";
-      if (docKey === this.docKey) return "skipped";
+      if (key !== null && key === this.docKey) return "skipped";
       if (await this.checkNow()) return "stale";
       expectedRevision = this.observedRevision;
     }
@@ -620,7 +646,7 @@ export class DiskFile {
     this.canWrite = true;
     let file: FileSnapshot;
     try {
-      file = (await this.writeText(handle, text, expectedRevision)) ?? (await handle.getFile());
+      file = (await this.writeBytes(handle, bytes, expectedRevision)) ?? (await handle.getFile());
     } catch (err) {
       if (err instanceof DiskFileError && err.problem === "stale") {
         if (revision === this.revision) this.flagChanged();
@@ -631,11 +657,10 @@ export class DiskFile {
     if (revision !== this.revision) return "skipped";
     // another program may have written between our close and this read: its
     // stamp is not ours to take, or the watcher would take its change for ours
-    const matches = file.size === new TextEncoder().encode(text).length && (await file.text()) === text;
+    const matches = file.size === bytes.length && bytesEqual(await snapshotBytes(file), bytes);
     if (revision !== this.revision) return "skipped";
     if (!matches) {
-      this.docText = text;
-      this.docKey = docKey;
+      this.docKey = key;
       await this.checkNow();
       return "written";
     }
@@ -643,18 +668,17 @@ export class DiskFile {
     if (revision !== this.revision) return "skipped";
     this.stamp = stampOf(file);
     this.savedRevision = this.observedRevision = file.revision;
-    this.fileText = text;
-    this.docText = text;
-    this.docKey = docKey;
+    this.fileBytes = bytes;
+    this.docKey = key;
     const wasStale = this.changed;
     this.changed = false;
     if (wasStale || handle.capability !== undefined) this.emit();
     return "written";
   }
 
-  private async writeText(
+  private async writeBytes(
     handle: FileHandleLike,
-    text: string,
+    bytes: Uint8Array,
     expectedRevision?: string,
   ): Promise<FileSnapshot | undefined> {
     // The main process protects native targets independently. Browser handles
@@ -662,20 +686,24 @@ export class DiskFile {
     if (handle.capability === undefined) {
       const current = await handle.getFile();
       if (current.size > MAX_DRAWING_BYTES) throw new DrawingTooLargeError();
-      let parsed: unknown;
       try {
-        parsed = JSON.parse(await current.text());
+        const inspection = inspectDrawingArchive(await snapshotBytes(current));
+        if (inspection.released || inspection.legacy) throw new DiskFileError("permission");
       } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
+        if (error instanceof DiskFileError) throw error;
+        if (error instanceof DrawingArchiveError) {
+          if (error.code === "too-large") throw new DrawingTooLargeError();
+          throw new DiskFileError("permission");
+        }
+        throw error;
       }
-      if (hasRevisionRelease(parsed)) throw new DiskFileError("permission");
     }
     const out = await handle.createWritable(
       expectedRevision === undefined ? undefined : { expectedRevision },
     );
     let closed: FileSnapshot | void;
     try {
-      await out.write(text);
+      await out.write(bytes);
     } finally {
       closed = await out.close();
     }
@@ -728,14 +756,14 @@ export class DiskFile {
     }
     const stamp = stampOf(file);
     if (stamp === this.stamp) return this.changed;
-    let text: string;
+    let bytes: Uint8Array;
     try {
-      text = await file.text();
+      bytes = await snapshotBytes(file);
     } catch {
       return revision === this.revision && this.changed;
     }
     if (revision !== this.revision) return false;
-    if (text === this.fileText) {
+    if (bytesEqual(bytes, this.fileBytes)) {
       this.stamp = stamp;
       return this.changed;
     }

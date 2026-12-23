@@ -13,9 +13,25 @@ function unwrap<T>(result: DesktopFileResult<T>): T {
   return result.value;
 }
 
-function snapshot({ text, size, lastModified, revision }: DesktopFileSnapshot): FileSnapshot {
-  // Match File.text() for JSON saved with a UTF-8 byte order mark.
-  return { size, lastModified, revision, text: () => Promise.resolve(text.replace(/^\uFEFF/, "")) };
+function snapshot({ bytes, size, lastModified, revision }: DesktopFileSnapshot): FileSnapshot {
+  return {
+    size,
+    lastModified,
+    revision,
+    bytes: () => Promise.resolve(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)),
+  };
+}
+
+function joinBytes(chunks: Uint8Array[]): Uint8Array {
+  if (chunks.length === 1) return chunks[0]!;
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const out = new Uint8Array(total);
+  let position = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, position);
+    position += chunk.length;
+  }
+  return out;
 }
 
 function dismissed(): never {
@@ -33,13 +49,14 @@ export function desktopFileHandle(
     getFile: async () => snapshot(unwrap(await files.read(token))),
     createWritable: (options) => {
       if (!options) return Promise.reject(new DiskFileError("invalid", "A native write requires a revision"));
-      let text = "";
+      const chunks: Uint8Array[] = [];
       return Promise.resolve({
         write: (data) => {
-          text += data;
+          chunks.push(data);
           return Promise.resolve();
         },
-        close: async () => snapshot(unwrap(await files.write(token, text, options.expectedRevision))),
+        close: async () =>
+          snapshot(unwrap(await files.write(token, joinBytes(chunks), options.expectedRevision))),
       });
     },
     isSameEntry: async (other) =>

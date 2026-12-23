@@ -4,12 +4,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { MAX_DRAWING_BYTES } from "../shared/limits.mjs";
+import { packDrawingArchive } from "../shared/drawing-archive.mjs";
 import { createFileService, sameFileSource } from "./files.mjs";
 import { assertWritableRevisionPath, assertWritableRevisionPathSync } from "./revision-path.mjs";
 
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const encode = (text) => encoder.encode(text);
+const decode = (bytes) => decoder.decode(bytes);
 const original = '{"version":2,"title":"A"}';
 const external = '{"version":2,"title":"B"}';
 const edited = '{"version":2,"title":"C"}';
+const editedBytes = encode(edited);
+const externalBytes = encode(external);
 
 async function fixture(t, override = {}) {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), "harness-files-")));
@@ -60,7 +67,7 @@ test("native pickers return null on cancellation and expose only opaque tokens",
   assert.equal(await value(call("sameEntry", handle.token, other.token)), true);
   await fails(service.invoke("b", "read", handle.token), "invalid");
   await fails(call("read", chosen.open), "invalid");
-  await fails(call("write", handle.token, edited, "bad-revision"), "invalid");
+  await fails(call("write", handle.token, editedBytes, "bad-revision"), "invalid");
   await value(call("release", handle.token));
   await fails(call("read", handle.token), "invalid");
   service.revokeOwner("a");
@@ -73,8 +80,8 @@ test("Save As does not create a file until the first exclusive write", async (t)
   const handle = await value(call("pickSave", "new.json"));
   await assert.rejects(fs.stat(chosen.save), { code: "ENOENT" });
   const initial = await value(call("read", handle.token));
-  assert.deepEqual(initial, { text: "", size: 0, lastModified: 0, revision: "missing" });
-  const saved = await value(call("write", handle.token, edited, initial.revision));
+  assert.deepEqual(initial, { bytes: new Uint8Array(0), size: 0, lastModified: 0, revision: "missing" });
+  const saved = await value(call("write", handle.token, editedBytes, initial.revision));
   assert.equal(await fs.readFile(chosen.save, "utf8"), edited);
   assert.deepEqual(await value(call("read", handle.token)), saved);
   await value(call("bind", handle.token, saved.revision));
@@ -92,8 +99,8 @@ test("a first Save cannot overwrite a file that appeared after selection", async
   const handle = await value(call("pickSave", "new.json"));
   await fs.writeFile(chosen.save, external);
   const latest = await value(call("read", handle.token));
-  await fails(call("write", handle.token, edited, latest.revision), "stale");
-  await fails(call("write", handle.token, edited, "missing"), "stale");
+  await fails(call("write", handle.token, editedBytes, latest.revision), "stale");
+  await fails(call("write", handle.token, editedBytes, "missing"), "stale");
   assert.equal(await fs.readFile(chosen.save, "utf8"), external);
 });
 
@@ -108,7 +115,7 @@ test("approved snapshots remain protected after restart, including Save As and f
   const before = await value(call("read", opened.token));
   await value(call("bind", opened.token, before.revision));
   assert.equal(service.boundState("a").protected, true);
-  await fails(call("write", opened.token, edited, before.revision), "permission");
+  await fails(call("write", opened.token, editedBytes, before.revision), "permission");
   assert.equal(await fs.readFile(chosen.open, "utf8"), approved);
 });
 
@@ -131,9 +138,9 @@ test("approved package path and externally replaced targets are protected even w
   const before = await value(call("read", opened.token));
   const approved = JSON.stringify({ revisionInfo: { release: null } });
   await fs.writeFile(chosen.open, approved);
-  await fails(call("write", opened.token, edited, before.revision), "permission");
+  await fails(call("write", opened.token, editedBytes, before.revision), "permission");
   const current = await value(call("read", opened.token));
-  await fails(call("write", opened.token, edited, current.revision), "permission");
+  await fails(call("write", opened.token, editedBytes, current.revision), "permission");
   assert.equal(await fs.readFile(chosen.open, "utf8"), approved);
 });
 
@@ -191,7 +198,7 @@ test("revision path guards check lexical and resolved ancestors through junction
   chosen.open = path.join(alias, "out", "draft.json");
   const handle = await value(call("pickOpen"));
   const snapshot = await value(call("read", handle.token));
-  await fails(call("write", handle.token, edited, snapshot.revision), "permission");
+  await fails(call("write", handle.token, editedBytes, snapshot.revision), "permission");
   assert.equal(await fs.readFile(outsideFile, "utf8"), original);
   assert.equal(await fs.readFile(artifact, "utf8"), "approved");
   await assertWritableRevisionPath(path.join(external, "new.json"));
@@ -211,7 +218,7 @@ test("direct-write guards reject multiply linked files, while atomic replacement
   chosen.save = alias;
   const handle = await value(call("pickSave", "other.csv"));
   const before = await value(call("read", handle.token));
-  await value(call("write", handle.token, edited, before.revision));
+  await value(call("write", handle.token, editedBytes, before.revision));
   assert.equal(await fs.readFile(alias, "utf8"), edited);
   assert.equal(await fs.readFile(artifact, "utf8"), "approved");
 });
@@ -253,12 +260,12 @@ test("same-size and same-mtime changes invalidate revisions without accepting a 
   assert.equal(before.size, latest.size);
   assert.notEqual(before.revision, latest.revision);
   assert.equal(service.boundState("a").revision, before.revision);
-  await fails(call("write", handle.token, edited, before.revision), "stale");
+  await fails(call("write", handle.token, editedBytes, before.revision), "stale");
   assert.equal(await fs.readFile(chosen.open, "utf8"), external);
 
   await value(call("bind", handle.token, latest.revision));
   assert.equal(service.boundState("a").revision, latest.revision);
-  const saved = await value(call("write", handle.token, edited, latest.revision));
+  const saved = await value(call("write", handle.token, editedBytes, latest.revision));
   assert.equal(service.boundState("a").revision, saved.revision);
 });
 
@@ -269,12 +276,12 @@ test("an existing Save target uses the picker revision until first successful wr
   const selected = await value(call("pickSave", "drawing.json"));
   await fs.writeFile(chosen.save, external);
   const changed = await value(call("read", selected.token));
-  await fails(call("write", selected.token, edited, changed.revision), "stale");
+  await fails(call("write", selected.token, editedBytes, changed.revision), "stale");
   assert.equal(await fs.readFile(chosen.save, "utf8"), external);
 
   const confirmed = await value(call("pickSave", "drawing.json"));
   const before = await value(call("read", confirmed.token));
-  await value(call("write", confirmed.token, edited, before.revision));
+  await value(call("write", confirmed.token, editedBytes, before.revision));
   assert.equal(await fs.readFile(chosen.save, "utf8"), edited);
 });
 
@@ -287,15 +294,15 @@ test("legacy BOM documents are protected before renderer adoption, including har
   await fs.link(chosen.open, chosen.save);
   const old = await value(call("pickOpen"));
   const opened = await value(call("read", old.token));
-  assert.equal(opened.text, legacy.slice(1));
+  assert.deepEqual(opened.bytes, encode(legacy));
   await value(call("bind", old.token, opened.revision));
   assert.equal(service.boundState("a").protected, true);
-  await fails(call("write", old.token, edited, opened.revision), "permission");
+  await fails(call("write", old.token, editedBytes, opened.revision), "permission");
   const alias = await value(call("pickSave", "alias.json"));
   assert.equal(await value(call("sameEntry", old.token, alias.token)), true);
   await value(call("release", old.token));
   const aliasSnapshot = await value(call("read", alias.token));
-  await fails(call("write", alias.token, edited, aliasSnapshot.revision), "permission");
+  await fails(call("write", alias.token, editedBytes, aliasSnapshot.revision), "permission");
   assert.equal(await fs.readFile(chosen.open, "utf8"), legacy);
 });
 
@@ -327,8 +334,8 @@ test("folder children are exclusive single names with no escape through a juncti
   await fails(call("child", folder.token, "first.json", true), "exists");
   const before = await value(call("read", child.token));
   assert.equal(before.size, 0);
-  const saved = await value(call("write", child.token, edited, before.revision));
-  assert.equal(saved.text, edited);
+  const saved = await value(call("write", child.token, editedBytes, before.revision));
+  assert.equal(decode(saved.bytes), edited);
   assert.equal(await fs.readFile(path.join(outside, "private.json"), "utf8"), original);
 });
 
@@ -353,7 +360,7 @@ test("failure to replace the original leaves it unchanged and removes the tempor
   await fs.writeFile(chosen.open, original);
   const selected = await value(call("pickOpen"));
   const before = await value(call("read", selected.token));
-  const result = await fails(call("write", selected.token, edited, before.revision), "permission");
+  const result = await fails(call("write", selected.token, editedBytes, before.revision), "permission");
   assert.ok(!result.message.includes("private filesystem path"));
   assert.equal(await fs.readFile(chosen.open, "utf8"), original);
   assert.deepEqual(await fs.readdir(directory), ["drawing.json"]);
@@ -373,7 +380,7 @@ test("an external edit while preparing the temporary file fails the final compar
   await fs.writeFile(target, original);
   const selected = await value(call("pickOpen"));
   const before = await value(call("read", selected.token));
-  await fails(call("write", selected.token, edited, before.revision), "stale");
+  await fails(call("write", selected.token, editedBytes, before.revision), "stale");
   assert.equal(await fs.readFile(target, "utf8"), external);
   assert.deepEqual(await fs.readdir(directory), ["drawing.json"]);
 });
@@ -387,7 +394,7 @@ test("new-file fallback without hard links remains exclusive", async (t) => {
   chosen.save = path.join(directory, "new.json");
   const selected = await value(call("pickSave", "new.json"));
   const before = await value(call("read", selected.token));
-  const saved = await value(call("write", selected.token, edited, before.revision));
+  const saved = await value(call("write", selected.token, editedBytes, before.revision));
   assert.deepEqual(await value(call("read", selected.token)), saved);
   assert.deepEqual(await fs.readdir(directory), ["new.json"]);
 });
@@ -400,8 +407,8 @@ test("same-file writes are queued across capabilities", async (t) => {
   const two = await value(call("pickOpen"));
   const before = await value(call("read", one.token));
   const [first, second] = await Promise.all([
-    call("write", one.token, edited, before.revision),
-    call("write", two.token, external, before.revision),
+    call("write", one.token, editedBytes, before.revision),
+    call("write", two.token, externalBytes, before.revision),
   ]);
   assert.equal(first.ok, true);
   assert.equal(second.ok, false);
@@ -424,7 +431,7 @@ test("restoring a source prebinds its accepted revision, not a newer disk observ
   const current = await value(service.invoke("b", "read", restored.token));
   assert.notEqual(current.revision, initial.revision);
   assert.deepEqual(service.boundState("b"), persisted);
-  await fails(service.invoke("b", "write", restored.token, edited, initial.revision), "stale");
+  await fails(service.invoke("b", "write", restored.token, editedBytes, initial.revision), "stale");
   await fails(call("read", restored.token), "invalid");
   await value(service.invoke("b", "bind", restored.token, current.revision));
   assert.equal(service.boundState("b").revision, current.revision);
@@ -437,13 +444,13 @@ test("missing restored sources retain their capability and protection without be
   const restored = await service.restore("b", source);
   assert.deepEqual(service.boundState("b"), source);
   await fails(service.invoke("b", "read", restored.token), "not-found");
-  await fails(service.invoke("b", "write", restored.token, edited, source.revision), "not-found");
+  await fails(service.invoke("b", "write", restored.token, editedBytes, source.revision), "not-found");
   await assert.rejects(fs.stat(missing), { code: "ENOENT" });
   await fs.mkdir(path.dirname(missing));
   await fs.writeFile(missing, original);
   const current = await value(service.invoke("b", "read", restored.token));
-  assert.equal(current.text, original);
-  await fails(service.invoke("b", "write", restored.token, edited, current.revision), "permission");
+  assert.equal(decode(current.bytes), original);
+  await fails(service.invoke("b", "write", restored.token, editedBytes, current.revision), "permission");
   assert.deepEqual(service.boundState("b"), source);
 });
 
@@ -480,7 +487,7 @@ test("drawing files above the size limit are rejected from metadata before readi
   chosen.open = path.join(directory, "normal.json");
   await fs.writeFile(chosen.open, edited);
   const normal = await value(call("pickOpen"));
-  assert.equal((await value(call("read", normal.token))).text, edited);
+  assert.equal(decode((await value(call("read", normal.token))).bytes), edited);
 });
 
 test("open selections identify pending files and their aliases before accepting the binding", async (t) => {
@@ -501,4 +508,69 @@ test("open selections identify pending files and their aliases before accepting 
   assert.equal(sameFileSource((await service.knownSources("a"))[0], candidate), true);
   await value(service.invoke("a", "bind", null));
   assert.deepEqual(await service.knownSources("a"), []);
+});
+
+test("binary snapshots and writes preserve arbitrary bytes without text conversion", async (t) => {
+  const { directory, chosen, call } = await fixture(t);
+  chosen.save = path.join(directory, "new.hdraw");
+  const handle = await value(call("pickSave", "new.hdraw"));
+  const initial = await value(call("read", handle.token));
+  assert.deepEqual(initial.bytes, new Uint8Array(0));
+  const bytes = new Uint8Array([0, 1, 2, 127, 128, 254, 255]);
+  const saved = await value(call("write", handle.token, bytes, initial.revision));
+  assert.deepEqual(saved.bytes, bytes);
+  assert.deepEqual(await fs.readFile(chosen.save), Buffer.from(bytes));
+  assert.deepEqual((await value(call("read", handle.token))).bytes, bytes);
+});
+
+test("legacy and approved .hdraw files are protected from writes", async (t) => {
+  const { directory, chosen, call, service } = await fixture(t);
+  const legacy = await packDrawingArchive({ version: 1, meta: { title: "Old" } });
+  const legacyPath = path.join(directory, "legacy.hdraw");
+  await fs.writeFile(legacyPath, legacy);
+  chosen.open = legacyPath;
+  const legacyHandle = await value(call("pickOpen"));
+  const legacySnapshot = await value(call("read", legacyHandle.token));
+  await value(call("bind", legacyHandle.token, legacySnapshot.revision));
+  assert.equal(service.boundState("a").protected, true);
+  await fails(call("write", legacyHandle.token, editedBytes, legacySnapshot.revision), "permission");
+  assert.deepEqual(await fs.readFile(legacyPath), Buffer.from(legacy));
+
+  const approvedDoc = {
+    version: 2,
+    meta: { title: "Approved", revision: "A", partNumber: "PN" },
+    nodes: [],
+    segments: [],
+    inlines: [],
+    tables: [],
+    contacts: [],
+    wires: [],
+    components: [],
+    revisionInfo: {
+      projectId: "project-1",
+      release: {
+        id: "A",
+        author: "QA",
+        approvedAt: "2026-01-02T03:04:05.000Z",
+        locale: "en",
+        checksum: "a".repeat(64),
+      },
+    },
+  };
+  const approved = await packDrawingArchive(approvedDoc);
+  const approvedPath = path.join(directory, "approved.hdraw");
+  await fs.writeFile(approvedPath, approved);
+  chosen.open = chosen.save = approvedPath;
+  await fails(call("pickSave", "approved.hdraw"), "permission");
+  const opened = await value(call("pickOpen"));
+  const before = await value(call("read", opened.token));
+  await value(call("bind", opened.token, before.revision));
+  assert.equal(service.boundState("a").protected, true);
+  await fails(call("write", opened.token, editedBytes, before.revision), "permission");
+  assert.deepEqual(await fs.readFile(approvedPath), Buffer.from(approved));
+  const copy = path.join(directory, "approved-copy.hdraw");
+  await fs.writeFile(copy, approved);
+  assert.throws(() => assertWritableRevisionPathSync(copy, { rejectHardLinks: true }), {
+    code: "EACCES",
+  });
 });

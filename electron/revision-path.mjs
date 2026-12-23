@@ -1,7 +1,7 @@
 import * as nodeFs from "node:fs";
 import * as nodeFsPromises from "node:fs/promises";
 import path from "node:path";
-import { hasRevisionRelease } from "../shared/revision-checksum.mjs";
+import { inspectDrawingArchive } from "../shared/drawing-archive.mjs";
 
 /** Every artifact under a published revision's directory is reserved, even if its name or contents are damaged. */
 export function isRevisionArtifactPath(target) {
@@ -37,11 +37,14 @@ function missing(error) {
   return error?.code === "ENOENT";
 }
 
-function releasedJson(text) {
+function releasedDrawing(bytes) {
   try {
-    return hasRevisionRelease(JSON.parse(text));
+    const inspection = inspectDrawingArchive(bytes);
+    return inspection.kind !== "unknown" && inspection.released;
   } catch {
-    return false;
+    // A malformed approved marker is still a protected drawing. Inspecting the
+    // container covers both legacy JSON and `.hdraw` without trusting a suffix.
+    return true;
   }
 }
 
@@ -99,8 +102,8 @@ export function assertWritableRevisionPathSync(target, { fs = nodeFs, rejectHard
       // Chromium writes directly to the chosen file, so a link to such a copy
       // must be checked before providing the download destination.
       if (
-        [target, resolved].some((file) => path.extname(file).toLowerCase() === ".json") &&
-        releasedJson(fs.readFileSync(resolved, "utf8"))
+        [target, resolved].some((file) => [".json", ".hdraw"].includes(path.extname(file).toLowerCase())) &&
+        releasedDrawing(fs.readFileSync(resolved))
       ) {
         throw new RevisionPathError();
       }

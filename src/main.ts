@@ -12,7 +12,7 @@ import { Store } from "./core/store";
 import { setLibraryComponents } from "./core/component-library";
 import { createLibraryUpdates } from "./ui/library-updates";
 import { normalizeDoc } from "./core/doc";
-import { hasRevisionRelease, verifyRevisionSnapshot } from "./core/production-revision";
+import { hasRevisionRelease } from "./core/production-revision";
 import { sampleDoc } from "./core/sample";
 import { validateDoc } from "./core/validate";
 import type { HarnessDoc, Issue, Point, Selection } from "./core/types";
@@ -45,7 +45,7 @@ import { builtinExporters } from "./io/exporters";
 import { DOC_KEY } from "./io/storage";
 import { adoptRecoveryFrom, readRecovery, recoveryDigest, writeRecovery } from "./io/recovery";
 import { announceDocSaved, watchOtherTabs } from "./io/tabs";
-import { readDocFile, serializeDocCompact } from "./io/file";
+import { readDrawingFile, serializeDocCompact } from "./io/file";
 import { createFileSession, describeFileError } from "./io/filesession";
 import { createDesktopFilePlatform } from "./io/desktop-files";
 import { closeAllPanels, initPanels, isPanelOpen, openPanel, refreshPanel, refreshPanels } from "./ui/panel";
@@ -612,16 +612,17 @@ fileInput.addEventListener("change", () => {
   const picked = fileInput.files?.[0];
   fileInput.value = "";
   if (!picked) return;
-  readDocFile(picked)
-    .then((parsed) => {
-      if (hasRevisionRelease(parsed)) verifyRevisionSnapshot(parsed);
+  readDrawingFile(picked)
+    .then((result) => {
       // this route cannot give back a file to write to: nothing stays linked
       file.detach();
+      // keep the archive history so a later .hdraw download still contains it
+      file.setArchiveState(result.archive ?? null);
       // normalizeDoc takes any structure, so an incomplete document can no
       // longer leave the application in an unrecoverable state
       // the fit is the business of the load listener, which knows which of the
       // two views is on screen and can fit one that is not yet
-      store.load(parsed, { reason: "open" });
+      store.load(result.doc, { reason: "open" });
       toast.show(t("toast.opened"));
     })
     .catch((err: unknown) => {

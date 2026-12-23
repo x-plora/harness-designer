@@ -9,6 +9,14 @@
 import { savedDocumentComponents } from "@/core/document-components";
 import { verifyRevisionSnapshot } from "@/core/production-revision";
 import type { HarnessDoc } from "@/core/types";
+import {
+  DrawingArchiveError,
+  isDrawingArchive,
+  packDrawingArchive,
+  unpackDrawingArchive,
+} from "../../shared/drawing-archive.mjs";
+import type { DrawingArchiveContents, DrawingArchiveRevision } from "../../shared/drawing-archive.mjs";
+import { hydrateArchiveDocument } from "../../shared/drawing-archive.mjs";
 import { DrawingTooLargeError, MAX_DRAWING_BYTES } from "../../shared/limits.mjs";
 import { hasRevisionRelease } from "../../shared/revision-checksum.mjs";
 
@@ -19,6 +27,29 @@ const RESERVED_NAMES = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[
 /** Fallback name. It is a file name, not interface text, so it skips i18n. */
 const FALLBACK_NAME = "harness";
 const MAX_BASE_LENGTH = 80;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+export const HDRAW_MIME = "application/vnd.harness.hdraw+zip";
+
+export type DrawingFileFormat = "hdraw" | "json";
+
+/** Archive entries that a save must carry over unchanged. */
+export interface DrawingArchiveState {
+  revisions: DrawingArchiveRevision[];
+  assets: Record<string, string>;
+}
+
+export interface DrawingBytesOptions {
+  format?: DrawingFileFormat;
+  archive?: DrawingArchiveState;
+}
+
+export interface DrawingReadResult {
+  format: DrawingFileFormat;
+  doc: unknown;
+  archive?: DrawingArchiveState;
+}
 
 /**
  * Replaces forbidden and control characters with a space. The comparison runs
@@ -79,8 +110,8 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** The object a saved `.json` holds, with the same section order in every format. */
-function savedDocObject(doc: HarnessDoc): Record<string, unknown> {
+/** The object a saved drawing holds, with the same section order in every format. */
+export function savedDocObject(doc: HarnessDoc): Record<string, unknown> {
   const drawing = { ...doc };
   delete drawing.connectorTypes;
   if (hasRevisionRelease(doc)) return drawing;
@@ -102,34 +133,102 @@ export function serializeDocCompact(doc: HarnessDoc): string {
   return JSON.stringify(savedDocObject(doc));
 }
 
-/** Saves the document as a `.json` download. */
-export function saveDocToFile(doc: HarnessDoc): void {
+/**
+ * Encodes the current drawing in the requested file format. `.hdraw` keeps the
+ * supplied revisions and assets untouched while `.json` remains the legacy
+ * pretty JSON.
+ */
+export async function drawingBytes(doc: HarnessDoc, options: DrawingBytesOptions = {}): Promise<Uint8Array> {
+  const format = options.format ?? "hdraw";
+  if (format === "json") return encoder.encode(serializeDoc(doc));
+  if (format !== "hdraw") throw new DrawingArchiveError("invalid-archive", "Unsupported drawing format");
+  const archive = options.archive;
+  return packDrawingArchive(savedDocObject(doc), {
+    ...(archive?.revisions ? { revisions: archive.revisions } : {}),
+    ...(archive?.assets ? { assets: archive.assets } : {}),
+  });
+}
+
+function decodeUtf8(bytes: Uint8Array): string {
+  return decoder.decode(bytes).replace(/^\uFEFF/, "");
+}
+
+function verifyArchiveRevisions(contents: DrawingArchiveContents): void {
+  for (const revision of contents.revisions) {
+    verifyRevisionSnapshot(hydrateArchiveDocument(revision.text, contents.assets));
+  }
+}
+
+/**
+ * Decodes a drawing from its raw bytes. The format comes from the contents:
+ * ZIP for `.hdraw`, JSON for legacy drawings. The optional name is reserved
+ * for diagnostics.
+ */
+export async function readDrawingBytes(bytes: Uint8Array, name?: string): Promise<DrawingReadResult> {
+  void name;
+  if (bytes.byteLength > MAX_DRAWING_BYTES) throw new DrawingTooLargeError();
+  if (isDrawingArchive(bytes)) {
+    const contents = await unpackDrawingArchive(bytes);
+    verifyRevisionSnapshot(contents.document);
+    verifyArchiveRevisions(contents);
+    return {
+      format: "hdraw",
+      doc: contents.document,
+      archive: {
+        revisions: contents.revisions,
+        assets: { ...contents.assets },
+      },
+    };
+  }
+  const parsed: unknown = JSON.parse(decodeUtf8(bytes));
+  verifyRevisionSnapshot(parsed);
+  return { format: "json", doc: parsed };
+}
+
+/** Saves the current working drawing as a `.hdraw` download. */
+export async function saveDocToFile(doc: HarnessDoc, archive?: DrawingArchiveState): Promise<void> {
   if (hasRevisionRelease(doc)) throw new Error("Approved revision is read-only");
+  const bytes = await drawingBytes(doc, { format: "hdraw", ...(archive ? { archive } : {}) });
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: HDRAW_MIME });
+  downloadBlob(blob, documentFileName(doc, "hdraw"));
+}
+
+/** Exports the current working drawing as readable legacy JSON without revisions. */
+export function exportJsonFile(doc: HarnessDoc): void {
   const blob = new Blob([serializeDoc(doc)], { type: "application/json;charset=utf-8" });
   downloadBlob(blob, documentFileName(doc, "json"));
 }
 
-/**
- * Reads a file the user picked and returns its JSON as a raw object. Errors
- * carry technical detail: the message actually shown is chosen by the caller
- * through i18n.
- */
-export function readDocFile(file: File): Promise<unknown> {
-  if (file.size > MAX_DRAWING_BYTES) return Promise.reject(new DrawingTooLargeError());
+function readBlobBytes(file: File): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === "function") {
+    return file.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error ?? new Error(`read failed: ${file.name}`));
     reader.onabort = () => reject(new Error(`read aborted: ${file.name}`));
     reader.onload = () => {
-      const text = typeof reader.result === "string" ? reader.result : "";
-      try {
-        const parsed: unknown = JSON.parse(text);
-        verifyRevisionSnapshot(parsed);
-        resolve(parsed);
-      } catch (err) {
-        reject(err instanceof Error ? err : new Error(`invalid JSON: ${file.name}`));
-      }
+      if (reader.result instanceof ArrayBuffer) resolve(new Uint8Array(reader.result));
+      else reject(new Error(`read failed: ${file.name}`));
     };
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   });
+}
+
+/** Reads a picked `.hdraw` or legacy `.json` file together with its archive history. */
+export async function readDrawingFile(file: File): Promise<DrawingReadResult> {
+  if (file.size > MAX_DRAWING_BYTES) throw new DrawingTooLargeError();
+  const bytes = await readBlobBytes(file);
+  return readDrawingBytes(bytes, file.name);
+}
+
+/**
+ * Reads a file the user picked and returns its drawing as a raw object. Errors
+ * carry technical detail: the message actually shown is chosen by the caller
+ * through i18n.
+ */
+export async function readDocFile(file: File): Promise<unknown> {
+  return (await readDrawingFile(file)).doc;
 }
