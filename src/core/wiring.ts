@@ -19,12 +19,20 @@ const blank = (value: string | undefined): boolean => !value || NOT_CONNECTED_RE
 const pairKey = (from: string, to: string): string => JSON.stringify([from, to].sort());
 const contactKey = (owner: string, cavity: string): string => JSON.stringify([owner, cavity]);
 const sourceKey = (source: WireSource): string => JSON.stringify([source.tableId, source.row]);
-export const labelColumn = (head?: string[]): number | undefined =>
-  head?.findIndex((heading) =>
-    /^(wire(?:[ -](?:label|marking|id))?|marking|label|filo|sigla filo|маркировка(?: провода)?|номер цепи|(?:circuit|circuito)(?:\s+(?:id|no\.?|number|nr|№)\s*\d*)?|цепь(?:\s*(?:id|no\.?|number|nr|№)\s*\d*)?)$/i.test(
-      heading.trim(),
-    ),
-  );
+/** An explicit wire-label heading always wins over the ambiguous "circuit" ones. */
+const EXPLICIT_LABEL =
+  /^(wire(?:[ -](?:label|marking|id))?|marking|label|filo|sigla filo|маркировка(?: провода)?|номер цепи)$/i;
+const CIRCUIT_LABEL =
+  /^(?:(?:circuit|circuito)(?:\s+(?:id|no\.?|number|nr|№)\s*\d*)?|цепь(?:\s*(?:id|no\.?|number|nr|№)\s*\d*)?)$/i;
+
+/** A heading that names the wire rather than where it goes, even next to an explicit label column. */
+export const isCircuitLabel = (heading: string): boolean => CIRCUIT_LABEL.test(heading.trim());
+
+export const labelColumn = (head?: string[]): number | undefined => {
+  if (!head) return undefined;
+  const explicit = head.findIndex((heading) => EXPLICIT_LABEL.test(heading.trim()));
+  return explicit >= 0 ? explicit : head.findIndex((heading) => CIRCUIT_LABEL.test(heading.trim()));
+};
 
 export const contactLabel = (contact: WireContact): string =>
   contact.cavity ? `${contact.owner}.${contact.cavity}` : contact.owner;

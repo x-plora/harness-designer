@@ -10,6 +10,7 @@ import type {
   Table,
 } from "./types";
 import { CATALOG_KINDS, catalogWidth, migrateLegacyComponents, syncCatalogs } from "./catalog";
+import { isCircuitLabel } from "./wiring";
 import { normalizeDefaults } from "./defaults";
 import { normalizeExemptColors } from "./exempt";
 import {
@@ -721,7 +722,8 @@ export function tableColumns(t: Table): TableColumns {
     if (idx.cavity === undefined && (/(cavit|cavity|via\b|terminal|полост)/.test(s) || s === "контакт"))
       idx.cavity = i;
     if ((/\bpin\b|^pin/.test(s) && !/(pn|part)/.test(s)) || s === "пин") pins.push(i);
-    if (idx.dest === undefined && (/(verso|dest|to\b|goes to)/.test(s) || s === "куда")) idx.dest = i;
+    if (idx.dest === undefined && !isCircuitLabel(s) && (/(verso|dest|to\b|goes to)/.test(s) || s === "куда"))
+      idx.dest = i;
     if (idx.color === undefined && /^(colore|color|colour|цвет)$/.test(s)) idx.color = i;
     if (idx.section === undefined && /(sezione|section|gauge|awg|mm²|mm2|сечение|мм²|мм2|кв\.?\s*мм)/.test(s))
       idx.section = i;

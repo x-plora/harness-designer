@@ -3,9 +3,43 @@ import { cloneDoc, normalizeDoc, renameNode } from "@/core/doc";
 import { Store } from "@/core/store";
 import type { HarnessDoc, Table } from "@/core/types";
 import { buildWireList } from "@/core/wirelist";
-import { syncWiringFromTables } from "@/core/wiring";
+import { labelColumn, syncWiringFromTables } from "@/core/wiring";
 
 const head = ["Cavity", "Dest", "Function", "Color", "Section (mm²)", "Wire type", "Notes"];
+
+describe("wire marking column", () => {
+  it("prefers an explicit label heading over Circuit in either order", () => {
+    expect(labelColumn(["Cavity", "Circuit", "Wire label", "Dest"])).toBe(2);
+    expect(labelColumn(["Cavity", "Wire label", "Circuit", "Dest"])).toBe(1);
+    expect(labelColumn(["Cavity", "цепь", "маркировка", "Dest"])).toBe(2);
+    expect(labelColumn(["Cavity", "маркировка", "цепь", "Dest"])).toBe(1);
+  });
+
+  it("takes the wire marking from the explicit column, not from a single Circuit", () => {
+    const explicit = {
+      id: "ta",
+      title: "E1",
+      node: "n-E1",
+      kind: "table" as const,
+      x: 0,
+      y: 0,
+      head: ["Cavity", "Circuit", "Wire label", "Dest"],
+      rows: [["1", "Power", "W01", "E2.1"]],
+    };
+    const doc = normalizeDoc({
+      version: 1,
+      nodes: [
+        { id: "n-E1", name: "E1", kind: "connector", x: 0, y: 0 },
+        { id: "n-E2", name: "E2", kind: "connector", x: 100, y: 0 },
+      ],
+      tables: [explicit, table("E2", [["1", "", "", "", "", "", ""]])],
+    });
+    syncWiringFromTables(doc);
+    const wire = doc.wires?.find(({ label }) => label === "W01");
+    expect(wire?.label).toBe("W01");
+    expect(doc.wires?.some(({ label }) => label === "Power")).toBe(false);
+  });
+});
 
 function table(owner: string, rows: string[][]): Table {
   return { id: `t-${owner}`, title: owner, node: `n-${owner}`, kind: "table", x: 0, y: 0, head, rows };

@@ -26,7 +26,7 @@ export const allowedTableHeight = (width: number): number => (width * 186) / 273
 const MAX_BLOCKS = 48;
 
 /** One drawn row: where it sits in the block grid, and the logical row behind it. */
-interface DisplayRow {
+export interface DisplayRow {
   row: number;
   block: number;
   local: number;
@@ -71,19 +71,16 @@ function displayRows(
       termination: endProtection?.terminations?.get(index),
       cavity: cavityCol === undefined ? "" : (row[cavityCol] ?? ""),
     }));
-  const cavitySpans = base.map((row) => row.cavitySpan);
-  const terminationSpans = base.map((row) => row.terminationSpan);
-  const cavityEnds = groupEnds(cavitySpans);
-  const terminationEnds = groupEnds(terminationSpans);
-  const cavityValue = (index: number): string =>
-    base[index]?.cavity ?? (cavityCol === undefined ? "" : (table.rows[index]?.[cavityCol] ?? ""));
-  const groupStart = (index: number, spans: readonly number[]): number => {
-    let start = index;
-    while (start > 0 && (spans[start] ?? 0) === 0) start--;
-    return start;
-  };
+  const cavityEnds = groupEnds(base.map((row) => row.cavitySpan));
+  const terminationEnds = groupEnds(base.map((row) => row.terminationSpan));
+  let cavity = "";
+  let termination: string | undefined;
 
   return base.map((projected, index) => {
+    // one forward sweep: a group start resets the value its continuations carry
+    if (projected.cavitySpan > 0)
+      cavity = projected.cavity ?? (cavityCol === undefined ? "" : (table.rows[index]?.[cavityCol] ?? ""));
+    if (projected.terminationSpan > 0) termination = projected.termination;
     const block = Math.floor(index / rowsPerBlock);
     const local = index % rowsPerBlock;
     const slotsLeft = Math.min(rowsPerBlock - local, base.length - index);
@@ -95,8 +92,8 @@ function displayRows(
       local,
       cavitySpan: cavityStart ? Math.min(cavityEnds[index]! - index + 1, slotsLeft) : 0,
       terminationSpan: terminationStart ? Math.min(terminationEnds[index]! - index + 1, slotsLeft) : 0,
-      termination: base[groupStart(index, terminationSpans)]?.termination,
-      cavity: cavityValue(groupStart(index, cavitySpans)),
+      termination,
+      cavity,
     };
   });
 }
@@ -113,6 +110,8 @@ export function tableColumnWidths(
   table: Table,
   t: Translate = translate,
   endProtection?: ConnectorEndProtectionTableLayout,
+  /** the row projection, built once by the caller */
+  projectedRows: readonly DisplayRow[] = displayRows(table, endProtection),
 ): number[] {
   const columns = Math.max(table.head?.length ?? 0, ...table.rows.map((r) => r.length), 1);
   const colorCol = colorColumn(table);
@@ -122,7 +121,7 @@ export function tableColumnWidths(
   for (let c = 0; c < columns; c++) {
     const heading = tableHeadingLabel(table, c, t);
     let width = heading ? textWidth(heading, FONT, true) + 14 : MIN_COL;
-    for (const projected of displayRows(table, endProtection)) {
+    for (const projected of projectedRows) {
       const row = table.rows[projected.row]!;
       const value = (c === terminationCol ? projected.termination : undefined) ?? row[c] ?? "";
       const bands = c === colorCol ? colorsOf(value) : null;
@@ -160,7 +159,8 @@ function cellLayout(
   endProtection?: ConnectorEndProtectionTableLayout,
   t: Translate = translate,
 ) {
-  const naturalWidths = tableColumnWidths(table, t, endProtection);
+  const projection = displayRows(table, endProtection);
+  const naturalWidths = tableColumnWidths(table, t, endProtection, projection);
   const naturalWidth = naturalWidths.reduce((a, b) => a + b, 0);
   const projections = connectorType ? connectorProjectionsSize(connectorType) : { w: 0, h: 0 };
   const minimumWidth = projections.w + (endProtection?.w ?? 0);
@@ -202,11 +202,14 @@ function cellLayout(
     if (!found) blocks = Math.min(rows, MAX_BLOCKS);
   }
   settle(blocks);
-  // Fill every block evenly: the width that made the height fit must not leave
-  // the block list half empty just because the height allowed more rows than exist.
-  // A table that is not a pin-out keeps all its rows in the single block it has.
-  if (blockable) rowsPerBlock = Math.min(rowsPerBlock, Math.max(1, Math.ceil(rows / blocks)));
-  else rowsPerBlock = rows;
+  // Fill every block evenly and keep full coverage even past MAX_BLOCKS: the
+  // count must hold all rows, or the tail would fall outside the frame.
+  if (blockable) {
+    rowsPerBlock = Math.ceil(rows / blocks);
+    blocks = Math.ceil(rows / rowsPerBlock);
+    settle(blocks);
+    rowsPerBlock = Math.ceil(rows / blocks);
+  } else rowsPerBlock = rows;
 
   const widths =
     blockW > naturalWidth
@@ -216,12 +219,12 @@ function cellLayout(
   const bodyY = titleHeight + headerHeight + headH;
   return {
     widths,
+    display: displayRows(table, endProtection, rowsPerBlock),
     w,
     // the tallest block decides the frame, so a shorter last one cannot clip it
     h: bodyY + rowsPerBlock * ROW_H,
     blocks,
     blockW,
-    rowsPerBlock,
     titleHeight,
     headY: titleHeight + headerHeight,
     bodyY,
@@ -272,9 +275,8 @@ export function tableRowsBounds(
     rows.some((row) => !Number.isInteger(row) || row < 0 || row >= table.rows.length)
   )
     return null;
-  const { bodyY, blockW, rowsPerBlock } = cellLayout(table, connectorType, endProtection, t);
-  const entries = displayRows(table, endProtection, rowsPerBlock);
-  const positions = new Map(entries.map((entry) => [entry.row, entry]));
+  const { bodyY, blockW, display } = cellLayout(table, connectorType, endProtection, t);
+  const positions = new Map(display.map((entry) => [entry.row, entry]));
   const displayed = rows.map((row) => positions.get(row));
   if (displayed.some((entry) => !entry)) return null;
   const blocks = displayed.map((entry) => entry!.block);
@@ -329,13 +331,13 @@ export function drawTable(
     h: H,
     blocks,
     blockW,
-    rowsPerBlock,
     titleHeight,
     headY,
     bodyY,
     headerWidth,
     projections,
     protection,
+    display,
   } = cellLayout(table, connectorType, endProtection, t);
   const colorCol = colorColumn(table);
   const { termination: terminationCol, cavity: cavityCol } = tableColumns(table);
@@ -483,7 +485,7 @@ export function drawTable(
   const cellHits: { x: number; y: number; w: number; r: number; c: number }[] = [];
   const blockBottom = new Array<number>(blocks).fill(bodyY);
 
-  const projectedRows = displayRows(table, endProtection, rowsPerBlock);
+  const projectedRows = display;
   // All row-specific backgrounds and Find marks precede merged cell text.
   projectedRows.forEach(({ row, block, local }) => {
     const top = bodyY + local * ROW_H;
@@ -701,7 +703,7 @@ export function cellAt(
   t: Translate = translate,
 ): { row: number; col: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, blocks, blockW, rowsPerBlock, titleHeight, headY, bodyY } = cellLayout(
+  const { widths, w, blocks, blockW, titleHeight, headY, bodyY, display } = cellLayout(
     table,
     connectorType,
     endProtection,
@@ -727,9 +729,7 @@ export function cellAt(
   if (local.y < headY) return null;
   if (local.y < bodyY) return { row: HEAD_ROW, col };
   const index = Math.floor((local.y - bodyY) / ROW_H);
-  const row = displayRows(table, endProtection, rowsPerBlock).find(
-    (entry) => entry.block === block && entry.local === index,
-  )?.row;
+  const row = display.find((entry) => entry.block === block && entry.local === index)?.row;
   return row === undefined ? null : { row, col };
 }
 
@@ -748,7 +748,7 @@ export function cellRect(
   at?: Point,
 ): { x: number; y: number; w: number; h: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, blocks, headY, bodyY, blockW, rowsPerBlock } = cellLayout(
+  const { widths, w, blocks, headY, bodyY, blockW, display } = cellLayout(
     table,
     connectorType,
     endProtection,
@@ -765,11 +765,11 @@ export function cellRect(
 
   if (row === TITLE_ROW) return { x: table.x, y: table.y, w, h: ROW_H };
 
-  const entry = displayRows(table, endProtection, rowsPerBlock).find((projected) => projected.row === row);
   if (row === HEAD_ROW) {
     const block = at ? Math.min(blocks - 1, Math.max(0, Math.floor((at.x - table.x) / blockW))) : 0;
     return { x: table.x + block * blockW + columnOffset(col), y: table.y + headY, w: width, h: ROW_H };
   }
+  const entry = display.find((projected) => projected.row === row);
   return entry
     ? {
         x: table.x + entry.block * blockW + columnOffset(col),
