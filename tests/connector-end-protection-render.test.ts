@@ -60,9 +60,9 @@ describe("connector end protection artwork", () => {
     const e32: HNode = { ...connector("E32", 100), style: "ring" };
     const table = cavityTableFor(t, e28);
     const peer = cavityTableFor(t, e32);
-    table.head = peer.head = ["cavity", "termination", "dest", "pin", "color"];
+    table.head = peer.head = ["cavity", "termination", "dest", "pin", "color", "notes"];
     table.rows = [
-      ["W01", "", "E32", "W27", "rosso"],
+      ["W01", "", "E32", "W27", "rosso", "W".repeat(60)],
       ["W07", "", "E32", "W27", "nero"],
       ["W21", "", "E32", "W28", "blu"],
     ];
@@ -131,12 +131,16 @@ describe("connector end protection artwork", () => {
     const first = cellRect(table, 0, 1, undefined, layout)!;
     const member = cellRect(table, 2, 1, undefined, layout)!;
     const separate = cellRect(table, 1, 1, undefined, layout)!;
-    expect(member.y).toBe(first.y + ROW_H);
-    expect(separate.y).toBe(member.y + ROW_H);
     expect(cellAt(table, { x: member.x + 1, y: member.y + 1 }, undefined, layout)).toEqual({
       row: 2,
       col: 1,
     });
+    expect(cellAt(table, { x: separate.x + 1, y: separate.y + 1 }, undefined, layout)).toEqual({
+      row: 1,
+      col: 1,
+    });
+    expect(member.y).toBe(first.y + ROW_H);
+    expect(separate.y).toBe(member.y + ROW_H);
     expect(tableRowsBounds(table, [0, 2], undefined, layout)).toMatchObject({ y: first.y, h: 2 * ROW_H });
 
     const model = buildSchematic(doc);

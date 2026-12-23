@@ -56,6 +56,32 @@ describe("wire import input", () => {
     }
   });
 
+  it("reads Circuit as the marking, Circuit Function as the function and keeps legacy label headings", () => {
+    const columns = guessWireImportColumns(["from", "to", "Circuit", "Circuit Function"]);
+    expect(columns).toMatchObject({ label: 2, func: 3 });
+    expect(guessWireImportColumns(["from", "to", "circuito"]).label).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Circuit ID"]).label).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Circuit no."]).label).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Circuito nr"]).label).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "цепь №"]).label).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "цепь №12"]).label).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Circuit description"]).func).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Circuito descrizione"]).func).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Circuit no. 2"]).label).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Номер цепи"]).label).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Funzione del circuito"]).func).toBe(2);
+    expect(guessWireImportColumns(["from", "to", "Circuit Function"]).func).toBe(2);
+    expect(guessContactWireImportColumns(["Cavity", "To", "Circuit", "Circuit Function"])).toMatchObject({
+      from: 0,
+      to: 1,
+      label: 2,
+      func: 3,
+    });
+    for (const heading of ["Wire label", "label", "wire marking", "маркировка", "цепь"]) {
+      expect(guessWireImportColumns(["from", "to", heading])).toMatchObject({ label: 2 });
+    }
+  });
+
   it("guesses endpoint, termination and combined columns from a pasted table", () => {
     const [header = []] = parseWireImport(
       "No\tЦвет и сечение (мм²)\tУзел A\tКлемма A\tПуть\tКлемма B\tУзел B",
@@ -141,6 +167,19 @@ describe("wire import preview and apply", () => {
     });
     store.edit((doc) => void applyWireImport(doc, preview));
     expect(plan(store.doc, input)[0]?.status).toBe("same");
+  });
+
+  it("imports a Circuit column as the wire label and Circuit Function as the function", () => {
+    const store = document();
+    const csv = "from;to;Circuit\nE1.1;E28;W41";
+    const preview = plan(store.doc, csv);
+    expect(preview[0]).toMatchObject({ status: "add", fields: { label: "W41" } });
+    expect(preview[0]?.fields?.func).toBe("");
+    store.edit((doc) => void applyWireImport(doc, preview));
+    expect(store.doc.wires?.[0]).toMatchObject({ label: "W41", func: "" });
+
+    const withFunction = plan(store.doc, "from;to;Circuit;Circuit Function\nE1.1;E7.1;W42;Power");
+    expect(withFunction[0]).toMatchObject({ fields: { label: "W42", func: "Power" } });
   });
 
   it("leaves a route end with multiple existing positions unresolved", () => {
@@ -273,10 +312,10 @@ describe("contact-table CSV in the wire importer", () => {
     const table = store.doc.tables.find(({ id }) => id === "ta");
     expect(table?.head).toEqual([...cavityHeadings(), "Existing custom"]);
     expect(table?.rows).toEqual([
-      ["1", "RD", "", "", "", "B", "2", "", "connected", "preserve"],
-      ["2", "BL", "", "", "", "", "", "", "no connection", "note"],
-      ["3", "BK", "", "", "", "B", "3", "", "added", ""],
-      ["4", "", "", "", "", "", "", "", "new unwired", ""],
+      ["1", "", "RD", "", "", "", "B", "2", "", "connected", "preserve"],
+      ["2", "", "BL", "", "", "", "", "", "", "no connection", "note"],
+      ["3", "", "BK", "", "", "", "B", "3", "", "added", ""],
+      ["4", "", "", "", "", "", "", "", "", "new unwired", ""],
     ]);
     expect(store.doc.wires).toHaveLength(2);
     expect(store.doc.wires?.find(({ id }) => id === existing)?.color).toBe("RD");
@@ -294,8 +333,8 @@ describe("contact-table CSV in the wire importer", () => {
     store.edit((doc) => void applyWireImport(doc, rows));
     const table = store.doc.tables.find(({ id }) => id === "ta");
     expect(table?.rows.filter((row) => row[0] === "2")).toEqual([
-      ["2", "", "", "", "", "", "", "", "", "note"],
-      ["2", "BK", "", "", "", "B", "3", "", "", "connected"],
+      ["2", "", "", "", "", "", "", "", "", "", "note"],
+      ["2", "", "BK", "", "", "", "B", "3", "", "", "connected"],
     ]);
     expect(preview(store, csv).map(({ status }) => status)).toEqual(["same", "same"]);
   });
@@ -331,6 +370,7 @@ describe("contact-table CSV in the wire importer", () => {
     expect(table?.head).toContain("Type");
     expect(table?.rows[0]).toEqual([
       "1",
+      "",
       "RD",
       "",
       "custom type",
@@ -361,7 +401,7 @@ describe("contact-table CSV in the wire importer", () => {
       store.edit((doc) => void applyWireImport(doc, rows));
       const table = store.doc.tables.find(({ id }) => id === "ta");
       expect(table?.head).toEqual(head);
-      expect(table?.rows[0]?.slice(8)).toEqual([value, "preserve"]);
+      expect(table?.rows[0]?.slice(9)).toEqual([value, "preserve"]);
       expect(preview(store, csv).map(({ status }) => status)).toEqual(["same"]);
     }
   });

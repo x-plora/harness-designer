@@ -338,6 +338,7 @@ export const it = {
   "table.head.length": "Lunghezza",
   "table.head.contactPn": "PN contatto",
   "table.head.notes": "Note",
+  "table.head.marking": "Marcatura",
   "table.head.function": "Funzione",
   "table.head.din": "DIN",
   "table.head.pin": "PIN",
@@ -977,6 +978,7 @@ export const it = {
   "menu.wireColorClear": "Rimuovi colore",
   "menu.wireSection": "Modifica sezione…",
   "menu.wireEditConnection": "Modifica collegamento…",
+  "menu.wireRename": "Rinomina il filo…",
   "toast.wireColorNone":
     "Questo filo non ha una colonna Colore su cui scrivere: aggiungila alla tabella delle cavità.",
   "cmd.insertTypeColumn": "Aggiungi una colonna Tipo filo alle tabelle delle cavità",

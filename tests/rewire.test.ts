@@ -276,13 +276,13 @@ describe("connectEnds", () => {
     // target the mirror belonging to the selected physical wire.
     expect(
       store.edit((drawing) => {
-        drawing.tables[0]!.rows[3]![1] = "Blue";
-        drawing.tables[0]!.rows[3]![2] = "0.75";
+        drawing.tables[0]!.rows[3]![2] = "Blue";
+        drawing.tables[0]!.rows[3]![3] = "0.75";
         expect(autoLinkRow(drawing, "ta", 3).status).toBe("updated");
       }),
     ).toBe(true);
-    expect(rowOf(store.doc, "tb", "1").slice(1, 3)).toEqual(["Red", "1.5"]);
-    expect(store.doc.tables[1]!.rows[3]!.slice(1, 3)).toEqual(["Blue", "0.75 mm²"]);
+    expect(rowOf(store.doc, "tb", "1").slice(2, 4)).toEqual(["Red", "1.5"]);
+    expect(store.doc.tables[1]!.rows[3]!.slice(2, 4)).toEqual(["Blue", "0.75 mm²"]);
     expect(store.doc.wires!.find(({ id }) => id === parallelId)).toMatchObject({
       color: "Blue",
       section: "0.75 mm²",
@@ -290,13 +290,13 @@ describe("connectEnds", () => {
     expect(store.doc.wires!.find(({ id }) => id === first.id)).toEqual(first);
     expect(
       store.edit((drawing) => {
-        drawing.tables[1]!.rows[0]![1] = "Yellow";
-        drawing.tables[1]!.rows[0]![2] = "2.5";
+        drawing.tables[1]!.rows[0]![2] = "Yellow";
+        drawing.tables[1]!.rows[0]![3] = "2.5";
         expect(autoLinkRow(drawing, "tb", 0).status).toBe("updated");
       }),
     ).toBe(true);
-    expect(rowOf(store.doc, "ta", "1").slice(1, 3)).toEqual(["Yellow", "2.5 mm²"]);
-    expect(store.doc.tables[0]!.rows[3]!.slice(1, 3)).toEqual(["Blue", "0.75"]);
+    expect(rowOf(store.doc, "ta", "1").slice(2, 4)).toEqual(["Yellow", "2.5 mm²"]);
+    expect(store.doc.tables[0]!.rows[3]!.slice(2, 4)).toEqual(["Blue", "0.75"]);
     expect(store.doc.wires!.find(({ id }) => id === first.id)).toMatchObject({
       color: "Yellow",
       section: "2.5 mm²",
@@ -370,12 +370,23 @@ describe("connectEnds", () => {
     const other = structuredClone(store.doc.wires!.find(({ color }) => color === "Black")!);
     expect(
       store.edit((drawing) => {
-        rowOf(drawing, "ta", "1").splice(5, 2, "C", "1");
+        rowOf(drawing, "ta", "1").splice(6, 2, "C", "1");
         expect(autoLinkRow(drawing, "ta", 0)).toMatchObject({ status: "linked", rowCreated: true });
       }),
     ).toBe(true);
-    expect(rowOf(store.doc, "tc", "1")).toEqual(["1", "Red", "1.5 mm²", "GXL", "", "A", "1", "Power", ""]);
-    expect(rowOf(store.doc, "tc", "2")).toEqual(["2", "Black", "2.5", "GXL", "", "S1", "", "Ground", ""]);
+    expect(rowOf(store.doc, "tc", "1")).toEqual([
+      "1",
+      "",
+      "Red",
+      "1.5 mm²",
+      "GXL",
+      "",
+      "A",
+      "1",
+      "Power",
+      "",
+    ]);
+    expect(rowOf(store.doc, "tc", "2")).toEqual(["2", "", "Black", "2.5", "GXL", "", "S1", "", "Ground", ""]);
     expect(store.doc.wires!.find(({ id }) => id === other.id)).toMatchObject({
       color: "Black",
       func: "Ground",
@@ -389,14 +400,14 @@ describe("connectEnds", () => {
     const blue = structuredClone(store.doc.wires!.find(({ color }) => color === "Blue")!);
     expect(
       store.edit((drawing) => {
-        drawing.tables[2]!.rows[0]!.splice(5, 2, "A", "0");
+        drawing.tables[2]!.rows[0]!.splice(6, 2, "A", "0");
         expect(autoLinkRow(drawing, "tc", 0)).toMatchObject({ status: "linked", rowCreated: true });
-        drawing.tables[0]!.rows[1]![1] = "Green";
+        drawing.tables[0]!.rows[1]![2] = "Green";
         expect(autoLinkRow(drawing, "ta", 1).status).toBe("updated");
       }),
     ).toBe(true);
-    expect(store.doc.tables[1]!.rows[0]![1]).toBe("Green");
-    expect(store.doc.tables[1]!.rows[3]![1]).toBe("Blue");
+    expect(store.doc.tables[1]!.rows[0]![2]).toBe("Green");
+    expect(store.doc.tables[1]!.rows[3]![2]).toBe("Blue");
     expect(store.doc.wires!.find(({ id }) => id === red.id)).toMatchObject({ color: "Green" });
     expect(store.doc.wires!.find(({ id }) => id === blue.id)).toEqual({
       ...blue,
@@ -416,7 +427,7 @@ describe("connectEnds", () => {
     const oldTarget = [...rowOf(store.doc, "tb", "1")];
     expect(
       store.edit((drawing) => {
-        drawing.tables[0]!.rows.push(["1", "Blue", "", "", "", "B", "1", "Sense", ""]);
+        drawing.tables[0]!.rows.push(["1", "", "Blue", "", "", "", "B", "1", "Sense", ""]);
       }),
     ).toBe(true);
     expect(
@@ -426,7 +437,7 @@ describe("connectEnds", () => {
       }),
     ).toBe(true);
     expect(rowOf(store.doc, "tb", "1")).toEqual(oldTarget);
-    expect(store.doc.tables[0]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.tables[0]!.rows[3]!.slice(2, 5)).toEqual(["Blue", "0.75 mm²", "TXL"]);
     expect(store.doc.wires!.find(({ id }) => id === original.id)).toEqual(original);
     expect(store.doc.wires!.find(({ id }) => id !== original.id)).toMatchObject({
       color: "Blue",
@@ -449,8 +460,8 @@ describe("connectEnds", () => {
         applyBirthDefaults(drawing, "ta", 3);
       }),
     ).toBe(true);
-    expect(store.doc.tables[0]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
-    expect(store.doc.tables[1]!.rows[3]!.slice(1, 4)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.tables[0]!.rows[3]!.slice(2, 5)).toEqual(["Blue", "0.75 mm²", "TXL"]);
+    expect(store.doc.tables[1]!.rows[3]!.slice(2, 5)).toEqual(["Blue", "0.75 mm²", "TXL"]);
     expect(store.doc.wires!.find(({ id }) => id === original.id)).toEqual(original);
   });
 });
@@ -483,6 +494,7 @@ describe("shared contact row cleanup on opening", () => {
     const term = cell(table.rows[0], cols.termination);
     const spare = (cavity: string, label = "", termination = term, func = "", note = "", custom = "") => [
       cavity,
+      label,
       "",
       "",
       "",
@@ -491,7 +503,7 @@ describe("shared contact row cleanup on opening", () => {
       "",
       func,
       note,
-      label,
+      "",
       custom,
     ];
     // Shift every live source row as in a legacy drawing with accumulated blanks between wires.
@@ -578,8 +590,8 @@ describe("shared contact row cleanup on opening", () => {
     });
     const rows = () => store.doc.tables.find(({ id }) => id === "ta")!.rows;
     expect(rows().map((row) => row[0])).toEqual(["1", "2"]);
-    expect(cell(rows()[1], 4)).toBe("Old terminal");
-    expect(store.edit(() => rows().push(["1", "", "", "", "", "", "", "", ""]))).toBe(true);
+    expect(cell(rows()[1], 5)).toBe("Old terminal");
+    expect(store.edit(() => rows().push(["1", "", "", "", "", "", "", "", "", ""]))).toBe(true);
     expect(
       store.edit((doc) => {
         doc.meta.title = "Unrelated";
@@ -601,7 +613,7 @@ describe("shared contact row cleanup on opening", () => {
     }
     const store = new Store();
     store.load(input);
-    const historical = ["1C", "", "", "", "Different historical declaration", "", "", "", "", ""];
+    const historical = ["1C", "", "", "", "", "Different historical declaration", "", "", "", "", ""];
     const saved = store.snapshot();
     saved.tables.find(({ id }) => id === "C2-table")!.rows.push(historical);
     store.load(saved);
@@ -640,9 +652,9 @@ describe("shared contact row cleanup on opening", () => {
           expect(setConnectorEndProtection(doc, "c", { contacts: [{ contactId, terminalId }] })).toBe(true);
         }),
       ).toBe(true);
-      expect(rowOf(store.doc, "tc", "1")[4]).toBe(componentTerminalName(store.doc, terminalId));
+      expect(rowOf(store.doc, "tc", "1")[5]).toBe(componentTerminalName(store.doc, terminalId));
       store.load(JSON.parse(serializeDoc(store.doc)));
-      expect(rowOf(store.doc, "tc", "1")[4]).toBe(componentTerminalName(store.doc, terminalId));
+      expect(rowOf(store.doc, "tc", "1")[5]).toBe(componentTerminalName(store.doc, terminalId));
     }
   });
 
@@ -725,7 +737,7 @@ describe("moveWireEnd", () => {
       .wires!.find(({ id }) => id === "W27")!
       .sources!.find(({ tableId }) => tableId === table().id)!;
     store.edit(() => {
-      table().rows[source.row]![8] = "Keep this note";
+      table().rows[source.row]![9] = "Keep this note";
     });
     expect(
       store.edit((doc) => {
@@ -739,7 +751,7 @@ describe("moveWireEnd", () => {
       }),
     ).toBe(true);
     expect(table().rows).toHaveLength(4);
-    expect(table().rows[source.row]![8]).toBe("Keep this note");
+    expect(table().rows[source.row]![9]).toBe("Keep this note");
     expect(store.doc.wires).toHaveLength(5);
     expect(buildSchematic(store.doc).wires).toHaveLength(5);
   });
@@ -909,9 +921,10 @@ describe("moveWireEnd", () => {
       from: target.id,
       sources: [{ tableId: "tc", row: 3 }],
     });
-    expect(rowOf(store.doc, "tc", "1")).toEqual(["1", "Black", "2.5", "GXL", "", "S1", "", "Ground", ""]);
+    expect(rowOf(store.doc, "tc", "1")).toEqual(["1", "", "Black", "2.5", "GXL", "", "S1", "", "Ground", ""]);
     expect(store.doc.tables[2]!.rows.at(-1)).toEqual([
       "1",
+      "",
       "Red",
       "1.5 mm²",
       "GXL",
@@ -934,9 +947,19 @@ describe("moveWireEnd", () => {
     "preserves contact terminals when moving end $moving to a contact (occupied: $occupied, assigned: $assigned)",
     ({ occupied, assigned, moving }) => {
       const doc = harness();
-      if (occupied) rowOf(doc, "tc", "1").splice(1, 5, "S1", "Ground", "Blue", "0.75", "TXL");
+      if (occupied) rowOf(doc, "tc", "1").splice(1, 5, "D10", "W99", "Red", "2.5", "TXL");
       const store = new Store();
       store.load(doc);
+      if (occupied) {
+        const source = store.doc.tables.find(({ id }) => id === "tc")!;
+        const sourceColumns = tableColumns(source);
+        const occupying = source.rows.find((row) => cell(row, sourceColumns.cavity) === "1")!;
+        expect(cell(occupying, sourceColumns.dest)).toBe("D10");
+        expect(cell(occupying, sourceColumns.func)).toBe("W99");
+        expect(cell(occupying, sourceColumns.color)).toBe("Red");
+        expect(cell(occupying, sourceColumns.section)).toBe("2.5");
+        expect(cell(occupying, sourceColumns.type)).toBe("TXL");
+      }
       const oldOwner = moving === 0 ? "A" : "B";
       const oldNode = oldOwner.toLowerCase();
       const old = store.doc.contacts!.find(({ owner, cavity }) => owner === oldOwner && cavity === "1")!;
@@ -988,12 +1011,12 @@ describe("moveWireEnd", () => {
         });
         expect(moved[moving === 0 ? "fromTermination" : "toTermination"]).toBe(targetTerminal);
         expect(store.doc.wires!.filter(({ id }) => id !== wire.id)).toEqual(others);
-        expect(rowOf(store.doc, "t" + oldNode, "1")[4]).toBe(originalTerminal);
+        expect(rowOf(store.doc, "t" + oldNode, "1")[5]).toBe(originalTerminal);
         const destinationRows = store.doc.tables
           .find(({ id }) => id === "tc")!
           .rows.filter((row) => row[0] === "1");
         expect(destinationRows).toHaveLength(occupied ? 2 : 1);
-        expect(destinationRows.map((row) => row[4])).toEqual(
+        expect(destinationRows.map((row) => row[5])).toEqual(
           Array(occupied ? 2 : 1).fill(targetTerminal ?? ""),
         );
       };
@@ -1082,8 +1105,8 @@ describe("moveWireEnd", () => {
       ],
     });
     expect(store.doc.nodes.find(({ name }) => name === "C2")?.endProtection).toBeUndefined();
-    expect(rowOf(store.doc, "t29", "W20")[4]).toBe("D5");
-    expect(store.doc.tables.find(({ id }) => id === "t2")!.rows.map((row) => row[4])).toEqual(["", "", ""]);
+    expect(rowOf(store.doc, "t29", "W20")[5]).toBe("D5");
+    expect(store.doc.tables.find(({ id }) => id === "t2")!.rows.map((row) => row[5])).toEqual(["", "", ""]);
     expect(connectorEndProtectionProblems(store.doc)).toEqual([]);
     expect(store.undo()).toBe(true);
     expect(store.doc).toEqual(before);
@@ -1525,7 +1548,7 @@ describe("linkCavityTable", () => {
         node: "d",
         title: "D terminals",
       });
-      expect(rowOf(store.doc, "ta", "1").slice(5, 7)).toEqual(["D", "1"]);
+      expect(rowOf(store.doc, "ta", "1").slice(6, 8)).toEqual(["D", "1"]);
       expect(store.doc.contacts!.find(({ id }) => id === original.id)).toMatchObject({
         nodeId: "d",
         tableId: "tb",
@@ -1542,7 +1565,7 @@ describe("linkCavityTable", () => {
         .find(({ id }) => id === "d")
         ?.endProtection?.contacts.find(({ contactId }) => contactId === original.id);
       expect(terminal?.terminalId).toBeTruthy();
-      expect(rowOf(store.doc, "tb", "1")[4]).toBe("Legacy blade");
+      expect(rowOf(store.doc, "tb", "1")[5]).toBe("Legacy blade");
     };
     check();
     expect(store.undo()).toBe(true);
@@ -1594,7 +1617,7 @@ describe("linkCavityTable", () => {
       });
       expect(store.doc.wires?.map(({ id }) => id)).toEqual([wireId]);
       expect(store.doc.tables.find(({ id }) => id === "tb")?.node).toBe("d");
-      expect(rowOf(store.doc, "ta", "1").slice(5, 7)).toEqual(["D", "1"]);
+      expect(rowOf(store.doc, "ta", "1").slice(6, 8)).toEqual(["D", "1"]);
     };
     check();
     expect(store.undo()).toBe(true);
@@ -1663,7 +1686,7 @@ describe("deleteConnector", () => {
       expect(store.doc.tables.some(({ id }) => id === "tb")).toBe(false);
       expect(store.doc.nodes.some(({ id }) => id === "b")).toBe(false);
       expect(store.doc.segments.some(({ id }) => id === "s2")).toBe(false);
-      expect(rowOf(store.doc, "ta", "1")).toEqual(["1", "Red", "1.5", "GXL", "", "", "", "Power", ""]);
+      expect(rowOf(store.doc, "ta", "1")).toEqual(["1", "", "Red", "1.5", "GXL", "", "", "", "Power", ""]);
       expect(buildSchematic(store.doc).wires.map(({ id }) => id)).toEqual(["survivor"]);
       expect(buildSchematic(store.doc).byName.has("B")).toBe(false);
     };

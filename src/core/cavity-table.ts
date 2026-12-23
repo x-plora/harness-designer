@@ -11,6 +11,7 @@ import type { MessageKey, Translate } from "@/i18n";
 /** Stable column IDs in the standard cavity-table order. */
 const STANDARD_HEAD = [
   "cavity",
+  "marking",
   "color",
   "section",
   "wire-type",
@@ -26,6 +27,7 @@ export const cavityHeadings = (unit?: WireUnit): string[] =>
 
 const LABEL_KEYS: Record<(typeof STANDARD_HEAD)[number] | "section:mm2" | "section:awg", MessageKey> = {
   cavity: "table.head.cavity",
+  marking: "table.head.marking",
   color: "table.head.color",
   section: "table.head.section",
   "section:mm2": "table.head.section",
@@ -47,7 +49,18 @@ export function notesColumn(table: Table): number | undefined {
 /** Match the same legacy column roles used by wiring, plus the note column. */
 function columnIndices(table: Table): (number | undefined)[] {
   const { cavity, color, section, type, termination, dest, destPin, func } = tableColumns(table);
-  return [cavity, color, section, type, termination, dest, destPin, func, notesColumn(table)];
+  return [
+    cavity,
+    labelColumn(table.head),
+    color,
+    section,
+    type,
+    termination,
+    dest,
+    destPin,
+    func,
+    notesColumn(table),
+  ];
 }
 
 /** Extra columns keep their literal headings, even when they repeat a role. */

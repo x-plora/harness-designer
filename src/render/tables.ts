@@ -1,8 +1,8 @@
-import { tableColumns } from "@/core/doc";
+import { isCavityTable, tableColumns } from "@/core/doc";
 import { colorsOf } from "@/core/colors";
 import { tableHeadingLabel } from "@/core/cavity-table";
 import type { ConnectorTypeDefinition, DocMeta, DocumentComponent, Table } from "@/core/types";
-import type { Rect } from "@/core/types";
+import type { Point, Rect } from "@/core/types";
 import { t as translate } from "@/i18n";
 import type { Translate } from "@/i18n";
 import { connectorProjectionsSize } from "@/core/schematic";
@@ -17,17 +17,88 @@ export const ROW_H = 17;
 export const FONT = 11;
 const MIN_COL = 30;
 const MAX_COL = 360;
+/**
+ * Height a table may take on a printed page of its own width: A4, 12 mm margins,
+ * landscape 273 × 186 mm, scaled to the width and never pushed onto a second page.
+ */
+export const allowedTableHeight = (width: number): number => (width * 186) / 273;
+/** Bound for the block search, so a pathological table cannot loop. */
+const MAX_BLOCKS = 48;
 
-function displayRows(table: Table, endProtection?: ConnectorEndProtectionTableLayout) {
-  return (
+/** One drawn row: where it sits in the block grid, and the logical row behind it. */
+interface DisplayRow {
+  row: number;
+  block: number;
+  local: number;
+  cavitySpan: number;
+  terminationSpan: number;
+  termination?: string;
+  cavity?: string;
+}
+
+/**
+ * Last row of every merged group: a positive span is its length, zero continues
+ * the group above and stops before the next group's first row.
+ */
+function groupEnds(spans: readonly number[]): number[] {
+  const ends = new Array<number>(spans.length);
+  let next = spans.length;
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const span = spans[i] ?? 0;
+    ends[i] = span > 0 ? Math.min(spans.length - 1, i + span - 1) : next - 1;
+    if (span > 0) next = i;
+  }
+  return ends;
+}
+
+/**
+ * The rows as drawn: each lifted into its block, with spans cut at the block
+ * edge and the cavity of a continued span repeated at the top of the next one.
+ */
+function displayRows(
+  table: Table,
+  endProtection?: ConnectorEndProtectionTableLayout,
+  rowsPerBlock = Infinity,
+): DisplayRow[] {
+  const columns = tableColumns(table);
+  const cavityCol = columns.cavity;
+  const base =
     endProtection?.rows ??
-    table.rows.map((_, row) => ({
-      row,
+    table.rows.map((row, index) => ({
+      row: index,
       cavitySpan: 1,
       terminationSpan: 1,
-      termination: endProtection?.terminations?.get(row),
-    }))
-  );
+      termination: endProtection?.terminations?.get(index),
+      cavity: cavityCol === undefined ? "" : (row[cavityCol] ?? ""),
+    }));
+  const cavitySpans = base.map((row) => row.cavitySpan);
+  const terminationSpans = base.map((row) => row.terminationSpan);
+  const cavityEnds = groupEnds(cavitySpans);
+  const terminationEnds = groupEnds(terminationSpans);
+  const cavityValue = (index: number): string =>
+    base[index]?.cavity ?? (cavityCol === undefined ? "" : (table.rows[index]?.[cavityCol] ?? ""));
+  const groupStart = (index: number, spans: readonly number[]): number => {
+    let start = index;
+    while (start > 0 && (spans[start] ?? 0) === 0) start--;
+    return start;
+  };
+
+  return base.map((projected, index) => {
+    const block = Math.floor(index / rowsPerBlock);
+    const local = index % rowsPerBlock;
+    const slotsLeft = Math.min(rowsPerBlock - local, base.length - index);
+    const cavityStart = projected.cavitySpan > 0 || (local === 0 && index > 0);
+    const terminationStart = projected.terminationSpan > 0 || (local === 0 && index > 0);
+    return {
+      row: projected.row,
+      block,
+      local,
+      cavitySpan: cavityStart ? Math.min(cavityEnds[index]! - index + 1, slotsLeft) : 0,
+      terminationSpan: terminationStart ? Math.min(terminationEnds[index]! - index + 1, slotsLeft) : 0,
+      termination: base[groupStart(index, terminationSpans)]?.termination,
+      cavity: cavityValue(groupStart(index, cavitySpans)),
+    };
+  });
 }
 
 /**
@@ -89,27 +160,70 @@ function cellLayout(
   endProtection?: ConnectorEndProtectionTableLayout,
   t: Translate = translate,
 ) {
-  let widths = tableColumnWidths(table, t, endProtection);
-  let w = widths.reduce((a, b) => a + b, 0);
+  const naturalWidths = tableColumnWidths(table, t, endProtection);
+  const naturalWidth = naturalWidths.reduce((a, b) => a + b, 0);
   const projections = connectorType ? connectorProjectionsSize(connectorType) : { w: 0, h: 0 };
   const minimumWidth = projections.w + (endProtection?.w ?? 0);
-  if (w < minimumWidth) {
-    const extra = (minimumWidth - w) / widths.length;
-    widths = widths.map((width) => width + extra);
-    w = minimumWidth;
-  }
-  const protection = endProtection && fitTableEndProtection(endProtection, w - projections.w);
-  const headerWidth = projections.w + (protection?.w ?? 0);
-  const headerHeight = Math.max(projections.h, protection?.h ?? 0);
   const titleHeight = table.title ? ROW_H : 0;
-  const headY = titleHeight + headerHeight;
-  const bodyY = headY + (table.head?.length ? ROW_H : 0);
+  const headH = table.head?.length ? ROW_H : 0;
+  const rows = table.rows.length;
+  const blockable = isCavityTable(table) && rows > 0;
+
+  let blocks = 1;
+  let rowsPerBlock = rows;
+  let blockW = Math.max(naturalWidth, minimumWidth);
+  let headerWidth = projections.w + (endProtection?.w ?? 0);
+  let headerHeight = projections.h;
+  let protection = endProtection;
+
+  const settle = (count: number) => {
+    blockW = Math.max(naturalWidth, minimumWidth / count);
+    protection = endProtection && fitTableEndProtection(endProtection, blockW * count - projections.w);
+    headerWidth = projections.w + (protection?.w ?? 0);
+    headerHeight = Math.max(projections.h, protection?.h ?? 0);
+    rowsPerBlock = Math.floor(
+      (allowedTableHeight(blockW * count) - titleHeight - headerHeight - headH) / ROW_H,
+    );
+    if (rowsPerBlock < 1) rowsPerBlock = 1;
+  };
+
+  if (blockable) {
+    // Monotonic search: the first count whose blocks really fit the rows. Counting
+    // up beats growing by the last answer, which can overshoot a narrow table.
+    let found = false;
+    for (let count = 1; count <= Math.min(rows, MAX_BLOCKS); count++) {
+      settle(count);
+      if (Math.ceil(rows / rowsPerBlock) <= count) {
+        blocks = count;
+        found = true;
+        break;
+      }
+    }
+    if (!found) blocks = Math.min(rows, MAX_BLOCKS);
+  }
+  settle(blocks);
+  // Fill every block evenly: the width that made the height fit must not leave
+  // the block list half empty just because the height allowed more rows than exist.
+  // A table that is not a pin-out keeps all its rows in the single block it has.
+  if (blockable) rowsPerBlock = Math.min(rowsPerBlock, Math.max(1, Math.ceil(rows / blocks)));
+  else rowsPerBlock = rows;
+
+  const widths =
+    blockW > naturalWidth
+      ? naturalWidths.map((width) => width + (blockW - naturalWidth) / naturalWidths.length)
+      : naturalWidths;
+  const w = blockW * blocks;
+  const bodyY = titleHeight + headerHeight + headH;
   return {
     widths,
     w,
-    h: bodyY + table.rows.length * ROW_H,
+    // the tallest block decides the frame, so a shorter last one cannot clip it
+    h: bodyY + rowsPerBlock * ROW_H,
+    blocks,
+    blockW,
+    rowsPerBlock,
     titleHeight,
-    headY,
+    headY: titleHeight + headerHeight,
     bodyY,
     headerWidth,
     projections,
@@ -158,15 +272,21 @@ export function tableRowsBounds(
     rows.some((row) => !Number.isInteger(row) || row < 0 || row >= table.rows.length)
   )
     return null;
-  const { w, bodyY } = cellLayout(table, connectorType, endProtection, t);
-  const positions = displayRows(table, endProtection).map(({ row }) => row);
-  const displayed = rows.map((row) => positions.indexOf(row));
-  const first = Math.min(...displayed);
+  const { bodyY, blockW, rowsPerBlock } = cellLayout(table, connectorType, endProtection, t);
+  const entries = displayRows(table, endProtection, rowsPerBlock);
+  const positions = new Map(entries.map((entry) => [entry.row, entry]));
+  const displayed = rows.map((row) => positions.get(row));
+  if (displayed.some((entry) => !entry)) return null;
+  const blocks = displayed.map((entry) => entry!.block);
+  const locals = displayed.map((entry) => entry!.local);
+  const firstBlock = Math.min(...blocks);
+  const lastBlock = Math.max(...blocks);
+  const first = Math.min(...locals);
   return {
-    x: table.x,
+    x: table.x + firstBlock * blockW,
     y: table.y + bodyY + first * ROW_H,
-    w,
-    h: (Math.max(...displayed) - first + 1) * ROW_H,
+    w: (lastBlock - firstBlock + 1) * blockW,
+    h: (Math.max(...locals) - first + 1) * ROW_H,
   };
 }
 
@@ -207,6 +327,9 @@ export function drawTable(
     widths,
     w: W,
     h: H,
+    blocks,
+    blockW,
+    rowsPerBlock,
     titleHeight,
     headY,
     bodyY,
@@ -322,48 +445,53 @@ export function drawTable(
   }
 
   if (table.head?.length) {
-    el(
-      "rect",
-      {
-        x: 0,
-        y: headY,
-        width: W,
-        height: ROW_H,
-        fill: palette().tableHeadBg,
-        stroke: palette().tableBorder,
-        "stroke-width": 0.8,
-      },
-      g,
-    );
-    let x = 0;
-    table.head.forEach((_heading, c) => {
-      const w = widths[c] ?? MIN_COL;
-      mark(`h:${c}`, x, headY, w);
-      text(
-        x + 5,
-        headY + ROW_H - 5,
-        ellipsize(tableHeadingLabel(table, c, t), FONT, w - 9, true),
+    for (let block = 0; block < blocks; block++) {
+      const blockX = block * blockW;
+      el(
+        "rect",
         {
-          "font-size": FONT,
-          "font-weight": 600,
-          fill: palette().text,
+          x: blockX,
+          y: headY,
+          width: blockW,
+          height: ROW_H,
+          fill: palette().tableHeadBg,
+          stroke: palette().tableBorder,
+          "stroke-width": 0.8,
         },
         g,
       );
-      x += w;
-    });
+      let x = blockX;
+      table.head.forEach((_heading, c) => {
+        const w = widths[c] ?? MIN_COL;
+        mark(`h:${c}`, x, headY, w);
+        text(
+          x + 5,
+          headY + ROW_H - 5,
+          ellipsize(tableHeadingLabel(table, c, t), FONT, w - 9, true),
+          {
+            "font-size": FONT,
+            "font-weight": 600,
+            fill: palette().text,
+          },
+          g,
+        );
+        x += w;
+      });
+    }
   }
 
   const cellHits: { x: number; y: number; w: number; r: number; c: number }[] = [];
-  let y = bodyY;
+  const blockBottom = new Array<number>(blocks).fill(bodyY);
 
-  const projectedRows = displayRows(table, endProtection);
+  const projectedRows = displayRows(table, endProtection, rowsPerBlock);
   // All row-specific backgrounds and Find marks precede merged cell text.
-  projectedRows.forEach(({ row }, index) => {
-    const top = bodyY + index * ROW_H;
+  projectedRows.forEach(({ row, block, local }) => {
+    const top = bodyY + local * ROW_H;
+    const blockX = block * blockW;
+    blockBottom[block] = Math.max(blockBottom[block]!, top + ROW_H);
     if (warningRows?.has(row))
-      el("rect", { x: 0, y: top, width: W, height: ROW_H, fill: palette().warningFill }, g);
-    let x = 0;
+      el("rect", { x: blockX, y: top, width: blockW, height: ROW_H, fill: palette().warningFill }, g);
+    let x = blockX;
     widths.forEach((w, c) => {
       mark(`r:${row}:${c}`, x, top, w);
       x += w;
@@ -371,26 +499,33 @@ export function drawTable(
   });
 
   projectedRows.forEach((projected) => {
-    const rowIndex = projected.row;
+    const { row: rowIndex, block, local } = projected;
     const row = table.rows[rowIndex]!;
-    let x = 0;
+    const top = bodyY + local * ROW_H;
+    const blockX = block * blockW;
+    let x = blockX;
     // same colour across more than two connectors: the row has to stand out
     const hasWarning = warningRows?.has(rowIndex) ?? false;
     for (let c = 0; c < widths.length; c++) {
-      cellHits.push({ x, y, w: widths[c] ?? MIN_COL, r: rowIndex, c });
       const w = widths[c] ?? MIN_COL;
+      cellHits.push({ x, y: top, w, r: rowIndex, c });
       const span =
         c === cavityCol ? projected.cavitySpan : c === terminationCol ? projected.terminationSpan : 1;
       if (!span) {
         x += w;
         continue;
       }
-      el("line", { x1: x, y1: y, x2: x + w, y2: y, stroke: palette().tableLine, "stroke-width": "0.7" }, g);
-      const value = (c === terminationCol ? projected.termination : undefined) ?? row[c] ?? "";
+      el(
+        "line",
+        { x1: x, y1: top, x2: x + w, y2: top, stroke: palette().tableLine, "stroke-width": "0.7" },
+        g,
+      );
+      const raw = (c === terminationCol ? projected.termination : undefined) ?? row[c] ?? "";
+      const value = c === cavityCol ? (projected.cavity ?? raw) : raw;
       const bands = c === colorCol ? colorsOf(value) : null;
       if (bands) {
         const x0 = x + 4;
-        const y0 = y + 3.5;
+        const y0 = top + 3.5;
         const w0 = w - 8;
         const h0 = ROW_H - 7;
         bands.forEach((color, i) => {
@@ -419,7 +554,7 @@ export function drawTable(
       } else if (value !== "") {
         text(
           x + 5,
-          y + ((span + 1) * ROW_H) / 2 - 5,
+          top + ((span + 1) * ROW_H) / 2 - 5,
           ellipsize(value, FONT, w - 9),
           { "font-size": FONT, fill: palette().text },
           g,
@@ -431,9 +566,9 @@ export function drawTable(
       el(
         "rect",
         {
-          x: 1,
-          y: y + 1,
-          width: W - 2,
+          x: blockX + 1,
+          y: top + 1,
+          width: blockW - 2,
           height: ROW_H - 2,
           fill: "none",
           stroke: palette().selection,
@@ -444,14 +579,40 @@ export function drawTable(
         g,
       );
     }
-    y += ROW_H;
   });
 
-  let x = 0;
-  for (let c = 0; c < widths.length - 1; c++) {
-    x += widths[c] ?? MIN_COL;
-    el("line", { x1: x, y1: headY, x2: x, y2: y, stroke: palette().tableLine, "stroke-width": 0.7 }, g);
+  for (let block = 0; block < blocks; block++) {
+    let x = block * blockW;
+    for (let c = 0; c < widths.length - 1; c++) {
+      x += widths[c] ?? MIN_COL;
+      el(
+        "line",
+        {
+          x1: x,
+          y1: headY,
+          x2: x,
+          y2: blockBottom[block]!,
+          stroke: palette().tableLine,
+          "stroke-width": 0.7,
+        },
+        g,
+      );
+    }
   }
+  // The blocks are separate copies of the table side by side.
+  for (let block = 1; block < blocks; block++)
+    el(
+      "line",
+      {
+        x1: block * blockW,
+        y1: 0,
+        x2: block * blockW,
+        y2: H,
+        stroke: palette().tableBorder,
+        "stroke-width": 1.2,
+      },
+      g,
+    );
 
   // Per-cell hit areas, on top of everything else: they are what lets a cell be
   // edited directly on the sheet. They stay invisible and do not steal the
@@ -476,27 +637,29 @@ export function drawTable(
   }
   // headers: same thing, with row -1 to tell them apart
   if (table.head?.length) {
-    let hx = 0;
-    table.head.forEach((_h, c) => {
-      const w = widths[c] ?? MIN_COL;
-      el(
-        "rect",
-        {
-          x: hx,
-          y: headY,
-          width: w,
-          height: ROW_H,
-          fill: "transparent",
-          "data-ent": "table",
-          "data-id": table.id,
-          "data-row": -1,
-          "data-col": c,
-          style: "cursor:text",
-        },
-        g,
-      );
-      hx += w;
-    });
+    for (let block = 0; block < blocks; block++) {
+      let hx = block * blockW;
+      table.head.forEach((_h, c) => {
+        const w = widths[c] ?? MIN_COL;
+        el(
+          "rect",
+          {
+            x: hx,
+            y: headY,
+            width: w,
+            height: ROW_H,
+            fill: "transparent",
+            "data-ent": "table",
+            "data-id": table.id,
+            "data-row": -1,
+            "data-col": c,
+            style: "cursor:text",
+          },
+          g,
+        );
+        hx += w;
+      });
+    }
   }
   // title: row -2
   if (table.title) {
@@ -538,15 +701,22 @@ export function cellAt(
   t: Translate = translate,
 ): { row: number; col: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, titleHeight, headY, bodyY } = cellLayout(table, connectorType, endProtection, t);
+  const { widths, w, blocks, blockW, rowsPerBlock, titleHeight, headY, bodyY } = cellLayout(
+    table,
+    connectorType,
+    endProtection,
+    t,
+  );
   const local = { x: point.x - table.x, y: point.y - table.y };
   if (local.x < 0 || local.x > w || local.y < 0) return null;
 
+  const block = Math.min(blocks - 1, Math.floor(local.x / blockW));
+  const x = local.x - block * blockW;
   let col = 0;
   let acc = 0;
   for (let c = 0; c < widths.length; c++) {
     acc += widths[c] ?? 0;
-    if (local.x <= acc) {
+    if (x <= acc) {
       col = c;
       break;
     }
@@ -557,7 +727,9 @@ export function cellAt(
   if (local.y < headY) return null;
   if (local.y < bodyY) return { row: HEAD_ROW, col };
   const index = Math.floor((local.y - bodyY) / ROW_H);
-  const row = displayRows(table, endProtection)[index]?.row;
+  const row = displayRows(table, endProtection, rowsPerBlock).find(
+    (entry) => entry.block === block && entry.local === index,
+  )?.row;
   return row === undefined ? null : { row, col };
 }
 
@@ -572,20 +744,40 @@ export function cellRect(
   connectorType?: ConnectorTypeDefinition,
   endProtection?: ConnectorEndProtectionTableLayout,
   t: Translate = translate,
+  /** the clicked point, which decides the block of a repeated header */
+  at?: Point,
 ): { x: number; y: number; w: number; h: number } | null {
   if (table.kind === "title") return null;
-  const { widths, w, headY, bodyY } = cellLayout(table, connectorType, endProtection, t);
+  const { widths, w, blocks, headY, bodyY, blockW, rowsPerBlock } = cellLayout(
+    table,
+    connectorType,
+    endProtection,
+    t,
+  );
   const width = widths[col];
   if (width === undefined) return null;
 
-  let x = 0;
-  for (let c = 0; c < col; c++) x += widths[c] ?? MIN_COL;
+  const columnOffset = (at: number): number => {
+    let x = 0;
+    for (let c = 0; c < at; c++) x += widths[c] ?? MIN_COL;
+    return x;
+  };
 
   if (row === TITLE_ROW) return { x: table.x, y: table.y, w, h: ROW_H };
-  if (row === HEAD_ROW) return { x: table.x + x, y: table.y + headY, w: width, h: ROW_H };
 
-  const index = displayRows(table, endProtection).findIndex((projected) => projected.row === row);
-  return index < 0 ? null : { x: table.x + x, y: table.y + bodyY + index * ROW_H, w: width, h: ROW_H };
+  const entry = displayRows(table, endProtection, rowsPerBlock).find((projected) => projected.row === row);
+  if (row === HEAD_ROW) {
+    const block = at ? Math.min(blocks - 1, Math.max(0, Math.floor((at.x - table.x) / blockW))) : 0;
+    return { x: table.x + block * blockW + columnOffset(col), y: table.y + headY, w: width, h: ROW_H };
+  }
+  return entry
+    ? {
+        x: table.x + entry.block * blockW + columnOffset(col),
+        y: table.y + bodyY + entry.local * ROW_H,
+        w: width,
+        h: ROW_H,
+      }
+    : null;
 }
 
 export function drawTitleBlock(meta: DocMeta, t: Translate, g: Element): void {

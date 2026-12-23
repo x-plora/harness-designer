@@ -131,8 +131,8 @@ function fixture(...parts: LibraryComponent[]) {
         kind: "table",
         head: cavityHeadings("mm2"),
         rows: [
-          ["1", "RD", "0.5", "OLD", "", "B", "1", "Power", "a1 note"],
-          ["2", "RD", "0.5", "OLD", "", "B", "2", "Power", "a2 note"],
+          ["1", "", "RD", "0.5", "OLD", "", "B", "1", "Power", "a1 note"],
+          ["2", "", "RD", "0.5", "OLD", "", "B", "2", "Power", "a2 note"],
         ],
       },
       {
@@ -141,8 +141,8 @@ function fixture(...parts: LibraryComponent[]) {
         kind: "table",
         head: cavityHeadings("mm2"),
         rows: [
-          ["1", "RD", "0.5", "OLD", "", "A", "1", "Power", "b1 note"],
-          ["2", "RD", "0.5", "OLD", "", "A", "2", "Power", "b2 note"],
+          ["1", "", "RD", "0.5", "OLD", "", "A", "1", "Power", "b1 note"],
+          ["2", "", "RD", "0.5", "OLD", "", "A", "2", "Power", "b2 note"],
         ],
       },
     ],
@@ -253,7 +253,7 @@ describe("wire materials in production settings", () => {
     for (const table of before.tables) {
       const expected = structuredClone(table.rows);
       const source = first!.sources?.find(({ tableId }) => tableId === table.id);
-      if (source) expected[source.row]![3] = "PVAM";
+      if (source) expected[source.row]![4] = "PVAM";
       expect(store.doc.tables.find(({ id }) => id === table.id)?.rows).toEqual(expected);
     }
     expect(store.undo()).toBe(true);

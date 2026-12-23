@@ -98,11 +98,11 @@ const headings: Record<WireImportField, RegExp> = {
   toPin: /^(destination pin|target pin|pin destinazione|пин назначения)$/i,
   to: /^(to|dest(?:ination)?|target|end|a|verso|destinazione|куда|конец|(?:узел|точка|контакт|разъем) [bбв])$/,
   label:
-    /^(wire label|wire marking|label|marking|sigla filo|marcatura|маркировка(?: провода)?|метка|номер провода|провод)$/,
+    /^(wire label|wire marking|label|marking|(?:circuit|circuito)(?:\s+(?:id|no\.?|number|nr|№)\s*\d*)?|цепь(?:\s*(?:id|no\.?|number|nr|№)\s*\d*)?|номер цепи|sigla filo|marcatura|маркировка(?: провода)?|метка|номер провода|провод)$/,
   color: /^(color|colour|colore|цвет)$/,
   section: /^(section|cross section|size|gauge|awg|sezione|сечение)(?: \(.+\))?$/,
   combined: /^(colou?r (?:and|&) (?:section|size)|colore e sezione|цвет (?:и|&) сечение)(?: \(.+\))?$/,
-  func: /^(function|signal|description|funzione|funzione filo|назначение|сигнал|функция|описание)$/,
+  func: /^(function|signal|description|funzione|funzione filo|funzione(?: del)? circuito|funzione(?: del)? circuito descrizione|circuit[ -](?:function|description)|circuito descrizione|функция|функция цепи|назначение|сигнал|описание)$/,
   type: /^(wire type|type|tipo(?: filo)?|тип(?: провода)?)$/,
   route: /^(route|path|percorso|путь|маршрут|трасса)$/,
   fromTermination:

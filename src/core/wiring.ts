@@ -21,7 +21,9 @@ const contactKey = (owner: string, cavity: string): string => JSON.stringify([ow
 const sourceKey = (source: WireSource): string => JSON.stringify([source.tableId, source.row]);
 export const labelColumn = (head?: string[]): number | undefined =>
   head?.findIndex((heading) =>
-    /^(wire(?:[ -](?:label|marking|id))?|filo|sigla filo|маркировка(?: провода)?)$/i.test(heading.trim()),
+    /^(wire(?:[ -](?:label|marking|id))?|marking|label|filo|sigla filo|маркировка(?: провода)?|номер цепи|(?:circuit|circuito)(?:\s+(?:id|no\.?|number|nr|№)\s*\d*)?|цепь(?:\s*(?:id|no\.?|number|nr|№)\s*\d*)?)$/i.test(
+      heading.trim(),
+    ),
   );
 
 export const contactLabel = (contact: WireContact): string =>

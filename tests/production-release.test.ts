@@ -77,10 +77,10 @@ describe("integrated production release", () => {
   });
 
   it.each([
-    [1, "BK"],
-    [2, "0.75"],
-    [3, "GXL"],
-    [5, ""],
+    [2, "BK"],
+    [3, "0.75"],
+    [4, "GXL"],
+    [6, ""],
   ] as const)("blocks inconsistent mirror data in column %s", (column, value) => {
     const store = new Store();
     store.load(completeProductionHarness());

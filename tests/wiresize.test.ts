@@ -178,12 +178,12 @@ describe("setWireUnit", () => {
   it("converts Russian generated cavity and wire-list tables without modifying unrelated tables", () => {
     const russian = (key: string) => ru[key as keyof typeof ru] ?? key;
     const cavity = cavityTable(russian, 0, 0, "C1");
-    cavity.rows[0]![2] = "0,5 мм²";
+    cavity.rows[0]![3] = "0,5 мм²";
     const wires = table("w", wireListHeadings(russian), [["1", "A.1", "B.1", "", "Чёрный", "1,5", "100"]]);
     const custom = table("x", ["Артикул контакта", "Откуда", "Сечение"], [["23456", "Stock", "1,5"]]);
     const doc = docWith(cavity, wires, custom);
     setWireUnit(doc, "awg");
-    expect(doc.tables[0]?.rows[0]?.[2]).toBe("20");
+    expect(doc.tables[0]?.rows[0]?.[3]).toBe("20");
     expect(doc.tables[1]?.rows[0]?.[5]).toBe("16");
     expect(doc.tables[1]?.head?.[5]).toBe("AWG");
     expect(doc.tables[2]).toMatchObject({ head: custom.head, rows: custom.rows });
@@ -266,12 +266,12 @@ describe("new tables follow the drawing's unit", () => {
   const t = (key: string): string => key;
 
   it("heads a new cavity table with the unit", () => {
-    expect(cavityTable(t, 0, 0, undefined, "awg").head?.[2]).toBe("section:awg");
-    expect(cavityTable(t, 0, 0, undefined, "mm2").head?.[2]).toBe("section:mm2");
+    expect(cavityTable(t, 0, 0, undefined, "awg").head?.[3]).toBe("section:awg");
+    expect(cavityTable(t, 0, 0, undefined, "mm2").head?.[3]).toBe("section:mm2");
   });
 
   it("keeps the plain word for a drawing that has no unit yet", () => {
-    expect(cavityTable(t, 0, 0).head?.[2]).toBe("section");
+    expect(cavityTable(t, 0, 0).head?.[3]).toBe("section");
   });
 
   it("heads the wire list the same way", () => {

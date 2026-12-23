@@ -10,9 +10,11 @@ Qui sono raccolte le modifiche principali del progetto. Il formato segue [Keep a
 
 - I fili possono seguire un percorso manuale lungo i rami esistenti. L’editor segnala i percorsi da controllare. Per ogni segmento si può indicare la provenienza della lunghezza. L’editor dei percorsi mostra separatamente le lunghezze di taglio calcolate e approvate e segnala le misure mancanti e le approvazioni da rivedere. La distinta di taglio in CSV è contrassegnata come bozza finché tutte le lunghezze non hanno un’approvazione valida.
 - Nel pannello **Fili** puoi cercare, filtrare e modificare i fili, anche in gruppo. L’importazione di CSV e TSV mostra in anteprima nuovi fili, aggiornamenti e conflitti prima di applicare il gruppo con un solo passo di annullamento.
+- Un filo si rinomina dal menu contestuale nello schema. La marcatura è visibile nelle proprietà del filo e si modifica lì. Le tabelle di pinout ricevono la colonna standard Marcatura, e le intestazioni `Circuit`, `Circuito`, «цепь» e «номер цепи» vengono lette come marcatura.
 
 ### Modificato
 
+- Una tabella di pinout lunga viene disposta in blocchi e sta in una pagina stampata. L’intestazione si ripete sopra ogni blocco e una cavità unita continua nel blocco seguente.
 - Fili e contatti ora hanno ID stabili. L’apertura di un disegno in formato precedente conserva la geometria e la disposizione. Il pannello Verifica segnala gli abbinamenti incerti e conserva le righe originali per il controllo. Con **Salva con nome…**, scegli una cartella per creare una copia con un nome libero. Da quel momento il salvataggio automatico scrive nella copia e il file originale resta intatto.
 - La regola dei due capi è ora un avviso facoltativo sui colori. È disattivata per impostazione predefinita e si può attivare nel pannello Verifica.
 

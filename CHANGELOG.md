@@ -12,9 +12,11 @@ All notable changes to this project are documented here. The format follows
 
 - Wires can follow a manual route through existing branches. The editor flags routes that need review. Each segment can record where its length came from. The route editor shows calculated and approved cut lengths separately and flags missing measurements and approvals that are out of date. The CSV cut list is marked as a draft until all cut lengths have current approvals.
 - The **Wires** panel supports searching, filtering and editing wires, including bulk edits. CSV and TSV import previews new wires, updates and conflicts before applying the batch in one undo step.
+- A wire is renamed from its schematic context menu. The marking is shown in the wire properties and edited there. Pinout tables gain a standard Marking column, and `Circuit`, `Circuito`, «цепь» and «номер цепи» headings are read as the marking.
 
 ### Changed
 
+- A long pinout table is laid out in blocks and fits one printed page. The head repeats above every block and a merged cavity continues in the next one.
 - Wires and contacts now have stable IDs. Opening an older drawing preserves its geometry and layout. The Check panel reports ambiguous wire matches and keeps the original rows for review. In **Save as…**, choose a folder to create a copy under an unused name. Autosave then writes to that copy, and the original file is preserved.
 - The two-ends rule is now an optional colour-convention warning. It is off by default and can be enabled in the Check panel.
 

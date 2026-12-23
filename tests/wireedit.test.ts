@@ -118,7 +118,7 @@ describe("physical wire editing", () => {
       expect(
         rows(store.doc, "ta")
           .slice(0, 2)
-          .map((row) => [row[9], row[7], ...row.slice(1, 4)]),
+          .map((row) => [row[1], row[8], ...row.slice(2, 5)]),
       ).toEqual([
         ["W2", "after", "Blue", "1.5 mm²", "TXL"],
         ["W2", "after", "Blue", "1.5 mm²", "TXL"],
@@ -173,8 +173,8 @@ describe("physical wire editing", () => {
     expect(before.label).toBe("W13");
     expect(store.edit((doc) => updatePhysicalWire(doc, id, { section: "0,75 mm²" }))).toBe(true);
     expect(store.doc.wires).toEqual([{ ...before, section: "0.75" }]);
-    expect(rows(store.doc, "pin-A")[0]?.[2]).toBe("0.75");
-    expect(rows(store.doc, "pin-B")[0]?.[2]).toBe("0.75 mm²");
+    expect(rows(store.doc, "pin-A")[0]?.[3]).toBe("0.75");
+    expect(rows(store.doc, "pin-B")[0]?.[3]).toBe("0.75 mm²");
     const resized = store.snapshot();
     const to = contact(store.doc, "C", "2");
     expect(store.edit((doc) => updatePhysicalWire(doc, id, { to }))).toBe(true);
@@ -188,9 +188,20 @@ describe("physical wire editing", () => {
         { tableId: "pin-C", row: 0 },
       ],
     });
-    expect(rows(store.doc, "pin-A")[0]).toEqual(["W13", "red", "0.75", "GXL", "", "C", "2", "Power", ""]);
-    expect(rows(store.doc, "pin-B")[0]?.slice(5, 7)).toEqual(["", ""]);
-    expect(rows(store.doc, "pin-C")[0]).toEqual(["2", "red", "0.75 mm²", "GXL", "", "A", "W13", "Power", ""]);
+    expect(rows(store.doc, "pin-A")[0]).toEqual(["W13", "", "red", "0.75", "GXL", "", "C", "2", "Power", ""]);
+    expect(rows(store.doc, "pin-B")[0]?.slice(6, 8)).toEqual(["", ""]);
+    expect(rows(store.doc, "pin-C")[0]).toEqual([
+      "2",
+      "W13",
+      "red",
+      "0.75 mm²",
+      "GXL",
+      "",
+      "A",
+      "W13",
+      "Power",
+      "",
+    ]);
     const moved = store.snapshot();
     expect(store.undo()).toBe(true);
     expect(store.doc).toEqual(resized);
@@ -414,14 +425,14 @@ describe("physical wire editing", () => {
       expect(edited.sources).toHaveLength(2);
       for (const { tableId, row } of edited.sources!) {
         const cells = rows(store.doc, tableId)[row]!;
-        expect(cells.slice(1, 5)).toEqual([
+        expect(cells.slice(2, 6)).toEqual([
           details.color,
           details.section,
           details.type,
           tableId === "pin-B" ? details.fromTermination : details.toTermination,
         ]);
-        expect(cells[7]).toBe(details.func);
-        expect(cells[9]).toBe(details.label);
+        expect(cells[8]).toBe(details.func);
+        expect(cells[1]).toBe(details.label);
       }
       checkSharedTerminals(edited);
       expect(store.edit((doc) => updatePhysicalWire(doc, moving.id, details))).toBe(false);
@@ -438,7 +449,7 @@ describe("physical wire editing", () => {
 
       // A direct table edit still reconciles declarations under the old rules.
       store.edit((doc) => {
-        rows(doc, "pin-B")[0]![5] = "";
+        rows(doc, "pin-B")[0]![7] = "";
         rows(doc, "pin-B")[0]![6] = "";
       });
       expect(store.doc.wires).toHaveLength(count - 2);
@@ -485,7 +496,7 @@ describe("physical wire editing", () => {
       color: "black",
     });
     store.edit((doc) => {
-      rows(doc, "pin-A")[0]![1] = "green";
+      rows(doc, "pin-A")[0]![2] = "green";
     });
     expect(store.doc.wires!.find(({ id }) => id === first.id)).toMatchObject({
       label: "QA-3",
@@ -510,6 +521,7 @@ describe("physical wire editing", () => {
     expect(store.doc.wires!.find((wire) => wire.id === first)?.sourceRoute).toBe(" 01 → 07 ");
     expect(rows(store.doc, "ta")[0]).toEqual([
       "1",
+      "W13",
       "red",
       "1.5",
       "GXL",
@@ -518,10 +530,10 @@ describe("physical wire editing", () => {
       "1",
       "retour",
       "source note",
-      "W13",
     ]);
     expect(rows(store.doc, "tb")[0]).toEqual([
       "1",
+      "W13",
       "red",
       "1.5 mm²",
       "GXL",
@@ -530,10 +542,9 @@ describe("physical wire editing", () => {
       "1",
       "retour",
       "target note",
-      "W13",
     ]);
-    expect(rows(store.doc, "ta").at(-1)?.slice(5, 7)).toEqual(["B", "1"]);
-    expect(rows(store.doc, "tb").at(-1)?.slice(5, 7)).toEqual(["A", "1"]);
+    expect(rows(store.doc, "ta").at(-1)?.slice(6, 8)).toEqual(["B", "1"]);
+    expect(rows(store.doc, "tb").at(-1)?.slice(6, 8)).toEqual(["A", "1"]);
     expect(store.undo()).toBe(true);
     expect(store.doc.wires).toHaveLength(count);
     expect(store.redo()).toBe(true);
@@ -571,12 +582,12 @@ describe("physical wire editing", () => {
     });
     expect(changed.toTermination).toBeUndefined();
     expect(store.doc.wires!.find((wire) => wire.id === second)).toEqual(before);
-    expect(rows(store.doc, "ta")[0]?.slice(5, 7)).toEqual(["C", "1"]);
-    expect(rows(store.doc, "tb")[0]?.slice(5, 7)).toEqual(["", ""]);
-    expect(rows(store.doc, "tb")[0]?.[8]).toBe("target note");
-    expect(rows(store.doc, "tb").at(-1)?.slice(5, 7)).toEqual(["A", "1"]);
-    expect(rows(store.doc, "tc")[0]?.slice(1, 5)).toEqual(["green", "1.5 mm²", "GXL", ""]);
-    expect(rows(store.doc, "tc")[0]?.[8]).toBe("move note");
+    expect(rows(store.doc, "ta")[0]?.slice(6, 8)).toEqual(["C", "1"]);
+    expect(rows(store.doc, "tb")[0]?.slice(6, 8)).toEqual(["", ""]);
+    expect(rows(store.doc, "tb")[0]?.[9]).toBe("target note");
+    expect(rows(store.doc, "tb").at(-1)?.slice(6, 8)).toEqual(["A", "1"]);
+    expect(rows(store.doc, "tc")[0]?.slice(2, 6)).toEqual(["green", "1.5 mm²", "GXL", ""]);
+    expect(rows(store.doc, "tc")[0]?.[9]).toBe("move note");
     const reopened = new Store();
     reopened.load(JSON.parse(JSON.stringify(store.doc)));
     expect(reopened.doc.wires).toEqual(store.doc.wires);
@@ -596,16 +607,16 @@ describe("physical wire editing", () => {
       id = createPhysicalWire(doc, { ...fields(doc), to: contact(doc, "S", "") })!.id;
     });
     expect(store.doc.wires!.find((wire) => wire.id === id)?.sources).toEqual([{ tableId: "ta", row: 0 }]);
-    expect(rows(store.doc, "ta")[0]?.slice(5, 7)).toEqual(["S", ""]);
-    expect(rows(store.doc, "ta")[1]?.[5]).toBe("S");
+    expect(rows(store.doc, "ta")[0]?.slice(6, 8)).toEqual(["S", ""]);
+    expect(rows(store.doc, "ta")[1]?.[6]).toBe("S");
     expect(
       store.edit((doc) => {
         expect(removePhysicalWire(doc, id)).toBe(true);
       }),
     ).toBe(true);
-    expect(rows(store.doc, "ta")[0]?.slice(5, 7)).toEqual(["", ""]);
-    expect(rows(store.doc, "ta")[0]?.[8]).toBe("source note");
-    expect(rows(store.doc, "ta")[1]?.[5]).toBe("S");
+    expect(rows(store.doc, "ta")[0]?.slice(6, 8)).toEqual(["", ""]);
+    expect(rows(store.doc, "ta")[0]?.[9]).toBe("source note");
+    expect(rows(store.doc, "ta")[1]?.[6]).toBe("S");
     expect(store.doc.wires).toHaveLength(start.wires!.length);
   });
 
@@ -616,7 +627,7 @@ describe("physical wire editing", () => {
       id = createPhysicalWire(doc, fields(doc))!.id;
     });
     store.edit((doc) => {
-      rows(doc, "tb")[0]![4] = "Blade";
+      rows(doc, "tb")[0]![5] = "Blade";
     });
     expect(store.doc.wires!.find((wire) => wire.id === id)).toMatchObject({
       importKey: "material-row-007",
@@ -624,7 +635,7 @@ describe("physical wire editing", () => {
       fromTermination: "D10",
       toTermination: "Blade",
     });
-    expect(rows(store.doc, "tb")[0]?.[4]).toBe("Blade");
+    expect(rows(store.doc, "tb")[0]?.[5]).toBe("Blade");
   });
 
   it("keeps the assigned directions and terminal metadata when projection rows are read in reverse order", () => {
@@ -641,8 +652,8 @@ describe("physical wire editing", () => {
       fromTermination: "D10",
       toTermination: "Ring",
     });
-    expect(rows(store.doc, "ta")[0]?.[4]).toBe("Ring");
-    expect(rows(store.doc, "tb")[0]?.[4]).toBe("D10");
+    expect(rows(store.doc, "ta")[0]?.[5]).toBe("Ring");
+    expect(rows(store.doc, "tb")[0]?.[5]).toBe("D10");
     store.edit((doc) => {
       // Edit before appending a wire in the same import transaction.
       expect(updatePhysicalWire(doc, id, { label: "W99", color: "violet" })).toBe(true);

@@ -10,6 +10,7 @@ import type { HNode, Table } from "@/core/types";
 import { getLocale, setLocale, t } from "@/i18n";
 import { CONNECTOR_PROJECTIONS_HEIGHT, CONNECTOR_PROJECTIONS_WIDTH } from "@/render/connector-projections";
 import {
+  allowedTableHeight,
   cellAt,
   cellRect,
   drawTable,
@@ -23,7 +24,7 @@ import {
   TITLE_ROW,
 } from "@/render/tables";
 import { SVGNS, textWidth } from "@/render/svg";
-import { layoutTableEndProtection } from "@/render/connector-end-protection";
+import { layoutTableEndProtection, fitTableEndProtection } from "@/render/connector-end-protection";
 
 describe("formboard table layout", () => {
   it.each([false, true])(
@@ -55,7 +56,8 @@ describe("formboard table layout", () => {
       expect(layout.rows?.map(({ row }) => row)).toEqual(rows);
       for (const [index, row] of rows.entries()) {
         const rect = cellRect(table, row, 0, undefined, layout)!;
-        expect(rect.y).toBe(table.y + (index + 2) * ROW_H);
+        // six rows per block: the second block starts the seventh drawn row
+        expect(rect.y).toBe(table.y + 2 * ROW_H + (index % 6) * ROW_H);
         expect(cellAt(table, { x: rect.x + 1, y: rect.y + 1 }, undefined, layout)).toEqual({ row, col: 0 });
       }
       const root = new DOMImplementation().createDocument(SVGNS, "svg", null).documentElement!;
@@ -186,10 +188,8 @@ describe("formboard table layout", () => {
     const size = tableSize(table, doc.meta, t, connectorType);
     const headY = table.y + ROW_H + CONNECTOR_PROJECTIONS_HEIGHT;
 
-    expect(size).toEqual({
-      w: CONNECTOR_PROJECTIONS_WIDTH,
-      h: ROW_H * (2 + table.rows.length) + CONNECTOR_PROJECTIONS_HEIGHT,
-    });
+    // two rows of one per block under the 145-high projections and the head
+    expect(size).toEqual({ w: CONNECTOR_PROJECTIONS_WIDTH, h: 196 });
     expect(cellRect(table, TITLE_ROW, 0, connectorType)).toEqual({
       x: table.x,
       y: table.y,
@@ -207,17 +207,11 @@ describe("formboard table layout", () => {
     const edgeCell = cellRect(table, lastRow, 1, connectorType)!;
     expect(edgeCell.x + edgeCell.w).toBeCloseTo(table.x + size.w);
     expect(edgeCell.y + edgeCell.h).toBe(table.y + size.h);
-    expect(tableRowsBounds(table, [lastRow], connectorType)).toEqual({
-      x: table.x,
-      y: edgeCell.y,
-      w: size.w,
-      h: ROW_H,
-    });
-    expect(tableRowsBounds(table, [0, lastRow], connectorType)).toEqual({
+    expect(tableRowsBounds(table, [lastRow], connectorType)).toMatchObject({ y: edgeCell.y, h: ROW_H });
+    expect(tableRowsBounds(table, [0, lastRow], connectorType)).toMatchObject({
       x: table.x,
       y: headY + ROW_H,
       w: size.w,
-      h: table.rows.length * ROW_H,
     });
     expect(tableRowsBounds(table, [], connectorType)).toBeNull();
     expect(tableRowsBounds(table, [table.rows.length], connectorType)).toBeNull();
@@ -258,7 +252,8 @@ describe("formboard table layout", () => {
       { x: 260, y: 0, w: 114, h: 108 },
     ]);
     const size = tableSize(table, doc.meta, t, activeType);
-    expect(size).toEqual({ w: 382, h: projectionSize.h + ROW_H * 26 });
+    // 24 cavities in six blocks of four
+    expect(size).toEqual({ w: 382, h: 247 });
 
     const gridY = table.y + ROW_H + projectionSize.h;
     for (const panel of panels) {
@@ -391,17 +386,19 @@ describe("formboard table layout", () => {
       for (const activeType of [type, undefined]) {
         const projections = activeType ? connectorProjectionsSize(activeType) : { w: 0, h: 0 };
         for (const displayedTable of [narrow, wide]) {
-          const sideBySide = displayedTable === wide;
-          const packedWidth = sideBySide ? 500 : 256;
-          const packedHeight = sideBySide ? 132 : 237;
-          const headerWidth = projections.w + packedWidth;
-          const headerHeight = Math.max(projections.h, packedHeight);
           const naturalWidth = tableColumnWidths(displayedTable, t, protection).reduce((a, b) => a + b, 0);
-          const expectedWidth = Math.max(naturalWidth, projections.w + 256);
+          const expectedWidth = Math.max(naturalWidth, projections.w + protection.w);
           const size = tableSize(displayedTable, doc.meta, t, activeType, protection);
-          expect(size).toEqual({ w: expectedWidth, h: headerHeight + ROW_H * (2 + table.rows.length) });
+          const fitted = fitTableEndProtection(protection, size.w - projections.w);
+          const headerWidth = projections.w + fitted.w;
+          const headerHeight = Math.max(projections.h, fitted.h);
+          expect(size.w).toBeGreaterThanOrEqual(expectedWidth);
+          expect(size.h).toBeLessThanOrEqual(allowedTableHeight(size.w));
+          expect(size.h).toBeLessThanOrEqual(headerHeight + ROW_H * (2 + table.rows.length));
+          expect(cellRect(displayedTable, HEAD_ROW, 0, activeType, protection)?.y).toBe(
+            table.y + ROW_H + headerHeight,
+          );
           const headY = table.y + ROW_H + headerHeight;
-          expect(cellRect(displayedTable, HEAD_ROW, 0, activeType, protection)?.y).toBe(headY);
           expect(cellAt(displayedTable, { x: table.x + 1, y: headY - 1 }, activeType, protection)).toBeNull();
           expect(cellAt(displayedTable, { x: table.x + 1, y: headY }, activeType, protection)).toEqual({
             row: HEAD_ROW,
@@ -415,11 +412,10 @@ describe("formboard table layout", () => {
           expect(
             cellAt(displayedTable, { x: lastCell.x + 1, y: lastCell.y + 1 }, activeType, protection),
           ).toEqual({ row: lastRow, col: lastCol });
-          expect(tableRowsBounds(displayedTable, [0, lastRow], activeType, protection)).toEqual({
+          expect(tableRowsBounds(displayedTable, [0, lastRow], activeType, protection)).toMatchObject({
             x: table.x,
             y: headY + ROW_H,
             w: size.w,
-            h: table.rows.length * ROW_H,
           });
 
           const svg = xml.createElementNS(SVGNS, "svg");
@@ -437,7 +433,7 @@ describe("formboard table layout", () => {
           );
           const groups = Array.from(svg.getElementsByTagNameNS(SVGNS, "g"));
           const header = groups.find((group) => group.getAttribute("data-table-end-protection") === "true")!;
-          const headerX = (expectedWidth - headerWidth) / 2;
+          const headerX = (size.w - headerWidth) / 2;
           expect(header.getAttribute("transform")).toBe(`translate(${headerX + projections.w},${ROW_H})`);
           const views = groups.filter((group) => group.hasAttribute("data-connector-view"));
           expect(views.map((view) => view.getAttribute("transform"))).toEqual(
@@ -452,10 +448,9 @@ describe("formboard table layout", () => {
             "RTI-102M",
             "929937-1",
           ]);
-          expect(cards.map((card) => card.getAttribute("transform"))).toEqual([
-            "translate(8,8)",
-            sideBySide ? "translate(252,8)" : "translate(8,113)",
-          ]);
+          expect(cards.map((card) => card.getAttribute("transform"))).toEqual(
+            fitted.items.map(({ x, y }) => `translate(${x},${y})`),
+          );
           for (const [index, card] of cards.entries()) {
             const rect = card.firstChild as XmlElement;
             expect(rect.getAttribute("width")).toBe("240");
@@ -473,6 +468,223 @@ describe("formboard table layout", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("keeps a long pinout table within one printed page by laying it out in blocks", () => {
+    const doc = emptyDoc();
+    const node: HNode = { id: "C1", name: "C1", kind: "connector", style: "pin", refs: "", x: 0, y: 0 };
+    const table: Table = {
+      id: "long",
+      x: 40,
+      y: 60,
+      kind: "table",
+      title: "C1",
+      node: node.id,
+      head: ["Cavity", "Dest"],
+      rows: Array.from({ length: 50 }, (_, index) => [`A${index + 1}`, ""]),
+    };
+    doc.nodes = [node];
+    doc.tables = [table];
+
+    const size = tableSize(table, doc.meta, t);
+    const natural = tableColumnWidths(table, t).reduce((a, b) => a + b, 0);
+    expect(size.h).toBeLessThanOrEqual(allowedTableHeight(size.w) + 1e-9);
+    // a narrow table needs five side-by-side copies, ten rows each
+    expect(size.w).toBeCloseTo(natural * 5);
+    const blockW = size.w / 5;
+    const bodyY = cellRect(table, HEAD_ROW, 0)!.y + ROW_H - table.y;
+    for (let block = 0; block < 5; block++) {
+      for (let local = 0; local < 10; local++) {
+        const row = block * 10 + local;
+        if (row >= table.rows.length) break;
+        expect(
+          cellAt(table, { x: table.x + block * blockW + 4, y: table.y + bodyY + local * ROW_H + 1 }),
+        ).toEqual({ row, col: 0 });
+      }
+    }
+    // the frame follows the tallest block, not a shorter last one
+    const lastRowCell = cellRect(table, table.rows.length - 1, 0)!;
+    const firstRowCell = cellRect(table, 0, 0)!;
+    expect(lastRowCell.y).toBe(firstRowCell.y + 9 * ROW_H);
+    expect(lastRowCell.y + lastRowCell.h).toBe(table.y + size.h);
+    expect(size.h).toBe(bodyY + 10 * ROW_H);
+
+    // wide columns fit the same rows in a single block at their natural width
+    const wide: Table = {
+      ...table,
+      head: ["Cavity", "Dest", "Notes", "Notes", "Notes", "Notes"],
+      rows: table.rows.map((row) => [...row, ...Array.from({ length: 4 }, () => "N".repeat(160))]),
+    };
+    doc.tables = [wide];
+    const wideNatural = tableColumnWidths(wide, t).reduce((a, b) => a + b, 0);
+    const wideSize = tableSize(wide, doc.meta, t);
+    expect(wideSize.w).toBeCloseTo(wideNatural);
+    for (const row of [0, 49])
+      expect(cellAt(wide, { x: wide.x + 4, y: wide.y + bodyY + row * ROW_H + 1 })).toEqual({
+        row,
+        col: 0,
+      });
+    expect(wideSize.h).toBe(bodyY + table.rows.length * ROW_H);
+
+    // a short last block leaves empty cells but the frame still reaches the tallest one
+    const uneven: Table = { ...table, id: "uneven", rows: table.rows.slice(0, 29) };
+    doc.tables = [uneven];
+    const unevenSize = tableSize(uneven, doc.meta, t);
+    expect(unevenSize.w).toBeCloseTo(natural * 4);
+    expect(unevenSize.h).toBe(bodyY + 8 * ROW_H);
+    const tallest = cellRect(uneven, 7, 0)!;
+    expect(tallest.y + tallest.h).toBe(table.y + unevenSize.h);
+    const last = cellRect(uneven, 28, 0)!;
+    expect(last.y + last.h).toBeLessThan(table.y + unevenSize.h);
+    expect(
+      cellAt(uneven, { x: table.x + (unevenSize.w / 4) * 3 + 4, y: table.y + bodyY + 8 * ROW_H }),
+    ).toBeNull();
+  });
+
+  it("adds no block for an empty table or one exactly at the page limit", () => {
+    const doc = emptyDoc();
+    const build = (rows: number): Table => ({
+      id: `n${rows}`,
+      x: 0,
+      y: 0,
+      kind: "table",
+      head: ["Cavity", "Dest"],
+      rows: Array.from({ length: rows }, (_, index) => [`A${index + 1}`, ""]),
+    });
+    const empty = build(0);
+    const natural = tableColumnWidths(empty, t).reduce((a, b) => a + b, 0);
+    const limit = Math.floor((allowedTableHeight(natural) - ROW_H) / ROW_H);
+    expect(limit).toBeGreaterThan(0);
+
+    doc.tables = [empty];
+    expect(tableSize(empty, doc.meta, t).w).toBe(natural);
+
+    const exact = build(limit);
+    doc.tables = [exact];
+    const size = tableSize(exact, doc.meta, t);
+    expect(size.w).toBe(natural);
+    expect(size.h).toBe(ROW_H + limit * ROW_H);
+    expect(size.h).toBeLessThanOrEqual(allowedTableHeight(size.w));
+
+    doc.tables = [build(limit + 1)];
+    const over = tableSize(doc.tables[0]!, doc.meta, t);
+    expect(over.w).toBeGreaterThan(natural);
+  });
+
+  it("cuts a shared cavity span at the block edge and repeats it with the cell marks", () => {
+    const doc = emptyDoc();
+    const table: Table = {
+      id: "spanned",
+      x: 10,
+      y: 20,
+      kind: "table",
+      head: ["Cavity", "Dest"],
+      rows: Array.from({ length: 30 }, (_, index) => [
+        index === 0 ? "SHARED" : index === 10 ? "NEXT" : "B",
+        "",
+      ]),
+    };
+    doc.tables = [table];
+    const rows = table.rows.map((_, row) => ({
+      row,
+      cavity: row === 0 ? "SHARED" : row === 10 ? "NEXT" : "B",
+      cavitySpan: row === 0 ? 10 : row === 10 ? 2 : 0,
+      termination: "",
+      terminationSpan: 1,
+    }));
+    const protection = { w: 0, h: 0, items: [], rows };
+    const size = tableSize(table, doc.meta, t, undefined, protection);
+    const natural = tableColumnWidths(table, t, protection).reduce((a, b) => a + b, 0);
+    const blocks = 4;
+    expect(size.w).toBeCloseTo(natural * blocks);
+
+    const xml = new DOMImplementation().createDocument(SVGNS, "svg", null);
+    const svg = xml.createElementNS(SVGNS, "svg");
+    drawTable(
+      table,
+      doc.meta,
+      t,
+      svg as unknown as Element,
+      undefined,
+      new Set(["r:1:0"]),
+      "r:1:0",
+      false,
+      undefined,
+      protection,
+      undefined,
+      false,
+      new Set([1]),
+    );
+    const root = svg as unknown as Element;
+    const texts = Array.from(root.getElementsByTagNameNS(SVGNS, "text"));
+    // the cavity is repeated only where its span is cut: the first block and the
+    // one the cut continuation drops into
+    const shared = texts.filter((item) => item.textContent === "SHARED");
+    expect(shared).toHaveLength(2);
+    const bodyY = cellRect(table, HEAD_ROW, 0, undefined, protection)!.y + ROW_H - table.y;
+    // the continuation stops at the block edge and does not cover the next group
+    expect(
+      cellAt(
+        table,
+        { x: size.w > 0 ? table.x + size.w / blocks + 4 : 0, y: table.y + bodyY + 1 },
+        undefined,
+        protection,
+      ),
+    ).toEqual({ row: 8, col: 0 });
+    expect(
+      cellAt(
+        table,
+        { x: table.x + size.w / blocks + 4, y: table.y + bodyY + 2 * ROW_H + 1 },
+        undefined,
+        protection,
+      ),
+    ).toEqual({ row: 10, col: 0 });
+    const next = texts.filter((item) => item.textContent === "NEXT");
+    // the next group reaches the end, so its continuation repeats in every later block
+    expect(next).toHaveLength(blocks - 1);
+    // both labels are centred over their own rows, in row order
+    const continuationY = Number(shared[1]!.getAttribute("y"));
+    const nextY = Number(next[0]!.getAttribute("y"));
+    expect(continuationY).toBeGreaterThanOrEqual(bodyY);
+    expect(continuationY).toBeLessThan(bodyY + 2 * ROW_H);
+    expect(nextY).toBeGreaterThanOrEqual(bodyY + 2 * ROW_H);
+    expect(nextY).toBeLessThan(bodyY + 4 * ROW_H);
+    // a heading clicked in a later block gets its editor there, not in the first one
+    const secondHeading = cellRect(table, HEAD_ROW, 0, undefined, protection, t, {
+      x: table.x + size.w / blocks + 1,
+      y: table.y,
+    })!;
+    expect(secondHeading.x).toBeCloseTo(table.x + size.w / blocks);
+
+    const rowsPerBlock = 8;
+    for (let block = 0; block < blocks; block++)
+      expect(
+        cellAt(
+          table,
+          { x: table.x + (size.w / blocks) * block + 4, y: table.y + bodyY + 1 },
+          undefined,
+          protection,
+        ),
+      ).toEqual({ row: block * rowsPerBlock, col: 0 });
+
+    // Find and the report frame follow the logical row into its own block
+    const cell = cellRect(table, 1, 0, undefined, protection)!;
+    const report = Array.from(root.getElementsByTagNameNS(SVGNS, "rect")).find(
+      (rect) => rect.getAttribute("data-report-row") === "1",
+    )!;
+    expect(Number(report.getAttribute("y"))).toBe(cell.y - table.y + 1);
+    const current = Array.from(root.getElementsByTagNameNS(SVGNS, "rect")).filter(
+      (rect) => rect.getAttribute("stroke-width") === "1.5",
+    );
+    expect(current).toHaveLength(1);
+    expect(Number(current[0]!.getAttribute("x")) + table.x).toBe(cell.x);
+    expect(Number(current[0]!.getAttribute("y"))).toBe(cell.y - table.y);
+    // the header is repeated over every block
+    expect(
+      Array.from(root.getElementsByTagNameNS(SVGNS, "rect")).filter(
+        (rect) => rect.getAttribute("data-row") === "-1",
+      ),
+    ).toHaveLength(blocks * table.head!.length);
   });
 
   it("preserves legacy table and title block geometry", () => {

@@ -20,7 +20,7 @@ import {
 } from "@/core/rewire";
 import type { DetailsConflict, Prefer, RewireOutcome, WireOp } from "@/core/rewire";
 import type { Store } from "@/core/store";
-import type { Point, Selection } from "@/core/types";
+import type { HarnessDoc, Point, Selection } from "@/core/types";
 import { portOffset, targetLabel } from "@/core/schematic";
 import type { SchemBox, SchemTarget, SchemWire } from "@/core/schematic";
 import { updatePhysicalWire } from "@/core/wire-edit";
@@ -104,6 +104,36 @@ export interface SchematicInteractionOptions {
    * details it takes, or a splice between them, or null to leave it undone.
    */
   askDetails?(conflict: DetailsConflict): Promise<Prefer | "splice" | null>;
+}
+
+export interface WireMenuActions {
+  recolor(value: string): void;
+  edit(mode: WireEditorRequest["mode"]): void;
+  remove(): void;
+}
+
+/** Entries of the editable wire menu: colour, details, renaming and deletion. */
+export function wireMenuItems(
+  wire: Pick<SchemWire, "id" | "fromLabel" | "toLabel" | "color">,
+  actions: WireMenuActions,
+): MenuItem[] {
+  return [
+    { header: `${wire.fromLabel} → ${wire.toLabel}` },
+    {
+      label: t("menu.wireColor"),
+      run: () => openColorPicker({ value: wire.color, onPick: actions.recolor }),
+    },
+    {
+      label: t("menu.wireColorClear"),
+      disabled: wire.color.trim() === "",
+      run: () => actions.recolor(""),
+    },
+    { label: t("menu.wireSection"), run: () => actions.edit("section") },
+    { label: t("menu.wireEditConnection"), run: () => actions.edit("connection") },
+    { label: t("menu.wireRename"), run: () => actions.edit("label") },
+    { separator: true },
+    { label: t("menu.wireDelete"), shortcut: "Del", danger: true, run: actions.remove },
+  ];
 }
 
 export function attachSchematicInteraction(opts: SchematicInteractionOptions): () => void {
@@ -503,6 +533,17 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     if (deleted && schematic.focusedWire === wire.id) focusWire(null);
   };
 
+  const wireMenu = (wire: SchemWire, opened: HarnessDoc): MenuItem[] =>
+    wireMenuItems(wire, {
+      recolor: (value) => {
+        if (store.doc === opened) setColor(wire, value);
+      },
+      edit: (mode) => opts.onEditWire?.({ wireId: wire.id, mode }),
+      remove: () => {
+        if (store.doc === opened) void deleteWire(wire);
+      },
+    });
+
   /** Right click on a box or on the background: what the application offers there. */
   const otherMenu = (ev: MouseEvent): void => {
     const boxId = boxIdOf(ev.target);
@@ -549,35 +590,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
       ]);
       return;
     }
-    const opened = store.doc;
-    const recolor = (value: string): void => {
-      if (store.doc === opened) setColor(wire, value);
-    };
-    openMenu(ev.clientX, ev.clientY, [
-      { header: `${wire.fromLabel} → ${wire.toLabel}` },
-      {
-        label: t("menu.wireColor"),
-        run: () => openColorPicker({ value: wire.color, onPick: recolor }),
-      },
-      { label: t("menu.wireColorClear"), disabled: wire.color.trim() === "", run: () => recolor("") },
-      {
-        label: t("menu.wireSection"),
-        run: () => opts.onEditWire?.({ wireId: wire.id, mode: "section" }),
-      },
-      {
-        label: t("menu.wireEditConnection"),
-        run: () => opts.onEditWire?.({ wireId: wire.id, mode: "connection" }),
-      },
-      { separator: true },
-      {
-        label: t("menu.wireDelete"),
-        shortcut: "Del",
-        danger: true,
-        run: () => {
-          if (store.doc === opened) void deleteWire(wire);
-        },
-      },
-    ]);
+    openMenu(ev.clientX, ev.clientY, wireMenu(wire, store.doc));
   };
 
   const onPointerUp = (ev: PointerEvent): void => endPointer(ev, false);

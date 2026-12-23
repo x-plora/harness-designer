@@ -4,6 +4,7 @@ import { Store } from "@/core/store";
 import { normalizeDoc } from "@/core/doc";
 import { t } from "@/i18n";
 import { schematicMenuItems } from "@/ui/contextmenu";
+import { wireMenuItems } from "@/ui/schematic";
 
 const app = (): AppContext => {
   const store = new Store();
@@ -89,5 +90,26 @@ describe("the question before deleting from the schematic", () => {
   it("still says a virtual connector goes with its table", () => {
     const { body } = asked({ kind: "box", name: "V", hasTable: true }, false);
     expect(body).toBe(t("dialog.deleteConnector.body", { name: "V" }));
+  });
+});
+
+describe("the menu of a wire in the schematic", () => {
+  const wire = { id: "w", fromLabel: "A.1", toLabel: "B.1", color: "red" };
+
+  it("offers renaming right after connection editing", () => {
+    const items = wireMenuItems(wire, { recolor: vi.fn(), edit: vi.fn(), remove: vi.fn() });
+    const labels = items.flatMap((item) => ("label" in item ? [item.label] : []));
+    const connection = labels.indexOf(t("menu.wireEditConnection"));
+    expect(labels[connection + 1]).toBe(t("menu.wireRename"));
+    expect(labels.filter((label) => label === t("menu.wireRename"))).toHaveLength(1);
+  });
+
+  it("opens the properties form in label mode", () => {
+    const edit = vi.fn();
+    const items = wireMenuItems(wire, { recolor: vi.fn(), edit, remove: vi.fn() });
+    const rename = items.find((item) => "label" in item && item.label === t("menu.wireRename"));
+    if (!rename || !("run" in rename)) throw new Error("missing wire rename");
+    rename.run();
+    expect(edit).toHaveBeenCalledWith("label");
   });
 });

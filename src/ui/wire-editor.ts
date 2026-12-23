@@ -34,7 +34,7 @@ type ButtonControl = ReturnType<typeof createButton>;
 
 export interface WireEditorRequest {
   wireId: string;
-  mode: "section" | "connection";
+  mode: "section" | "connection" | "label";
 }
 
 let editor: ReturnType<typeof createEditor> | undefined;
@@ -367,8 +367,18 @@ function createEditor(app: AppContext, document: Document) {
     return [fromContact, toContact];
   }
 
-  function openSingleForm(trigger: HTMLElement, wire?: PhysicalWire, connectionOnly = false): void {
-    const key = connectionOnly ? "menu.wireEditConnection" : wire ? "wire.editor.edit" : "wire.editor.add";
+  function openSingleForm(
+    trigger: HTMLElement,
+    wire?: PhysicalWire,
+    restricted?: "connection" | "label",
+  ): void {
+    const key = restricted
+      ? restricted === "label"
+        ? "menu.wireRename"
+        : "menu.wireEditConnection"
+      : wire
+        ? "wire.editor.edit"
+        : "wire.editor.add";
     const { form, fields, commit, close } = openForm(key, trigger);
     const from = createSelect([], "", { required: true }, document);
     const to = createSelect([], "", { required: true }, document);
@@ -390,7 +400,11 @@ function createEditor(app: AppContext, document: Document) {
     to.addEventListener("change", updateCommit);
     fields.append(field("wire.editor.from", from), field("wire.editor.to", to));
     const inputs = new Map<Property, InputControl>();
-    for (const key of connectionOnly ? [] : PROPERTIES) {
+    const label = createInput({ value: wire?.label ?? "" }, document);
+    inputs.set("label", label);
+    fields.append(field("wire.editor.label", label));
+    for (const key of restricted ? [] : PROPERTIES) {
+      if (key === "label") continue;
       const input = createInput({ value: wire?.[key] ?? "" }, document);
       inputs.set(key, input);
       fields.append(field(`wire.editor.${key}`, input));
@@ -402,21 +416,19 @@ function createEditor(app: AppContext, document: Document) {
         from: getSelectValue(from),
         to: getSelectValue(to),
       };
-      const properties = connectionOnly
-        ? undefined
-        : {
-            label: textValue(inputs.get("label")!),
-            color: textValue(inputs.get("color")!),
-            section: textValue(inputs.get("section")!),
-            func: textValue(inputs.get("func")!),
-            type: textValue(inputs.get("type")!),
-          };
+      const properties: Partial<Pick<WireFields, Property>> = { label: textValue(label) };
+      if (!restricted) {
+        properties.color = textValue(inputs.get("color")!);
+        properties.section = textValue(inputs.get("section")!);
+        properties.func = textValue(inputs.get("func")!);
+        properties.type = textValue(inputs.get("type")!);
+      }
       void saveSingle(endpoints, properties);
     });
 
     async function saveSingle(
       endpoints: Pick<WireFields, "from" | "to">,
-      properties: Pick<WireFields, Property> | undefined,
+      properties: Partial<Pick<WireFields, Property>>,
     ): Promise<void> {
       const current = wire ? app.doc.wires?.find(({ id }) => id === wire.id) : undefined;
       if (wire && !current) {
@@ -443,17 +455,25 @@ function createEditor(app: AppContext, document: Document) {
       let id = wire?.id;
       store.edit((doc) => {
         if (id) updatePhysicalWire(doc, id, { ...endpoints, ...properties });
-        else if (properties) id = createPhysicalWire(doc, { ...endpoints, ...properties })?.id;
+        else
+          id = createPhysicalWire(doc, {
+            ...endpoints,
+            label: properties.label ?? "",
+            color: properties.color ?? "",
+            section: properties.section ?? "",
+            func: properties.func ?? "",
+            type: properties.type,
+          })?.id;
       }, "wire-editor");
       if (!id) {
         app.toast.error(t("wire.editor.invalid"));
         return;
       }
       close();
-      chooseWire(id, !connectionOnly);
+      chooseWire(id, restricted !== "connection");
     }
 
-    void focusWhenReady(from);
+    void focusWhenReady(restricted === "label" ? label : from);
   }
 
   function openSectionForm(wire: PhysicalWire): void {
@@ -643,7 +663,7 @@ function createEditor(app: AppContext, document: Document) {
       if (wire && request) {
         chooseWire(wire.id, false);
         if (request.mode === "section") openSectionForm(wire);
-        else openSingleForm(edit, wire, true);
+        else openSingleForm(edit, wire, request.mode);
         return;
       }
       if (content.isConnected && !content.contains(document.activeElement) && !restoredFocus)

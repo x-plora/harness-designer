@@ -707,9 +707,17 @@ export interface TableColumns {
 export function tableColumns(t: Table): TableColumns {
   const idx: TableColumns = {};
   const pins: number[] = [];
+  const heads = (t.head ?? []).map((h) => String(h).toLowerCase().trim());
+  // A bare “Circuit” names the wire; only a two-word form is the function.
+  const namedFunc = heads.findIndex((s) =>
+    /^(circuit[ -](?:function|description)|funzione(?: del)? circuito|circuito descrizione|функция цепи)$/.test(
+      s,
+    ),
+  );
+  const func =
+    namedFunc >= 0 ? namedFunc : heads.findIndex((s) => /(funzione|function|signal|функция)/.test(s));
 
-  (t.head ?? []).forEach((h, i) => {
-    const s = String(h).toLowerCase().trim();
+  heads.forEach((s, i) => {
     if (idx.cavity === undefined && (/(cavit|cavity|via\b|terminal|полост)/.test(s) || s === "контакт"))
       idx.cavity = i;
     if ((/\bpin\b|^pin/.test(s) && !/(pn|part)/.test(s)) || s === "пин") pins.push(i);
@@ -717,7 +725,7 @@ export function tableColumns(t: Table): TableColumns {
     if (idx.color === undefined && /^(colore|color|colour|цвет)$/.test(s)) idx.color = i;
     if (idx.section === undefined && /(sezione|section|gauge|awg|mm²|mm2|сечение|мм²|мм2|кв\.?\s*мм)/.test(s))
       idx.section = i;
-    if (idx.func === undefined && /(funzione|function|circuito|circuit|signal|функция)/.test(s)) idx.func = i;
+    if (idx.func === undefined && i === func) idx.func = i;
     if (idx.termination === undefined && /^(terminazione|termination|оконцевание)$/.test(s))
       idx.termination = i;
     if (idx.type === undefined && /^(wire[ -]?type|tipo( di)? filo|тип провода)$/.test(s)) idx.type = i;

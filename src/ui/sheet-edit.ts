@@ -105,7 +105,7 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
       // with no cell identified nothing opens: the double click may have landed
       // outside the table that is still selected
       if (row === undefined || col === undefined) return false;
-      return editTable(app, selection.id, row, col);
+      return editTable(app, selection.id, row, col, target.world);
     }
     case "inline":
       return editInline(app, selection.id);
@@ -120,7 +120,7 @@ export function editOnSheet(app: AppContext, target: EditTarget): boolean {
 
 /* ---------------- tables ---------------- */
 
-function editTable(app: AppContext, id: string, row?: number, col?: number): boolean {
+function editTable(app: AppContext, id: string, row?: number, col?: number, at?: Point): boolean {
   if (app.store.readOnly) return false;
   const doc = app.store.doc;
   const table = findTable(doc, id);
@@ -135,6 +135,7 @@ function editTable(app: AppContext, id: string, row?: number, col?: number): boo
     connectorTypeForTable(doc, table),
     layoutTableEndProtection(doc, table, app.t),
     app.t,
+    at,
   );
   if (!rect) return false;
 

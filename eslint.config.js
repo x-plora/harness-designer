@@ -23,6 +23,7 @@ export default tseslint.config(
       "public/plugins/",
       "docs/",
       "vendor/",
+      ".kilo/",
     ],
   },
   js.configs.recommended,

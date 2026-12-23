@@ -91,7 +91,7 @@ const TERMINALS: Terminal[] = [
     ways: 12,
     title: "ECU-A - Engine control unit, power and network",
     refs: "[3]",
-    table: { x: 560, y: 40 },
+    table: { x: 180, y: 40 },
   },
   {
     name: "ECU-B",
@@ -322,8 +322,8 @@ const JUNCTIONS: { id: string; x: number; y: number }[] = [
   { id: "jc", x: 3030, y: 900 },
 ];
 
-const NOTES_AT = { x: 1550, y: -130 };
-const REVISIONS_AT = { x: 1970, y: -90 };
+const NOTES_AT = { x: 1690, y: -130 };
+const REVISIONS_AT = { x: 2100, y: -90 };
 const TITLE_AT = { x: 1190, y: 1620 };
 
 const SCHEMATIC: Record<string, Point> = {

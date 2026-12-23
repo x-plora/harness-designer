@@ -35,13 +35,14 @@ describe("standard cavity tables", () => {
       ],
     );
     standardizeCavityTable(old);
-    expect(old.head).toEqual([...cavityHeadings("mm2"), "Wire label", "notes", ""]);
+    expect(old.head).toEqual([...cavityHeadings("mm2"), "notes", ""]);
     expect(old.rows).toEqual([
-      ["1", "red", "2.5", "", "D8", "E28", "W01", "starter", "main", "W13", "second", "unnamed"],
-      ["2", "", "", "", "", " N/C ", "", "unused", "keep", "", "", ""],
-      ["3", "", "", "", "", "B+ (FUS 15A)", "", "supply", "fuse", "", "", ""],
+      ["1", "W13", "red", "2.5", "", "D8", "E28", "W01", "starter", "main", "second", "unnamed"],
+      ["2", "", "", "", "", "", " N/C ", "", "unused", "keep", "", ""],
+      ["3", "", "", "", "", "", "B+ (FUS 15A)", "", "supply", "fuse", "", ""],
     ]);
-    expect(isStandardCavityHeading(old, 8)).toBe(true);
+    expect(isStandardCavityHeading(old, 1)).toBe(true);
+    expect(isStandardCavityHeading(old, 9)).toBe(true);
     expect(isStandardCavityHeading(old, 10)).toBe(false);
     const once = structuredClone(old);
     standardizeCavityTable(old);
@@ -70,8 +71,8 @@ describe("standard cavity tables", () => {
     standardizeCavityTable(old);
     expect(old.head).toEqual(cavityHeadings("awg"));
     expect(old.rows).toEqual([
-      ["1", "Verde", "18", "TXL", "D10", "X", "3", "segnale", "testo"],
-      ["2", "", "", "", "", "X.4", "—", "", "testo 2"],
+      ["1", "", "Verde", "18", "TXL", "D10", "X", "3", "segnale", "testo"],
+      ["2", "", "", "", "", "", "X.4", "—", "", "testo 2"],
     ]);
     expect(old.rows.map((row) => resolveDest(row, tableColumns(old)))).toEqual(originalDestinations);
   });
@@ -107,8 +108,8 @@ describe("standard cavity tables", () => {
     store.load(old);
     expect(store.doc.wires).toEqual(expectedWires);
     expect(store.doc.contacts).toEqual(expectedContacts);
-    expect(store.doc.tables[0]?.rows).toEqual([["1", "Blue", "", "GXL", "D8", "B", "2", "", "note A"]]);
-    expect(store.doc.tables[1]?.rows).toEqual([["2", "Blue", "", "GXL", "D10", "A", "1", "", "note B"]]);
+    expect(store.doc.tables[0]?.rows).toEqual([["1", "", "Blue", "", "GXL", "D8", "B", "2", "", "note A"]]);
+    expect(store.doc.tables[1]?.rows).toEqual([["2", "", "Blue", "", "GXL", "D10", "A", "1", "", "note B"]]);
     const once = store.snapshot();
     store.load(JSON.parse(JSON.stringify(once)));
     expect(store.doc).toEqual(once);
@@ -123,6 +124,7 @@ describe("standard cavity tables", () => {
     expect(standard.rows.every((row) => row.length === standard.head?.length)).toBe(true);
     expect(standard.head?.map((_, index) => tableHeadingLabel(standard, index, russian))).toEqual([
       "Полость",
+      "Маркировка",
       "Цвет",
       "Сечение (mm²)",
       "Тип провода",
@@ -135,13 +137,13 @@ describe("standard cavity tables", () => {
     expect(tableHeadingLabel(standard, 0, english)).toBe("Cavity");
     expect(tableHeadingLabel(standard, 0, italianTranslation)).toBe("Cavità");
     expect(standard.head).toEqual(cavityHeadings("mm2"));
-    standard.rows[0]![2] = "1.5";
+    standard.rows[0]![3] = "1.5";
     const doc = { ...emptyDoc(), tables: [standard] };
     expect(wireUnitOf(doc)).toBe("mm2");
     setWireUnit(doc, "awg");
-    expect(standard.head?.[2]).toBe("section:awg");
-    expect(standard.rows[0]?.[2]).toBe("16");
-    expect(tableHeadingLabel(standard, 2, russian)).toBe("Сечение (AWG)");
+    expect(standard.head?.[3]).toBe("section:awg");
+    expect(standard.rows[0]?.[3]).toBe("16");
+    expect(tableHeadingLabel(standard, 3, russian)).toBe("Сечение (AWG)");
   });
 
   it("keeps explicit PIN values and unresolved destinations through loading and reopening", () => {
@@ -158,7 +160,7 @@ describe("standard cavity tables", () => {
     store.load({ tables: [source] });
     const migrated = store.doc.tables[0]!;
     expect(migrated.head).toEqual(cavityHeadings());
-    expect(migrated.rows.map((row) => row.slice(5, 9))).toEqual([
+    expect(migrated.rows.map((row) => row.slice(6, 10))).toEqual([
       ["B+ (FUS 15A)", "—", "", "annotated"],
       ["B.4", "5", "", "conflicting"],
       [" N/C ", "unused", "", "disconnected"],
@@ -166,6 +168,62 @@ describe("standard cavity tables", () => {
     const saved = store.snapshot();
     store.load(saved);
     expect(store.doc).toEqual(saved);
+  });
+
+  it("moves a Circuit column into the standard marking position and keeps its values", () => {
+    const old = table(
+      ["Cavity", "Circuit", "Dest", "Color", "Notes"],
+      [
+        ["1", "W13", "B.2", "Red", "main"],
+        ["2", "W14", "C.3", "Blue", "spare"],
+      ],
+    );
+    standardizeCavityTable(old);
+    expect(old.head).toEqual(cavityHeadings());
+    expect(old.rows.map((row) => row.slice(0, 4))).toEqual([
+      ["1", "W13", "Red", ""],
+      ["2", "W14", "Blue", ""],
+    ]);
+    expect(tableColumns(old).func).toBe(8);
+    expect(isStandardCavityHeading(old, 1)).toBe(true);
+    expect(tableHeadingLabel(old, 1, (key) => en[key as keyof typeof en] ?? key)).toBe("Marking");
+    const once = structuredClone(old);
+    standardizeCavityTable(old);
+    expect(old).toEqual(once);
+  });
+
+  it("keeps an existing marking column in place and still reads legacy label headings", () => {
+    const standard = table(
+      [...cavityHeadings(), "Custom"],
+      [
+        ["1", "W13", "Red", "", "", "", "", "", "", "", "keep"],
+        ["2", "", "", "", "", "", "", "", "", "", ""],
+      ],
+    );
+    standardizeCavityTable(standard);
+    expect(standard.head).toEqual([...cavityHeadings(), "Custom"]);
+    expect(standard.rows.map((row) => row.slice(0, 3))).toEqual([
+      ["1", "W13", "Red"],
+      ["2", "", ""],
+    ]);
+    for (const heading of [
+      "Wire label",
+      "label",
+      "wire marking",
+      "маркировка",
+      "Маркировка провода",
+      "Circuit",
+      "Circuit ID",
+      "Circuit no.",
+      "цепь",
+      "цепь №12",
+    ]) {
+      const legacy = table(["Cavity", heading, "Dest", "Color"], [["1", "W13", "B.2", "Red"]]);
+      standardizeCavityTable(legacy);
+      expect(legacy.head).toEqual(cavityHeadings());
+      expect(legacy.rows[0]?.slice(0, 3)).toEqual(["1", "W13", "Red"]);
+      expect(legacy.rows[0]?.slice(6, 8)).toEqual(["B", "2"]);
+    }
   });
 
   it("keeps the columns and literal labels of tables that are not pinouts", () => {
