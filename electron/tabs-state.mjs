@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
+import { validRevisionId } from "../shared/revision-checksum.mjs";
 
 const VERSION = 1;
 const KINDS = new Set(["new", "sample", "open", "restore"]);
@@ -38,7 +39,16 @@ function parseManifest(input, strict = false) {
     }
     const source = parseSource(entry.source);
     if (strict && entry.source !== undefined && !source) return null;
-    tabs.push({ id: entry.id, kind: entry.kind, ...(source ? { source } : {}) });
+    const revision = entry.revision;
+    if (revision !== undefined && !validRevisionId(revision)) {
+      if (strict) return null;
+    }
+    tabs.push({
+      id: entry.id,
+      kind: entry.kind,
+      ...(validRevisionId(revision) ? { revision } : {}),
+      ...(source ? { source } : {}),
+    });
     seen.add(entry.id);
   }
   const activeId = seen.has(input.activeId) ? input.activeId : (tabs[0]?.id ?? "");

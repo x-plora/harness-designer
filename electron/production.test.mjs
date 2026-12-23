@@ -1,22 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-  mkdtemp,
-  mkdir,
-  readFile,
-  readdir,
-  realpath,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import yauzl from "yauzl";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
+import { createFileService } from "./files.mjs";
 import { createProductionService } from "./production.mjs";
+import { packDrawingArchive, unpackDrawingArchive } from "../shared/drawing-archive.mjs";
 import {
   RELEASE_REPORT_IDS,
   productionLabelSvg,
@@ -154,7 +146,29 @@ function snapshot(revision = "A", parentId, projectId = "project-unique") {
   return JSON.stringify(doc, null, 2);
 }
 
-async function fixture(t, operations) {
+const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
+
+function workingDoc(revision = "A", projectId = "project-unique") {
+  return {
+    version: 2,
+    meta: { title: "Harness <A>", partNumber: "PN-001", revision },
+    nodes: [],
+    segments: [],
+    inlines: [],
+    tables: [],
+    contacts: [],
+    wires: [],
+    components: [],
+    ...(projectId ? { revisionInfo: { projectId } } : {}),
+  };
+}
+
+function assetHash() {
+  return createHash("sha256").update(SVG, "utf8").digest("hex");
+}
+
+async function fixture(t) {
   const project = await realpath(await mkdtemp(path.join(tmpdir(), "harness-production-")));
   t.after(() => rm(project, { recursive: true, force: true }));
   const state = {
@@ -173,28 +187,41 @@ async function fixture(t, operations) {
     },
   };
   const window = { isDestroyed: () => false };
-  const owner = Symbol("owner");
-  const service = createProductionService(
-    {
-      pickFolder() {
-        state.calls.push("folder");
-        return state.folder;
-      },
-      showSaveDialog(_window, options) {
-        state.calls.push(options);
-        return { canceled: !state.file, filePath: state.file };
-      },
-      async renderPdf(_window, request) {
-        state.calls.push(request.reportId);
-        return typeof state.pdf === "function" ? state.pdf(request) : state.pdf;
-      },
-      buildTrustedReleaseReports(...args) {
-        return state.trusted(...args);
-      },
+  const owner = "owner";
+  const pickers = {
+    pickOpen: async () => null,
+    pickSave: async () => null,
+    pickFolder: async () => null,
+  };
+  const fileService = createFileService(pickers);
+  fileService.registerOwner(owner);
+  const service = createProductionService({
+    fileService,
+    showSaveDialog(_window, options) {
+      state.calls.push(options);
+      return { canceled: !state.file, filePath: state.file };
     },
-    operations,
-  );
-  return { project, state, window, owner, service };
+    async renderPdf(_window, request) {
+      state.calls.push(request.reportId);
+      return typeof state.pdf === "function" ? state.pdf(request) : state.pdf;
+    },
+    buildTrustedReleaseReports(...args) {
+      return state.trusted(...args);
+    },
+  });
+  const openBound = async (bytes, name = "drawing.hdraw") => {
+    const file = path.join(project, name);
+    if (bytes instanceof Uint8Array) await writeFile(file, bytes);
+    else await writeFile(file, bytes);
+    const entry = await fileService.prepareOpen(file);
+    const opened = fileService.grantOpen(owner, entry);
+    const read = await fileService.invoke(owner, "read", opened.token.token);
+    assert.equal(read.ok, true, JSON.stringify(read));
+    const bound = await fileService.invoke(owner, "bind", opened.token.token, read.value.revision);
+    assert.equal(bound.ok, true, JSON.stringify(bound));
+    return { file, token: opened.token.token, snapshot: read.value };
+  };
+  return { project, state, window, owner, service, fileService, openBound };
 }
 
 async function archive(file) {
@@ -849,299 +876,334 @@ test("invalid markup, physical-size mismatch, report identifiers and destination
   assert.equal(await readFile(state.file, "utf8"), "untouched");
 });
 
-test("publish stages every report, preserves the exact snapshot and prevents concurrent/duplicate publication", async (t) => {
-  const { project, state, window, owner, service } = await fixture(t);
-  const other = Symbol("other");
-  const { projectToken } = await service.browse(owner, window);
-  const otherGrant = await service.browse(other, window);
-  const request = { projectToken, snapshotText: snapshot(), data: reports() };
-  let releasePdf;
-  let rendering;
-  const pending = new Promise((resolve) => {
-    rendering = resolve;
+test("publish appends a revision to the same linked hdraw without writing reports", async (t) => {
+  const { project, state, window, owner, service, openBound } = await fixture(t);
+  const initial = await packDrawingArchive(workingDoc("A"), {
+    revisions: [{ id: "A", text: snapshot("A") }],
+    assets: { [assetHash()]: SVG },
   });
-  state.pdf = () => {
-    rendering();
-    return new Promise((resolve) => {
-      releasePdf = resolve;
-    });
-  };
-  const publication = service.publish(owner, window, request);
-  await pending;
-  assert.ok(!(await readdir(path.join(project, "revisions"))).some((name) => name.startsWith("Rev-")));
-  await assert.rejects(
-    service.publish(other, window, { ...request, projectToken: otherGrant.projectToken }),
-    /EEXIST/,
+  const before = await unpackDrawingArchive(initial);
+  const { file, snapshot: bound } = await openBound(initial);
+  const result = await service.publish(owner, window, {
+    snapshotText: snapshot("B", "A"),
+    data: reports("B", "approved", "A"),
+    expectedRevision: bound.revision,
+  });
+  assert.equal(result.revisionId, "B");
+  assert.equal(result.checksum, JSON.parse(snapshot("B", "A")).revisionInfo.release.checksum);
+  assert.match(result.fileRevision, /^[a-f0-9]{64}$/);
+  assert.equal(result.fileName, "drawing.hdraw");
+  assert.doesNotMatch(result.fileRevision, /^missing$/);
+  assert.deepEqual(await readdir(project), ["drawing.hdraw"]);
+  assert.deepEqual(state.calls, []);
+  const bytes = await readFile(file);
+  const after = await unpackDrawingArchive(bytes);
+  assert.deepEqual(after.document, before.document);
+  assert.deepEqual(
+    after.revisions.map(({ id }) => id),
+    ["A", "B"],
   );
-  state.pdf = pdf;
-  releasePdf(pdf);
-  const result = await publication;
-  assert.equal(result.directory, path.join(project, "revisions", "Rev-A"));
-  assert.deepEqual(await readdir(project), ["revisions"]);
-  assert.deepEqual(await readdir(path.join(project, "revisions")), ["Rev-A"]);
-  assert.equal(await readFile(path.join(result.directory, "harness.json"), "utf8"), request.snapshotText);
-  const files = await readdir(result.directory);
-  for (const id of RELEASE_REPORT_IDS) {
-    assert.ok(files.includes(`${id}.xlsx`));
-    assert.ok(files.includes(`${id}.pdf`));
-  }
-  assert.ok(files.includes("assembly-001.csv") && files.includes("assembly-002.csv"));
-  assert.ok(files.includes("marking-approved-002.svg"));
-  await assert.rejects(service.publish(owner, window, request), /Revision already exists/);
-  assert.equal(await readFile(path.join(result.directory, "harness.json"), "utf8"), request.snapshotText);
+  const oldA = before.revisions.find(({ id }) => id === "A");
+  const newA = after.revisions.find(({ id }) => id === "A");
+  assert.deepEqual(newA.bytes, oldA.bytes);
+  assert.equal(newA.sha256, oldA.sha256);
+  assert.deepEqual(after.assets, { [assetHash()]: SVG });
+  assert.deepEqual(
+    after.manifest.revisions.map(({ id }) => id),
+    ["A", "B"],
+  );
+  const newB = after.revisions.find(({ id }) => id === "B");
+  assert.equal(newB.checksum, result.checksum);
+  assert.deepEqual(JSON.parse(after.revisions[1].text).revisionInfo.projectId, "project-unique");
 });
 
-test("publication rejects bad checksum/metadata/blockers before writing and rolls back failed or cancelled stages", async (t) => {
-  const { project, state, window, owner, service } = await fixture(t);
-  const { projectToken } = await service.browse(owner, window);
-  const request = { projectToken, snapshotText: snapshot(), data: reports() };
+test("browse returns hydrated revisions from the linked archive and filters foreign projects", async (t) => {
+  const { window, owner, service, openBound } = await fixture(t);
+  const initial = await packDrawingArchive(workingDoc("B"), {
+    revisions: [{ id: "A", text: snapshot("A") }],
+  });
+  await openBound(initial);
+  const result = await service.browse(owner, window);
+  assert.equal(result.entries.length, 1);
+  const entry = result.entries[0];
+  assert.equal(entry.name, "Rev-A");
+  assert.equal(typeof entry.token, "string");
+  assert.deepEqual(JSON.parse(entry.text), JSON.parse(snapshot("A")));
+  assert.equal("projectToken" in result, false);
+  assert.equal((await service.browse(owner, window, "project-unique")).entries.length, 1);
+  await assert.rejects(service.browse(owner, window, "different"), /Different project identifier/);
+});
+
+test("publish rejects duplicate, missing parent, root, foreign project and tampered snapshots without changing the file", async (t) => {
+  const { window, owner, service, openBound } = await fixture(t);
+  const initial = await packDrawingArchive(workingDoc("A"), {
+    revisions: [{ id: "A", text: snapshot("A") }],
+  });
+  const { file, snapshot: bound } = await openBound(initial);
+  const request = (snapshotText, data, expectedRevision = bound.revision) => ({
+    snapshotText,
+    data,
+    expectedRevision,
+  });
   await assert.rejects(
-    service.publish(owner, window, {
-      ...request,
-      snapshotText: request.snapshotText.replace("PN-001", "bad"),
-    }),
+    service.publish(owner, window, request(snapshot("A"), reports("A"))),
+    /Revision already exists/,
+  );
+  await assert.rejects(
+    service.publish(owner, window, request(snapshot("B", "missing"), reports("B", "approved", "missing"))),
+    /parent revision is missing/,
+  );
+  await assert.rejects(
+    service.publish(owner, window, request(snapshot("B"), reports("B"))),
+    /already contains approved revisions/,
+  );
+  await assert.rejects(
+    service.publish(owner, window, request(snapshot("B", "A", "different"), reports("B", "approved", "A"))),
+    /Different project identifier/,
+  );
+  await assert.rejects(
+    service.publish(
+      owner,
+      window,
+      request(snapshot("B", "A").replace("PN-001", "bad"), reports("B", "approved", "A")),
+    ),
     /checksum mismatch/,
   );
   await assert.rejects(
-    service.publish(owner, window, { ...request, data: { ...request.data, revision: "Z" } }),
+    service.publish(
+      owner,
+      window,
+      request(snapshot("B", "A"), { ...reports("B", "approved", "A"), revision: "Z" }),
+    ),
     /does not match/,
   );
   await assert.rejects(
-    service.publish(owner, window, {
-      ...request,
-      data: { ...request.data, issues: [{ ...diagnostic, blocking: true }] },
-    }),
+    service.publish(
+      owner,
+      window,
+      request(snapshot("B", "A"), {
+        ...reports("B", "approved", "A"),
+        issues: [{ ...diagnostic, blocking: true }],
+      }),
+    ),
     /blocking/,
   );
-  assert.deepEqual(await readdir(project), []);
-  state.pdf = ({ reportId }) => {
-    if (reportId === "assembly") throw new Error("PDF engine failure");
-    return pdf;
-  };
-  await assert.rejects(service.publish(owner, window, request), /PDF engine failure/);
-  assert.deepEqual(await readdir(project), []);
-  state.pdf = "cancelled";
-  assert.equal(await service.publish(owner, window, request), null);
-  assert.deepEqual(await readdir(project), []);
-  state.pdf = pdf;
-  await service.publish(owner, window, request);
-  const before = await readdir(path.join(project, "revisions", "Rev-A"));
-  const childGrant = await service.browse(owner, window);
-  state.pdf = Buffer.from("invalid");
-  await assert.rejects(
-    service.publish(owner, window, {
-      projectToken: childGrant.projectToken,
-      snapshotText: snapshot("B", "A"),
-      data: reports("B", "approved", "A"),
-    }),
-    /Invalid generated PDF/,
-  );
-  assert.deepEqual(await readdir(path.join(project, "revisions")), ["Rev-A"]);
-  assert.deepEqual(await readdir(path.join(project, "revisions", "Rev-A")), before);
+  assert.deepEqual(await readFile(file), Buffer.from(initial));
 });
 
-test("revision tokens are scoped, revalidate identity and project lineage, and reject unsafe directories", async (t) => {
-  const { project, window, owner, service } = await fixture(t);
-  const { projectToken } = await service.browse(owner, window);
-  await assert.rejects(
-    service.publish(owner, window, {
-      projectToken,
-      snapshotText: snapshot("B", "A"),
-      data: reports("B", "approved", "A"),
-    }),
-    /parent revision is missing/,
-  );
-  await service.publish(owner, window, { projectToken, snapshotText: snapshot(), data: reports() });
-  const browse = await service.browse(owner, window, "project-unique");
-  const entry = browse.entries[0];
-  assert.equal(entry.name, "Rev-A");
-  assert.equal(entry.text, snapshot());
-  const file = await service.revisionPath(owner, entry.token);
-  assert.equal(file, path.join(project, "revisions", "Rev-A", "harness.json"));
-  const stranger = Symbol("stranger");
-  await assert.rejects(service.revisionPath(stranger, entry.token), /Unauthorized/);
-  await assert.rejects(
-    service.publish(stranger, window, { projectToken, snapshotText: snapshot(), data: reports() }),
-    /Unauthorized/,
-  );
-  await assert.rejects(service.browse(owner, window, "different"), /Different project identifier/);
-  await assert.rejects(
-    service.publish(owner, window, {
-      projectToken: browse.projectToken,
-      snapshotText: snapshot("B", "A", "different"),
-      data: reports("B", "approved", "A"),
-    }),
-    /Different project identifier/,
-  );
-  await service.publish(owner, window, {
-    projectToken: browse.projectToken,
-    snapshotText: snapshot("B", "A"),
-    data: reports("B", "approved", "A"),
-  });
-  assert.ok((await readdir(path.join(project, "revisions", "Rev-B"))).includes("comparison.xlsx"));
-  await rename(file, path.join(path.dirname(file), "old.json"));
-  await writeFile(file, snapshot());
-  await assert.rejects(service.revisionPath(owner, entry.token), /changed revision/);
-  service.revokeOwner(owner);
-  await assert.rejects(service.revisionPath(owner, entry.token), /Unauthorized/);
-  const unsafe = path.join(project, "revisions", "Rev-Z");
-  await mkdir(path.join(project, "outside"));
-  await symlink(path.join(project, "outside"), unsafe, "junction");
-  await assert.rejects(service.browse(owner, window), /Rev-Z: Missing or unsafe/);
-});
-
-test("release output is independently rebuilt and trusted blockers cannot be suppressed by the renderer", async (t) => {
-  const { project, state, window, owner, service } = await fixture(t);
-  const { projectToken } = await service.browse(owner, window);
+test("trusted release reports cannot be forged or suppress blocking issues", async (t) => {
+  const { state, window, owner, service, openBound } = await fixture(t);
+  const initial = await packDrawingArchive(workingDoc("A"));
+  const { file, snapshot: bound } = await openBound(initial);
   const proposed = reports();
   proposed.reports[0].tables[0].rows = [["FORGED ROW", 9999]];
   const canonical = state.trusted;
-  state.trusted = (...args) => ({ ...canonical(...args), issues: [{ ...diagnostic, blocking: true }] });
-  const request = { projectToken, snapshotText: snapshot(), data: proposed };
+  let trustedArgs;
+  state.trusted = (...args) => {
+    trustedArgs = args;
+    return { ...canonical(...args), issues: [{ ...diagnostic, blocking: true }] };
+  };
+  const request = {
+    snapshotText: snapshot(),
+    data: proposed,
+    expectedRevision: bound.revision,
+  };
   await assert.rejects(service.publish(owner, window, request), /blocking/);
-  assert.deepEqual(await readdir(project), []);
+  assert.deepEqual(await readFile(file), Buffer.from(initial));
   state.trusted = (...args) => {
     const data = canonical(...args);
     data.reports.pop();
     return data;
   };
   await assert.rejects(service.publish(owner, window, request), /does not match/);
-  assert.deepEqual(await readdir(project), []);
-  state.trusted = canonical;
-  state.pdf = ({ data }) => {
-    assert.deepEqual(data, canonical(snapshot(), undefined, "en"));
-    return pdf;
+  assert.deepEqual(await readFile(file), Buffer.from(initial));
+  state.trusted = (...args) => {
+    trustedArgs = args;
+    return canonical(...args);
   };
   const published = await service.publish(owner, window, request);
-  const csv = await readFile(path.join(published.directory, "bom.csv"), "utf8");
-  assert.ok(csv.includes("'=1+1;12.5"));
-  assert.ok(!csv.includes("FORGED ROW"));
-  const xlsx = await archive(path.join(published.directory, "bom.xlsx"));
-  assert.ok(xlsx.get("xl/worksheets/sheet2.xml").includes("=1+1"));
-  assert.ok(!xlsx.get("xl/worksheets/sheet2.xml").includes("FORGED ROW"));
+  assert.equal(published.revisionId, "A");
+  assert.deepEqual(trustedArgs, [snapshot(), undefined, "en"]);
+  assert.deepEqual(state.calls, []);
+  const after = await unpackDrawingArchive(await readFile(file));
+  assert.deepEqual(JSON.parse(after.revisions[0].text), JSON.parse(snapshot()));
+  assert.ok(!after.revisions[0].text.includes("FORGED ROW"));
 });
 
-test("a parent changed after browse or during rendering invalidates the grant before commit", async (t) => {
-  const { project, state, window, owner, service } = await fixture(t);
-  const initial = await service.browse(owner, window);
-  await service.publish(owner, window, {
-    projectToken: initial.projectToken,
-    snapshotText: snapshot(),
-    data: reports(),
+test("external changes and concurrent publication become stale without losing revisions or overwriting", async (t) => {
+  const { window, owner, service, openBound } = await fixture(t);
+  const initial = await packDrawingArchive(workingDoc("A"), {
+    revisions: [{ id: "A", text: snapshot("A") }],
   });
-  const parentFile = path.join(project, "revisions", "Rev-A", "harness.json");
-  let grant = await service.browse(owner, window);
-  const modified = JSON.parse(snapshot());
-  modified.meta.title = "Externally modified";
-  modified.revisionInfo.release.checksum = createHash("sha256")
-    .update(revisionChecksumPayload(modified))
-    .digest("hex");
-  const modifiedText = JSON.stringify(modified);
-  await writeFile(parentFile, modifiedText);
-  const request = { snapshotText: snapshot("B", "A"), data: reports("B", "approved", "A") };
-  await assert.rejects(
-    service.publish(owner, window, { ...request, projectToken: grant.projectToken }),
-    /changed revision/,
-  );
-  assert.deepEqual(await readdir(path.join(project, "revisions")), ["Rev-A"]);
-  await writeFile(parentFile, snapshot());
-  grant = await service.browse(owner, window);
-  state.pdf = async ({ reportId }) => {
-    if (reportId === "bom") await writeFile(parentFile, modifiedText);
-    return pdf;
-  };
-  await assert.rejects(
-    service.publish(owner, window, { ...request, projectToken: grant.projectToken }),
-    /changed revision/,
-  );
-  assert.deepEqual(await readdir(path.join(project, "revisions")), ["Rev-A"]);
-  assert.equal(await readFile(parentFile, "utf8"), modifiedText);
-});
-
-test("generic exports and nested publication cannot write in immutable revision directories or aliases", async (t) => {
-  const { project, state, window, owner, service } = await fixture(t);
-  const { projectToken } = await service.browse(owner, window);
-  const publication = await service.publish(owner, window, {
-    projectToken,
-    snapshotText: snapshot(),
-    data: reports(),
+  const { file, snapshot: bound } = await openBound(initial);
+  const first = await service.publish(owner, window, {
+    snapshotText: snapshot("B", "A"),
+    data: reports("B", "approved", "A"),
+    expectedRevision: bound.revision,
   });
-  const existing = path.join(publication.directory, "bom.csv");
-  const bytes = await readFile(existing);
-  const alias = path.join(project, "alias");
-  await symlink(publication.directory, alias, "junction");
-  for (const target of [existing, path.join(publication.directory, "new.csv"), path.join(alias, "bom.csv")]) {
-    state.file = target;
-    await assert.rejects(service.exportReport(owner, window, { data: reports(), format: "csv" }), {
-      code: "EACCES",
-    });
-  }
-  assert.deepEqual(await readFile(existing), bytes);
-  assert.ok(!(await readdir(publication.directory)).includes("new.csv"));
-  state.folder = publication.directory;
-  const nested = await service.browse(owner, window);
+  const external = await packDrawingArchive(workingDoc("Z"), {
+    revisions: [{ id: "A", text: snapshot("A") }],
+  });
+  await writeFile(file, external);
   await assert.rejects(
     service.publish(owner, window, {
-      projectToken: nested.projectToken,
-      snapshotText: snapshot(),
-      data: reports(),
+      snapshotText: snapshot("C", "B"),
+      data: reports("C", "approved", "B"),
+      expectedRevision: first.fileRevision,
     }),
-    { code: "EACCES" },
+    { code: "stale" },
   );
-  assert.ok(!(await readdir(publication.directory)).includes("revisions"));
-});
+  assert.deepEqual(await readFile(file), Buffer.from(external));
 
-test("post-rename sync failure rolls back only the newly committed revision", async (t) => {
-  let fail = false;
-  const { project, window, owner, service } = await fixture(t, {
-    sync: async (directory) => {
-      if (fail && path.basename(directory) === "revisions") throw new Error("sync failed");
-    },
+  const concurrent = await fixture(t);
+  const concurrentInitial = await packDrawingArchive(workingDoc("A"), {
+    revisions: [{ id: "A", text: snapshot("A") }],
   });
-  const first = await service.browse(owner, window);
-  await service.publish(owner, window, {
-    projectToken: first.projectToken,
-    snapshotText: snapshot(),
-    data: reports(),
-  });
-  const parent = await service.browse(owner, window);
-  fail = true;
-  await assert.rejects(
-    service.publish(owner, window, {
-      projectToken: parent.projectToken,
+  const concurrentBound = await concurrent.openBound(concurrentInitial);
+  const outcomes = await Promise.allSettled([
+    concurrent.service.publish(concurrent.owner, concurrent.window, {
       snapshotText: snapshot("B", "A"),
       data: reports("B", "approved", "A"),
+      expectedRevision: concurrentBound.snapshot.revision,
     }),
-    /sync failed/,
-  );
-  assert.deepEqual(await readdir(path.join(project, "revisions")), ["Rev-A"]);
-  assert.deepEqual(await readdir(project), ["revisions"]);
-  assert.equal(await readFile(path.join(project, "revisions", "Rev-A", "harness.json"), "utf8"), snapshot());
+    concurrent.service.publish(concurrent.owner, concurrent.window, {
+      snapshotText: snapshot("C", "A"),
+      data: reports("C", "approved", "A"),
+      expectedRevision: concurrentBound.snapshot.revision,
+    }),
+  ]);
+  const fulfilled = outcomes.filter((outcome) => outcome.status === "fulfilled");
+  const rejected = outcomes.filter((outcome) => outcome.status === "rejected");
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.code, "stale");
+  const after = await unpackDrawingArchive(await readFile(concurrentBound.file));
+  const ids = after.revisions.map(({ id }) => id);
+  assert.equal(ids.length, 2);
+  assert.ok(ids.includes("A"));
+  assert.ok(ids.includes(fulfilled[0].value.revisionId));
+  const originalA = (await unpackDrawingArchive(concurrentInitial)).revisions[0].bytes;
+  assert.deepEqual(after.revisions.find(({ id }) => id === "A").bytes, originalA);
 });
 
-test("a complete visible release reports committed with warnings if rollback or lock cleanup fails", async (t) => {
-  const { project, window, owner, service } = await fixture(t, {
-    sync: async (directory) => {
-      if (path.basename(directory) === "revisions") throw new Error("sync failed");
-    },
-    move: async (from, to) => {
-      if (path.basename(from).startsWith("Rev-")) throw new Error("rollback blocked");
-      await rename(from, to);
-    },
-    removeLock: async () => {
-      throw new Error("lock cleanup blocked");
-    },
+test("revision tokens are owner-scoped and tied to the checked archive content", async (t) => {
+  const { window, owner, service, openBound } = await fixture(t);
+  const initial = await packDrawingArchive(workingDoc("B"), {
+    revisions: [{ id: "A", text: snapshot("A") }],
   });
-  const { projectToken } = await service.browse(owner, window);
-  const published = await service.publish(owner, window, {
-    projectToken,
-    snapshotText: snapshot(),
-    data: reports(),
+  const { file } = await openBound(initial);
+  const { entries } = await service.browse(owner, window);
+  const entry = entries[0];
+  const opened = await service.openRevision(owner, entry.token);
+  assert.equal(opened.path, file);
+  assert.equal(opened.revision, "A");
+  assert.equal(opened.name, "drawing.hdraw");
+  assert.match(opened.digest, /^[a-f0-9]{64}$/);
+  const stranger = Symbol("stranger");
+  await assert.rejects(service.openRevision(stranger, entry.token), /Unauthorized/);
+  await assert.rejects(
+    service.publish(stranger, window, {
+      snapshotText: snapshot(),
+      data: reports(),
+      expectedRevision: "a".repeat(64),
+    }),
+    /No linked drawing file/,
+  );
+  const replacement = JSON.parse(snapshot("A"));
+  replacement.meta.title = "Substituted";
+  replacement.revisionInfo.release.checksum = createHash("sha256")
+    .update(revisionChecksumPayload(replacement))
+    .digest("hex");
+  const swapped = await packDrawingArchive(workingDoc("B"), {
+    revisions: [{ id: "A", text: JSON.stringify(replacement) }],
   });
-  assert.ok(published.warning.includes("sync failed"));
-  assert.ok(published.warning.includes("rollback blocked"));
-  assert.ok(published.warning.includes("lock cleanup blocked"));
-  assert.equal(published.directory, path.join(project, "revisions", "Rev-A"));
-  assert.equal(await readFile(path.join(published.directory, "harness.json"), "utf8"), snapshot());
-  assert.ok((await readdir(published.directory)).includes("assembly.pdf"));
+  await writeFile(file, swapped);
+  await assert.rejects(service.openRevision(owner, entry.token), /changed in the drawing archive/);
+  const missing = await packDrawingArchive(workingDoc("B"));
+  await writeFile(file, missing);
+  await assert.rejects(service.openRevision(owner, entry.token), /missing from the drawing archive/);
+  service.revokeOwner(owner);
+  await assert.rejects(service.openRevision(owner, entry.token), /Unauthorized/);
+});
+
+test("protected archives, non-archive files and unbound tabs refuse production mutations", async (t) => {
+  const { window, owner, service, openBound } = await fixture(t);
+  const approvedDoc = JSON.parse(snapshot("A"));
+  const approved = await packDrawingArchive(approvedDoc);
+  const protectedFile = await openBound(approved);
+  const before = await readFile(protectedFile.file);
+  await assert.rejects(
+    service.publish(owner, window, {
+      snapshotText: snapshot("B", "A"),
+      data: reports("B", "approved", "A"),
+      expectedRevision: protectedFile.snapshot.revision,
+    }),
+    { code: "permission" },
+  );
+  assert.deepEqual(await readFile(protectedFile.file), before);
+
+  const second = await fixture(t);
+  const jsonPath = path.join(second.project, "legacy.json");
+  await writeFile(jsonPath, JSON.stringify({ version: 2, meta: { title: "JSON" } }));
+  const entry = await second.fileService.prepareOpen(jsonPath);
+  const opened = second.fileService.grantOpen(second.owner, entry);
+  const read = await second.fileService.invoke(second.owner, "read", opened.token.token);
+  await second.fileService.invoke(second.owner, "bind", opened.token.token, read.value.revision);
+  await assert.rejects(second.service.browse(second.owner, second.window), /not a \.hdraw/);
+  await assert.rejects(
+    second.service.publish(second.owner, second.window, {
+      snapshotText: snapshot(),
+      data: reports(),
+      expectedRevision: read.value.revision,
+    }),
+    /not a \.hdraw/,
+  );
+
+  const unbound = await fixture(t);
+  await assert.rejects(unbound.service.browse(unbound.owner, unbound.window), /No linked drawing file/);
+  await assert.rejects(
+    unbound.service.publish(unbound.owner, unbound.window, {
+      snapshotText: snapshot(),
+      data: reports(),
+      expectedRevision: "a".repeat(64),
+    }),
+    /No linked drawing file/,
+  );
+  void service;
+  void window;
+  void owner;
+});
+
+test("sequential publications preserve every earlier revision and shared asset byte-for-byte", async (t) => {
+  const { window, owner, service, openBound } = await fixture(t);
+  const withArtwork = workingDoc("A");
+  withArtwork.components = [{ id: "c1", type: "connector", artwork: { wireSide: SVG } }];
+  const initial = await packDrawingArchive(withArtwork, {
+    revisions: [{ id: "A", text: snapshot("A") }],
+  });
+  const before = await unpackDrawingArchive(initial);
+  const { file, snapshot: bound } = await openBound(initial);
+  const b = await service.publish(owner, window, {
+    snapshotText: snapshot("B", "A"),
+    data: reports("B", "approved", "A"),
+    expectedRevision: bound.revision,
+  });
+  const afterB = await unpackDrawingArchive(await readFile(file));
+  const bBytes = afterB.revisions.find(({ id }) => id === "B").bytes;
+  const c = await service.publish(owner, window, {
+    snapshotText: snapshot("C", "B"),
+    data: reports("C", "approved", "B"),
+    expectedRevision: b.fileRevision,
+  });
+  assert.equal(c.revisionId, "C");
+  const afterC = await unpackDrawingArchive(await readFile(file));
+  assert.deepEqual(
+    afterC.revisions.map(({ id }) => id),
+    ["A", "B", "C"],
+  );
+  assert.deepEqual(afterC.revisions.find(({ id }) => id === "A").bytes, before.revisions[0].bytes);
+  assert.deepEqual(afterC.revisions.find(({ id }) => id === "B").bytes, bBytes);
+  assert.deepEqual(afterC.assets, { [assetHash()]: SVG });
+  assert.deepEqual(afterC.document, before.document);
+  assert.deepEqual(afterC.manifest.assets, before.manifest.assets);
 });

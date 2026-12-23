@@ -72,3 +72,35 @@ test("a malformed entry or file binding does not discard other recoverable tabs"
   assert.equal(validTabId(secondId), true);
   assert.equal(validTabId("../main"), false);
 });
+
+test("the manifest keeps a validated revision selector and rejects invalid identifiers", async (t) => {
+  const { file, source, store } = await fixture(t);
+  const manifest = {
+    version: 1,
+    activeId: secondId,
+    tabs: [{ id: secondId, kind: "open", revision: "Rev.A-1", source }],
+  };
+  await store.save(manifest);
+  assert.deepEqual(await createTabsManifestStore(file).load(), manifest);
+  await assert.rejects(
+    store.save({
+      version: 1,
+      activeId: secondId,
+      tabs: [{ id: secondId, kind: "open", revision: "../A", source }],
+    }),
+  );
+  assert.deepEqual(await store.load(), manifest);
+  await writeFile(
+    file,
+    JSON.stringify({
+      version: 1,
+      activeId: secondId,
+      tabs: [{ id: secondId, kind: "open", revision: "../A", source }],
+    }),
+  );
+  assert.deepEqual(await store.load(), {
+    version: 1,
+    activeId: secondId,
+    tabs: [{ id: secondId, kind: "open", source }],
+  });
+});

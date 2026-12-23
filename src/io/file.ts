@@ -185,6 +185,40 @@ export async function readDrawingBytes(bytes: Uint8Array, name?: string): Promis
   return { format: "json", doc: parsed };
 }
 
+/**
+ * Decodes one approved revision from a `.hdraw` archive as a read-only drawing.
+ * The returned archive state preserves every revision and asset for a later draft.
+ */
+export async function readDrawingRevisionBytes(
+  bytes: Uint8Array,
+  revisionId: string,
+): Promise<DrawingReadResult> {
+  if (bytes.byteLength > MAX_DRAWING_BYTES) throw new DrawingTooLargeError();
+  if (!isDrawingArchive(bytes)) {
+    throw new DrawingArchiveError("invalid-revision", "A revision requires a .hdraw drawing archive");
+  }
+  const contents = await unpackDrawingArchive(bytes);
+  verifyRevisionSnapshot(contents.document);
+  verifyArchiveRevisions(contents);
+  const revision = contents.revisions.find((entry) => entry.id === revisionId);
+  if (!revision) {
+    throw new DrawingArchiveError(
+      "invalid-revision",
+      `Revision ${revisionId} is missing from the drawing archive`,
+    );
+  }
+  const doc = hydrateArchiveDocument(revision.text, contents.assets);
+  verifyRevisionSnapshot(doc);
+  return {
+    format: "hdraw",
+    doc,
+    archive: {
+      revisions: contents.revisions,
+      assets: { ...contents.assets },
+    },
+  };
+}
+
 /** Saves the current working drawing as a `.hdraw` download. */
 export async function saveDocToFile(doc: HarnessDoc, archive?: DrawingArchiveState): Promise<void> {
   if (hasRevisionRelease(doc)) throw new Error("Approved revision is read-only");

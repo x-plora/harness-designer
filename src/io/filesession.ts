@@ -24,7 +24,14 @@ import { DrawingArchiveError } from "../../shared/drawing-archive.mjs";
 import { DrawingTooLargeError } from "../../shared/limits.mjs";
 import { DiskFile, DiskFileError } from "./diskfile";
 import type { DiskFileProblem, FileHandleLike, FilePlatform } from "./diskfile";
-import { documentFileName, drawingBytes, readDrawingBytes, saveDocToFile, serializeDocCompact } from "./file";
+import {
+  documentFileName,
+  drawingBytes,
+  readDrawingBytes,
+  readDrawingRevisionBytes,
+  saveDocToFile,
+  serializeDocCompact,
+} from "./file";
 import type { DrawingArchiveState, DrawingFileFormat } from "./file";
 import { ReloadGuard } from "./reloadguard";
 import { createWriteQueue } from "./writequeue";
@@ -45,22 +52,28 @@ export interface FileSessionOptions {
 
 export interface FileSession extends FileApi {
   readonly requiresNewCopy: boolean;
+  readonly format: DrawingFileFormat | null;
+  readonly revision: string | null;
+  readonly fileRevision: string | null;
   /** called after every change to the drawing */
   queueAutosave(): void;
   flush(): Promise<void>;
-  openHandle(handle: FileHandleLike): Promise<void>;
+  openHandle(handle: FileHandleLike, revision?: string): Promise<void>;
   captureCheckpoint(): DesktopFileCheckpoint;
   restoreHandle(
     handle: FileHandleLike,
     recoveredDoc: unknown,
     checkpoint: DesktopFileCheckpoint,
+    revision?: string,
   ): Promise<boolean>;
   restoreUnlinkedDirty(dirty: boolean): void;
+  acceptPublishedRevision(fileRevision: string): Promise<boolean>;
   /**
    * Archive entries to carry into the next Save As or download. Used by the
    * browser fallback after opening `.hdraw` and by revision drafts (F1c).
    */
   setArchiveState(state: DrawingArchiveState | null): void;
+  archiveState(): DrawingArchiveState | undefined;
 }
 
 const isLegacy = (parsed: unknown): boolean => {
@@ -134,6 +147,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   let linkedFormat: DrawingFileFormat = "hdraw";
   let linkedArchive: DrawingArchiveState | undefined;
   let carriedArchive: DrawingArchiveState | undefined;
+  let selectedRevision: string | undefined;
   let unlinkedBaseline: string | null = serializeDocCompact(store.doc);
   store.on("load", () => {
     if (!disk.attached && !loading) unlinkedBaseline = serializeDocCompact(store.doc);
@@ -199,8 +213,11 @@ export function createFileSession(options: FileSessionOptions): FileSession {
   });
 
   /** Loads bytes read from the file as the drawing; throws if it is not a drawing. */
-  const adopt = async (bytes: Uint8Array, reason: "open" | "reload"): Promise<void> => {
-    const result = await readDrawingBytes(bytes);
+  const adopt = async (bytes: Uint8Array, reason: "open" | "reload", revision?: string): Promise<void> => {
+    const result =
+      revision !== undefined
+        ? await readDrawingRevisionBytes(bytes, revision)
+        : await readDrawingBytes(bytes);
     const parsed: unknown = result.doc;
     if (isLegacy(parsed) || hasRevisionRelease(parsed)) disk.protectOriginal();
     window.clearTimeout(timer);
@@ -216,6 +233,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     }
     linkedFormat = result.format;
     linkedArchive = result.format === "hdraw" ? result.archive : undefined;
+    selectedRevision = revision;
     const after = serializeDocCompact(store.doc);
     // the drawing now is the file: the autosave that load queued has nothing to write
     disk.markLoaded(after);
@@ -239,13 +257,14 @@ export function createFileSession(options: FileSessionOptions): FileSession {
 
   const openWith = async (
     read: (receive: (contents: Uint8Array) => Promise<void>) => Promise<Uint8Array | null>,
+    revision?: string,
   ): Promise<void> => {
     const startingRevision = disk.attachmentVersion;
     let loadedRevision: number | undefined;
     try {
       const bytes = await read(async (contents) => {
         loadedRevision = disk.attachmentVersion;
-        await adopt(contents, "open");
+        await adopt(contents, "open", revision);
       });
       if (bytes === null) return;
     } catch (err) {
@@ -281,9 +300,18 @@ export function createFileSession(options: FileSessionOptions): FileSession {
     get stale() {
       return disk.isStale;
     },
+    get format() {
+      return disk.attached ? linkedFormat : null;
+    },
+    get revision() {
+      return selectedRevision ?? null;
+    },
+    get fileRevision() {
+      return disk.attached ? (disk.acceptedRevision ?? null) : null;
+    },
     onChange: (fn) => disk.onChange(fn),
     flush,
-    openHandle: (handle) => openWith((receive) => disk.attach(handle, receive)),
+    openHandle: (handle, revision) => openWith((receive) => disk.attach(handle, receive), revision),
 
     captureCheckpoint(): DesktopFileCheckpoint {
       const docText = serializeDocCompact(store.doc);
@@ -300,7 +328,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       unlinkedBaseline = dirty ? null : serializeDocCompact(store.doc);
     },
 
-    async restoreHandle(handle, recoveredDoc, checkpoint): Promise<boolean> {
+    async restoreHandle(handle, recoveredDoc, checkpoint, revision): Promise<boolean> {
       window.clearTimeout(timer);
       timer = undefined;
       guard.clear();
@@ -315,7 +343,10 @@ export function createFileSession(options: FileSessionOptions): FileSession {
           let diskDoc: Store | undefined;
           if (snapshot) {
             try {
-              const result = await readDrawingBytes(snapshot.bytes);
+              const result =
+                revision !== undefined
+                  ? await readDrawingRevisionBytes(snapshot.bytes, revision)
+                  : await readDrawingBytes(snapshot.bytes);
               const parsed: unknown = result.doc;
               protectedSource ||= isLegacy(parsed) || hasRevisionRelease(parsed);
               // Normalize a saved baseline without replacing unsaved recovery or its history.
@@ -366,6 +397,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       if (restored) {
         linkedFormat = restoredFormat ?? (/\.json$/i.test(handle.name) ? "json" : "hdraw");
         linkedArchive = restoredFormat === "hdraw" ? restoredArchive : undefined;
+        selectedRevision = revision;
         if (unavailable) {
           pausedTold = true;
           toast.show(t("desktop.tabs.sourceUnavailable", { name: handle.name }), { duration: 8000 });
@@ -397,6 +429,26 @@ export function createFileSession(options: FileSessionOptions): FileSession {
 
     setArchiveState(state: DrawingArchiveState | null): void {
       carriedArchive = state ?? undefined;
+    },
+
+    archiveState(): DrawingArchiveState | undefined {
+      return archiveForNewFile();
+    },
+
+    async acceptPublishedRevision(fileRevision: string): Promise<boolean> {
+      if (typeof fileRevision !== "string" || !disk.attached) return false;
+      const version = disk.attachmentVersion;
+      let archive: DrawingArchiveState | undefined;
+      const accepted = await disk.acceptPublished(fileRevision, async (bytes) => {
+        const result = await readDrawingBytes(bytes);
+        if (result.format !== "hdraw") return false;
+        archive = result.archive;
+        return true;
+      });
+      if (!accepted || version !== disk.attachmentVersion || !archive) return false;
+      linkedFormat = "hdraw";
+      linkedArchive = archive;
+      return true;
     },
 
     async open(): Promise<void> {
@@ -538,7 +590,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       timer = undefined;
       const revision = disk.attachmentVersion;
       try {
-        const bytes = await disk.readBytes((contents) => adopt(contents, "reload"));
+        const bytes = await disk.readBytes((contents) => adopt(contents, "reload", selectedRevision));
         if (bytes === null) return;
       } catch (err) {
         if (revision !== disk.attachmentVersion) return;
@@ -558,6 +610,7 @@ export function createFileSession(options: FileSessionOptions): FileSession {
       linkedFormat = "hdraw";
       linkedArchive = undefined;
       carriedArchive = undefined;
+      selectedRevision = undefined;
       disk.detach();
     },
   };

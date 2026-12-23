@@ -12,6 +12,7 @@ import type { ProductionReportSet } from "@/core/production-types";
 import { Store } from "@/core/store";
 import type { HarnessDoc } from "@/core/types";
 import type { Translate } from "@/i18n";
+import type { DrawingArchiveState } from "@/io/file";
 import { productionReportPayload } from "@/io/production-export";
 import { newRevisionDraft, openRevisions, publishRevision } from "@/ui/revisions";
 
@@ -37,7 +38,14 @@ function reportData(doc: HarnessDoc): ProductionReportSet {
   };
 }
 
-function fixture(input: HarnessDoc = emptyDoc()) {
+interface FixtureOptions {
+  attached?: boolean;
+  format?: "hdraw" | "json" | null;
+  saveAsAttaches?: boolean;
+  archive?: DrawingArchiveState;
+}
+
+function fixture(input: HarnessDoc = emptyDoc(), options: FixtureOptions = {}) {
   const store = new Store();
   store.load(input);
   const prompt = vi
@@ -47,8 +55,59 @@ function fixture(input: HarnessDoc = emptyDoc()) {
   const confirm = vi.fn<AppContext["dialogs"]["confirm"]>().mockResolvedValue(true);
   const alert = vi.fn<AppContext["dialogs"]["alert"]>().mockResolvedValue(undefined);
   const error = vi.fn();
-  const detach = vi.fn();
-  const saveAs = vi.fn().mockResolvedValue(undefined);
+  const fileState = {
+    attached: options.attached ?? true,
+    format: options.format === undefined ? ("hdraw" as const) : options.format,
+    name: "drawing.hdraw" as string | null,
+    fileRevision: "rev-1" as string | null,
+    revision: null as string | null,
+    archive: options.archive,
+  };
+  const saveAs = vi.fn(() => {
+    if (options.saveAsAttaches) {
+      fileState.attached = true;
+      fileState.format = "hdraw";
+      fileState.name = "drawing.hdraw";
+      fileState.fileRevision = "rev-saved";
+    }
+    return Promise.resolve();
+  });
+  const detach = vi.fn(() => {
+    fileState.attached = false;
+    fileState.format = null;
+  });
+  const setArchiveState = vi.fn((state: DrawingArchiveState | null) => {
+    fileState.archive = state ?? undefined;
+  });
+  const archiveState = vi.fn(() => fileState.archive);
+  const flush = vi.fn(() => Promise.resolve());
+  const acceptPublishedRevision = vi.fn((revision: string) => {
+    fileState.fileRevision = revision;
+    return Promise.resolve(true);
+  });
+  const file = {
+    get attached() {
+      return fileState.attached;
+    },
+    get format() {
+      return fileState.format;
+    },
+    get name() {
+      return fileState.name;
+    },
+    get fileRevision() {
+      return fileState.fileRevision;
+    },
+    get revision() {
+      return fileState.revision;
+    },
+    saveAs,
+    detach,
+    flush,
+    archiveState,
+    setArchiveState,
+    acceptPublishedRevision,
+  };
   const app = {
     get doc() {
       return store.doc;
@@ -58,21 +117,46 @@ function fixture(input: HarnessDoc = emptyDoc()) {
     locale: "en",
     dialogs: { prompt, confirm, alert },
     toast: { error },
-    file: { detach, saveAs },
+    file,
   } as unknown as AppContext;
-  return { app, store, prompt, confirm, alert, error, detach, saveAs };
+  return {
+    app,
+    store,
+    prompt,
+    confirm,
+    alert,
+    error,
+    detach,
+    saveAs,
+    flush,
+    archiveState,
+    setArchiveState,
+    acceptPublishedRevision,
+    fileState,
+  };
 }
+
+const published = (overrides: Record<string, unknown> = {}) => ({
+  ok: true as const,
+  value: {
+    revisionId: "B",
+    checksum: "c".repeat(64),
+    fileRevision: "rev-2",
+    fileName: "drawing.hdraw",
+    ...overrides,
+  },
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(productionReportPayload).mockImplementation(reportData);
-  bridge.browse.mockResolvedValue({ ok: true, value: { projectToken: "project-folder", entries: [] } });
-  bridge.publish.mockResolvedValue({ ok: true, value: { directory: "released" } });
+  bridge.browse.mockResolvedValue({ ok: true, value: { entries: [] } });
+  bridge.publish.mockResolvedValue(published());
 });
 
 describe("revision publication", () => {
   it("rejects all blocking report issues before prompting or writing", async () => {
-    const { app, store, prompt, alert } = fixture();
+    const { app, store, prompt, alert, saveAs } = fixture();
     vi.mocked(productionReportPayload).mockImplementation((doc) => ({
       ...reportData(doc),
       issues: [
@@ -83,6 +167,7 @@ describe("revision publication", () => {
     }));
     await publishRevision(app);
     expect(prompt).not.toHaveBeenCalled();
+    expect(saveAs).not.toHaveBeenCalled();
     expect(bridge.browse).not.toHaveBeenCalled();
     expect(bridge.publish).not.toHaveBeenCalled();
     expect(alert).toHaveBeenCalledWith({
@@ -93,23 +178,60 @@ describe("revision publication", () => {
     expect(store.doc.revisionInfo).toBeUndefined();
   });
 
-  it("publishes the checked signed data and advances the working lineage only on success", async () => {
-    const { app, store, alert } = fixture();
+  it("flushes, publishes the checked signed data into the linked archive and accepts the new file revision", async () => {
+    const { app, store, alert, flush, acceptPublishedRevision, fileState } = fixture();
     await publishRevision(app);
+    expect(flush).toHaveBeenCalledTimes(1);
     expect(bridge.publish).toHaveBeenCalledTimes(1);
     const request = bridge.publish.mock.calls[0]![0];
     const snapshot = JSON.parse(request.snapshotText) as HarnessDoc;
     expect(() => verifyRevisionSnapshot(snapshot)).not.toThrow();
-    expect(request.projectToken).toBe("project-folder");
+    expect("projectToken" in request).toBe(false);
+    expect(request.expectedRevision).toBe("rev-1");
     expect(request.data.status).toBe("approved");
     expect(request.data.revision).toBe(snapshot.meta.revision);
     expect(store.readOnly).toBe(false);
     expect(store.doc.revisionInfo).toEqual({ projectId: snapshot.revisionInfo!.projectId, parentId: "B" });
     expect(store.doc.meta.revision).toBe("B");
+    expect(acceptPublishedRevision).toHaveBeenCalledWith("rev-2");
+    expect(fileState.fileRevision).toBe("rev-2");
     expect(alert).toHaveBeenCalledWith({
       title: t("revision.publish"),
-      body: t("revision.published", { path: "released" }),
+      body: t("revision.published", { file: "drawing.hdraw" }),
     });
+  });
+
+  it("offers Save As .hdraw before publishing an unlinked drawing", async () => {
+    const { app, confirm, saveAs, alert, prompt } = fixture(emptyDoc(), {
+      attached: false,
+      format: null,
+      saveAsAttaches: true,
+    });
+    await publishRevision(app);
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ body: t("revision.needHdraw"), confirmLabel: t("topbar.saveAs") }),
+    );
+    expect(saveAs).toHaveBeenCalledTimes(1);
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(bridge.publish).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: "rev-saved" }));
+    expect(alert).toHaveBeenCalledWith({
+      title: t("revision.publish"),
+      body: t("revision.published", { file: "drawing.hdraw" }),
+    });
+  });
+
+  it("stops when Save As .hdraw is dismissed for a legacy JSON drawing", async () => {
+    const { app, saveAs, prompt, error } = fixture(emptyDoc(), {
+      attached: true,
+      format: "json",
+      saveAsAttaches: false,
+    });
+    await publishRevision(app);
+    expect(saveAs).toHaveBeenCalledTimes(1);
+    expect(prompt).not.toHaveBeenCalled();
+    expect(bridge.browse).not.toHaveBeenCalled();
+    expect(bridge.publish).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
   });
 
   it("displays project integrity errors in a scrollable report and stops publication", async () => {
@@ -117,7 +239,7 @@ describe("revision publication", () => {
     const original = store.snapshot();
     bridge.browse.mockResolvedValue({
       ok: true,
-      value: { projectToken: "project-folder", entries: [{ token: "broken", name: "Rev-A", text: "{}" }] },
+      value: { entries: [{ token: "broken", name: "Rev-A", text: "{}" }] },
     });
     await publishRevision(app);
     expect(alert).toHaveBeenCalledOnce();
@@ -129,18 +251,15 @@ describe("revision publication", () => {
     expect(store.doc).toEqual(original);
   });
 
-  it("records the visible release but reports a cleanup failure as an error", async () => {
+  it("records the visible release but reports a file-level warning as an error", async () => {
     const { app, store, alert, error } = fixture();
-    bridge.publish.mockResolvedValue({
-      ok: true,
-      value: { directory: "released", warning: "Cleanup failed" },
-    });
+    bridge.publish.mockResolvedValue(published({ warning: "Cleanup failed" }));
     await publishRevision(app);
     expect(store.doc.revisionInfo?.parentId).toBe("B");
     expect(store.readOnly).toBe(false);
     expect(alert).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(
-      t("revision.publishWarning", { path: "released", reason: "Cleanup failed" }),
+      t("revision.publishWarning", { file: "drawing.hdraw", reason: "Cleanup failed" }),
     );
   });
 
@@ -150,14 +269,34 @@ describe("revision publication", () => {
       store.edit((doc) => {
         doc.meta.title = "Edited during publication";
       });
-      return Promise.resolve({ ok: true, value: { directory: "released", warning: "Cleanup failed" } });
+      return Promise.resolve(published({ warning: "Cleanup failed" }));
     });
     await publishRevision(app);
     expect(store.doc.revisionInfo).toBeUndefined();
     expect(store.doc.meta.title).toBe("Edited during publication");
     expect(alert).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(
-      t("revision.publishWarningSourceChanged", { path: "released", reason: "Cleanup failed" }),
+      t("revision.publishWarningSourceChanged", {
+        file: "drawing.hdraw",
+        reason: "Cleanup failed",
+      }),
+    );
+  });
+
+  it("rejects a stale publication from an external file change without recording lineage", async () => {
+    const { app, store, alert, error, acceptPublishedRevision } = fixture();
+    const original = store.snapshot();
+    bridge.publish.mockResolvedValue({
+      ok: false,
+      code: "stale",
+      message: "The selected file changed.",
+    });
+    await publishRevision(app);
+    expect(store.doc).toEqual(original);
+    expect(acceptPublishedRevision).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      t("revision.operationFailed", { reason: "The selected file changed." }),
     );
   });
 
@@ -170,10 +309,7 @@ describe("revision publication", () => {
     });
     bridge.browse.mockResolvedValue({
       ok: true,
-      value: {
-        projectToken: "project-folder",
-        entries: [{ token: "parent", name: "Rev-A", text: parent.text }],
-      },
+      value: { entries: [{ token: "parent", name: "Rev-A", text: parent.text }] },
     });
     await publishRevision(app);
     const request = bridge.publish.mock.calls[0]![0];
@@ -197,13 +333,13 @@ describe("revision publication", () => {
     expect(next.error).toHaveBeenCalledWith(t("revision.parentMissing", { id: "A" }));
   });
 
-  it("aborts publication if the working document changes while choosing the project", async () => {
+  it("aborts publication if the working document changes while choosing the archive", async () => {
     const { app, store, error } = fixture();
     bridge.browse.mockImplementation(() => {
       store.edit((doc) => {
         doc.meta.title = "Edited before publication";
       });
-      return Promise.resolve({ ok: true, value: { projectToken: "project-folder", entries: [] } });
+      return Promise.resolve({ ok: true, value: { entries: [] } });
     });
     await publishRevision(app);
     expect(bridge.publish).not.toHaveBeenCalled();
@@ -218,7 +354,7 @@ describe("revision publication", () => {
       store.edit((doc) => {
         doc.meta.title = "Edited during publication";
       });
-      return Promise.resolve({ ok: true, value: { directory: "released" } });
+      return Promise.resolve(published());
     });
     await publishRevision(app);
     const snapshot = JSON.parse(bridge.publish.mock.calls[0]![0].snapshotText) as HarnessDoc;
@@ -226,17 +362,30 @@ describe("revision publication", () => {
     expect(store.doc.revisionInfo).toBeUndefined();
     expect(alert).toHaveBeenCalledWith({
       title: t("revision.publish"),
-      body: t("revision.sourceChanged", { path: "released" }),
+      body: t("revision.sourceChanged", { file: "drawing.hdraw" }),
     });
   });
 });
 
 describe("revision browsing and draft creation", () => {
+  it("offers Save As .hdraw before browsing an unsaved drawing", async () => {
+    const { app, saveAs, alert, confirm } = fixture(emptyDoc(), {
+      attached: false,
+      format: null,
+      saveAsAttaches: true,
+    });
+    await openRevisions(app);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ body: t("revision.needHdraw") }));
+    expect(saveAs).toHaveBeenCalledTimes(1);
+    expect(bridge.browse).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith({ title: t("revision.browse"), body: t("revision.empty") });
+  });
+
   it("reports corrupt snapshots instead of offering to open them", async () => {
     const { app, alert } = fixture();
     bridge.browse.mockResolvedValue({
       ok: true,
-      value: { projectToken: "project-folder", entries: [{ token: "broken", name: "Rev-A", text: "{}" }] },
+      value: { entries: [{ token: "broken", name: "Rev-A", text: "{}" }] },
     });
     await openRevisions(app);
     expect(alert.mock.calls[0]?.[0].body).toContain("revision.integrityError");
@@ -244,7 +393,7 @@ describe("revision browsing and draft creation", () => {
     expect(bridge.openRevision).not.toHaveBeenCalled();
   });
 
-  it("uses the concise empty message when the project has no snapshots or errors", async () => {
+  it("uses the concise empty message when the archive has no snapshots or errors", async () => {
     const { app, alert } = fixture();
     await openRevisions(app);
     expect(alert).toHaveBeenCalledWith({ title: t("revision.browse"), body: t("revision.empty") });
@@ -264,5 +413,33 @@ describe("revision browsing and draft creation", () => {
     expect(store.doc.meta.revision).toBe("B");
     expect(source.meta.revision).toBe("A");
     expect(() => verifyRevisionSnapshot(source)).not.toThrow();
+  });
+
+  it("carries the revision archive history through detach into the new Save As", async () => {
+    const parent = await prepareReleaseSnapshot(fixture().store.doc, "A", "Engineer", "en");
+    const archive: DrawingArchiveState = {
+      revisions: [
+        {
+          id: "A",
+          path: "revisions/Rev-A.json",
+          sha256: "a".repeat(64),
+          checksum: parent.doc.revisionInfo!.release!.checksum,
+          text: parent.text,
+          bytes: new TextEncoder().encode(parent.text),
+        },
+      ],
+      assets: {},
+    };
+    const { app, detach, setArchiveState, saveAs, archiveState, fileState } = fixture(parent.doc, {
+      archive,
+      attached: true,
+    });
+    await newRevisionDraft(app);
+    expect(archiveState).toHaveBeenCalledTimes(1);
+    expect(detach).toHaveBeenCalledTimes(1);
+    expect(setArchiveState).toHaveBeenCalledWith(archive);
+    expect(detach.mock.invocationCallOrder[0]!).toBeLessThan(setArchiveState.mock.invocationCallOrder[0]!);
+    expect(saveAs).toHaveBeenCalledTimes(1);
+    expect(fileState.archive).toBe(archive);
   });
 });

@@ -1436,10 +1436,10 @@ export const en = {
   "revision.authorRequired": "Enter the author’s name.",
   "revision.blocked": "Resolve all required issues before publishing.",
   "revision.confirmPublish":
-    "Publish revision {revision}? The approved production files will be saved alongside the snapshot. Existing approved revisions cannot be overwritten.",
-  "revision.published": "Revision published: {path}",
+    "Publish revision {revision} to the drawing file? Existing approved revisions cannot be overwritten.",
+  "revision.published": "Revision added to file {file}",
   "revision.sourceChanged":
-    "Revision published: {path}. The working document changed during publication, so its revision history was not updated.",
+    "Revision added to file {file}. The working document changed during publication, so its revision history was not updated.",
   "revision.current": "Current document",
   "revision.from": "From revision",
   "revision.to": "To revision",
@@ -1454,6 +1454,9 @@ export const en = {
   "revision.desktopOnly": "Revision management requires the desktop application.",
   "revision.operationFailed": "Revision operation failed: {reason}",
   "revision.draftSave": "Save the new working copy to a separate file?",
+  "revision.needHdraw": "Revisions are stored in the drawing file. Save the drawing as a .hdraw file first?",
+  "revision.notArchive": "The linked file is not a .hdraw drawing archive.",
+  "revision.readOnlyLabel": "Revision {id} (read-only)",
   "production.issue.missingCutSettings": "{ref}: complete the cut length settings.",
   "production.crimp": "Crimp schedule",
   "production.assembly": "Connector assembly",
@@ -1530,7 +1533,7 @@ export const en = {
   "production.comparison.heatShrinkLength": "Heat shrink cut length",
   "production.column.cavityState": "Cavity state",
   "revision.publishWarning":
-    "The revision package exists at {path}, but the operation ended with an error: {reason}",
+    "The revision was added to file {file}, but the operation ended with an error: {reason}",
   "revision.publishWarningSourceChanged":
-    "The revision package exists at {path}, but the operation ended with an error: {reason}. The working document changed, so its revision history was not updated.",
+    "The revision was added to file {file}, but the operation ended with an error: {reason}. The working document changed, so its revision history was not updated.",
 } as const;

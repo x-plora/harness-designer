@@ -1460,10 +1460,10 @@ export const it = {
   "revision.authorRequired": "Inserisci il nome dell’autore.",
   "revision.blocked": "Risolvi tutti i problemi obbligatori prima di pubblicare.",
   "revision.confirmPublish":
-    "Pubblicare la revisione {revision}? I documenti di produzione approvati saranno salvati accanto al JSON della revisione. Le revisioni approvate esistenti non possono essere sovrascritte.",
-  "revision.published": "Revisione pubblicata: {path}",
+    "Pubblicare la revisione {revision} nel file del disegno? Le revisioni approvate esistenti non possono essere sovrascritte.",
+  "revision.published": "Revisione aggiunta al file {file}",
   "revision.sourceChanged":
-    "Revisione pubblicata: {path}. Il documento di lavoro è cambiato durante la pubblicazione, quindi la sua cronologia delle revisioni non è stata aggiornata.",
+    "Revisione aggiunta al file {file}. Il documento di lavoro è cambiato durante la pubblicazione, quindi la sua cronologia delle revisioni non è stata aggiornata.",
   "revision.current": "Documento corrente",
   "revision.from": "Dalla revisione",
   "revision.to": "Alla revisione",
@@ -1478,6 +1478,10 @@ export const it = {
   "revision.desktopOnly": "La gestione delle revisioni richiede l’applicazione desktop.",
   "revision.operationFailed": "Operazione sulla revisione non riuscita: {reason}",
   "revision.draftSave": "Salvare la nuova copia di lavoro in un file separato?",
+  "revision.needHdraw":
+    "Le revisioni sono salvate nel file del disegno. Salvare prima il disegno come file .hdraw?",
+  "revision.notArchive": "Il file collegato non è un archivio di disegno .hdraw.",
+  "revision.readOnlyLabel": "Revisione {id} (sola lettura)",
   "production.issue.missingCutSettings": "{ref}: completa le impostazioni delle lunghezze di taglio.",
   "production.crimp": "Scheda di crimpatura",
   "production.assembly": "Montaggio connettori",
@@ -1556,7 +1560,7 @@ export const it = {
   "production.comparison.heatShrinkLength": "Lunghezza di taglio della guaina termorestringente",
   "production.column.cavityState": "Stato cavità",
   "revision.publishWarning":
-    "Il pacchetto della revisione è presente in {path}, ma l’operazione è terminata con un errore: {reason}",
+    "La revisione è stata aggiunta al file {file}, ma l’operazione è terminata con un errore: {reason}",
   "revision.publishWarningSourceChanged":
-    "Il pacchetto della revisione è presente in {path}, ma l’operazione è terminata con un errore: {reason}. Il documento di lavoro è cambiato e la sua cronologia delle revisioni non è stata aggiornata.",
+    "La revisione è stata aggiunta al file {file}, ma l’operazione è terminata con un errore: {reason}. Il documento di lavoro è cambiato e la sua cronologia delle revisioni non è stata aggiornata.",
 } as const;

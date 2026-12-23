@@ -93,6 +93,20 @@ async function checkBlockers(app: AppContext, data: ProductionReportSet): Promis
   return false;
 }
 
+/** Revisions live in the linked `.hdraw`; offer Save As before any archive operation. */
+async function ensureHdraw(app: AppContext, title: string): Promise<boolean> {
+  if (app.file.attached && app.file.format === "hdraw") return true;
+  const confirmed = await app.dialogs.confirm({
+    title,
+    body: app.t("revision.needHdraw"),
+    confirmLabel: app.t("topbar.saveAs"),
+    cancelLabel: app.t("dialog.cancel"),
+  });
+  if (!confirmed) return false;
+  await app.file.saveAs();
+  return app.file.attached === true && app.file.format === "hdraw";
+}
+
 /** Approve one immutable, fully checked snapshot. The editor keeps its working copy. */
 export async function publishRevision(app: AppContext): Promise<void> {
   const bridge = desktopBridge?.production;
@@ -109,6 +123,7 @@ export async function publishRevision(app: AppContext): Promise<void> {
   const title = t("revision.publish");
   try {
     if (!(await checkBlockers(app, productionReportPayload(working, t, app.locale)))) return;
+    if (!(await ensureHdraw(app, title))) return;
     const revision = await askRevision(app, title, working.meta.revision, working.revisionInfo?.parentId);
     if (revision === null) return;
     const answer = await app.dialogs.prompt({
@@ -155,30 +170,42 @@ export async function publishRevision(app: AppContext): Promise<void> {
       app.toast.error(t("revision.sourceStale"));
       return;
     }
+    await app.file.flush?.();
+    if (!unchanged()) {
+      app.toast.error(t("revision.sourceStale"));
+      return;
+    }
+    const expectedRevision = app.file.fileRevision;
+    if (!expectedRevision) {
+      app.toast.error(t("revision.needHdraw"));
+      return;
+    }
     const result = await bridge.publish({
-      projectToken: project.value.projectToken,
       snapshotText: snapshot.text,
       data,
+      expectedRevision,
     });
     if (!result.ok) throw new Error(result.message);
     if (!result.value) return;
-    const { directory: path, warning } = result.value;
+    const { fileRevision, fileName, warning } = result.value;
     const sourceUnchanged = unchanged();
+    await app.file.acceptPublishedRevision?.(fileRevision);
     if (sourceUnchanged) {
       const info = snapshot.doc.revisionInfo!;
       app.store.recordPublishedRevision(info.projectId, info.release!.id, revision);
     }
+    const file = fileName ?? app.file.name ?? "";
     if (warning !== undefined) {
       app.toast.error(
         t(sourceUnchanged ? "revision.publishWarning" : "revision.publishWarningSourceChanged", {
-          path,
+          file,
           reason: warning,
         }),
       );
     } else {
       await app.dialogs.alert({
         title,
-        body: t(sourceUnchanged ? "revision.published" : "revision.sourceChanged", { path }),
+        body: t(sourceUnchanged ? "revision.published" : "revision.sourceChanged", { file }),
       });
     }
   } catch (error) {
@@ -195,7 +222,9 @@ export async function newRevisionDraft(app: AppContext): Promise<void> {
     const revision = await askRevision(app, title, "", source.revisionInfo?.release?.id);
     if (revision === null || app.doc !== source) return;
     const draft = draftFromRevision(source, revision);
+    const archive = app.file.archiveState?.();
     app.file.detach();
+    app.file.setArchiveState?.(archive ?? null);
     app.store.load(draft, { reason: "new-revision" });
     if (
       await app.dialogs.confirm({
@@ -324,6 +353,7 @@ export async function openRevisions(app: AppContext): Promise<void> {
     return;
   }
   try {
+    if (!(await ensureHdraw(app, app.t("revision.browse")))) return;
     const current = app.store.snapshot();
     const result = await bridge.browse(current.revisionInfo?.projectId);
     if (!result.ok) throw new Error(result.message);

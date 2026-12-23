@@ -9,6 +9,7 @@
 import type { Store } from "@/core/store";
 import type { HarnessDoc, Issue, Point, Rect, Selection } from "@/core/types";
 import type { Locale, Translate } from "@/i18n";
+import type { DrawingArchiveState, DrawingFileFormat } from "@/io/file";
 import type { FoundMarks } from "@/render/tables";
 
 /* ---------------- drawing ---------------- */
@@ -229,8 +230,21 @@ export interface FileApi {
   readonly requiresNewCopy?: boolean;
   /** something else changed the file since this window last read it */
   readonly stale: boolean;
+  /** format of the linked file */
+  readonly format?: DrawingFileFormat | null;
+  /** approved revision selected in a read-only revision tab */
+  readonly revision?: string | null;
+  /** accepted compare-and-swap revision of the linked file */
+  readonly fileRevision?: string | null;
   /** called whenever any of the above changes; returns the unsubscribe */
   onChange(fn: () => void): () => void;
+  /** writes pending edits now */
+  flush?(): Promise<void>;
+  /** accepts an archive mutation committed by the main process */
+  acceptPublishedRevision?(fileRevision: string): Promise<boolean>;
+  /** archive history carried into the next Save As or download */
+  archiveState?(): DrawingArchiveState | undefined;
+  setArchiveState?(state: DrawingArchiveState | null): void;
   open(): Promise<void>;
   save(): Promise<void>;
   saveAs(): Promise<void>;

@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -13,67 +12,41 @@ import {
   RELEASE_REPORT_IDS,
 } from "../shared/production-export.mjs";
 import {
-  revisionChecksumPayload,
-  validReleaseMetadata,
-  validRevisionId,
-} from "../shared/revision-checksum.mjs";
+  appendDrawingArchiveRevision,
+  hydrateArchiveDocumentText,
+  inspectDrawingArchive,
+  unpackDrawingArchive,
+} from "../shared/drawing-archive.mjs";
+import { revisionChecksumPayload, validReleaseMetadata } from "../shared/revision-checksum.mjs";
 import { assertWritableRevisionPath } from "./revision-path.mjs";
 
 const MAX_SNAPSHOT_BYTES = 128 * 1024 * 1024;
 const DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 const FORMATS = new Set(["csv", "xlsx", "pdf", "svg"]);
-const LOCK = ".harness-publication.lock";
 const CANCELLED = Symbol("publication cancelled");
-const identity = (stat) => `${stat.dev}:${stat.ino}`;
-const stamp = (stat) => `${identity(stat)}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 const digest = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 const key = (file) =>
   process.platform === "win32" ? path.normalize(file).toLowerCase() : path.normalize(file);
 const alive = (window) => !window.isDestroyed();
 const missing = (error) => error?.code === "ENOENT";
 
-async function lstat(file) {
-  try {
-    return await fs.lstat(file, { bigint: true });
-  } catch (error) {
-    if (missing(error)) return null;
-    throw error;
-  }
-}
-
-async function folder(file) {
-  const info = await lstat(file);
-  if (!info?.isDirectory() || info.isSymbolicLink() || key(await fs.realpath(file)) !== key(file)) {
-    throw new Error(`Missing or unsafe project directory: ${path.basename(file)}`);
-  }
-  return { path: file, identity: identity(info) };
-}
-
-async function checkFolder(entry) {
-  if ((await folder(entry.path)).identity !== entry.identity) throw new Error("Project directory changed");
-}
-
-async function revisionsFolder(project, expected) {
-  await checkFolder(project);
-  const file = path.join(project.path, "revisions");
-  const info = await lstat(file);
-  if (!info && !expected) return null;
-  const entry = await folder(file);
-  if (expected && entry.identity !== expected.identity) throw new Error("Revisions directory changed");
-  return entry;
+function codedError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
 }
 
 function approvedSnapshot(text) {
   if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > MAX_SNAPSHOT_BYTES) {
-    throw new Error("Invalid revision snapshot");
+    throw codedError("invalid", "Invalid revision snapshot");
   }
   let doc;
   try {
     doc = JSON.parse(text);
   } catch {
-    throw new Error("Invalid revision snapshot JSON");
+    throw codedError("invalid", "Invalid revision snapshot JSON");
   }
-  if (!validReleaseMetadata(doc)) throw new Error("Invalid revision release metadata");
+  if (!validReleaseMetadata(doc)) throw codedError("invalid", "Invalid revision release metadata");
   // Match the serialized document boundary in core/production-revision.ts.
   if (
     doc.version !== 2 ||
@@ -84,91 +57,11 @@ function approvedSnapshot(text) {
     typeof doc.meta.title !== "string" ||
     typeof doc.meta.partNumber !== "string"
   )
-    throw new Error("Invalid approved revision document");
+    throw codedError("invalid", "Invalid approved revision document");
   if (digest(revisionChecksumPayload(doc)) !== doc.revisionInfo.release.checksum) {
-    throw new Error("Revision checksum mismatch");
+    throw codedError("invalid", "Revision checksum mismatch");
   }
   return doc;
-}
-
-async function readReleasedFile(directory, expected) {
-  await checkFolder(directory);
-  const file = path.join(directory.path, "harness.json");
-  const info = await lstat(file);
-  if (
-    !info?.isFile() ||
-    info.isSymbolicLink() ||
-    info.size > BigInt(MAX_SNAPSHOT_BYTES) ||
-    (expected && stamp(info) !== expected.stamp)
-  )
-    throw new Error("Missing, unsafe or changed revision snapshot");
-  const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  try {
-    if (stamp(await handle.stat({ bigint: true })) !== stamp(info))
-      throw new Error("Revision snapshot changed");
-    const bytes = await handle.readFile();
-    const after = await handle.stat({ bigint: true });
-    await checkFolder(directory);
-    const named = await lstat(file);
-    if (!named || stamp(after) !== stamp(info) || stamp(named) !== stamp(info) || !named.isFile()) {
-      throw new Error("Revision snapshot changed");
-    }
-    const text = bytes.toString("utf8");
-    if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error("Invalid UTF-8 revision snapshot");
-    const doc = approvedSnapshot(text);
-    const release = doc.revisionInfo.release;
-    if (path.basename(directory.path) !== `Rev-${release.id}`)
-      throw new Error("Revision name does not match snapshot");
-    if (expected && expected.checksum !== release.checksum) throw new Error("Revision snapshot changed");
-    return { file, stamp: stamp(info), checksum: release.checksum, text, doc, directory };
-  } finally {
-    await handle.close();
-  }
-}
-
-async function scan(project, revisions, projectId) {
-  if (!revisions) return [];
-  await checkFolder(project);
-  await checkFolder(revisions);
-  const items = [];
-  for (const name of (await fs.readdir(revisions.path)).sort()) {
-    if (!/^Rev-/i.test(name)) continue;
-    try {
-      if (!name.startsWith("Rev-") || !validRevisionId(name.slice(4)))
-        throw new Error("Invalid revision directory name");
-      const directory = await folder(path.join(revisions.path, name));
-      const item = await readReleasedFile(directory);
-      const id = item.doc.revisionInfo.projectId;
-      if (projectId !== undefined && id !== projectId) throw new Error("Different project identifier");
-      projectId = id;
-      items.push(item);
-    } catch (error) {
-      throw new Error(`${name}: ${error.message}`, { cause: error });
-    }
-  }
-  await checkFolder(revisions);
-  return items;
-}
-
-async function writeDurable(file, bytes) {
-  const handle = await fs.open(file, "wx", 0o600);
-  try {
-    await handle.writeFile(bytes);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-
-async function syncDirectory(directory) {
-  // Windows does not expose a directory handle through Node's file API.
-  if (process.platform === "win32") return;
-  const handle = await fs.open(directory, "r");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
 }
 
 function validDestination(file, extension) {
@@ -234,26 +127,82 @@ function releaseData(doc, rawData) {
     doc.meta.revision !== data.revision ||
     release.locale !== data.locale
   )
-    throw new Error("Report data does not match the approved revision or contains blocking issues");
+    throw codedError(
+      "invalid",
+      "Report data does not match the approved revision or contains blocking issues",
+    );
   if (
     !data.reports.find(({ id }) => id === "marking").labelPages?.length ||
     data.reports
       .find(({ id }) => id === "assembly")
       .tables.some((table) => table.connectorNodeId && !table.graphicSvg)
   ) {
-    throw new Error("Approved revision is missing label sheets or connector graphics");
+    throw codedError("invalid", "Approved revision is missing label sheets or connector graphics");
   }
   return data;
 }
 
-/** Native project-folder capabilities and structured production output. */
-export function createProductionService(
-  { pickFolder, showSaveDialog, renderPdf, buildTrustedReleaseReports },
-  { sync = syncDirectory, move = fs.rename, removeLock = fs.unlink } = {},
-) {
+function verifiedRevision(contents, revision) {
+  const text = hydrateArchiveDocumentText(revision.text, contents.assets);
+  const doc = approvedSnapshot(text);
+  return { text, doc };
+}
+
+async function readArchive(bytes, inspection) {
+  if (inspection && !inspection.damaged) {
+    if (inspection.kind !== "hdraw") {
+      throw codedError("invalid", "The linked file is not a .hdraw drawing archive");
+    }
+  } else if (!inspection) {
+    let found;
+    try {
+      found = inspectDrawingArchive(bytes);
+    } catch (error) {
+      if (error?.code === "too-large") throw error;
+      throw codedError("invalid", error instanceof Error ? error.message : String(error));
+    }
+    if (found.kind !== "hdraw") {
+      throw codedError("invalid", "The linked file is not a .hdraw drawing archive");
+    }
+  }
+  try {
+    return await unpackDrawingArchive(bytes);
+  } catch (error) {
+    if (error?.code === "too-large") throw error;
+    throw codedError("invalid", error instanceof Error ? error.message : String(error));
+  }
+}
+
+function verifyRevisions(contents) {
+  const verified = new Map();
+  for (const revision of contents.revisions) {
+    try {
+      verified.set(revision.id, {
+        ...verifiedRevision(contents, revision),
+        checksum: revision.checksum,
+        sha256: revision.sha256,
+      });
+    } catch (error) {
+      const name = `Rev-${revision.id}`;
+      throw codedError(
+        error?.code === "invalid" ? "invalid" : "io",
+        `${name}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  return verified;
+}
+
+/** Native production capabilities backed by the linked `.hdraw` archive. */
+export function createProductionService({
+  fileService,
+  showSaveDialog,
+  renderPdf,
+  buildTrustedReleaseReports,
+}) {
   const owners = new Map();
   const stateFor = (owner) => {
-    if (!owners.has(owner)) owners.set(owner, { revisions: new Map(), projects: new Map() });
+    if (!owners.has(owner)) owners.set(owner, { revisions: new Map() });
     return owners.get(owner);
   };
   const current = (owner, state, window) => owners.get(owner) === state && alive(window);
@@ -268,64 +217,64 @@ export function createProductionService(
         projectId !== undefined &&
         (typeof projectId !== "string" || !projectId.trim() || projectId.trim() !== projectId)
       ) {
-        throw new Error("Invalid project identifier");
+        throw codedError("invalid", "Invalid project identifier");
       }
       if (!alive(window)) return null;
       const state = stateFor(owner);
-      const selected = await pickFolder(window);
-      if (selected === null || !current(owner, state, window)) return null;
-      if (typeof selected !== "string" || !path.isAbsolute(selected))
-        throw new Error("Invalid project folder selection");
-      const selectedInfo = await lstat(selected);
-      if (!selectedInfo?.isDirectory() || selectedInfo.isSymbolicLink()) {
-        throw new Error("Invalid project folder selection");
-      }
-      // The native picker authorizes this folder; canonicalize its ancestors
-      // (e.g. /var on macOS) before issuing any descendant capabilities.
-      const project = await folder(await fs.realpath(selected));
-      const revisions = await revisionsFolder(project);
-      const entries = await scan(project, revisions, projectId);
+      const source = fileService.boundState(owner);
+      if (!source) throw codedError("invalid", "No linked drawing file");
+      const reading = await fileService.readBound(owner);
       if (!current(owner, state, window)) return null;
-      const projectToken = randomUUID();
-      state.projects.set(projectToken, {
-        project,
-        revisions,
-        projectId: projectId ?? entries[0]?.doc.revisionInfo.projectId,
-        parents: new Map(
-          entries.map((entry) => [
-            entry.doc.revisionInfo.release.id,
-            {
-              directory: entry.directory,
-              stamp: entry.stamp,
-              checksum: entry.checksum,
-            },
-          ]),
-        ),
+      const contents = await readArchive(reading.bytes, reading.inspection);
+      const verified = verifyRevisions(contents);
+      if (projectId !== undefined) {
+        for (const revision of contents.revisions) {
+          if (verified.get(revision.id).doc.revisionInfo.projectId !== projectId) {
+            throw codedError("invalid", `Rev-${revision.id}: Different project identifier`);
+          }
+        }
+      }
+      const entries = contents.revisions.map((revision) => {
+        const item = verified.get(revision.id);
+        const token = randomUUID();
+        state.revisions.set(token, {
+          path: reading.path,
+          revisionId: revision.id,
+          checksum: revision.checksum,
+          sha256: revision.sha256,
+          projectId: item.doc.revisionInfo.projectId,
+        });
+        return { token, name: `Rev-${revision.id}`, text: item.text };
       });
-      return {
-        projectToken,
-        entries: entries.map((entry) => {
-          const token = randomUUID();
-          state.revisions.set(token, {
-            directory: entry.directory,
-            stamp: entry.stamp,
-            checksum: entry.checksum,
-            project,
-            revisions,
-          });
-          return { token, name: path.basename(entry.directory.path), text: entry.text };
-        }),
-      };
+      return { entries };
     },
 
-    async revisionPath(owner, token) {
+    async openRevision(owner, token) {
       const state = owners.get(owner);
-      const entry = state?.revisions.get(token);
-      if (!entry) throw new Error("Unauthorized revision token");
-      await revisionsFolder(entry.project, entry.revisions);
-      const verified = await readReleasedFile(entry.directory, entry);
-      if (owners.get(owner) !== state) throw new Error("Unauthorized revision token");
-      return verified.file;
+      const granted = state?.revisions.get(token);
+      if (!granted) throw codedError("invalid", "Unauthorized revision token");
+      const source = fileService.boundState(owner);
+      if (!source) throw codedError("invalid", "No linked drawing file");
+      if (key(source.path) !== key(granted.path)) {
+        throw codedError("stale", "The revision grant no longer refers to the linked file");
+      }
+      const reading = await fileService.readBound(owner);
+      const contents = await readArchive(reading.bytes, reading.inspection);
+      const revision = contents.revisions.find((entry) => entry.id === granted.revisionId);
+      if (!revision) throw codedError("invalid", "The revision is missing from the drawing archive");
+      if (revision.checksum !== granted.checksum || revision.sha256 !== granted.sha256) {
+        throw codedError("invalid", "The revision changed in the drawing archive");
+      }
+      const item = verifiedRevision(contents, revision);
+      if (item.doc.revisionInfo.projectId !== granted.projectId) {
+        throw codedError("invalid", "Revision belongs to a different project");
+      }
+      return {
+        path: source.path,
+        revision: granted.revisionId,
+        digest: reading.digest,
+        name: path.basename(source.path),
+      };
     },
 
     async exportReport(owner, window, request) {
@@ -371,159 +320,65 @@ export function createProductionService(
     },
 
     async publish(owner, window, request) {
-      const state = owners.get(owner);
-      const granted = state?.projects.get(request?.projectToken);
-      if (!granted) throw new Error("Unauthorized project token");
+      const state = stateFor(owner);
       if (!current(owner, state, window)) return null;
-      const doc = approvedSnapshot(request.snapshotText);
+      const doc = approvedSnapshot(request?.snapshotText);
       releaseData(doc, request.data);
       const { projectId, parentId, release } = doc.revisionInfo;
-      const { project } = granted;
-      if (granted.projectId !== undefined && granted.projectId !== projectId)
-        throw new Error("Different project identifier");
-      await checkFolder(project);
-      await assertWritableRevisionPath(project.path);
-      // A project-wide exclusive lock prevents concurrent application instances
-      // from publishing against the same parent or an initially empty folder.
-      const lockPath = path.join(project.path, LOCK);
-      const lock = await fs.open(lockPath, "wx", 0o600);
-      let revisions;
-      let createdRevisions = false;
-      let stage;
-      let committed = false;
-      let destination;
-      let failure;
-      const warnings = [];
+      const source = fileService.boundState(owner);
+      if (!source) throw codedError("invalid", "No linked drawing file");
+      const fileName = path.basename(source.path);
       try {
-        await lock.sync();
-        revisions = await revisionsFolder(project, granted.revisions);
-        const existing = await scan(project, revisions, projectId);
-        if (existing.some((entry) => key(entry.doc.revisionInfo.release.id) === key(release.id))) {
-          throw new Error("Revision already exists");
-        }
-        const parentGrant = parentId === undefined ? undefined : granted.parents.get(parentId);
-        if (parentId !== undefined && !parentGrant) {
-          throw new Error("The approved parent revision is missing from the selected project folder");
-        }
-        if (existing.length && parentId === undefined)
-          throw new Error("The project already contains approved revisions");
-        const parent = parentGrant && (await readReleasedFile(parentGrant.directory, parentGrant));
-        // Only independent model output participates in the approved package.
-        // The renderer's proposal cannot supply rows, label artwork, or diagnostics.
-        const data = releaseData(
-          doc,
-          buildTrustedReleaseReports(request.snapshotText, parent?.text, release.locale),
-        );
-        await assertWritableRevisionPath(project.path);
-        if (!revisions) {
-          await fs.mkdir(path.join(project.path, "revisions"));
-          revisions = await revisionsFolder(project);
-          createdRevisions = true;
-        }
-        destination = path.join(revisions.path, `Rev-${release.id}`);
-        if (await lstat(destination)) throw new Error("Revision already exists");
-        stage = await folder(await fs.mkdtemp(path.join(revisions.path, ".stage-")));
-        await writeDurable(path.join(stage.path, "harness.json"), request.snapshotText);
-        for (const report of data.reports) {
-          if (!current(owner, state, window)) throw CANCELLED;
-          await checkFolder(stage);
-          const reports = [report];
-          await writeDurable(path.join(stage.path, `${report.id}.xlsx`), await productionXlsx(data, reports));
-          if (report.tables.length <= 1) {
-            await writeDurable(path.join(stage.path, `${report.id}.csv`), productionCsv(data, reports));
-          } else {
-            for (const [i, table] of report.tables.entries()) {
-              await writeDurable(
-                path.join(stage.path, `${report.id}-${String(i + 1).padStart(3, "0")}.csv`),
-                productionCsv(data, reports, table),
-              );
+        const outcome = await fileService.mutateBoundArchive(owner, {
+          expectedRevision: request.expectedRevision,
+          transform: async (currentFile) => {
+            if (!current(owner, state, window)) throw CANCELLED;
+            const contents = await readArchive(currentFile.bytes, currentFile.inspection);
+            const existing = verifyRevisions(contents);
+            if (existing.has(release.id)) throw codedError("exists", "Revision already exists");
+            const documentProjectId =
+              contents.document?.revisionInfo && typeof contents.document.revisionInfo.projectId === "string"
+                ? contents.document.revisionInfo.projectId
+                : undefined;
+            const archiveProjectId =
+              documentProjectId ??
+              (contents.revisions.length
+                ? existing.get(contents.revisions[0].id).doc.revisionInfo.projectId
+                : undefined);
+            if (archiveProjectId !== undefined && archiveProjectId !== projectId) {
+              throw codedError("invalid", "Different project identifier");
             }
-          }
-          const pdf = checkPdf(await renderPdf(window, { data, reportId: report.id }));
-          if (pdf === "cancelled" || !current(owner, state, window)) throw CANCELLED;
-          await checkFolder(stage);
-          await writeDurable(path.join(stage.path, `${report.id}.pdf`), pdf);
-          if (report.labelPages?.length) {
-            for (const [name, svg] of svgEntries(data, reports))
-              await writeDurable(path.join(stage.path, name), svg);
-          }
-        }
-        await sync(stage.path);
-        await checkFolder(project);
-        await assertWritableRevisionPath(project.path);
-        await checkFolder(revisions);
-        await checkFolder(stage);
-        if (parentGrant) await readReleasedFile(parentGrant.directory, parentGrant);
-        if (!current(owner, state, window)) throw CANCELLED;
-        if (await lstat(destination)) throw new Error("Revision already exists");
-        await move(stage.path, destination);
-        committed = true;
-        try {
-          await sync(revisions.path);
-        } catch (syncError) {
-          // The rename made a complete release visible. Move only that exact
-          // directory back to our staging path before reporting a failed release.
-          try {
-            await checkFolder(project);
-            await checkFolder(revisions);
-            await checkFolder({ ...stage, path: destination });
-            if (await lstat(stage.path)) throw new Error("Staging path is occupied", { cause: syncError });
-            await move(destination, stage.path);
-            committed = false;
-          } catch (rollbackError) {
-            warnings.push(
-              `Revision published, directory synchronization failed: ${syncError.message}. Rollback failed: ${rollbackError.message}`,
-            );
-          }
-          if (!committed) throw syncError;
-        }
+            let parent;
+            if (parentId !== undefined) {
+              parent = existing.get(parentId);
+              if (!parent) {
+                throw codedError(
+                  "invalid",
+                  "The approved parent revision is missing from the selected project archive",
+                );
+              }
+            } else if (contents.revisions.length) {
+              throw codedError("invalid", "The project already contains approved revisions");
+            }
+            // Only independent model output participates in the approved release.
+            // The renderer's proposal cannot supply rows, label artwork, or diagnostics.
+            releaseData(doc, buildTrustedReleaseReports(request.snapshotText, parent?.text, release.locale));
+            if (!current(owner, state, window)) throw CANCELLED;
+            const appended = await appendDrawingArchiveRevision(currentFile.bytes, request.snapshotText);
+            return {
+              bytes: appended.bytes,
+              result: {
+                revisionId: release.id,
+                checksum: appended.revision.checksum,
+              },
+            };
+          },
+        });
+        return { ...outcome.result, fileRevision: outcome.snapshot.revision, fileName };
       } catch (error) {
-        failure = error ?? new Error("Publication failed");
+        if (error === CANCELLED) return null;
+        throw error;
       }
-      const cleanupErrors = [];
-      if (!committed) {
-        try {
-          if (stage) {
-            // Clean only our own original directory. A replaced path is never
-            // eligible for recursive deletion.
-            await checkFolder(stage);
-            await fs.rm(stage.path, { recursive: true });
-          }
-          if (createdRevisions) {
-            await checkFolder(revisions);
-            await fs.rmdir(revisions.path);
-          }
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-      }
-      try {
-        let original;
-        try {
-          original = await lock.stat({ bigint: true });
-        } finally {
-          await lock.close();
-        }
-        await checkFolder(project);
-        const named = await lstat(lockPath);
-        if (named) {
-          if (identity(named) !== identity(original)) throw new Error("Publication lock changed");
-          await removeLock(lockPath);
-        }
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-      if (committed) {
-        for (const error of cleanupErrors)
-          warnings.push(`Revision published, publication lock cleanup failed: ${error.message}`);
-        return { directory: destination, ...(warnings.length ? { warning: warnings.join("\n") } : {}) };
-      }
-      if (cleanupErrors.length) {
-        const errors = [...(failure && failure !== CANCELLED ? [failure] : []), ...cleanupErrors];
-        throw new AggregateError(errors, errors.map((error) => error.message).join("; "));
-      }
-      if (failure === CANCELLED) return null;
-      throw failure;
     },
   };
 }

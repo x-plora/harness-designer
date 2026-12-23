@@ -4,6 +4,7 @@ import * as nodeFs from "node:fs/promises";
 import path from "node:path";
 import { DrawingArchiveError, inspectDrawingArchive } from "../shared/drawing-archive.mjs";
 import { MAX_DRAWING_BYTES } from "../shared/limits.mjs";
+import { validRevisionId } from "../shared/revision-checksum.mjs";
 import { assertWritableRevisionPath, isRevisionArtifactPath, RevisionPathError } from "./revision-path.mjs";
 
 const ARG_COUNTS = {
@@ -336,6 +337,15 @@ export function createFileService(pickers, fs = nodeFs) {
     return entry;
   }
 
+  function boundEntry(owner) {
+    const state = owners.get(owner);
+    const bound = state?.bound;
+    if (!bound) throw new FileFailure("invalid");
+    const entry = state.tokens.get(bound.token);
+    if (!entry || entry.kind !== "file") throw new FileFailure("invalid");
+    return { state, bound, entry };
+  }
+
   function exclusive(entry, job) {
     const key = pathKey(entry.path);
     const task = (writes.get(key) ?? Promise.resolve()).then(job);
@@ -625,6 +635,116 @@ export function createFileService(pickers, fs = nodeFs) {
       const token = state?.bound?.token;
       const entry = token && state.tokens.get(token);
       return entry ? { token, name: path.basename(entry.path) } : null;
+    },
+    /** Read the current bytes of the tab's bound drawing file behind pending writes. */
+    async readBound(owner, expectedRevision) {
+      if (
+        expectedRevision !== undefined &&
+        (typeof expectedRevision !== "string" || !REVISION.test(expectedRevision))
+      ) {
+        throw new FileFailure("invalid");
+      }
+      const { state, bound, entry } = boundEntry(owner);
+      return exclusive(entry, async () => {
+        if (owners.get(owner) !== state || state.bound?.token !== bound.token) {
+          throw new FileFailure("invalid");
+        }
+        const result = await snapshotAt(entry);
+        if (result.snapshot.revision === MISSING_REVISION) throw new FileFailure("not-found");
+        if (expectedRevision !== undefined && result.snapshot.revision !== expectedRevision) {
+          throw new FileFailure("stale");
+        }
+        const snapshot = observe(entry, result);
+        return {
+          path: entry.path,
+          bytes: snapshot.bytes,
+          revision: snapshot.revision,
+          size: snapshot.size,
+          lastModified: snapshot.lastModified,
+          digest: result.digest,
+          inspection: result.inspection,
+        };
+      });
+    },
+
+    /** Atomically replace the bound archive under the exclusive queue after validating its revision. */
+    async mutateBoundArchive(owner, request) {
+      const expectedRevision = request?.expectedRevision;
+      const transform = request?.transform;
+      if (
+        typeof expectedRevision !== "string" ||
+        !REVISION.test(expectedRevision) ||
+        expectedRevision === MISSING_REVISION ||
+        typeof transform !== "function"
+      ) {
+        throw new FileFailure("invalid");
+      }
+      const { state, bound, entry } = boundEntry(owner);
+      if (bound.revision !== expectedRevision) throw new FileFailure("stale");
+      return exclusive(entry, async () => {
+        if (owners.get(owner) !== state || state.bound?.token !== bound.token) {
+          throw new FileFailure("invalid");
+        }
+        if (state.bound.revision !== expectedRevision) throw new FileFailure("stale");
+        const current = await snapshotAt(entry);
+        checkWrite(entry, current, expectedRevision);
+        if (current.snapshot.revision === MISSING_REVISION) throw new FileFailure("not-found");
+        const outcome = await transform({
+          path: entry.path,
+          bytes: new Uint8Array(current.snapshot.bytes),
+          revision: current.snapshot.revision,
+          digest: current.digest,
+          inspection: current.inspection,
+        });
+        if (!outcome || !(outcome.bytes instanceof Uint8Array)) throw new FileFailure("invalid");
+        if (outcome.bytes.length > MAX_DRAWING_BYTES) throw new FileFailure("too-large");
+        if (owners.get(owner) !== state || state.bound?.token !== bound.token) {
+          throw new FileFailure("invalid");
+        }
+        if (state.bound.revision !== expectedRevision) throw new FileFailure("stale");
+        const written = await writeFile(entry, outcome.bytes, expectedRevision);
+        entry.accepted = written.revision;
+        if (state.bound?.token === bound.token) state.bound.revision = written.revision;
+        return { snapshot: written, result: outcome.result };
+      });
+    },
+
+    /** Grant a second read-only capability for the same archive to a revision tab. */
+    async grantRevision(owner, request) {
+      const state = owners.get(owner);
+      if (!state) throw new FileFailure("invalid");
+      const filePath = request?.path;
+      const revision = request?.revision;
+      const digest = request?.digest;
+      if (
+        typeof filePath !== "string" ||
+        !path.isAbsolute(filePath) ||
+        filePath.includes("\0") ||
+        !validRevisionId(revision) ||
+        (digest !== undefined && (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)))
+      ) {
+        throw new FileFailure("invalid");
+      }
+      const parent = await canonicalFolder(path.dirname(filePath));
+      const entry = fileEntry(path.join(parent.path, path.basename(filePath)), parent);
+      if (pathKey(entry.path) !== pathKey(filePath)) throw new FileFailure("invalid");
+      const result = await snapshotAt(entry);
+      if (result.snapshot.revision === MISSING_REVISION) throw new FileFailure("not-found");
+      if (
+        result.inspection.kind !== "hdraw" ||
+        result.inspection.damaged ||
+        !result.inspection.revisionIds?.includes(revision)
+      ) {
+        throw new FileFailure("invalid");
+      }
+      if (digest !== undefined && result.digest !== digest) throw new FileFailure("stale");
+      protectEntry(entry);
+      const snapshot = observe(entry, result);
+      entry.accepted = snapshot.revision;
+      entry.everBound = true;
+      const token = grant(owner, state, entry);
+      state.bound = { token: token.token, revision: snapshot.revision };
+      return { token, source: { path: entry.path, revision: snapshot.revision, protected: true } };
     },
     get hasPendingWrites() {
       return writes.size > 0;

@@ -5,6 +5,7 @@ import type {
   DesktopFileBridge,
   DesktopFileCheckpoint,
   DesktopTabStartup,
+  DesktopTabState,
   DesktopTabsBridge,
 } from "@/app/desktop";
 import {
@@ -82,6 +83,7 @@ function fixture(startup: DesktopTabStartup) {
   let closeAborted: ((requestId: string) => void) | undefined;
   let acknowledge: ((result: CloseResult) => void) | undefined;
   let inputBlocked = false;
+  let lastState: DesktopTabState | undefined;
   const blockInput = vi.fn<(blocked: boolean, rescan?: boolean) => void>((blocked) => {
     inputBlocked = blocked;
   });
@@ -101,6 +103,17 @@ function fixture(startup: DesktopTabStartup) {
     get autosaving() {
       return checkpoint.attached && !checkpoint.stale && !checkpoint.requiresNewCopy;
     },
+    get format() {
+      return checkpoint.attached ? "hdraw" : null;
+    },
+    get revision() {
+      return startup.revision ?? null;
+    },
+    get fileRevision() {
+      return checkpoint.acceptedRevision ?? null;
+    },
+    acceptPublishedRevision: vi.fn(() => Promise.resolve(true)),
+    archiveState: vi.fn(() => undefined),
     supported: true,
     setArchiveState: vi.fn(),
     queueAutosave: vi.fn(),
@@ -141,7 +154,10 @@ function fixture(startup: DesktopTabStartup) {
     startup: vi.fn(() => Promise.resolve(startup)),
     newTab: vi.fn(async () => {}),
     open: vi.fn(async () => {}),
-    updateState: vi.fn(async () => {}),
+    updateState: vi.fn((state: DesktopTabState) => {
+      lastState = state;
+      return Promise.resolve();
+    }),
     onActivate: () => () => {},
     onPrepareClose: (listener) => {
       prepareClose = listener;
@@ -186,6 +202,7 @@ function fixture(startup: DesktopTabStartup) {
     request,
     abort: (requestId: string) => closeAborted?.(requestId),
     isBlocked: () => inputBlocked,
+    lastState: () => lastState,
     blockInput,
     setCheckpoint(value: DesktopFileCheckpoint) {
       checkpoint = value;
@@ -221,6 +238,35 @@ describe("desktop editor tab lifecycle", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("passes a selected revision from startup to both open and restore", async () => {
+    const open = fixture({
+      kind: "open",
+      source: { token: "token", name: "drawing.hdraw" },
+      revision: "A",
+    });
+    await open.start();
+    expect(open.file.openHandle).toHaveBeenCalledWith(expect.anything(), "A");
+    expect(open.lastState()).toMatchObject({ revision: "A" });
+    expect(open.lastState()?.title).toContain("revision.readOnlyLabel");
+
+    const restored = fixture({
+      kind: "restore",
+      source: { token: "token", name: "drawing.hdraw" },
+      sourceState: { revision: "rev-1", protected: true },
+      revision: "A",
+    });
+    storage.set(DOC_KEY, encodeDesktopRecovery(emptyDoc(), clean));
+    await restored.start();
+    expect(restored.file.restoreHandle).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ requiresNewCopy: true }),
+      "A",
+    );
+    expect(restored.lastState()).toMatchObject({ revision: "A" });
+    expect(restored.lastState()?.title).toContain("revision.readOnlyLabel");
   });
 
   it("does not persist the initial Store while a source is being opened", async () => {

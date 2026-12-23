@@ -49,6 +49,8 @@ export interface DesktopTabStartup {
   source?: DesktopFileToken;
   sourceState?: { revision: string; protected: boolean };
   sourceName?: string;
+  /** Approved revision selected from the linked archive; opens read-only. */
+  revision?: string;
 }
 
 export interface DesktopTabState {
@@ -57,6 +59,7 @@ export interface DesktopTabState {
   dirty: boolean;
   stale: boolean;
   requiresNewCopy: boolean;
+  revision?: string;
   locale: string;
   theme: "light" | "dark";
   labels: {
@@ -184,15 +187,18 @@ export interface DesktopProductionBridge {
   }): Promise<DesktopFileResult<"done" | "cancelled">>;
   browse(projectId?: string): Promise<
     DesktopFileResult<{
-      projectToken: string;
       entries: { token: string; name: string; text: string }[];
     } | null>
   >;
-  publish(request: {
-    projectToken: string;
-    snapshotText: string;
-    data: ProductionReportSet;
-  }): Promise<DesktopFileResult<{ directory: string; warning?: string } | null>>;
+  publish(request: { snapshotText: string; data: ProductionReportSet; expectedRevision: string }): Promise<
+    DesktopFileResult<{
+      revisionId: string;
+      checksum: string;
+      fileRevision: string;
+      fileName?: string;
+      warning?: string;
+    } | null>
+  >;
   openRevision(token: string): Promise<DesktopFileResult<null>>;
 }
 

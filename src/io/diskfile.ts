@@ -597,6 +597,39 @@ export class DiskFile {
     this.docKey = docKey;
   }
 
+  /**
+   * Accepts an external archive mutation committed by the main process (revision
+   * publication) as this tab's own file baseline without reloading the drawing.
+   */
+  async acceptPublished(
+    revision: string,
+    verify: (bytes: Uint8Array) => boolean | Promise<boolean>,
+  ): Promise<boolean> {
+    const handle = this.handle;
+    if (!handle) return false;
+    const current = this.revision;
+    return this.exclusive(async () => {
+      if (current !== this.revision || !this.handle) return false;
+      let file: FileSnapshot;
+      let bytes: Uint8Array;
+      try {
+        file = await handle.getFile();
+        if (file.revision !== undefined && file.revision !== revision) return false;
+        bytes = await snapshotBytes(file);
+        if (!(await verify(bytes))) return false;
+      } catch {
+        return false;
+      }
+      if (current !== this.revision) return false;
+      this.stamp = stampOf(file);
+      this.savedRevision = this.observedRevision = file.revision ?? revision;
+      this.fileBytes = bytes;
+      this.changed = false;
+      this.emit();
+      return true;
+    });
+  }
+
   /** Keeps the original handle read-only through reload and history changes. */
   protectOriginal(): void {
     if (this.protectedSource) return;

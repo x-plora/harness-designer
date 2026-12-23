@@ -15,6 +15,7 @@ import { assertWritableRevisionPathSync } from "./revision-path.mjs";
 import { buildTrustedReleaseReports } from "../dist-native/production-native.mjs";
 import { APP_SCHEME, APP_URL, serveBundle } from "./protocol.mjs";
 import { createTabsManifestStore, validTabId } from "./tabs-state.mjs";
+import { validRevisionId } from "../shared/revision-checksum.mjs";
 
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -412,6 +413,7 @@ function cleanState(value) {
     typeof value.locale !== "string" ||
     (value.theme !== "light" && value.theme !== "dark") ||
     !flags.every((key) => typeof value[key] === "boolean") ||
+    (value.revision !== undefined && !validRevisionId(value.revision)) ||
     !value.labels ||
     !labelKeys.every((key) => typeof value.labels[key] === "string")
   )
@@ -421,6 +423,7 @@ function cleanState(value) {
     locale: value.locale,
     theme: value.theme,
     ...Object.fromEntries(flags.map((key) => [key, value[key]])),
+    ...(value.revision !== undefined ? { revision: value.revision } : {}),
     labels: Object.fromEntries(labelKeys.map((key) => [key, value.labels[key]])),
   };
 }
@@ -436,6 +439,7 @@ function shellState(context) {
       dirty: state.dirty,
       stale: state.stale,
       requiresNewCopy: state.requiresNewCopy,
+      ...(state.revision !== undefined ? { revision: state.revision } : {}),
     })),
     locale: active.locale,
     theme: active.theme,
@@ -501,7 +505,12 @@ function manifest(context, excludeId, activeId = context.activeId) {
       .filter(({ id }) => id !== excludeId)
       .map((tab) => {
         const source = sourceOf(tab);
-        return { id: tab.id, kind: tab.kind, ...(source ? { source } : {}) };
+        return {
+          id: tab.id,
+          kind: tab.kind,
+          ...(tab.revision !== undefined ? { revision: tab.revision } : {}),
+          ...(source ? { source } : {}),
+        };
       }),
   };
 }
@@ -526,6 +535,8 @@ function queue(context, job) {
 async function addTab(context, descriptor, prepared, restoring = false) {
   if (!validTabId(descriptor.id) || context.tabs.has(descriptor.id)) throw new Error("Invalid tab identity");
   const id = descriptor.id;
+  const revision = prepared?.kind === "revision" ? prepared.revision : descriptor.revision;
+  if (revision !== undefined && !validRevisionId(revision)) throw new Error("Invalid tab revision");
   const view = createView("./preload.cjs", [
     `--harness-tab-id=${id}`,
     `--harness-system-languages=${encodeURIComponent(JSON.stringify(preferredSystemLanguages))}`,
@@ -535,16 +546,27 @@ async function addTab(context, descriptor, prepared, restoring = false) {
   const tab = {
     id,
     kind: descriptor.kind,
+    ...(revision !== undefined ? { revision } : {}),
     context,
     view,
     owner,
     state: initialState(),
-    startup: { kind: restoring ? "restore" : descriptor.kind },
+    startup: {
+      kind: restoring ? "restore" : descriptor.kind,
+      ...(revision !== undefined ? { revision } : {}),
+    },
   };
   fileOwners.set(owner, tab);
   fileService.registerOwner(owner);
   try {
-    if (prepared) {
+    if (prepared?.kind === "revision") {
+      const opened = await fileService.grantRevision(owner, prepared);
+      tab.pendingSource = opened.source;
+      tab.pendingToken = opened.token.token;
+      tab.startup.source = opened.token;
+      tab.startup.sourceState = { revision: opened.source.revision, protected: opened.source.protected };
+      tab.startup.sourceName = opened.token.name;
+    } else if (prepared) {
       const opened = fileService.grantOpen(owner, prepared);
       tab.pendingSource = opened.source;
       tab.pendingToken = opened.token.token;
@@ -659,6 +681,20 @@ async function openDrawingPath(context, selected) {
     const tab = await addTab(context, { id: randomUUID(), kind: "open" }, prepared);
     activate(context, tab.id, true);
   }
+  await persist(context);
+}
+
+/** Open a checked revision of a linked archive in its own read-only tab. */
+async function openRevisionTab(context, opened) {
+  if (context.closing || context.window.isDestroyed()) throw new Error(nativeText().openFailed);
+  const prepared = {
+    kind: "revision",
+    path: opened.path,
+    revision: opened.revision,
+    digest: opened.digest,
+  };
+  const tab = await addTab(context, { id: randomUUID(), kind: "open", revision: opened.revision }, prepared);
+  activate(context, tab.id, true);
   await persist(context);
 }
 
@@ -857,6 +893,7 @@ ipcMain.handle("harness:tabs:startup", (event) => {
       source: token,
       sourceState: { revision: source.revision, protected: source.protected },
       sourceName: token.name,
+      ...(tab.revision !== undefined ? { revision: tab.revision } : {}),
     };
   return tab.pendingToken ? tab.startup : { kind: "restore" };
 });
@@ -974,18 +1011,35 @@ for (const [channel, operation] of [
       if (!isActiveTab(tab) || tab.context.closing) return invalid;
       try {
         if (operation === "openRevision") {
-          const revisionPath = await productionService.revisionPath(tab.owner, request);
-          await openDrawingPath(tab.context, revisionPath);
+          const opened = await productionService.openRevision(tab.owner, request);
+          await openRevisionTab(tab.context, opened);
           return { ok: true, value: null };
         }
         const value = await productionService[operation](tab.owner, popupService.parent(tab), request);
+        if (operation === "publish" && value) {
+          try {
+            await persist(tab.context);
+          } catch (error) {
+            console.error("[harness desktop] published revision could not be saved", error);
+          }
+        }
         return { ok: true, value };
       } catch (error) {
         const code = ["stale", "not-found", "exists", "permission", "invalid", "too-large"].includes(
           error?.code,
         )
           ? error.code
-          : "io";
+          : [
+                "invalid-archive",
+                "invalid-manifest",
+                "invalid-entry",
+                "invalid-asset",
+                "invalid-revision",
+                "unsupported-version",
+                "corrupt",
+              ].includes(error?.code)
+            ? "invalid"
+            : "io";
         return { ok: false, code, message: error instanceof Error ? error.message : String(error) };
       }
     });
@@ -1143,12 +1197,7 @@ if (!app.requestSingleInstanceLock()) {
           desktopNativeDialog(window, (win) => dialog.showSaveDialog(win, options)),
       });
       productionService = createProductionService({
-        pickFolder: async (window) => {
-          const result = await desktopNativeDialog(window, (win) =>
-            dialog.showOpenDialog(win, { properties: ["openDirectory"] }),
-          );
-          return result.canceled ? null : (result.filePaths[0] ?? null);
-        },
+        fileService,
         showSaveDialog: (window, options) =>
           desktopNativeDialog(window, (win) => dialog.showSaveDialog(win, options)),
         renderPdf: (window, request) => printService.renderProductionPdf(window, request),

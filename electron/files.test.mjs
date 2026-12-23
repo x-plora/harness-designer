@@ -574,3 +574,189 @@ test("legacy and approved .hdraw files are protected from writes", async (t) => 
     code: "EACCES",
   });
 });
+
+async function bindArchive(service, owner, file, bytes) {
+  await fs.writeFile(file, bytes);
+  const entry = await service.prepareOpen(file);
+  const opened = service.grantOpen(owner, entry);
+  const read = await value(service.invoke(owner, "read", opened.token.token));
+  await value(service.invoke(owner, "bind", opened.token.token, read.revision));
+  return { token: opened.token, read };
+}
+
+test("bound archive mutation is exclusive, checks the expected revision and updates the bound baseline", async (t) => {
+  const { directory, service } = await fixture(t);
+  const file = path.join(directory, "drawing.hdraw");
+  const initial = await packDrawingArchive({ version: 2, meta: { title: "A" } });
+  await bindArchive(service, "a", file, initial);
+  const bound = await service.readBound("a");
+  assert.equal(bound.inspection.kind, "hdraw");
+  assert.deepEqual(bound.bytes, new Uint8Array(initial));
+  assert.match(bound.digest, /^[a-f0-9]{64}$/);
+
+  const replacement = await packDrawingArchive({ version: 2, meta: { title: "B" } });
+  await assert.rejects(
+    service.mutateBoundArchive("a", {
+      expectedRevision: "f".repeat(64),
+      transform: () => ({ bytes: replacement }),
+    }),
+    { code: "stale" },
+  );
+  await assert.rejects(
+    service.mutateBoundArchive("a", {
+      expectedRevision: bound.revision,
+      transform: () => ({ bytes: "not bytes" }),
+    }),
+    { code: "invalid" },
+  );
+  assert.deepEqual(await fs.readFile(file), Buffer.from(initial));
+
+  let received;
+  const outcome = await service.mutateBoundArchive("a", {
+    expectedRevision: bound.revision,
+    transform: (current) => {
+      received = current;
+      return { bytes: replacement, result: { revisionId: "B" } };
+    },
+  });
+  assert.deepEqual(received.bytes, new Uint8Array(initial));
+  assert.equal(received.revision, bound.revision);
+  assert.equal(outcome.result.revisionId, "B");
+  assert.deepEqual(await fs.readFile(file), Buffer.from(replacement));
+  assert.equal(service.boundState("a").revision, outcome.snapshot.revision);
+  assert.notEqual(outcome.snapshot.revision, bound.revision);
+  await assert.rejects(
+    service.mutateBoundArchive("a", {
+      expectedRevision: bound.revision,
+      transform: () => ({ bytes: initial }),
+    }),
+    { code: "stale" },
+  );
+});
+
+test("concurrent archive mutations serialize and the loser fails stale without overwriting", async (t) => {
+  const { directory, service } = await fixture(t);
+  const file = path.join(directory, "drawing.hdraw");
+  const initial = await packDrawingArchive({ version: 2, meta: { title: "A" } });
+  const { read } = await bindArchive(service, "a", file, initial);
+  const one = await packDrawingArchive({ version: 2, meta: { title: "B" } });
+  const two = await packDrawingArchive({ version: 2, meta: { title: "C" } });
+  const [first, second] = await Promise.all(
+    [
+      service.mutateBoundArchive("a", {
+        expectedRevision: read.revision,
+        transform: async () => {
+          await Promise.resolve();
+          return { bytes: one };
+        },
+      }),
+      service.mutateBoundArchive("a", {
+        expectedRevision: read.revision,
+        transform: async () => ({ bytes: two }),
+      }),
+    ].map((promise) =>
+      promise.then(
+        (result) => ({ ok: true, result }),
+        (error) => ({ ok: false, code: error.code }),
+      ),
+    ),
+  );
+  assert.equal([first, second].filter((entry) => entry.ok).length, 1);
+  const failed = [first, second].find((entry) => !entry.ok);
+  assert.equal(failed.code, "stale");
+  const winner = first.ok ? one : two;
+  assert.deepEqual(await fs.readFile(file), Buffer.from(winner));
+});
+
+test("protected archives refuse bound mutation and grantRevision gives read-only archive capabilities", async (t) => {
+  const { directory, call, service } = await fixture(t);
+  const approvedDoc = {
+    version: 2,
+    meta: { title: "Approved", revision: "A", partNumber: "PN" },
+    nodes: [],
+    segments: [],
+    inlines: [],
+    tables: [],
+    contacts: [],
+    wires: [],
+    components: [],
+    revisionInfo: {
+      projectId: "project-1",
+      release: {
+        id: "A",
+        author: "QA",
+        approvedAt: "2026-01-02T03:04:05.000Z",
+        locale: "en",
+        checksum: "a".repeat(64),
+      },
+    },
+  };
+  const approved = await packDrawingArchive(approvedDoc);
+  const approvedPath = path.join(directory, "approved.hdraw");
+  const approvedBound = await bindArchive(service, "a", approvedPath, approved);
+  await assert.rejects(
+    service.mutateBoundArchive("a", {
+      expectedRevision: approvedBound.read.revision,
+      transform: () => ({ bytes: approved }),
+    }),
+    { code: "permission" },
+  );
+  assert.deepEqual(await fs.readFile(approvedPath), Buffer.from(approved));
+
+  const revisionDoc = {
+    ...approvedDoc,
+    meta: { title: "Revision", revision: "A", partNumber: "PN" },
+  };
+  const working = {
+    version: 2,
+    meta: { title: "Working", revision: "B", partNumber: "PN" },
+    nodes: [],
+    segments: [],
+    inlines: [],
+    tables: [],
+    contacts: [],
+    wires: [],
+    components: [],
+    revisionInfo: { projectId: "project-1" },
+  };
+  const archive = await packDrawingArchive(working, {
+    revisions: [{ id: "A", text: JSON.stringify(revisionDoc) }],
+  });
+  const archivePath = path.join(directory, "drawing.hdraw");
+  await bindArchive(service, "a", archivePath, archive);
+  const bound = await service.readBound("a");
+  const granted = await service.grantRevision("b", {
+    path: await fs.realpath(archivePath),
+    revision: "A",
+    digest: bound.digest,
+  });
+  assert.equal(granted.token.name, "drawing.hdraw");
+  assert.deepEqual(granted.source, {
+    path: await fs.realpath(archivePath),
+    revision: granted.source.revision,
+    protected: true,
+  });
+  assert.equal(service.boundState("b").protected, true);
+  assert.equal(service.boundState("b").revision, granted.source.revision);
+  const read = await value(service.invoke("b", "read", granted.token.token));
+  assert.equal(read.size, archive.length);
+  await fails(service.invoke("b", "write", granted.token.token, editedBytes, read.revision), "permission");
+  assert.deepEqual(await fs.readFile(archivePath), Buffer.from(archive));
+  await assert.rejects(
+    service.grantRevision("b", {
+      path: await fs.realpath(archivePath),
+      revision: "Z",
+      digest: bound.digest,
+    }),
+    { code: "invalid" },
+  );
+  await assert.rejects(
+    service.grantRevision("b", {
+      path: await fs.realpath(archivePath),
+      revision: "A",
+      digest: "f".repeat(64),
+    }),
+    { code: "stale" },
+  );
+  await fails(call("write", granted.token.token, editedBytes, read.revision), "invalid");
+});

@@ -6,11 +6,19 @@ import type {
   DesktopFileResult,
   DesktopFileSnapshot,
 } from "@/app/desktop";
+import { emptyDoc } from "@/core/doc";
+import { draftFromRevision, prepareReleaseSnapshot } from "@/core/production-revision";
 import { Store } from "@/core/store";
 import { DOC_VERSION } from "@/core/types";
 import type { Translate } from "@/i18n";
 import { createDesktopFilePlatform, desktopFileHandle } from "@/io/desktop-files";
+import { serializeDoc } from "@/io/file";
 import { createFileSession } from "@/io/filesession";
+import {
+  appendDrawingArchiveRevision,
+  packDrawingArchive,
+  unpackDrawingArchive,
+} from "../shared/drawing-archive.mjs";
 
 const ok = <T>(value: T): DesktopFileResult<T> => ({ ok: true, value });
 const failed = (code: DesktopFileError): DesktopFileResult<never> => ({ ok: false, code, message: code });
@@ -345,6 +353,74 @@ describe("native file session", () => {
     await s.session.flush();
     expect(s.target.writes).toBe(2);
     expect(s.original.writes).toBe(1);
+  });
+
+  it("opens and restores a selected archive revision read-only through the desktop bridge", async () => {
+    const base = new Store();
+    base.load(emptyDoc());
+    const release = await prepareReleaseSnapshot(base.doc, "A", "Engineer", "en");
+    const working = draftFromRevision(release.doc, "B");
+    const packed = await packDrawingArchive(JSON.parse(serializeDoc(working)), {
+      revisions: [{ id: "A", text: release.text }],
+    });
+    const s = setup();
+    s.entries.set("drawing.hdraw", s.makeEntry(packed));
+    const token = s.grant("drawing.hdraw");
+    await s.session.openHandle(desktopFileHandle(s.bridge, token), "A");
+    expect(s.store.readOnly).toBe(true);
+    expect(s.store.doc.meta.revision).toBe("A");
+    expect(s.session.revision).toBe("A");
+    expect(s.session.format).toBe("hdraw");
+    expect(s.session.autosaving).toBe(false);
+    expect(s.protectedEntries).toContain("drawing.hdraw");
+    s.edit("blocked");
+    await s.session.flush();
+    expect(s.bridge.write).not.toHaveBeenCalled();
+    expect(s.entries.get("drawing.hdraw")?.writes).toBe(0);
+
+    const restored = setup();
+    const restoreToken = restored.grant("drawing.hdraw");
+    restored.entries.set("drawing.hdraw", restored.makeEntry(packed));
+    expect(
+      await restored.session.restoreHandle(
+        desktopFileHandle(restored.bridge, restoreToken),
+        undefined,
+        { attached: true, dirty: false, stale: false, requiresNewCopy: true, acceptedRevision: "1" },
+        "A",
+      ),
+    ).toBe(true);
+    expect(restored.store.readOnly).toBe(true);
+    expect(restored.store.doc.meta.revision).toBe("A");
+    expect(restored.session.revision).toBe("A");
+    expect(restored.session.autosaving).toBe(false);
+  });
+
+  it("accepts a published archive revision over the desktop bridge without a false stale write", async () => {
+    const base = new Store();
+    base.load(emptyDoc());
+    const release = await prepareReleaseSnapshot(base.doc, "A", "Engineer", "en");
+    const working = draftFromRevision(release.doc, "B");
+    const initial = await packDrawingArchive(JSON.parse(serializeDoc(working)), {
+      revisions: [{ id: "A", text: release.text }],
+    });
+    const next = await prepareReleaseSnapshot(working, "B", "Engineer", "en");
+    const published = (await appendDrawingArchiveRevision(initial, next.text)).bytes;
+    const s = setup();
+    s.entries.set("drawing.hdraw", s.makeEntry(initial));
+    const token = s.grant("drawing.hdraw");
+    await s.session.openHandle(desktopFileHandle(s.bridge, token));
+    const entry = s.entries.get("drawing.hdraw")!;
+    entry.bytes = published;
+    entry.revision++;
+    expect(await s.session.acceptPublishedRevision("2")).toBe(true);
+    expect(s.session.stale).toBe(false);
+    s.edit("After publication");
+    await s.session.flush();
+    expect(entry.writes).toBe(1);
+    const saved = await unpackDrawingArchive(entry.bytes);
+    expect(saved.revisions.map(({ id }) => id)).toEqual(["A", "B"]);
+    expect(saved.document).toMatchObject({ meta: { title: "After publication" } });
+    expect(token.token).toBeTruthy();
   });
 
   it("does not adopt a failed Open or late native Reload after detach", async () => {

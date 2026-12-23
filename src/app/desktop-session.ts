@@ -168,7 +168,7 @@ async function loadTab(
     return { unreadable: false, raw: null };
   }
   if (startup.kind === "open" && startup.source) {
-    await file.openHandle(desktopFileHandle(files, startup.source));
+    await file.openHandle(desktopFileHandle(files, startup.source), startup.revision);
     if (!file.attached) store.load(emptyDrawing(app), { reason: "init" });
     return { unreadable: false, raw: null };
   }
@@ -183,6 +183,7 @@ async function loadTab(
       desktopFileHandle(files, startup.source),
       recovery?.doc,
       restoredCheckpoint(startup, recovery?.checkpoint),
+      startup.revision,
     );
     if (restored) return { unreadable: false, raw };
     if (file.attached) file.detach();
@@ -249,11 +250,14 @@ export async function startDesktopSession({
   };
   updateInput();
 
-  const title = (): string =>
-    file.name ||
-    store.doc.meta.partNumber.trim() ||
-    store.doc.meta.title.trim() ||
-    t("desktop.tabs.untitled");
+  const title = (): string => {
+    const base =
+      file.name ||
+      store.doc.meta.partNumber.trim() ||
+      store.doc.meta.title.trim() ||
+      t("desktop.tabs.untitled");
+    return file.revision ? `${base} · ${t("revision.readOnlyLabel", { id: file.revision })}` : base;
+  };
   const publish = (checkpoint = file.captureCheckpoint()): void => {
     if (!ready) return;
     const state = {
@@ -262,6 +266,7 @@ export async function startDesktopSession({
       dirty: checkpoint.dirty,
       stale: checkpoint.stale,
       requiresNewCopy: checkpoint.requiresNewCopy,
+      ...(file.revision ? { revision: file.revision } : {}),
       locale: getLocale(),
       theme: resolvedTheme(),
       labels: {

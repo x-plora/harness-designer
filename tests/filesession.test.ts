@@ -16,7 +16,11 @@ import type { Translate } from "@/i18n";
 import { DiskFileError } from "@/io/diskfile";
 import type { DiskFileProblem, FileHandleLike } from "@/io/diskfile";
 import { serializeDoc } from "@/io/file";
-import { packDrawingArchive, unpackDrawingArchive } from "../shared/drawing-archive.mjs";
+import {
+  appendDrawingArchiveRevision,
+  packDrawingArchive,
+  unpackDrawingArchive,
+} from "../shared/drawing-archive.mjs";
 import { createFileSession, describeFileError } from "@/io/filesession";
 import type { FileSession } from "@/io/filesession";
 
@@ -1305,6 +1309,89 @@ describe("hdraw files", () => {
     const saved = await unpackDrawingArchive(new Uint8Array(await blob!.arrayBuffer()));
     expect(saved.document).toMatchObject({ meta: { title: "Downloaded edit" } });
     expect(saved.revisions).toHaveLength(1);
+    expect(saved.assets).toEqual(fixture.assets);
+  });
+
+  it("opens a revision selector read-only and carries the archive history into a new draft", async () => {
+    const fixture = await archiveFixture("Working");
+    const contents = await unpackDrawingArchive(fixture.packed);
+    const s = setup();
+    const source = memoryFile(fixture.packed, "drawing.hdraw");
+    await s.session.openHandle(source.handle, "A");
+    expect(s.store.readOnly).toBe(true);
+    expect(s.store.doc.meta.revision).toBe("A");
+    expect(s.session.revision).toBe("A");
+    expect(s.session.format).toBe("hdraw");
+    expect(s.session.autosaving).toBe(false);
+    expect(s.session.requiresNewCopy).toBe(true);
+    expect(s.session.captureCheckpoint().dirty).toBe(false);
+    s.edit("cannot change");
+    await s.pass();
+    await s.session.save();
+    await s.session.saveAs();
+    expect(s.toast.error).toHaveBeenCalledWith("file.error.revisionReadOnly");
+    expect(source.state.writes).toBe(0);
+    expect(s.session.archiveState()).toEqual({ revisions: contents.revisions, assets: contents.assets });
+
+    const draft = draftFromRevision(s.store.doc, "C");
+    const archive = s.session.archiveState();
+    s.session.detach();
+    s.session.setArchiveState(archive ?? null);
+    s.store.load(draft, { reason: "new-revision" });
+    await s.session.saveAs();
+    expect(s.folder.size).toBe(1);
+    const copy = [...s.folder.values()][0]!;
+    expect(copy.state.writes).toBe(1);
+    const saved = await unpackDrawingArchive(copy.state.bytes);
+    expect(saved.document).toMatchObject({
+      meta: { revision: "C" },
+      revisionInfo: { projectId: fixture.release.doc.revisionInfo!.projectId, parentId: "A" },
+    });
+    expect(saved.revisions.map(({ id, bytes }) => ({ id, bytes }))).toEqual(
+      contents.revisions.map(({ id, bytes }) => ({ id, bytes })),
+    );
+    expect(saved.assets).toEqual(fixture.assets);
+  });
+
+  it("restores a revision selector as read-only without writing or autosaving", async () => {
+    const fixture = await archiveFixture("Working");
+    const s = setup();
+    const source = memoryFile(fixture.packed, "drawing.hdraw");
+    expect(
+      await s.session.restoreHandle(
+        source.handle,
+        undefined,
+        { attached: true, dirty: false, stale: false, requiresNewCopy: true, acceptedRevision: "1" },
+        "A",
+      ),
+    ).toBe(true);
+    expect(s.store.doc.meta.revision).toBe("A");
+    expect(s.store.readOnly).toBe(true);
+    expect(s.session.revision).toBe("A");
+    expect(s.session.requiresNewCopy).toBe(true);
+    s.edit("blocked");
+    await s.pass(4000);
+    expect(source.state.writes).toBe(0);
+    expect(s.session.stale).toBe(false);
+  });
+
+  it("accepts a published archive revision as its own baseline and keeps the new revision on autosave", async () => {
+    const fixture = await archiveFixture("Working");
+    const releaseB = await prepareReleaseSnapshot(fixture.working, "B", "Engineer", "en");
+    const published = (await appendDrawingArchiveRevision(fixture.packed, releaseB.text)).bytes;
+    const s = setup();
+    const file = memoryFile(fixture.packed, "drawing.hdraw");
+    s.pickers.open = file.handle;
+    await s.session.open();
+    file.outside(published);
+    expect(await s.session.acceptPublishedRevision("next-revision")).toBe(true);
+    expect(s.session.stale).toBe(false);
+    s.edit("Edited after publication");
+    await s.pass();
+    expect(file.state.writes).toBe(1);
+    const saved = await unpackDrawingArchive(file.state.bytes);
+    expect(saved.document).toMatchObject({ meta: { title: "Edited after publication" } });
+    expect(saved.revisions.map(({ id }) => id)).toEqual(["A", "B"]);
     expect(saved.assets).toEqual(fixture.assets);
   });
 

@@ -789,7 +789,10 @@ export function renderTopbar(app: AppContext, host: HTMLElement): void {
     setTip(reload, tip);
     buttonAria(reload, { "aria-label": tip });
 
-    fileTag.textContent = `${file.name ?? t("topbar.file.none")}${store.readOnly ? ` · ${t("production.status.approved")}` : ""}`;
+    const readOnlyLabel = file.revision
+      ? t("revision.readOnlyLabel", { id: file.revision })
+      : t("production.status.approved");
+    fileTag.textContent = `${file.name ?? t("topbar.file.none")}${store.readOnly ? ` · ${readOnlyLabel}` : ""}`;
     fileTag.classList.toggle("is-off", !file.attached || !file.autosaving);
     fileTag.classList.toggle("is-stale", file.stale);
     setTip(
