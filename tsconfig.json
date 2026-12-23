@@ -22,9 +22,8 @@
     "allowImportingTsExtensions": true,
     "allowJs": false,
 
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     }
   },
   "include": ["src", "tests", "vite.config.ts", "vite.production.config.ts"],
