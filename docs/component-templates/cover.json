@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "example-cover",
+  "type": "boot",
+  "partNumber": "EXAMPLE-BOOT",
+  "manufacturer": "Example Manufacturer",
+  "order": 0,
+  "name": {
+    "ru": "Защитный чехол-пример",
+    "en": "Example protective cover",
+    "it": "Cappuccio di protezione di esempio"
+  },
+  "shortName": {
+    "ru": "Пример чехла",
+    "en": "Example cover",
+    "it": "Esempio cappuccio"
+  },
+  "description": {
+    "ru": "Шаблон защитного чехла. В схеме X-Components ему соответствует тип boot, а не cover.",
+    "en": "Protective cover template. In the X-Components schema this part uses type boot, not cover.",
+    "it": "Modello di cappuccio di protezione. Nello schema X-Components questo componente usa il tipo boot, non cover."
+  },
+  "unit": "piece",
+  "properties": {
+    "alternateDesignation": "EXAMPLE-COVER",
+    "compatibleSeries": "Example Series",
+    "contactCount": 2,
+    "flexibleTail": false
+  },
+  "views": {
+    "side": "example-cover_side.svg",
+    "opening": "example-cover_opening.svg"
+  }
+}

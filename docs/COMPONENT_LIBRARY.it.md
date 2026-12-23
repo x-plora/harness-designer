@@ -102,6 +102,8 @@ Per un fusibile specifica `ratedCurrentA` — la corrente nominale in ampere, lo
 
 ## Aggiungere un componente
 
+La scheda della posizione, i requisiti SVG, i modelli e il percorso completo sono descritti nella [guida all’aggiunta di un componente](COMPONENT_ADDITION.it.md).
+
 1. Scegli la cartella e crea il file JSON del componente. Assegna un identificatore univoco in tutta la libreria.
 2. Inserisci il codice articolo, i nomi completi e brevi nelle tre lingue, l’unità di misura e le caratteristiche tecniche verificate. Lascia non specificati i dati del produttore sconosciuti.
 3. Aggiungi nella stessa cartella i file SVG disponibili e indicali in `views` secondo il loro orientamento. Mantieni contorni e sigle come elementi vettoriali. Usa SVG autonomi con riferimenti locali e attributi di presentazione. Script, risorse esterne e dichiarazioni del tipo di documento vengono rifiutati. Per esempi di disegni dei connettori, consulta i [riferimenti SVG](CONNECTOR_SVG_REFERENCE.it.md).

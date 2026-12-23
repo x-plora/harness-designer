@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "example-equipment-cable",
+  "type": "equipment",
+  "partNumber": "EXAMPLE-EQ-CABLE",
+  "manufacturer": "Example Manufacturer",
+  "order": 0,
+  "name": {
+    "ru": "Оборудование-пример с заводским кабелем",
+    "en": "Example equipment with a factory cable",
+    "it": "Apparecchiatura di esempio con cavo originale"
+  },
+  "shortName": {
+    "ru": "Пример с кабелем",
+    "en": "Cable example",
+    "it": "Esempio con cavo"
+  },
+  "description": {
+    "ru": "Шаблон оборудования с заводским кабелем. Добавьте проверенные жилы и длины; при необходимости добавьте блок connector.",
+    "en": "Equipment template with a factory cable. Add verified conductors and lengths; add a connector block when required.",
+    "it": "Modello di apparecchiatura con cavo originale. Aggiungi conduttori e lunghezze verificati; aggiungi il blocco connector quando serve."
+  },
+  "unit": "piece",
+  "properties": {
+    "nominalLengthMm": 1000,
+    "outerDiameterMm": 4,
+    "conductors": [
+      { "id": "1", "color": "BN", "section": 0.5, "sectionUnit": "mm2", "func": "+V" },
+      { "id": "2", "color": "BU", "section": 0.5, "sectionUnit": "mm2", "func": "0 V" }
+    ]
+  },
+  "views": {
+    "body": "example-equipment-cable_body.svg"
+  }
+}

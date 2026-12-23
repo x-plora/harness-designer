@@ -102,6 +102,8 @@ For a fuse, specify `ratedCurrentA` — the rating in amperes, optional `style`,
 
 ## Adding a component
 
+See the [component addition guide](COMPONENT_ADDITION.md) for the component passport, SVG rules, templates and complete pipeline.
+
 1. Select the folder and create the component’s JSON file. Assign an identifier that is unique across the library.
 2. Enter the part number, full and short names in all three languages, unit and verified technical characteristics. Leave unknown manufacturer data unspecified.
 3. Add the available SVG files to the same folder and list them under `views` according to their orientation. Keep outlines and labels as vector elements. Use standalone SVG with local references and presentation attributes. Scripts, external resources and document type declarations are rejected. See the [connector SVG references](CONNECTOR_SVG_REFERENCE.md) for connector drawing examples.

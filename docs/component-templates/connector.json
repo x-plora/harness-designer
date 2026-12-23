@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "example-connector-2p",
+  "type": "connector",
+  "partNumber": "EXAMPLE-CONN-2P",
+  "manufacturer": "Example Manufacturer",
+  "series": "Example Series",
+  "order": 0,
+  "name": {
+    "ru": "Разъём-пример, гнездовой, 2 контакта",
+    "en": "Example connector, female, 2-way",
+    "it": "Connettore di esempio, femmina, 2 vie"
+  },
+  "shortName": {
+    "ru": "Пример 2P",
+    "en": "Example 2P",
+    "it": "Esempio 2P"
+  },
+  "description": {
+    "ru": "Шаблон описания корпуса разъёма. Замените идентификатор, названия, артикул и геометрию.",
+    "en": "Connector housing template. Replace the identifier, names, part number and geometry.",
+    "it": "Modello di corpo connettore. Sostituisci identificativo, nomi, codice articolo e geometria."
+  },
+  "unit": "piece",
+  "properties": {
+    "catalogName": "Example Connector 2P",
+    "pins": ["1", "2"],
+    "wireSide": {
+      "outlines": [
+        [
+          { "x": 10, "y": 10 },
+          { "x": 90, "y": 10 },
+          { "x": 90, "y": 90 },
+          { "x": 10, "y": 90 },
+          { "x": 10, "y": 10 }
+        ]
+      ],
+      "contacts": [
+        { "label": "1", "x": 30, "y": 50 },
+        { "label": "2", "x": 70, "y": 50 }
+      ]
+    },
+    "latchSide": {
+      "outlines": [
+        [
+          { "x": 10, "y": 10 },
+          { "x": 90, "y": 10 },
+          { "x": 90, "y": 90 },
+          { "x": 10, "y": 90 },
+          { "x": 10, "y": 10 }
+        ]
+      ],
+      "contacts": [
+        { "label": "1", "x": 70, "y": 50 },
+        { "label": "2", "x": 30, "y": 50 }
+      ]
+    },
+    "gender": "female",
+    "pitchMm": 2.5,
+    "color": "black"
+  },
+  "views": {
+    "wireSide": "example-connector-2p_rear.svg",
+    "latchSide": "example-connector-2p_top.svg"
+  }
+}

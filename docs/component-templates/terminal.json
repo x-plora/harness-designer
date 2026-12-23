@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "example-terminal-female-6-3",
+  "type": "terminal",
+  "partNumber": "EXAMPLE-TERM-6.3",
+  "manufacturer": "Example Manufacturer",
+  "order": 0,
+  "name": {
+    "ru": "Клемма-пример гнездовая 6,3 мм",
+    "en": "Example female terminal 6.3 mm",
+    "it": "Contatto di esempio femmina 6,3 mm"
+  },
+  "shortName": {
+    "ru": "Пример 6,3 гр.",
+    "en": "Example 6.3 F",
+    "it": "Esempio 6,3 F"
+  },
+  "description": {
+    "ru": "Шаблон клеммы. Укажите тип, размеры и проверенный диапазон сечений провода.",
+    "en": "Terminal template. Set the kind, dimensions and verified wire cross-section range.",
+    "it": "Modello di terminale. Imposta tipo, dimensioni e intervallo verificato delle sezioni del filo."
+  },
+  "unit": "piece",
+  "properties": {
+    "kind": "female",
+    "widthMm": 6.3,
+    "retainingTab": true,
+    "wireSectionMinMm2": 1.25,
+    "wireSectionMaxMm2": 2.5,
+    "supplierPackQuantity": 10
+  },
+  "views": {
+    "side": "example-terminal-female-6-3_side.svg",
+    "top": "example-terminal-female-6-3_top.svg"
+  }
+}

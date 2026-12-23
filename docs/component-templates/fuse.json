@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "example-fuse-10a",
+  "type": "fuse",
+  "partNumber": "EXAMPLE-ATO-10",
+  "manufacturer": "Example Manufacturer",
+  "series": "ATO",
+  "order": 0,
+  "name": {
+    "ru": "Предохранитель-пример ATO, 10 А",
+    "en": "Example ATO blade fuse, 10 A",
+    "it": "Fusibile di esempio a lama ATO, 10 A"
+  },
+  "shortName": {
+    "ru": "Пример 10 А",
+    "en": "Example 10 A",
+    "it": "Esempio 10 A"
+  },
+  "description": {
+    "ru": "Шаблон предохранителя. Укажите номинал, стиль и цвет корпуса, совпадающие с SVG.",
+    "en": "Fuse template. Set the rating, style and body colour to match the SVG.",
+    "it": "Modello di fusibile. Imposta corrente nominale, stile e colore del corpo coerenti con l’SVG."
+  },
+  "unit": "piece",
+  "properties": {
+    "ratedCurrentA": 10,
+    "style": "ato",
+    "color": "#dc5151"
+  },
+  "views": {
+    "top": "example-fuse-10a_top.svg"
+  }
+}

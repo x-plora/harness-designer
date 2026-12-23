@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "example-equipment-direct",
+  "type": "equipment",
+  "partNumber": "EXAMPLE-EQ-DIRECT",
+  "manufacturer": "Example Manufacturer",
+  "order": 0,
+  "name": {
+    "ru": "Оборудование-пример с прямым подключением",
+    "en": "Example equipment with direct wire connections",
+    "it": "Apparecchiatura di esempio con collegamento diretto dei fili"
+  },
+  "shortName": {
+    "ru": "Пример прямого подкл.",
+    "en": "Direct example",
+    "it": "Esempio diretto"
+  },
+  "description": {
+    "ru": "Шаблон оборудования с прямым подключением проводов. Согласуйте координаты выводов и слотов с видами SVG.",
+    "en": "Equipment template with direct wire connections. Match the pin and slot coordinates to the SVG views.",
+    "it": "Modello di apparecchiatura con collegamento diretto dei fili. Allinea le coordinate di contatti e alloggiamenti alle viste SVG."
+  },
+  "unit": "piece",
+  "properties": {
+    "connection": "direct",
+    "designationPrefix": "FB",
+    "fuseStyle": "ato",
+    "nodes": ["A1", "B1"],
+    "pins": [
+      { "id": "A1.1", "x": 80, "y": 120, "node": "A1" },
+      { "id": "B1.1", "x": 80, "y": 160, "node": "B1" }
+    ],
+    "fuseSlots": [{ "id": "F1", "x": 200, "y": 60, "from": "A1", "to": "B1" }]
+  },
+  "views": {
+    "body": "example-equipment-direct_body.svg",
+    "front": "example-equipment-direct_front.svg"
+  }
+}
