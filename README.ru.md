@@ -48,7 +48,7 @@ _Слева монтажный чертёж, справа принципиаль
 ```bash
 git clone https://github.com/0xDevDav/harness-designer.git
 cd harness-designer
-npm install
+npm ci
 npm run desktop
 ```
 

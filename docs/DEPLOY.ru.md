@@ -5,7 +5,7 @@
 Установите Node.js 22.12 или новее. В корневой папке проекта выполните команды.
 
 ```bash
-npm install
+npm ci
 npm run desktop
 ```
 

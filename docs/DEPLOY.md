@@ -5,7 +5,7 @@
 Install Node.js 22.12 or newer. From the project root, run:
 
 ```bash
-npm install
+npm ci
 npm run desktop
 ```
 

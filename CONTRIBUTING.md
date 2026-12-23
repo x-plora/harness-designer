@@ -11,7 +11,7 @@ Use Node 22.12 or newer. The editor uses TypeScript and Web Awesome Free 3.16 (M
 locally by Vite. Desktop packages also include Electron.
 
 ```bash
-npm install
+npm ci
 npm run desktop
 npm test           # Vitest
 npm run typecheck  # tsc, no emit

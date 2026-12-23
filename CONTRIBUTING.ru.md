@@ -7,7 +7,7 @@
 Для разработки нужен Node 22.12 или новее. Редактор использует TypeScript и Web Awesome Free 3.16 (MIT), включённый в локальную сборку Vite. Настольные пакеты также содержат Electron.
 
 ```bash
-npm install
+npm ci
 npm run desktop
 npm test           # Vitest
 npm run typecheck  # tsc без генерации файлов

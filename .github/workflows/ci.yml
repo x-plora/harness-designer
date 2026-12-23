@@ -9,17 +9,16 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
 
-      # npm install and not npm ci: the lock is written on Windows, where npm
-      # does not resolve the wasm variant of the bundler that Linux picks up,
-      # so a clean install would refuse a lock it considers out of sync
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
+
+      - run: npm audit --audit-level=high
 
       - run: npm run typecheck
       - run: npm run lint

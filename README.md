@@ -54,7 +54,7 @@ Use Node 22.12 or newer to develop and build the application.
 ```bash
 git clone https://github.com/0xDevDav/harness-designer.git
 cd harness-designer
-npm install
+npm ci
 npm run desktop
 ```
 

@@ -13,8 +13,8 @@
     "library:install": "node scripts/library-install.mjs",
     "build:renderer": "tsc --noEmit && vite build && vite build --config vite.production.config.ts",
     "desktop": "npm run library:build && npm run build:renderer && electron .",
-    "package:win": "npm run library:build && npm run build:renderer && node scripts/package-desktop.mjs win32 x64",
-    "package:mac": "npm install --include=dev --no-audit --no-fund && npm run library:build && npm run build:renderer && node scripts/package-desktop.mjs darwin arm64",
+    "package:win": "npm ci --include=dev --no-audit --no-fund && npm run library:build && npm run build:renderer && node scripts/package-desktop.mjs win32 x64",
+    "package:mac": "npm ci --include=dev --no-audit --no-fund && npm run library:build && npm run build:renderer && node scripts/package-desktop.mjs darwin arm64",
     "test": "vitest run",
     "test:desktop": "node --test \"electron/**/*.test.mjs\"",
     "test:watch": "vitest",
@@ -22,6 +22,13 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
+  },
+  "overrides": {
+    "@parse5/tools": "^0.7.0",
+    "cross-spawn": "^7.1.1",
+    "minimatch": "^11.0.22",
+    "parse5": "^8.1.1",
+    "plist": "^5.0.1"
   },
   "devDependencies": {
     "@electron/get": "5.1.1",

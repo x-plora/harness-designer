@@ -9,7 +9,7 @@ Questa guida spiega come avviare il progetto e quali convenzioni seguire quando 
 Serve Node 22.12 o successivo. L’editor usa TypeScript e Web Awesome Free 3.16 (MIT), integrato localmente da Vite. I pacchetti desktop includono anche Electron.
 
 ```bash
-npm install
+npm ci
 npm run desktop
 npm test           # Vitest
 npm run typecheck  # tsc senza generare file
