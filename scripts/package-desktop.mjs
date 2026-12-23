@@ -20,8 +20,114 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { extractFile, listPackage, statFile } from "@electron/asar";
+import { flipFuses, FuseState, FuseV1Options, FuseVersion, getCurrentFuseWire } from "@electron/fuses";
 
 const runtimeDependencies = ["@noble/hashes", "@xmldom/xmldom", "ajv", "fflate", "yauzl", "yazl"];
+
+const fuseConfig = {
+  version: FuseVersion.V1,
+  resetAdHocDarwinSignature: true,
+  [FuseV1Options.RunAsNode]: false,
+  [FuseV1Options.EnableCookieEncryption]: true,
+  [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+  [FuseV1Options.EnableNodeCliInspectArguments]: false,
+  [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
+  [FuseV1Options.OnlyLoadAppFromAsar]: true,
+  [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
+};
+
+const expectedFuses = {
+  [FuseV1Options.RunAsNode]: FuseState.DISABLE,
+  [FuseV1Options.EnableCookieEncryption]: FuseState.ENABLE,
+  [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: FuseState.DISABLE,
+  [FuseV1Options.EnableNodeCliInspectArguments]: FuseState.DISABLE,
+  [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: FuseState.ENABLE,
+  [FuseV1Options.OnlyLoadAppFromAsar]: FuseState.ENABLE,
+  [FuseV1Options.GrantFileProtocolExtraPrivileges]: FuseState.DISABLE,
+};
+
+function hasValue(value) {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+/** Signing stays opt-in; incomplete credentials fail instead of producing an unsigned release. */
+export function signingOptions(platform, env = process.env) {
+  if (platform === "darwin") {
+    const identity = hasValue(env.APPLE_SIGNING_IDENTITY)
+      ? env.APPLE_SIGNING_IDENTITY.trim()
+      : hasValue(env.CSC_NAME)
+        ? env.CSC_NAME.trim()
+        : undefined;
+    const notarizeKeys = ["APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"];
+    const provided = notarizeKeys.filter((key) => hasValue(env[key]));
+    if (!identity) {
+      if (provided.length > 0) {
+        throw new Error("macOS notarization credentials require APPLE_SIGNING_IDENTITY (or CSC_NAME)");
+      }
+      return {
+        options: {},
+        warning: "macOS package is unsigned/ad-hoc (no APPLE_SIGNING_IDENTITY or CSC_NAME); not for release",
+      };
+    }
+    if (provided.length !== notarizeKeys.length) {
+      throw new Error(
+        "Incomplete macOS notarization credentials: set APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID, or omit all of them for a local build",
+      );
+    }
+    return {
+      options: {
+        osxSign: { identity, continueOnError: false, hardenedRuntime: true },
+        osxNotarize: {
+          appleId: env.APPLE_ID.trim(),
+          appleIdPassword: env.APPLE_APP_SPECIFIC_PASSWORD,
+          teamId: env.APPLE_TEAM_ID.trim(),
+        },
+      },
+      warning: undefined,
+    };
+  }
+  if (platform === "win32") {
+    const certificateFile = hasValue(env.WINDOWS_CERTIFICATE_FILE)
+      ? env.WINDOWS_CERTIFICATE_FILE.trim()
+      : undefined;
+    const certificatePassword = hasValue(env.WINDOWS_CERTIFICATE_PASSWORD)
+      ? env.WINDOWS_CERTIFICATE_PASSWORD
+      : undefined;
+    const timestampServer = hasValue(env.WINDOWS_TIMESTAMP_SERVER)
+      ? env.WINDOWS_TIMESTAMP_SERVER.trim()
+      : undefined;
+    if (!certificateFile && !certificatePassword) {
+      if (timestampServer) {
+        throw new Error(
+          "WINDOWS_TIMESTAMP_SERVER requires WINDOWS_CERTIFICATE_FILE and WINDOWS_CERTIFICATE_PASSWORD",
+        );
+      }
+      return {
+        options: {},
+        warning:
+          "Windows package is unsigned (no WINDOWS_CERTIFICATE_FILE and WINDOWS_CERTIFICATE_PASSWORD); not for release",
+      };
+    }
+    if (!certificateFile || !certificatePassword) {
+      throw new Error(
+        "Incomplete Windows signing credentials: set both WINDOWS_CERTIFICATE_FILE and WINDOWS_CERTIFICATE_PASSWORD",
+      );
+    }
+    return {
+      options: {
+        windowsSign: {
+          certificateFile,
+          certificatePassword,
+          continueOnError: false,
+          ...(timestampServer ? { timestampServer } : {}),
+        },
+      },
+      warning: undefined,
+    };
+  }
+  return { options: {}, warning: undefined };
+}
 
 function assertWithin(parent, target) {
   const relative = path.relative(parent, target);
@@ -72,7 +178,8 @@ async function stageDependency(stage, dependency, from, copied, project) {
   await mkdir(path.dirname(destination), { recursive: true });
   await cp(source, destination, {
     recursive: true,
-    filter: (file) => !path.relative(source, file).split(path.sep).includes("node_modules"),
+    filter: (file) =>
+      !path.relative(source, file).split(path.sep).includes("node_modules") && !file.endsWith(".map"),
   });
   const manifest = JSON.parse(await readFile(path.join(source, "package.json"), "utf8"));
   for (const child of Object.keys(manifest.dependencies ?? {})) {
@@ -91,8 +198,13 @@ async function stageApp(stage, project, pkg) {
   const dist = path.join(project, "dist");
   await cp(dist, path.join(stage, "dist"), {
     recursive: true,
-    // A renderer built before documentation was removed may still have this directory.
-    filter: (source) => source !== path.join(dist, "docs"),
+    filter: (source) => {
+      const relative = path.relative(dist, source);
+      if (!relative) return true;
+      // A renderer built before documentation was removed may still have this directory.
+      if (relative.split(path.sep).includes("docs")) return false;
+      return !source.endsWith(".map");
+    },
   });
   await cp(path.join(project, "electron"), path.join(stage, "electron"), {
     recursive: true,
@@ -181,23 +293,58 @@ async function fileTree(directory, root = directory, files = new Map()) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
     if (entry.isDirectory()) await fileTree(file, root, files);
-    else if (entry.isFile()) files.set(path.relative(root, file), await hashFile(file));
-    else throw new Error(`Unexpected non-file in app payload: ${file}`);
+    else if (entry.isFile()) {
+      files.set(path.relative(root, file).split(path.sep).join("/"), await hashFile(file));
+    } else throw new Error(`Unexpected non-file in app payload: ${file}`);
   }
   return files;
 }
 
-async function verifyPayload(stage, destination) {
-  if (await exists(path.join(destination, "dist", "docs"))) {
+function assertPayloadName(name) {
+  if (name.endsWith(".map")) {
+    throw new Error(`Unexpected source map in the packaged application: ${name}`);
+  }
+  if (name.endsWith(".test.mjs")) {
+    throw new Error(`Unexpected test file in the packaged application: ${name}`);
+  }
+  if (name === "dist/docs" || name.startsWith("dist/docs/")) {
     throw new Error("Unexpected project documentation in the packaged renderer");
   }
+}
+
+async function verifyPayload(stage, resources) {
+  if (await exists(path.join(resources, "app"))) {
+    throw new Error("Unexpected unpacked resources/app directory in the packaged application");
+  }
+  if (await exists(path.join(resources, "app.asar.unpacked"))) {
+    throw new Error("Unexpected resources/app.asar.unpacked directory in the packaged application");
+  }
+  const archive = path.join(resources, "app.asar");
+  const archiveInfo = await exists(archive);
+  if (!archiveInfo?.isFile() || !archiveInfo.size) {
+    throw new Error(`Missing packaged application archive: ${archive}`);
+  }
   const expected = await fileTree(stage);
-  const actual = await fileTree(destination);
-  if (actual.size !== expected.size) throw new Error("Packaged app payload has an unexpected file count");
+  for (const file of expected.keys()) assertPayloadName(file);
+  const actual = new Map();
+  for (const entry of listPackage(archive, { isPack: false })) {
+    const raw = entry.replace(/^[\\/]+/, "");
+    if (!raw) continue;
+    const name = raw.split("\\").join("/");
+    assertPayloadName(name);
+    const stats = statFile(archive, raw, false);
+    if ("files" in stats) continue;
+    if ("link" in stats) throw new Error(`Unexpected link in packaged app payload: ${name}`);
+    if (actual.has(name)) throw new Error(`Duplicate packaged app payload entry: ${name}`);
+    actual.set(name, createHash("sha256").update(extractFile(archive, raw)).digest("hex"));
+  }
+  if (actual.size !== expected.size) {
+    throw new Error(
+      `Packaged app payload has an unexpected file count: expected ${expected.size}, found ${actual.size}`,
+    );
+  }
   for (const [file, hash] of expected) {
-    if (actual.get(file) !== hash || file.endsWith(".test.mjs")) {
-      throw new Error(`Packaged app payload mismatch: ${file}`);
-    }
+    if (actual.get(file) !== hash) throw new Error(`Packaged app payload mismatch: ${file}`);
   }
 }
 
@@ -270,17 +417,32 @@ async function verifyPackagedLibrary(library, target) {
   }
 }
 
+async function verifyFuses(executable) {
+  const wire = await getCurrentFuseWire(executable);
+  for (const [option, state] of Object.entries(expectedFuses)) {
+    if (wire[option] !== state) {
+      const name = FuseV1Options[option];
+      const expected = FuseState[state];
+      const actual = FuseState[wire[option]] ?? String(wire[option]);
+      throw new Error(`Unexpected Electron fuse ${name}: expected ${expected}, found ${actual}`);
+    }
+  }
+}
+
 async function verifyNativePackage(stage, artifact, library, platform, name) {
   if (platform === "win32") {
-    await verifyWindowsExecutable(path.join(artifact, `${name}.exe`));
-    await verifyPayload(stage, path.join(artifact, "resources", "app"));
+    const executable = path.join(artifact, `${name}.exe`);
+    await verifyWindowsExecutable(executable);
+    await verifyPayload(stage, path.join(artifact, "resources"));
+    await verifyFuses(executable);
     await verifyPackagedLibrary(library, path.join(artifact, path.basename(library)));
     return;
   }
   const bundle = path.join(artifact, `${name}.app`);
   const contents = path.join(bundle, "Contents");
   const frameworks = path.join(contents, "Frameworks");
-  await verifyMacExecutable(path.join(contents, "MacOS", name));
+  const executable = path.join(contents, "MacOS", name);
+  await verifyMacExecutable(executable);
   for (const suffix of ["", " (GPU)", " (Plugin)", " (Renderer)"]) {
     const helper = `${name} Helper${suffix}`;
     await verifyMacExecutable(path.join(frameworks, `${helper}.app`, "Contents", "MacOS", helper));
@@ -290,7 +452,8 @@ async function verifyNativePackage(stage, artifact, library, platform, name) {
   );
   if (!(await verifyMacLinks(bundle)))
     throw new MacMetadataError("Packaged macOS bundle is missing framework links");
-  await verifyPayload(stage, path.join(contents, "Resources", "app"));
+  await verifyPayload(stage, path.join(contents, "Resources"));
+  await verifyFuses(executable);
   await verifyPackagedLibrary(library, path.join(contents, "Resources", path.basename(library)));
 }
 
@@ -453,6 +616,8 @@ async function packageDesktop(args) {
     const stage = path.join(work, "app");
     await stageApp(stage, project, pkg);
     const archive = await getRuntime(work, { project, zipName, electronVersion, platform, arch });
+    const signing = signingOptions(platform);
+    if (signing.warning) console.warn(`Warning: ${signing.warning}`);
     const bundles = await packager({
       dir: stage,
       out: path.join(work, "bundles"),
@@ -466,7 +631,23 @@ async function packageDesktop(args) {
       icon,
       // macOS places this file in Contents/Resources before signing the bundle.
       ...(platform === "darwin" ? { extraResource: [library] } : {}),
-      asar: false,
+      ...signing.options,
+      afterExtract: [
+        async ({ buildPath, platform: targetPlatform }) => {
+          const executable =
+            targetPlatform === "darwin"
+              ? path.join(buildPath, "Electron.app")
+              : targetPlatform === "win32"
+                ? path.join(buildPath, "electron.exe")
+                : null;
+          if (!executable) return;
+          if (!(await exists(executable))) {
+            throw new Error(`Missing Electron runtime for fuses: ${executable}`);
+          }
+          await flipFuses(executable, fuseConfig);
+        },
+      ],
+      asar: true,
       prune: false,
     });
     let artifact;
@@ -480,12 +661,17 @@ async function packageDesktop(args) {
       } catch (err) {
         if (!(err instanceof MacMetadataError) || platform !== "darwin" || process.platform !== "win32")
           throw err;
-        console.warn("Windows could not preserve macOS filesystem metadata; creating the verified ZIP");
+        console.warn(
+          "Windows could not preserve macOS filesystem metadata; creating the fallback ZIP (unsigned, without Electron fuses; local inspection only, not for release)",
+        );
         artifact = await packageMacZip(stage, archive, work, library, packageOptions);
       }
     } else if (!bundles.length && platform === "darwin" && process.platform === "win32") {
       // Packager skips the macOS target on Windows hosts without symlink privileges.
       // Repack the verified archive without extracting its POSIX metadata onto Windows.
+      console.warn(
+        "Packager skipped the macOS target on Windows without symlink support; creating the fallback ZIP (unsigned, without Electron fuses; local inspection only, not for release)",
+      );
       artifact = await packageMacZip(stage, archive, work, library, packageOptions);
     } else {
       throw new Error("Electron Packager did not produce the requested target");

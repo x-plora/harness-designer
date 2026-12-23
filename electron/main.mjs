@@ -1,7 +1,7 @@
 import { app, BaseWindow, dialog, ipcMain, Menu, protocol, screen, session, WebContentsView } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createFileService, FILE_CHANNEL_PREFIX, FILE_OPERATIONS, sameFileSource } from "./files.mjs";
 import { readLibraryFile } from "../shared/component-library.mjs";
 import { createLibraryService, libraryLocations } from "./library-service.mjs";
@@ -21,9 +21,20 @@ protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+const smokeMode = process.argv.includes("--harness-smoke");
+const smokeUserData = process.argv
+  .find((argument) => argument.startsWith("--harness-smoke-user-data="))
+  ?.slice("--harness-smoke-user-data=".length);
+if (smokeMode && smokeUserData) {
+  app.setPath("userData", smokeUserData);
+  app.setPath("sessionData", smokeUserData);
+}
+let smokeCompleted = false;
+let smokeInFlight = false;
+let smokeTimer;
+
 const TAB_HEIGHT = 40;
-const shellPath = fileURLToPath(new URL("./tabs.html", import.meta.url));
-const shellUrl = pathToFileURL(shellPath).href;
+const shellUrl = `${APP_URL}tabs.html`;
 const nativeMessages = {
   en: {
     drawing: "Harness drawing",
@@ -925,6 +936,10 @@ ipcMain.handle("harness:tabs:update-state", (event, value) => {
   tab.ready = Promise.resolve(true);
   if (localeChanged && isActiveTab(tab)) menuService.install(tab);
   pushState(tab.context);
+  if (smokeMode) {
+    tab.smokeReady = true;
+    maybeFinishSmoke();
+  }
 });
 
 ipcMain.handle("harness:recovery:read", async (event) => {
@@ -1121,7 +1136,7 @@ async function createMainWindow() {
   try {
     const saved = await manifestStore.load();
     resize(context);
-    await shell.webContents.loadFile(shellPath);
+    await shell.webContents.loadURL(shellUrl);
     const entries = saved?.tabs.length
       ? saved.tabs
       : [{ id: saved ? randomUUID() : "main", kind: saved ? "new" : "restore" }];
@@ -1129,17 +1144,105 @@ async function createMainWindow() {
     context.ready = true;
     activate(context, context.tabs.has(saved?.activeId) ? saved.activeId : entries[0].id);
     await persist(context);
-    if (!win.isDestroyed()) {
+    if (!win.isDestroyed() && !smokeMode) {
       win.show();
       context.tabs.get(context.activeId)?.view.webContents.focus();
     }
+    if (smokeMode) maybeFinishSmoke();
   } finally {
     finishStartup();
   }
 }
 
+async function verifyPackagedDrawingArchive() {
+  const archive = await import("../shared/drawing-archive.mjs");
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>';
+  const document = {
+    version: 2,
+    meta: { title: "Smoke" },
+    components: [{ id: "smoke", artwork: { front: svg } }],
+  };
+  const bytes = await archive.packDrawingArchive(document, { assets: {} });
+  const inspected = archive.inspectDrawingArchive(bytes);
+  if (inspected.kind !== "hdraw" || inspected.documentVersion !== 2 || inspected.revisionIds.length !== 0) {
+    throw new Error(`Unexpected drawing archive inspection: ${JSON.stringify(inspected)}`);
+  }
+  const unpacked = await archive.unpackDrawingArchive(bytes);
+  if (unpacked.document.components[0]?.artwork?.front !== svg) {
+    throw new Error("Drawing archive SVG asset did not round-trip");
+  }
+  if (JSON.stringify(unpacked.document) !== JSON.stringify(document)) {
+    throw new Error("Drawing archive document did not round-trip");
+  }
+  if (Object.values(unpacked.assets).length !== 1) {
+    throw new Error("Drawing archive asset list did not round-trip");
+  }
+}
+
+function failSmoke(error) {
+  if (smokeCompleted) return;
+  smokeCompleted = true;
+  if (smokeTimer) clearTimeout(smokeTimer);
+  console.error("[harness desktop] smoke failed", error);
+  app.exit(1);
+}
+
+function maybeFinishSmoke() {
+  if (!smokeMode || smokeCompleted || smokeInFlight) return;
+  if (!desktop?.ready) return;
+  const tab = desktop.tabs.get(desktop.activeId);
+  if (!tab?.smokeReady || !isActiveTab(tab)) return;
+  smokeInFlight = true;
+  void finishSmoke(tab).finally(() => {
+    smokeInFlight = false;
+  });
+}
+
+async function finishSmoke(tab) {
+  if (smokeCompleted) return;
+  try {
+    if (!desktop?.ready) throw new Error("Application window did not become ready");
+    if (!isActiveTab(tab)) throw new Error("The active editor tab is not available");
+    if (!editorUrl(tab.view.webContents.getURL())) {
+      throw new Error("The editor did not load through the harness:// protocol");
+    }
+    if (desktop.shell.webContents.getURL() !== shellUrl) {
+      throw new Error("The tab shell did not load");
+    }
+    const snapshot = libraryService?.getSnapshot();
+    if (!snapshot || !Array.isArray(snapshot.components) || snapshot.components.length === 0) {
+      throw new Error("The packaged component library is unavailable");
+    }
+    const editorBridge = await tab.view.webContents.executeJavaScript(
+      "Boolean(window.harnessDesktop && window.harnessDesktop.isDesktop && window.harnessDesktop.files && window.harnessDesktop.tabs && window.harnessDesktop.libraries && window.harnessDesktop.production)",
+      true,
+    );
+    if (!editorBridge) throw new Error("The editor preload bridge is unavailable");
+    const shellBridge = await desktop.shell.webContents.executeJavaScript(
+      "Boolean(window.harnessTabs && typeof window.harnessTabs.getState === 'function')",
+      true,
+    );
+    if (!shellBridge) throw new Error("The tab shell preload bridge is unavailable");
+    if (!tab.state.title) throw new Error("The sample tab did not report a state");
+    smokeCompleted = true;
+    if (smokeTimer) clearTimeout(smokeTimer);
+    editorSession?.flushStorageData();
+    process.stdout.write(`HARNESS_SMOKE_OK ${process.platform} ${process.arch} packaged=${app.isPackaged}\n`);
+    app.exit(0);
+  } catch (error) {
+    failSmoke(error);
+  }
+}
+
 function reportStartupFailure(error) {
   console.error("[harness desktop] startup failed", error);
+  if (smokeMode) {
+    smokeCompleted = true;
+    if (smokeTimer) clearTimeout(smokeTimer);
+    app.exit(1);
+    return;
+  }
   dialog.showErrorBox("Harness Designer", nativeText().startupFailed);
   if (desktop && !desktop.window.isDestroyed()) {
     desktop.allowClose = true;
@@ -1166,28 +1269,41 @@ app.on("before-quit", (event) => {
 
 app.on("will-quit", () => libraryService?.close());
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  app.on("second-instance", () => {
-    if (app.isReady() && manifestStore) void createMainWindow().catch(reportStartupFailure);
-  });
+function startApplication() {
   void app
     .whenReady()
     .then(async () => {
+      if (smokeMode) {
+        smokeTimer = setTimeout(
+          () => failSmoke(new Error("Installed application smoke check timed out")),
+          30000,
+        );
+        try {
+          await verifyPackagedDrawingArchive();
+        } catch (error) {
+          failSmoke(error);
+          return;
+        }
+      }
       try {
         preferredSystemLanguages = app.getPreferredSystemLanguages();
       } catch {
         preferredSystemLanguages = [];
       }
       const root = path.join(app.getAppPath(), "dist");
+      const shellRoot = path.join(app.getAppPath(), "electron");
+      const shellFiles = new Set(["tabs.html", "tabs.css", "tabs.mjs"]);
       const index = await serveBundle(root, { method: "HEAD", url: APP_URL });
       if (!index.ok) throw new Error("Missing desktop bundle");
       editorSession = session.fromPartition("persist:harness-desktop");
       editorSession.setPermissionCheckHandler(() => false);
       editorSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
       editorSession.setDevicePermissionHandler(() => false);
-      editorSession.protocol.handle(APP_SCHEME, (request) => serveBundle(root, request));
+      editorSession.protocol.handle(APP_SCHEME, (request) => {
+        const pathname = new URL(request.url).pathname;
+        const file = pathname.startsWith("/") ? pathname.slice(1) : "";
+        return serveBundle(shellFiles.has(file) ? shellRoot : root, request);
+      });
       editorSession.on("will-download", saveEditorDownload);
       printService = createPrintService({
         printSession: session.fromPartition("harness-print", { cache: false }),
@@ -1229,4 +1345,15 @@ if (!app.requestSingleInstanceLock()) {
       });
     })
     .catch(reportStartupFailure);
+}
+
+if (smokeMode) {
+  startApplication();
+} else if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (app.isReady() && manifestStore) void createMainWindow().catch(reportStartupFailure);
+  });
+  startApplication();
 }

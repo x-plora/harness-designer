@@ -22,6 +22,7 @@ export default tseslint.config(
       "coverage/",
       "public/plugins/",
       "docs/",
+      "vendor/",
     ],
   },
   js.configs.recommended,
