@@ -2,7 +2,7 @@
 
 [Italiano](COMPONENT_ADDITION.it.md) · [Русский](COMPONENT_ADDITION.ru.md)
 
-This guide defines the standard and pipeline for adding a component to X-Components: the component passport, SVG requirements, JSON templates and automatic checks. The JSON structure is defined by [`component.schema.json`](../libs/x-components/component.schema.json). Semantic equipment rules live in [`shared/component-rules.mjs`](../shared/component-rules.mjs) (task T6) and are shared by [`shared/component-library.mjs`](../shared/component-library.mjs) and [`src/core/component-library.ts`](../src/core/component-library.ts). For the library format, installation and drawing snapshots, see the [X-Components library](COMPONENT_LIBRARY.md).
+This guide defines the standard and pipeline for adding a component to X-Components: the component passport, SVG requirements, JSON templates and automatic checks. The JSON structure is defined by [`component.schema.json`](../libs/x-components/component.schema.json). Semantic equipment rules live in [`shared/component-rules.mjs`](../shared/component-rules.mjs) (task T6) and are shared by [`shared/component-library.mjs`](../shared/component-library.mjs) and [`src/core/component-library.ts`](../src/core/component-library.ts). For the library format, installation and drawing snapshots, see the [X-Components library](COMPONENT_LIBRARY.md). To collect missing positions and priorities first, use the [X-Components inventory template](COMPONENT_INVENTORY.md).
 
 ## When to add a component
 

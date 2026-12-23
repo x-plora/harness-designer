@@ -2,7 +2,7 @@
 
 [English](COMPONENT_ADDITION.md) · [Русский](COMPONENT_ADDITION.ru.md)
 
-Questo documento definisce lo standard e il percorso per aggiungere un componente a X-Components: scheda della posizione, requisiti SVG, modelli JSON e controlli automatici. La struttura JSON è definita in [`component.schema.json`](../libs/x-components/component.schema.json). Le regole semantiche delle apparecchiature elettriche si trovano in [`shared/component-rules.mjs`](../shared/component-rules.mjs) (attività T6) e sono condivise da [`shared/component-library.mjs`](../shared/component-library.mjs) e [`src/core/component-library.ts`](../src/core/component-library.ts). Per il formato della libreria, l’installazione e le copie nei disegni, vedi la [libreria X-Components](COMPONENT_LIBRARY.it.md).
+Questo documento definisce lo standard e il percorso per aggiungere un componente a X-Components: scheda della posizione, requisiti SVG, modelli JSON e controlli automatici. La struttura JSON è definita in [`component.schema.json`](../libs/x-components/component.schema.json). Le regole semantiche delle apparecchiature elettriche si trovano in [`shared/component-rules.mjs`](../shared/component-rules.mjs) (attività T6) e sono condivise da [`shared/component-library.mjs`](../shared/component-library.mjs) e [`src/core/component-library.ts`](../src/core/component-library.ts). Per il formato della libreria, l’installazione e le copie nei disegni, vedi la [libreria X-Components](COMPONENT_LIBRARY.it.md). Per raccogliere prima le posizioni mancanti e le priorità, usa il [modello di inventario X-Components](COMPONENT_INVENTORY.it.md).
 
 ## Quando aggiungere un componente
 

@@ -2,7 +2,7 @@
 
 [English](COMPONENT_ADDITION.md) · [Italiano](COMPONENT_ADDITION.it.md)
 
-Этот документ задаёт стандарт и конвейер добавления компонента в X-Components: паспорт позиции, требования к SVG, шаблоны JSON и автоматические проверки. Структура JSON задана в [`component.schema.json`](../libs/x-components/component.schema.json). Семантические правила электрооборудования находятся в [`shared/component-rules.mjs`](../shared/component-rules.mjs) (задача T6) и используются совместно в [`shared/component-library.mjs`](../shared/component-library.mjs) и [`src/core/component-library.ts`](../src/core/component-library.ts). Формат библиотеки, установка и снимки в чертежах описаны в [библиотеке X-Components](COMPONENT_LIBRARY.ru.md).
+Этот документ задаёт стандарт и конвейер добавления компонента в X-Components: паспорт позиции, требования к SVG, шаблоны JSON и автоматические проверки. Структура JSON задана в [`component.schema.json`](../libs/x-components/component.schema.json). Семантические правила электрооборудования находятся в [`shared/component-rules.mjs`](../shared/component-rules.mjs) (задача T6) и используются совместно в [`shared/component-library.mjs`](../shared/component-library.mjs) и [`src/core/component-library.ts`](../src/core/component-library.ts). Формат библиотеки, установка и снимки в чертежах описаны в [библиотеке X-Components](COMPONENT_LIBRARY.ru.md). Чтобы сначала собрать недостающие позиции и приоритеты, используйте [шаблон инвентаризации X-Components](COMPONENT_INVENTORY.ru.md).
 
 ## Когда добавлять компонент
 
