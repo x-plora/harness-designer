@@ -16,6 +16,7 @@
     "package:win": "npm ci --include=dev --no-audit --no-fund && npm run library:build && npm run build:renderer && node scripts/package-desktop.mjs win32 x64",
     "package:mac": "npm ci --include=dev --no-audit --no-fund && npm run library:build && npm run build:renderer && node scripts/package-desktop.mjs darwin arm64",
     "test": "vitest run",
+    "test:legacy": "vitest run tests/doc.test.ts tests/desktop-files.test.ts tests/equipment-shared.test.ts tests/component-library.test.ts tests/production-continuity.test.ts",
     "test:desktop": "node --test \"electron/**/*.test.mjs\"",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
