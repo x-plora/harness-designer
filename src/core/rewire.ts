@@ -33,7 +33,7 @@ import {
 import type { CavityTable } from "./doc";
 import { uid } from "./ids";
 import { endpointConnector, findPath, namedNodes, pathNodes } from "./routing";
-import type { HarnessDoc, HNode, PhysicalWire, WireUnit } from "./types";
+import type { HarnessDoc, HNode, PhysicalWire, WireContact, WireUnit } from "./types";
 import { removePhysicalWire } from "./wire-edit";
 import { bindNewWireRows, contactLabel, labelColumn, projectWiringToTables } from "./wiring";
 import { columnUnit, sameSize, sizeAcross, sizeForCell, unitLabel, wireUnitOf } from "./wiresize";
@@ -431,18 +431,37 @@ function pointedAt(tables: readonly CavityTable[], end: End, besides?: End): str
   return null;
 }
 
+type ConnectCheck =
+  { ok: false; outcome: RewireOutcome } | { ok: true; a: End; b: End; tables: CavityTable[] };
+
+function checkConnect(doc: HarnessDoc, from: string, to: string): ConnectCheck {
+  const a = parseEnd(from);
+  const b = parseEnd(to);
+  if (!a || !b) return { ok: false, outcome: { ok: false, reason: "no-end" } };
+  if (a.connector === b.connector) return { ok: false, outcome: { ok: false, reason: "same-connector" } };
+
+  const tables = cavityTables(doc);
+  if (!hasTable(tables, a) && !hasTable(tables, b))
+    return { ok: false, outcome: { ok: false, reason: "no-table" } };
+  return { ok: true, a, b, tables };
+}
+
+/** Whether `connectEnds` would accept this pair, without changing the document. */
+export function canConnectEnds(doc: HarnessDoc, from: string, to: string, prefer?: Prefer): RewireOutcome {
+  void prefer;
+  const check = checkConnect(doc, from, to);
+  // A wire ID is only assigned while the new physical wire is created.
+  return check.ok ? { ok: true } : check.outcome;
+}
+
 /**
  * Makes a new wire, allocating independent rows for shared contacts. Mutates the document, so it has
  * to be called from inside a store edit.
  */
 export function connectEnds(doc: HarnessDoc, from: string, to: string, prefer?: Prefer): RewireOutcome {
-  const a = parseEnd(from);
-  const b = parseEnd(to);
-  if (!a || !b) return { ok: false, reason: "no-end" };
-  if (a.connector === b.connector) return { ok: false, reason: "same-connector" };
-
-  const tables = cavityTables(doc);
-  if (!hasTable(tables, a) && !hasTable(tables, b)) return { ok: false, reason: "no-table" };
+  const check = checkConnect(doc, from, to);
+  if (!check.ok) return check.outcome;
+  const { a, b, tables } = check;
 
   // the end that has a table is the one the wire is written on; the far end is
   // filled in by mutual linking, the way it would be had it been typed
@@ -707,6 +726,87 @@ export function detachConnector(doc: HarnessDoc, name: string, nodeId?: string):
   return changed;
 }
 
+interface MovePrepared {
+  kept: End;
+  old: End;
+  target: End;
+  wire: PhysicalWire | undefined;
+  tables: CavityTable[];
+  targetShared: boolean;
+}
+
+type MoveCheck =
+  | { ok: false; outcome: RewireOutcome }
+  | ({ ok: true; modelOnly: true; wire: PhysicalWire; modelContact: WireContact } & MovePrepared)
+  | ({
+      ok: true;
+      modelOnly: false;
+      fk: Found | null;
+      fo: Found | null;
+    } & MovePrepared);
+
+function checkMoveWireEnd(
+  doc: HarnessDoc,
+  ends: readonly [string, string],
+  moving: 0 | 1,
+  to: string,
+  wireId?: string,
+): MoveCheck {
+  const kept = parseEnd(ends[moving === 0 ? 1 : 0]);
+  const old = parseEnd(ends[moving]);
+  const target = parseEnd(to);
+  if (!kept || !old || !target) return { ok: false, outcome: { ok: false, reason: "no-end" } };
+  if (endLabel(target) === endLabel(old)) return { ok: false, outcome: { ok: false, reason: "unchanged" } };
+  if (target.connector === kept.connector)
+    return { ok: false, outcome: { ok: false, reason: "same-connector" } };
+
+  const wire = doc.wires?.find((w) => w.id === wireId);
+  if (wireId !== undefined && doc.wires && !wire)
+    return { ok: false, outcome: { ok: false, reason: "no-end" } };
+  const tables = cavityTables(doc);
+  const targetShared = !!occupiedDestination(tables, target) || modelOnlyOccupant(doc, target);
+
+  if (wire && !wire.sources?.length) {
+    // A model-only wire has no table row to rewrite. Move its contact reference
+    // directly and preserve the physical wire's identity and properties.
+    const contact = doc.contacts?.find((c) => contactLabel(c) === endLabel(target));
+    if (!contact) return { ok: false, outcome: { ok: false, reason: "no-end" } };
+    return {
+      ok: true,
+      modelOnly: true,
+      kept,
+      old,
+      target,
+      wire,
+      modelContact: contact,
+      tables,
+      targetShared,
+    };
+  }
+
+  const fk = wireEndRow(tables, kept, wire);
+  // with no row on the end that stays, the wire has to be kept on the new end
+  if (!fk && !hasTable(tables, target)) return { ok: false, outcome: { ok: false, reason: "no-table" } };
+
+  const fo = wireEndRow(tables, old, wire);
+  if (wire && !fk && !fo) return { ok: false, outcome: { ok: false, reason: "no-end" } };
+  return { ok: true, modelOnly: false, kept, old, target, wire, tables, targetShared, fk, fo };
+}
+
+/** Whether `moveWireEnd` would accept this move, without changing the document. */
+export function canMoveWireEnd(
+  doc: HarnessDoc,
+  ends: readonly [string, string],
+  moving: 0 | 1,
+  to: string,
+  prefer?: Prefer,
+  wireId?: string,
+): RewireOutcome {
+  void prefer;
+  const check = checkMoveWireEnd(doc, ends, moving, to, wireId);
+  return check.ok ? { ok: true } : check.outcome;
+}
+
 /**
  * Moves one end of a wire to another cavity, or another connector.
  *
@@ -724,40 +824,24 @@ export function moveWireEnd(
   prefer?: Prefer,
   wireId?: string,
 ): RewireOutcome {
-  const kept = parseEnd(ends[moving === 0 ? 1 : 0]);
-  const old = parseEnd(ends[moving]);
-  const target = parseEnd(to);
-  if (!kept || !old || !target) return { ok: false, reason: "no-end" };
-  if (endLabel(target) === endLabel(old)) return { ok: false, reason: "unchanged" };
-  if (target.connector === kept.connector) return { ok: false, reason: "same-connector" };
+  const check = checkMoveWireEnd(doc, ends, moving, to, wireId);
+  if (!check.ok) return check.outcome;
+  const { kept, old, target, wire, tables, targetShared } = check;
 
-  const wire = doc.wires?.find((w) => w.id === wireId);
-  if (wireId !== undefined && doc.wires && !wire) return { ok: false, reason: "no-end" };
-  const tables = cavityTables(doc);
-  const targetShared = !!occupiedDestination(tables, target) || modelOnlyOccupant(doc, target);
-
-  if (wire && !wire.sources?.length) {
-    // A model-only wire has no table row to rewrite. Move its contact reference
-    // directly and preserve the physical wire's identity and properties.
-    const contact = doc.contacts?.find((c) => contactLabel(c) === endLabel(target));
-    if (!contact) return { ok: false, reason: "no-end" };
+  if (check.modelOnly) {
+    const contact = check.modelContact;
     if (moving === 0) {
-      wire.from = contact.id;
-      delete wire.fromTermination;
+      check.wire.from = contact.id;
+      delete check.wire.fromTermination;
     } else {
-      wire.to = contact.id;
-      delete wire.toDisplay;
-      delete wire.toTermination;
+      check.wire.to = contact.id;
+      delete check.wire.toDisplay;
+      delete check.wire.toTermination;
     }
     return { ok: true };
   }
 
-  const fk = wireEndRow(tables, kept, wire);
-  // with no row on the end that stays, the wire has to be kept on the new end
-  if (!fk && !hasTable(tables, target)) return { ok: false, reason: "no-table" };
-
-  const fo = wireEndRow(tables, old, wire);
-  if (wire && !fk && !fo) return { ok: false, reason: "no-end" };
+  const { fk, fo } = check;
   const props = wireDetails(fk, fo);
   const unit = wireUnitOf(doc);
 

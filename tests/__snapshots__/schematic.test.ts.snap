@@ -1,0 +1,362 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`indexed lookups > builds the same drawing for mates, unknown boxes, splices and placements 1`] = `
+{
+  "bbox": {
+    "h": 508,
+    "w": 1144,
+    "x": -60,
+    "y": -20,
+  },
+  "boxes": [
+    {
+      "h": 86,
+      "id": "A",
+      "nodeId": "a",
+      "pins": [
+        {
+          "cavity": "1",
+          "cavitySpan": 1,
+          "color": "red",
+          "label": "Power",
+          "row": 0,
+          "section": "1.5 mm²",
+          "termination": "",
+          "terminationSpan": 1,
+          "wireId": undefined,
+          "wireSide": undefined,
+        },
+        {
+          "cavity": "2",
+          "cavitySpan": 1,
+          "color": "blue",
+          "label": "Unknown",
+          "row": 1,
+          "section": "0.75 mm²",
+          "termination": "",
+          "terminationSpan": 1,
+          "wireId": undefined,
+          "wireSide": undefined,
+        },
+        {
+          "cavity": "3",
+          "cavitySpan": 1,
+          "color": "black",
+          "label": "Splice",
+          "row": 2,
+          "section": "1 mm²",
+          "termination": "",
+          "terminationSpan": 1,
+          "wireId": undefined,
+          "wireSide": undefined,
+        },
+      ],
+      "placed": true,
+      "tableId": "ta",
+      "title": "A",
+      "w": 124,
+      "x": 900,
+      "y": 40,
+    },
+    {
+      "h": 50,
+      "id": "B",
+      "nodeId": "b",
+      "pins": [
+        {
+          "cavity": "1",
+          "cavitySpan": 1,
+          "color": "red",
+          "label": "Power",
+          "row": 0,
+          "section": "1.5 mm²",
+          "termination": "",
+          "terminationSpan": 1,
+          "wireId": undefined,
+          "wireSide": undefined,
+        },
+      ],
+      "tableId": "tb",
+      "title": "B",
+      "w": 124,
+      "x": 404,
+      "y": 126,
+    },
+    {
+      "h": 50,
+      "id": "X",
+      "nodeId": "x",
+      "pins": [
+        {
+          "cavity": "1",
+          "cavitySpan": 1,
+          "color": "green",
+          "label": "Mated",
+          "row": 0,
+          "section": "0.75 mm²",
+          "termination": "",
+          "terminationSpan": 1,
+          "wireId": undefined,
+          "wireSide": undefined,
+        },
+      ],
+      "tableId": "tx",
+      "title": "X",
+      "w": 124,
+      "x": 0,
+      "y": 336,
+    },
+    {
+      "h": 50,
+      "id": "Y",
+      "nodeId": "y",
+      "pins": [
+        {
+          "cavity": "1",
+          "cavitySpan": 1,
+          "color": "green",
+          "label": "Mated",
+          "row": 0,
+          "section": "0.75 mm²",
+          "termination": "",
+          "terminationSpan": 1,
+          "wireId": undefined,
+          "wireSide": undefined,
+        },
+      ],
+      "tableId": "ty",
+      "title": "Y",
+      "w": 124,
+      "x": 404,
+      "y": 378,
+    },
+    {
+      "h": 50,
+      "id": "S1",
+      "nodeId": "s",
+      "pins": [],
+      "title": "S1",
+      "w": 124,
+      "x": 404,
+      "y": 294,
+    },
+    {
+      "h": 50,
+      "id": "Z",
+      "pins": [],
+      "title": "Z",
+      "unknown": true,
+      "w": 124,
+      "x": 404,
+      "y": 210,
+    },
+  ],
+  "joints": [],
+  "wires": [
+    {
+      "bands": [
+        "#c62828",
+      ],
+      "color": "red",
+      "from": {
+        "box": "A",
+        "pin": 0,
+      },
+      "fromLabel": "A.1",
+      "func": "Power",
+      "id": "A.1 B.1",
+      "points": [
+        {
+          "x": 900,
+          "y": 75,
+        },
+        {
+          "x": 693,
+          "y": 75,
+        },
+        {
+          "x": 693,
+          "y": 156.5,
+        },
+        {
+          "x": 528,
+          "y": 156.5,
+        },
+      ],
+      "section": "1.5 mm²",
+      "segments": [
+        "s1",
+        "s2",
+      ],
+      "to": {
+        "box": "B",
+        "pin": 0,
+      },
+      "toLabel": "B.1",
+      "unreachable": false,
+    },
+    {
+      "bands": [
+        "#1d4fd7",
+      ],
+      "color": "blue",
+      "from": {
+        "box": "A",
+        "pin": 1,
+      },
+      "fromLabel": "A.2",
+      "func": "Unknown",
+      "id": "A.2 Z.1",
+      "points": [
+        {
+          "x": 900,
+          "y": 97.5,
+        },
+        {
+          "x": 707,
+          "y": 97.5,
+        },
+        {
+          "x": 707,
+          "y": 245,
+        },
+        {
+          "x": 528,
+          "y": 245,
+        },
+      ],
+      "section": "0.75 mm²",
+      "segments": [],
+      "to": {
+        "box": "Z",
+        "pin": -1,
+      },
+      "toLabel": "Z.1",
+      "unreachable": false,
+    },
+    {
+      "bands": [
+        "#111111",
+      ],
+      "color": "black",
+      "from": {
+        "box": "A",
+        "pin": 2,
+      },
+      "fromLabel": "A.3",
+      "func": "Splice",
+      "id": "A.3 S1",
+      "points": [
+        {
+          "x": 900,
+          "y": 111,
+        },
+        {
+          "x": 721,
+          "y": 111,
+        },
+        {
+          "x": 721,
+          "y": 329,
+        },
+        {
+          "x": 528,
+          "y": 329,
+        },
+      ],
+      "section": "1 mm²",
+      "segments": [
+        "s1",
+        "s3",
+      ],
+      "to": {
+        "box": "S1",
+        "pin": -1,
+      },
+      "toLabel": "S1",
+      "unreachable": false,
+    },
+    {
+      "bands": [
+        "#2e9e3f",
+      ],
+      "color": "green",
+      "from": {
+        "box": "X",
+        "pin": 0,
+      },
+      "fromLabel": "X.1",
+      "func": "Mated",
+      "id": "X.1 Y.1",
+      "points": [
+        {
+          "x": 124,
+          "y": 371,
+        },
+        {
+          "x": 264,
+          "y": 371,
+        },
+        {
+          "x": 264,
+          "y": 413,
+        },
+        {
+          "x": 404,
+          "y": 413,
+        },
+      ],
+      "section": "0.75 mm²",
+      "segments": [
+        "s5",
+      ],
+      "to": {
+        "box": "Y",
+        "pin": 0,
+      },
+      "toLabel": "Y.1",
+      "unreachable": false,
+    },
+    {
+      "bands": null,
+      "color": "",
+      "from": {
+        "box": "B",
+        "pin": 0,
+      },
+      "fromLabel": "B.1",
+      "func": "Duplicate",
+      "id": "B.1 A.2",
+      "points": [
+        {
+          "x": 528,
+          "y": 165.5,
+        },
+        {
+          "x": 735,
+          "y": 165.5,
+        },
+        {
+          "x": 735,
+          "y": 88.5,
+        },
+        {
+          "x": 900,
+          "y": 88.5,
+        },
+      ],
+      "section": "",
+      "segments": [
+        "s2",
+        "s1",
+      ],
+      "to": {
+        "box": "A",
+        "pin": 1,
+      },
+      "toLabel": "A.2",
+      "unreachable": false,
+    },
+  ],
+}
+`;

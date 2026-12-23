@@ -40,6 +40,8 @@ const model = (boxes: SchemBox[], wires: SchemWire[] = []): Schematic => ({
   wires,
   joints: [],
   byName: new Map(boxes.map((item) => [item.id, item])),
+  byWireId: new Map(wires.map((item) => [item.id, item])),
+  byInlineId: new Map(),
   bbox: { x: 0, y: 0, w: 500, h: 200 },
 });
 

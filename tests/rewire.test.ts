@@ -5,6 +5,8 @@ import { connectorEndProtectionProblems, setConnectorEndProtection } from "@/cor
 import { cell, normalizeDoc, tableColumns } from "@/core/doc";
 import { HEAD_H, PIN_H, buildSchematic, targetAt, targetLabel } from "@/core/schematic";
 import {
+  canConnectEnds,
+  canMoveWireEnd,
   connectEnds,
   connectViaSplice,
   detailsConflict,
@@ -1793,5 +1795,142 @@ describe("deleteConnector", () => {
     expect(deleteConnector(doc, "C", "c")).toBe(1);
     expect(rowOf(doc, "ta", "1")[1]).toBe("B.1");
     expect(rowOf(doc, "ta", "2")[1]).toBe("");
+  });
+});
+
+describe("pure wire checks", () => {
+  const connectCases: Array<{
+    name: string;
+    from: string;
+    to: string;
+    seed?: (doc: HarnessDoc) => void;
+  }> = [
+    { name: "two free cavities", from: "A.2", to: "C.1" },
+    { name: "a cavity to a splice", from: "A.2", to: "S1" },
+    { name: "a splice to a cavity", from: "S1", to: "A.2" },
+    {
+      name: "a parallel wire at an occupied destination",
+      from: "A.2",
+      to: "B.1",
+      seed: (doc) => {
+        rowOf(doc, "ta", "3")[1] = "B.1";
+      },
+    },
+    { name: "same connector", from: "A.2", to: "A.3" },
+    { name: "invalid end", from: "not a name", to: "A.2" },
+    { name: "no table on either end", from: "S1", to: "S2" },
+    { name: "connectors without tables", from: "D.1", to: "E.1" },
+  ];
+
+  for (const { name, from, to, seed } of connectCases) {
+    it(`canConnectEnds matches connectEnds: ${name}`, () => {
+      for (const prefer of [undefined, "start", "target"] as const) {
+        const doc = harness();
+        seed?.(doc);
+        const before = structuredClone(doc);
+        const predicted = canConnectEnds(doc, from, to, prefer);
+        expect(doc).toEqual(before);
+        const actual = connectEnds(structuredClone(doc), from, to, prefer);
+        expect(predicted).toEqual(actual.ok ? { ok: true } : actual);
+      }
+    });
+  }
+
+  const moveCases: Array<{
+    name: string;
+    ends: readonly [string, string];
+    moving: 0 | 1;
+    to: string;
+    seed?: (doc: HarnessDoc) => void;
+  }> = [
+    { name: "to a free cavity", ends: ["A.1", "B.1"], moving: 1, to: "C.1" },
+    {
+      name: "onto an occupied contact",
+      ends: ["A.1", "B.1"],
+      moving: 1,
+      to: "C.2",
+      seed: (doc) => {
+        rowOf(doc, "ta", "3")[1] = "C.2";
+      },
+    },
+    { name: "to a splice", ends: ["A.1", "B.1"], moving: 1, to: "S1" },
+    { name: "from a splice end", ends: ["A.2", "S1"], moving: 1, to: "C.2" },
+    { name: "unchanged", ends: ["A.1", "B.1"], moving: 1, to: "B.1" },
+    { name: "same connector", ends: ["A.1", "B.1"], moving: 1, to: "A.2" },
+    { name: "invalid target", ends: ["A.1", "B.1"], moving: 1, to: "not a name" },
+    { name: "invalid old end", ends: ["A.1", "not a name"], moving: 1, to: "C.1" },
+    { name: "no table", ends: ["S1", "S2"], moving: 0, to: "S3" },
+    { name: "splice kept to a cavity", ends: ["S1", "A.1"], moving: 0, to: "C.1" },
+  ];
+
+  for (const { name, ends, moving, to, seed } of moveCases) {
+    it(`canMoveWireEnd matches moveWireEnd: ${name}`, () => {
+      for (const prefer of [undefined, "start", "target"] as const) {
+        const doc = harness();
+        seed?.(doc);
+        const before = structuredClone(doc);
+        const predicted = canMoveWireEnd(doc, ends, moving, to, prefer);
+        expect(doc).toEqual(before);
+        const actual = moveWireEnd(structuredClone(doc), ends, moving, to, prefer);
+        expect(predicted).toEqual(actual.ok ? { ok: true } : actual);
+      }
+    });
+  }
+
+  const modelOnlyDoc = (): HarnessDoc => {
+    const store = new Store();
+    const doc = harness();
+    syncWiringFromTables(doc);
+    delete doc.wires![0]!.sources;
+    rowOf(doc, "ta", "1")[1] = "";
+    rowOf(doc, "tb", "1")[1] = "";
+    store.load(doc);
+    return store.doc;
+  };
+
+  it("matches wiring moves with a wire ID", () => {
+    for (const prefer of [undefined, "start", "target"] as const) {
+      const store = new Store();
+      store.load(harness());
+      const wireId = store.doc.wires![0]!.id;
+      const doc = structuredClone(store.doc);
+      const before = structuredClone(doc);
+      const predicted = canMoveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", prefer, wireId);
+      expect(doc).toEqual(before);
+      const actual = moveWireEnd(structuredClone(doc), ["A.1", "B.1"], 1, "C.1", prefer, wireId);
+      expect(predicted).toEqual(actual.ok ? { ok: true } : actual);
+    }
+  });
+
+  it("refuses a wire ID that is not in the drawing without changing it", () => {
+    const store = new Store();
+    store.load(harness());
+    const doc = store.doc;
+    const before = structuredClone(doc);
+    expect(canMoveWireEnd(doc, ["A.1", "B.1"], 1, "C.1", undefined, "missing")).toEqual({
+      ok: false,
+      reason: "no-end",
+    });
+    expect(doc).toEqual(before);
+    expect(moveWireEnd(structuredClone(doc), ["A.1", "B.1"], 1, "C.1", undefined, "missing")).toEqual({
+      ok: false,
+      reason: "no-end",
+    });
+  });
+
+  it("matches model-only wire moves and keeps the source document untouched", () => {
+    for (const [to, expected] of [
+      ["C.1", { ok: true }],
+      ["C.99", { ok: false, reason: "no-end" }],
+    ] as const) {
+      const doc = modelOnlyDoc();
+      const wire = doc.wires![0]!;
+      const before = structuredClone(doc);
+      const predicted = canMoveWireEnd(doc, ["A.1", "B.1"], 1, to, undefined, wire.id);
+      expect(predicted).toEqual(expected);
+      expect(doc).toEqual(before);
+      const actual = moveWireEnd(structuredClone(doc), ["A.1", "B.1"], 1, to, undefined, wire.id);
+      expect(predicted).toEqual(actual.ok ? { ok: true } : actual);
+    }
   });
 });

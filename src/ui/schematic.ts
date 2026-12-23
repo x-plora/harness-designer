@@ -9,9 +9,15 @@
  * and read back by the sheet rather than using the ordinary selection.
  */
 import { desktopBridge } from "@/app/desktop";
-import { cloneDoc } from "@/core/doc";
 import { snapTo } from "@/core/geometry";
-import { connectEnds, connectViaSplice, detailsConflict, moveWireEnd } from "@/core/rewire";
+import {
+  canConnectEnds,
+  canMoveWireEnd,
+  connectEnds,
+  connectViaSplice,
+  detailsConflict,
+  moveWireEnd,
+} from "@/core/rewire";
 import type { DetailsConflict, Prefer, RewireOutcome, WireOp } from "@/core/rewire";
 import type { Store } from "@/core/store";
 import type { Point, Selection } from "@/core/types";
@@ -139,13 +145,11 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
   /** The two endpoints of a wire as the tables write them, in the order a move names them. */
   const endsOf = (wire: SchemWire): [string, string] => [wire.fromLabel, wire.toLabel];
 
-  /** Does the drawing take this wire? Tried on a copy, so the answer is the real one. */
-  const outcomeOf = (op: WireDrag["op"], to: string): RewireOutcome => {
-    const copy = cloneDoc(store.doc);
-    return op.kind === "move"
-      ? moveWireEnd(copy, endsOf(op.wire), op.moving, to, undefined, op.wire.id)
-      : connectEnds(copy, op.from, to);
-  };
+  /** Does the drawing take this wire? Asked without writing anything into the document. */
+  const outcomeOf = (op: WireDrag["op"], to: string): RewireOutcome =>
+    op.kind === "move"
+      ? canMoveWireEnd(store.doc, endsOf(op.wire), op.moving, to, undefined, op.wire.id)
+      : canConnectEnds(store.doc, op.from, to);
 
   const clearGhost = (): void => {
     if (!schematic.ghost) return;
@@ -233,7 +237,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
     const target = targetUnderPointer(d.pointer);
     let hot: { box: string; pin: number; ok: boolean } | null = null;
     if (target) {
-      // asked of the drawing itself, on a copy, so the colour says what a drop would really do;
+      // asked of the drawing itself, without mutating it, so the colour says what a drop would really do;
       // the answer only changes with the cavity, so it is asked once for each one the pointer enters
       const key = targetLabel(target);
       if (d.asked?.key !== key) d.asked = { key, ok: outcomeOf(d.op, key).ok };
@@ -283,7 +287,7 @@ export function attachSchematicInteraction(opts: SchematicInteractionOptions): (
         ? { kind: "move", ends: endsOf(d.op.wire), moving: d.op.moving, wireId: d.op.wire.id }
         : { kind: "new", from: d.op.from };
 
-    // the drawing is asked first, on a copy: a drop it would refuse is not worth a question
+    // the drawing is asked first, without mutating it: a drop it would refuse is not worth a question
     const outcome = outcomeOf(d.op, to);
     const conflict = outcome.ok && opts.askDetails ? detailsConflict(store.doc, op, to) : null;
     if (!conflict) {

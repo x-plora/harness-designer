@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { findNode, normalizeDoc } from "@/core/doc";
+import { cell, findNode, normalizeDoc, resolveDest, tableColumns } from "@/core/doc";
+import { portOffset } from "@/core/schematic";
 import { prepareReleaseSnapshot } from "@/core/production-revision";
 import { Store } from "@/core/store";
-import type { Point } from "@/core/types";
+import type { HarnessDoc, Point } from "@/core/types";
 import { t } from "@/i18n";
 import { Renderer } from "@/render/renderer";
 import { SchematicRenderer } from "@/render/schematic";
@@ -105,6 +106,60 @@ describe("navigation while interacting with the drawing", () => {
   const onEditWire = vi.fn();
   const onDeleteWires = vi.fn(() => Promise.resolve(true));
   const svg = (element: ElementStub) => element as unknown as SVGSVGElement;
+
+  const destOf = (doc: HarnessDoc, tableId: string, cavity: string): string => {
+    const table = doc.tables.find(({ id }) => id === tableId)!;
+    const cols = tableColumns(table);
+    const row = table.rows.find((item) => cell(item, cols.cavity) === cavity)!;
+    const dest = resolveDest(row, cols);
+    return dest ? `${dest.connector}.${dest.cavity}` : cell(row, cols.dest);
+  };
+
+  const interactionDoc = (wired = false): HarnessDoc =>
+    normalizeDoc({
+      nodes: [
+        { id: "a", kind: "connector", name: "A", x: 40, y: 40 },
+        { id: "b", kind: "connector", name: "B", x: 300, y: 40 },
+        { id: "c", kind: "connector", name: "C", x: 300, y: 200 },
+      ],
+      segments: [
+        { id: "s1", a: "a", b: "b", len: "100 mm" },
+        { id: "s2", a: "b", b: "c", len: "100 mm" },
+      ],
+      tables: [
+        {
+          id: "ta",
+          node: "a",
+          title: "A",
+          head: ["Cavity", "To", "Function", "Colour", "Section"],
+          rows: [
+            ["1", wired ? "B.1" : "", wired ? "Power" : "", wired ? "Red" : "", wired ? "1.5" : ""],
+            ["2", "", "", "", ""],
+          ],
+        },
+        {
+          id: "tb",
+          node: "b",
+          title: "B",
+          head: ["Cavity", "To", "Function", "Colour", "Section"],
+          rows: [
+            ["1", wired ? "A.1" : "", wired ? "Power" : "", wired ? "Red" : "", wired ? "1.5" : ""],
+            ["2", "", "", "", ""],
+          ],
+        },
+        {
+          id: "tc",
+          node: "c",
+          title: "C",
+          head: ["Cavity", "To", "Function", "Colour", "Section"],
+          rows: [
+            ["1", "", "", "", ""],
+            ["2", "", "", "", ""],
+          ],
+        },
+      ],
+      schematic: { A: { x: 40, y: 40 }, B: { x: 300, y: 40 }, C: { x: 300, y: 200 } },
+    });
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -296,6 +351,94 @@ describe("navigation while interacting with the drawing", () => {
     expect(schematic.ghost).toBeNull();
     expect(fullRedraw).not.toHaveBeenCalled();
     expect(ghostRedraw).toHaveBeenCalledTimes(3);
+  });
+
+  it("previews a new wire without cloning or mutating the document and cancels with Escape", () => {
+    hit = schematicSvg;
+    setViewMode("schematic");
+    store.load(interactionDoc());
+    const model = schematic.model();
+    const a = model.byName.get("A")!;
+    const b = model.byName.get("B")!;
+    const port = new ElementStub(
+      { "data-sch": "port", "data-id": "A", "data-pin": "0", "data-x": "1" },
+      schematicSvg,
+    );
+    const snapshot = structuredClone(store.doc);
+    const history = store.historyPosition;
+    const start = { x: a.x + a.w, y: a.y + portOffset(a, 0) };
+    const overB1 = { x: b.x + 20, y: b.y + portOffset(b, 0) };
+    const overB2 = { x: b.x + 20, y: b.y + portOffset(b, 1) };
+    const overA2 = { x: a.x + 20, y: a.y + portOffset(a, 1) };
+    const stringify = vi.spyOn(JSON, "stringify");
+    pointer(schematicSvg, "pointerdown", start, port);
+    stringify.mockClear();
+    pointer(schematicSvg, "pointermove", { x: start.x + 10, y: start.y });
+    pointer(schematicSvg, "pointermove", overB1);
+    expect(schematic.ghost?.hot).toEqual({ box: "B", pin: 0, ok: true });
+    expect(stringify).not.toHaveBeenCalled();
+    pointer(schematicSvg, "pointermove", { x: overB1.x + 2, y: overB1.y + 1 });
+    expect(schematic.ghost?.hot).toEqual({ box: "B", pin: 0, ok: true });
+    expect(stringify).not.toHaveBeenCalled();
+    pointer(schematicSvg, "pointermove", overB2);
+    expect(schematic.ghost?.hot).toEqual({ box: "B", pin: 1, ok: true });
+    pointer(schematicSvg, "pointermove", overA2);
+    expect(schematic.ghost?.hot).toEqual({ box: "A", pin: 1, ok: false });
+    expect(stringify).not.toHaveBeenCalled();
+    expect(store.doc).toEqual(snapshot);
+    expect(store.historyPosition).toBe(history);
+    window.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+    expect(schematic.ghost).toBeNull();
+    expect(store.doc).toEqual(snapshot);
+    expect(store.historyPosition).toBe(history);
+  });
+
+  it("creates a new connection when the previewed wire is dropped", () => {
+    hit = schematicSvg;
+    setViewMode("schematic");
+    store.load(interactionDoc());
+    const model = schematic.model();
+    const a = model.byName.get("A")!;
+    const b = model.byName.get("B")!;
+    const port = new ElementStub(
+      { "data-sch": "port", "data-id": "A", "data-pin": "0", "data-x": "1" },
+      schematicSvg,
+    );
+    const start = { x: a.x + a.w, y: a.y + portOffset(a, 0) };
+    const overB1 = { x: b.x + 20, y: b.y + portOffset(b, 0) };
+    const history = store.historyPosition;
+    pointer(schematicSvg, "pointerdown", start, port);
+    pointer(schematicSvg, "pointermove", overB1);
+    expect(schematic.ghost?.hot).toEqual({ box: "B", pin: 0, ok: true });
+    pointer(schematicSvg, "pointerup", overB1);
+    expect(schematic.ghost).toBeNull();
+    expect(destOf(store.doc, "ta", "1")).toBe("B.1");
+    expect(destOf(store.doc, "tb", "1")).toBe("A.1");
+    expect(store.historyPosition).toBe(history + 1);
+  });
+
+  it("moves an existing wire end through a previewed drop", () => {
+    hit = schematicSvg;
+    setViewMode("schematic");
+    store.load(interactionDoc(true));
+    const model = schematic.model();
+    const c = model.byName.get("C")!;
+    const wire = model.wires[0]!;
+    const end = wire.points.at(-1)!;
+    const endTarget = new ElementStub({ "data-sch": "end", "data-id": wire.id }, schematicSvg);
+    const overC1 = { x: c.x + 20, y: c.y + portOffset(c, 0) };
+    const snapshot = structuredClone(store.doc);
+    const history = store.historyPosition;
+    pointer(schematicSvg, "pointerdown", end, endTarget);
+    pointer(schematicSvg, "pointermove", overC1);
+    expect(schematic.ghost?.hot).toEqual({ box: "C", pin: 0, ok: true });
+    expect(store.doc).toEqual(snapshot);
+    pointer(schematicSvg, "pointerup", overC1);
+    expect(schematic.ghost).toBeNull();
+    expect(destOf(store.doc, "ta", "1")).toBe("C.1");
+    expect(destOf(store.doc, "tb", "1")).toBe("");
+    expect(destOf(store.doc, "tc", "1")).toBe("A.1");
+    expect(store.historyPosition).toBe(history + 1);
   });
 
   it("discards a pending ambiguous wheel operation when the view changes", () => {

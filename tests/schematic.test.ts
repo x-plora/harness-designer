@@ -804,3 +804,181 @@ describe("the two views pointing at each other", () => {
     expect(lit.segments.size + lit.nodes.size).toBe(0);
   });
 });
+
+describe("indexed lookups", () => {
+  const indexedHarness = (): HarnessDoc => {
+    const doc = normalizeDoc({
+      nodes: [
+        { id: "a", x: 0, y: 0, kind: "connector", name: "A" },
+        { id: "j", x: 100, y: 0, kind: "junction", name: "" },
+        { id: "b", x: 200, y: 0, kind: "connector", name: "B" },
+        { id: "s", x: 100, y: 100, kind: "connector", name: "S1", style: "splice" },
+        { id: "x", x: 300, y: 0, kind: "connector", name: "X", mate: "y" },
+        { id: "y", x: 400, y: 0, kind: "connector", name: "Y", mate: "x" },
+      ],
+      segments: [
+        { id: "s1", a: "a", b: "j", len: "400 mm" },
+        { id: "s2", a: "j", b: "b", len: "600 mm" },
+        { id: "s3", a: "j", b: "s", len: "200 mm" },
+        { id: "s4", a: "b", b: "x", len: "100 mm" },
+        { id: "s5", a: "x", b: "y", len: "50 mm" },
+      ],
+      inlines: [{ id: "lbl", seg: "s1", t: 0.5, text: "L", color: "" }],
+      tables: [
+        {
+          id: "ta",
+          node: "a",
+          x: 0,
+          y: 0,
+          kind: "table",
+          head: HEAD,
+          rows: [
+            ["1", "B.1", "Power", "red", "1.5 mm²"],
+            ["2", "Z.1", "Unknown", "blue", "0.75 mm²"],
+            ["3", "S1", "Splice", "black", "1 mm²"],
+          ],
+        },
+        {
+          id: "tb",
+          node: "b",
+          x: 200,
+          y: 0,
+          kind: "table",
+          head: HEAD,
+          rows: [["1", "A.1", "Power", "red", "1.5 mm²"]],
+        },
+        {
+          id: "tx",
+          node: "x",
+          x: 300,
+          y: 0,
+          kind: "table",
+          head: HEAD,
+          rows: [["1", "Y.1", "Mated", "green", "0.75 mm²"]],
+        },
+        {
+          id: "ty",
+          node: "y",
+          x: 400,
+          y: 0,
+          kind: "table",
+          head: HEAD,
+          rows: [["1", "X.1", "Mated", "green", "0.75 mm²"]],
+        },
+      ],
+      schematic: { A: { x: 900, y: 40 } },
+    });
+    // duplicates placed after their originals: the first one must win, as Array.find did
+    doc.nodes.push({ id: "b", x: 999, y: 999, kind: "connector", name: "B", style: "plug", refs: "" });
+    doc.tables.push({
+      id: "tb",
+      node: "b",
+      x: 0,
+      y: 0,
+      kind: "table",
+      head: HEAD,
+      rows: [["1", "A.2", "Duplicate", "", ""]],
+    });
+    return doc;
+  };
+
+  it("builds the same drawing for mates, unknown boxes, splices and placements", () => {
+    const model = buildSchematic(indexedHarness());
+    expect({
+      boxes: model.boxes,
+      wires: model.wires,
+      joints: model.joints,
+      bbox: model.bbox,
+    }).toMatchSnapshot();
+  });
+
+  it("keeps the first node with a duplicated id as the layout anchor", () => {
+    const doc = normalizeDoc({
+      nodes: [
+        { id: "b", x: 0, y: 100, kind: "connector", name: "B" },
+        { id: "c", x: 0, y: 0, kind: "connector", name: "C" },
+      ],
+    });
+    doc.nodes.push({ id: "b", x: 0, y: 0, kind: "connector", name: "B", style: "plug", refs: "" });
+    const model = buildSchematic(doc);
+    expect(model.byName.get("B")!.y).toBeGreaterThan(model.byName.get("C")!.y);
+  });
+
+  it("keeps the first table with a duplicated id as the layout anchor", () => {
+    const doc = normalizeDoc({
+      tables: [
+        { id: "tq", title: "Q", x: 0, y: 100, kind: "table", head: HEAD, rows: [] },
+        { id: "tr", title: "R", x: 0, y: 0, kind: "table", head: HEAD, rows: [] },
+      ],
+    });
+    doc.tables.push({ id: "tq", title: "Q dup", x: 0, y: 0, kind: "table", head: HEAD, rows: [] });
+    const model = buildSchematic(doc);
+    expect(model.byName.get("Q")!.y).toBeGreaterThan(model.byName.get("R")!.y);
+  });
+
+  it("keeps the first node when a mated id is duplicated", () => {
+    const doc = normalizeDoc({
+      nodes: [
+        { id: "x", name: "X", x: 0, y: 0, kind: "connector", mate: "y" },
+        { id: "y", name: "Y", x: 100, y: 0, kind: "connector", mate: "x" },
+      ],
+    });
+    doc.nodes.push({ id: "y", name: "Y", x: 900, y: 900, kind: "connector", style: "plug", refs: "" });
+    expect(buildSchematic(doc).joints).toHaveLength(1);
+  });
+
+  it("lights an inline label through the model index", () => {
+    const doc = indexedHarness();
+    const model = buildSchematic(doc);
+    const lit = schematicHighlight(model, { type: "inline", id: "lbl" }, doc);
+    expect(lit.wires.size).toBeGreaterThan(0);
+    expect(lit.boxes.has("A")).toBe(true);
+    expect(lit.boxes.has("B")).toBe(true);
+  });
+
+  it("builds a large harness with finite, non-overlapping boxes", () => {
+    const count = 120;
+    const nodes = Array.from({ length: count }, (_, index) => ({
+      id: `n${index}`,
+      x: index * 40,
+      y: (index % 3) * 20,
+      kind: "connector" as const,
+      name: `C${index}`,
+    }));
+    const segments = Array.from({ length: count - 1 }, (_, index) => ({
+      id: `s${index}`,
+      a: `n${index}`,
+      b: `n${index + 1}`,
+      len: "100 mm",
+    }));
+    const tables = Array.from({ length: count }, (_, index) => ({
+      id: `t${index}`,
+      node: `n${index}`,
+      x: 0,
+      y: 0,
+      kind: "table" as const,
+      head: HEAD,
+      rows:
+        index < count - 1
+          ? [
+              ["1", `C${index + 1}.1`, "Next", "red", "1.5 mm²"],
+              ["2", "", "", "", ""],
+            ]
+          : [
+              ["1", "", "", "", ""],
+              ["2", "", "", "", ""],
+            ],
+    }));
+    const model = buildSchematic(normalizeDoc({ nodes, segments, tables }));
+    expect(model.boxes).toHaveLength(count);
+    expect(model.wires).toHaveLength(count - 1);
+    for (const box of model.boxes) {
+      expect(Number.isFinite(box.x) && Number.isFinite(box.y)).toBe(true);
+    }
+    for (let i = 0; i < model.boxes.length; i++) {
+      for (let j = i + 1; j < model.boxes.length; j++) {
+        expect(overlaps(model.boxes[i]!, model.boxes[j]!)).toBe(false);
+      }
+    }
+  });
+});

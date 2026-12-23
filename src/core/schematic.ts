@@ -39,11 +39,21 @@ import type {
   ConnectorTypeDefinition,
   DirectEquipmentInstance,
   HarnessDoc,
+  HNode,
+  Inline,
   Point,
   Rect,
   Selection,
+  Table,
   WireContact,
 } from "./types";
+
+/** First item per ID, matching Array.find's preference for the earliest duplicate. */
+function firstById<T extends { id: string }>(items: readonly T[]): Map<string, T> {
+  const index = new Map<string, T>();
+  for (const item of items) if (!index.has(item.id)) index.set(item.id, item);
+  return index;
+}
 
 /* ---------------- shape of a box ---------------- */
 
@@ -249,6 +259,10 @@ export interface Schematic {
   wires: SchemWire[];
   joints: SchemJoint[];
   byName: Map<string, SchemBox>;
+  /** first wire carrying each ID */
+  byWireId: Map<string, SchemWire>;
+  /** first label carrying each ID, from the document the model was built from */
+  byInlineId: Map<string, Inline>;
   /** box and wire together, with a margin */
   bbox: Rect;
 }
@@ -338,6 +352,7 @@ function buildBoxes(doc: HarnessDoc, t: Translate): SchemBox[] {
     h: boxHeight([]),
   });
 
+  const wires = new Map((doc.wires ?? []).map((wire) => [wire.id, wire]));
   for (const { table, cols, owner } of cavityTables(doc)) {
     const box = boxes.get(owner) ?? blank(owner);
     // Two tables for one connector are an error. The first supplies the order
@@ -345,7 +360,6 @@ function buildBoxes(doc: HarnessDoc, t: Translate): SchemBox[] {
     if (box.tableId) continue;
     const pins: SchemPin[] = [];
     const projection = projectTerminationTable(doc, table, t);
-    const wires = new Map((doc.wires ?? []).map((wire) => [wire.id, wire]));
     for (const projected of projection.rows) {
       const { row: index, cavity, wireId, side } = projected;
       const row = table.rows[index];
@@ -483,10 +497,14 @@ interface Tie {
 }
 
 /** Where a box would sit on the sheet: its connector, or its table. */
-function anchorOf(doc: HarnessDoc, box: SchemBox): Point {
-  const node = box.nodeId ? doc.nodes.find((n) => n.id === box.nodeId) : undefined;
+function anchorOf(
+  box: SchemBox,
+  nodes: ReadonlyMap<string, HNode>,
+  tables: ReadonlyMap<string, Table>,
+): Point {
+  const node = box.nodeId ? nodes.get(box.nodeId) : undefined;
   if (node) return { x: node.x, y: node.y };
-  const table = box.tableId ? doc.tables.find((t) => t.id === box.tableId) : undefined;
+  const table = box.tableId ? tables.get(box.tableId) : undefined;
   return table ? { x: table.x, y: table.y } : { x: 0, y: 0 };
 }
 
@@ -603,16 +621,17 @@ function median(values: readonly number[]): number | undefined {
  * schematic, which is not what moving one box means.
  */
 function autoLayout(
-  doc: HarnessDoc,
   boxes: SchemBox[],
   pairs: readonly ResolvedPair[],
   mates: readonly (readonly [string, string])[],
+  nodes: ReadonlyMap<string, HNode>,
+  tables: ReadonlyMap<string, Table>,
 ): void {
   const all = boxes;
   if (!all.length) return;
 
   const ties = tiesOf(pairs, mates, new Set(all.map((b) => b.id)));
-  const anchors = new Map(all.map((b) => [b.id, anchorOf(doc, b)]));
+  const anchors = new Map(all.map((b) => [b.id, anchorOf(b, nodes, tables)]));
   // the sheet decides nothing here except which of two boxes with the same
   // claim to a place goes first, so an arrangement stays recognizable
   const seed = (box: SchemBox): number => anchors.get(box.id)?.y ?? 0;
@@ -1096,11 +1115,13 @@ export function buildSchematic(doc: HarnessDoc, t: Translate = translate): Schem
 
   // the mated pairs, as boxes: the layout needs them before it places anything
   const byNode = new Map(boxes.filter((b) => b.nodeId).map((b) => [b.nodeId!, b]));
+  const nodesById = firstById(doc.nodes);
+  const tablesById = firstById(doc.tables);
   const mates: [string, string][] = [];
   const paired = new Set<string>();
   for (const node of doc.nodes) {
     if (!node.mate || paired.has(node.id)) continue;
-    const other = doc.nodes.find((n) => n.id === node.mate);
+    const other = nodesById.get(node.mate);
     if (!other || other.mate !== node.id) continue;
     paired.add(node.id);
     paired.add(other.id);
@@ -1129,7 +1150,7 @@ export function buildSchematic(doc: HarnessDoc, t: Translate = translate): Schem
   // where every other box lands, and moving one connector would rearrange the
   // schematic around it. Its automatic place is simply given up, and the gap it
   // leaves stays where it was.
-  autoLayout(doc, boxes, pairs, mates);
+  autoLayout(boxes, pairs, mates, nodesById, tablesById);
   for (const box of boxes) {
     const placed = doc.schematic?.[box.id];
     if (!placed) continue;
@@ -1168,7 +1189,17 @@ export function buildSchematic(doc: HarnessDoc, t: Translate = translate): Schem
   });
 
   const joints = mates.map(([a, b]) => jointBetween(byName.get(a)!, byName.get(b)!));
-  return { boxes, wires, joints, byName, bbox: boundsOf(boxes, wires) };
+  const byWireId = new Map<string, SchemWire>();
+  for (const wire of wires) if (!byWireId.has(wire.id)) byWireId.set(wire.id, wire);
+  return {
+    boxes,
+    wires,
+    joints,
+    byName,
+    byWireId,
+    byInlineId: firstById(doc.inlines),
+    bbox: boundsOf(boxes, wires),
+  };
 }
 
 /**
@@ -1247,7 +1278,9 @@ export function schematicHighlight(
     const seg =
       selection.type === "segment"
         ? selection.id
-        : (doc.inlines.find((i) => i.id === selection.id)?.seg ?? "");
+        : (model.byInlineId.get(selection.id)?.seg ??
+          doc.inlines.find((i) => i.id === selection.id)?.seg ??
+          "");
     if (seg) {
       for (const wire of model.wires) {
         if (!wire.segments.includes(seg)) continue;
@@ -1267,7 +1300,7 @@ export function boardHighlight(
 ): { nodes: Set<string>; segments: Set<string> } {
   const nodes = new Set<string>();
   const segments = new Set<string>();
-  const wire = wireId ? model.wires.find((w) => w.id === wireId) : undefined;
+  const wire = wireId ? model.byWireId.get(wireId) : undefined;
   if (!wire) return { nodes, segments };
   for (const seg of wire.segments) segments.add(seg);
   for (const port of [wire.from, wire.to]) {
