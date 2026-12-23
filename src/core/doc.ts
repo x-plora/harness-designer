@@ -710,7 +710,7 @@ export function tableColumns(t: Table): TableColumns {
 
   (t.head ?? []).forEach((h, i) => {
     const s = String(h).toLowerCase().trim();
-    if (idx.cavity === undefined && (/(cavit|cavity|via\b|terminal)/.test(s) || s === "контакт"))
+    if (idx.cavity === undefined && (/(cavit|cavity|via\b|terminal|полост)/.test(s) || s === "контакт"))
       idx.cavity = i;
     if ((/\bpin\b|^pin/.test(s) && !/(pn|part)/.test(s)) || s === "пин") pins.push(i);
     if (idx.dest === undefined && (/(verso|dest|to\b|goes to)/.test(s) || s === "куда")) idx.dest = i;

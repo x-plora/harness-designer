@@ -190,8 +190,8 @@ export const en = {
   "menu.linkToConnector": "Link to a connector…",
   "menu.noteRefs": "Note references…",
   "menu.coordinates": "Exact coordinates…",
-  "menu.autoLinkOn": "Enable automatic tracking",
-  "menu.autoLinkOff": "Disable automatic tracking",
+  "menu.autoLinkOn": "Enable automatic linking",
+  "menu.autoLinkOff": "Disable automatic linking",
   "menu.selectLinkedTable": "Go to linked table",
   "menu.selectLinkedNode": "Go to linked connector",
 
@@ -303,12 +303,12 @@ export const en = {
   "props.table.moveDown": "Move down",
   "props.table.deleteColumn": "Delete column {n}",
   "props.table.importCsv": "Import CSV…",
-  "props.table.autoLink": "Automatic tracking",
+  "props.table.autoLink": "Automatic linking",
   "props.table.autoLinkHelp":
     "Filling in “To” and “PIN” also fills the matching cavity in the destination connector, with the same colour and section.",
   "props.table.autoLinkOffHelp":
     "Isolated table: what you write here stays a note. It neither fills other connectors nor is filled by them, and it takes no part in the two-ends check.",
-  "props.table.autoLinkOff": "Automatic tracking disabled",
+  "props.table.autoLinkOff": "Automatic linking disabled",
   "props.table.colorCell": "Row {r} colour: {value}",
   "props.table.headerCell": "Column {n} heading",
   "props.table.cell": "Row {r}, column {c}",
@@ -424,7 +424,7 @@ export const en = {
   "equipment.shared.deleteBlocked": "Detach individual cables from the shared connector first.",
   "equipment.shared.deleteBody":
     "This equipment, its cable and conductors will be deleted. The connector shared by the remaining devices will be retained.",
-  "equipment.directDetail": "Pins: {pins} · slots: {slots}",
+  "equipment.directDetail": "Contacts: {pins} · slots: {slots}",
   "equipment.deleteDirectBody":
     "The block, its installed fuses and the wires connected to its contacts will be deleted.",
   "equipment.fuse.title": "Fuse in slot {slot}",
@@ -465,7 +465,7 @@ export const en = {
   "connectorTypes.assignmentSource": "Existing contact",
   "connectorTypes.assignmentPin": "Catalogue pin",
   "connectorTypes.assignmentRequired": "{label} (required)",
-  "connectorTypes.assignmentUnnamed": "Unlabelled contact",
+  "connectorTypes.assignmentUnnamed": "Unnamed contact",
   "connectorTypes.assignmentConflict":
     "Choose a different catalogue pin for each contact and match every required contact.",
   "connectorTypes.assignmentUnavailable": "This connector changed before the type could be assigned.",
@@ -475,7 +475,7 @@ export const en = {
   "connectorTypes.housingMismatch":
     "The catalogue details differ from the assigned housing {part} for {name}.",
   "connectorTypes.catalogueBody": "Choose a connector type to place in the schematic.",
-  "connectorTypes.pinCount": "{pins} pins",
+  "connectorTypes.pinCount": "Contacts: {pins}",
   "schematic.connector.wireSide": "Wire side",
   "schematic.connector.latchSide": "Latch / key side",
   "schematic.connector.terminalsSide": "Wire side",
@@ -530,13 +530,13 @@ export const en = {
   "connectorEnd.checkHousingGroup":
     "Connector {name}, contact {contact}. The shared termination is incompatible with the connector housing.",
   "connectorEnd.checkInsulator":
-    "Connector {name}, contact {contact}. insulator {part} requires a compatible terminal.",
+    "Connector {name}, contact {contact}. Insulator {part} requires a compatible terminal.",
   "connectorEnd.checkSection":
     "Connector {name}, contact {contact}. Total wire cross-section ({area} mm²) is outside the range of terminal {part}.",
   "connectorEnd.checkWire":
-    "Connector {name}, contact {contact}. wire {wire} is now disconnected from this contact. Review the heat shrink assignment.",
+    "Connector {name}, contact {contact}. Wire {wire} is now disconnected from this contact. Review the heat shrink assignment.",
   "connectorEnd.checkDuplicate":
-    "Connector {name}, contact {contact}. more than one end protection configuration is saved.",
+    "Connector {name}, contact {contact}. More than one end protection configuration is saved.",
   "connectorEndProtection.sheet.heatShrinkTerminal": "Heat shrink on terminal",
   "connectorEndProtection.sheet.heatShrinkWire": "Heat shrink on 1 wire",
   "toast.connectorEndMergeConflict": "Remove end protection from one node before merging the two nodes.",
@@ -774,10 +774,10 @@ export const en = {
   "validate.titleWithoutName":
     "Table “{title}”: the title should start with the name of its connector, {name}",
   "validate.duplicateTitle": "Two tables are called “{title}”",
-  "table.noConnector": "No connector on the sheet answers to this table. Give it one, or delete the table.",
+  "table.noConnector": "No connector on the sheet matches this table. Link one, or delete the table.",
   "validate.tableWithoutNode": "Table “{title}”: no matching connector in the drawing",
   "validate.tableSpliced":
-    "Table “{title}”: connector {name} was turned into a splice, nothing on the sheet answers to this table",
+    "Table “{title}”: connector {name} was turned into a splice, nothing on the sheet matches this table",
 
   /* ---------------- wire list ---------------- */
   "wirelist.empty": "No cavity table with Cavity and To columns on the sheet.",
@@ -1458,7 +1458,7 @@ export const en = {
   "revision.notArchive": "The linked file is not a .hdraw drawing archive.",
   "revision.readOnlyLabel": "Revision {id} (read-only)",
   "production.issue.missingCutSettings": "{ref}: complete the cut length settings.",
-  "production.crimp": "Crimp schedule",
+  "production.crimp": "Crimping sheet",
   "production.assembly": "Connector assembly",
   "production.method.crimp": "Crimping",
   "production.method.other": "Other method",

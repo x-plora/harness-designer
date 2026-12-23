@@ -656,8 +656,7 @@ describe("making a connector a splice", () => {
     expect(issues).toEqual([
       expect.objectContaining({
         severity: "error",
-        message:
-          "Table “C5”: connector C5 was turned into a splice, nothing on the sheet answers to this table",
+        message: "Table “C5”: connector C5 was turned into a splice, nothing on the sheet matches this table",
         target: { type: "table", id: "t5" },
       }),
     ]);

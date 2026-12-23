@@ -122,7 +122,7 @@ describe("standard cavity tables", () => {
     expect(standard.head).toEqual(cavityTable(english, 0, 0, "A", "mm2").head);
     expect(standard.rows.every((row) => row.length === standard.head?.length)).toBe(true);
     expect(standard.head?.map((_, index) => tableHeadingLabel(standard, index, russian))).toEqual([
-      "Контакт",
+      "Полость",
       "Цвет",
       "Сечение (mm²)",
       "Тип провода",

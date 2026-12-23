@@ -59,7 +59,7 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 | `geometry.ts`                 | Passo della griglia, `clamp`/`snapTo`, distanze, punto lungo un segmento, proiezione parametrica, angoli sempre leggibili, unione di riquadri                                                                                              |
 | `colors.ts`                   | Dai nomi colore italiani, inglesi e russi (e dai `#hex`) ai campioni a fasce dei fili bicolore; i plugin registrano nomi nuovi                                                                                                             |
 | `doc.ts`                      | Costruzione, **normalizzazione** e interrogazione del documento: creazione di nodi e rami, divisione di un ramo, rinomina propagata alle tabelle, riconoscimento delle colonne e delle tabelle cavità, eliminazione con le sue conseguenze |
-| `catalog.ts`                  | Migrazione delle vecchie voci, ricerca dei componenti salvati e delle librerie caricate, tabelle derivate di alloggiamenti e terminali. `syncCatalogs` aggiorna quantità, utilizzi e simboli dei connettori dopo ogni modifica             |
+| `catalog.ts`                  | Migrazione delle vecchie voci, ricerca dei componenti salvati e delle librerie caricate, tabelle derivate di alloggiamenti e terminazioni. `syncCatalogs` aggiorna quantità, utilizzi e simboli dei connettori dopo ogni modifica          |
 | `component-library.ts`        | Conserva le voci e le viste SVG delle librerie correnti e aggiorna gli indici derivati del catalogo.                                                                                                                                       |
 | `document-components.ts`      | Conserva nel disegno le descrizioni dei componenti e le copie delle viste SVG, con identificatori locali distinti per versioni diverse.                                                                                                    |
 | `connector-types.ts`          | Selezione e assegnazione degli alloggiamenti, associazione dei contatti e rimozione dei componenti                                                                                                                                         |
@@ -78,7 +78,7 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 | File            | Contenuto                                                                                                                                                              |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `svg.ts`        | Aiutanti minimi: creazione di elementi nel namespace SVG, testo, misura e troncamento delle stringhe                                                                   |
-| `connectors.ts` | Registro dei simboli di terminale (`plug`, `round`, `ring`, `faston`, `pin`, `splice`, `none`), aperto ai plugin                                                       |
+| `connectors.ts` | Registro dei simboli di terminazione (`plug`, `round`, `ring`, `faston`, `pin`, `splice`, `none`), aperto ai plugin                                                    |
 | `tables.ts`     | Disegno delle tabelle e del cartiglio, con il calcolo delle larghezze di colonna                                                                                       |
 | `boot.ts`       | Il simbolo della giunzione (il «boot» del fascio)                                                                                                                      |
 | `renderer.ts`   | Disegna `#world`, aggiorna la vista e l'anteprima dei fili durante la navigazione, gestisce i riquadri, cerca il nodo vicino e produce l'SVG per esportazione e stampa |
@@ -102,7 +102,7 @@ L’interfaccia condivisa usa TypeScript e web component. Il modello del documen
 | `sheet-edit.ts`       | Apre l'editor per un elemento sul foglio e aggiorna i collegamenti quando cambia una riga di cavità                                                |
 | `report.ts`           | Rapporto della verifica nel pannello flottante; ogni voce porta al colpevole                                                                       |
 | `catalog.ts`          | Ricerca comune nel catalogo, inserimento e rimozione delle tabelle dei componenti e selezione di una tabella cavità esistente                      |
-| `connector-delete.ts` | Finestra comune per la rimozione del connettore nel formboard e nello schema                                                                       |
+| `connector-delete.ts` | Finestra comune per la rimozione del connettore nel foglio di montaggio e nello schema                                                             |
 | `wire-actions.ts`     | Conferma ed eliminazione condivise dei fili selezionati                                                                                            |
 | `wire-import.ts`      | Anteprima dell’importazione e associazione delle colonne                                                                                           |
 | `webawesome.ts`       | Registra i componenti di Web Awesome utilizzati, gli stili, le traduzioni e le icone offline all’avvio del browser                                 |
@@ -215,7 +215,7 @@ Invarianti garantite da `normalizeDoc()` all'apertura e da `normalizeConnectors(
 1. **Identificativi univoci** in ogni collezione; i duplicati vengono scartati.
 2. **Nessun riferimento pendente**: un segmento esiste solo se esistono entrambi i suoi nodi, un'etichetta inline solo se esiste il suo segmento, il legame `table.node` solo se il nodo esiste.
 3. **Niente cappi né rami doppi**: un segmento non può unire un nodo a se stesso, e due nodi non possono essere collegati da due segmenti.
-4. **I connettori vivono solo alle estremità**: `kind: "connector"` è ammesso solo su un nodo con al più un ramo. Se un ramo viene disegnato attraverso un terminale, questo torna giunzione. (È il motivo per cui uno splice a metà fascio si realizza con un rametto dedicato.)
+4. **I connettori vivono solo alle estremità**: `kind: "connector"` è ammesso solo su un nodo con al più un ramo. Se un ramo viene disegnato attraverso una terminazione, questo torna giunzione. (È il motivo per cui uno splice a metà fascio si realizza con un rametto dedicato.)
 5. **Righe rettangolari**: tutte le righe di una tabella hanno lo stesso numero di celle dell'intestazione.
 6. **Un solo cartiglio**: `kind: "title"` compare al massimo una volta.
 7. **`t` di un'etichetta inline** resta in `[0.05, 0.95]`, così non finisce mai sopra un nodo.
@@ -282,7 +282,7 @@ Vite integra i componenti Web Awesome e le risorse locali in `dist/`. La documen
 | Una voce del menù contestuale                | `ui/contextmenu.ts` (o, da plugin, `menu.contribute`)                                                        |
 | Un controllo nella verifica                  | Una `ValidationRule` in `core/validate.ts` (o, da plugin, `validation.addRule`)                              |
 | Un formato di esportazione                   | Un `Exporter` in `io/exporters.ts` (o, da plugin, `exporters.register`)                                      |
-| Un simbolo di terminale                      | `render/connectors.ts` (o, da plugin, `symbols.registerConnector`)                                           |
+| Un simbolo di terminazione                   | `render/connectors.ts` (o, da plugin, `symbols.registerConnector`)                                           |
 | Una modifica sul foglio                      | `ui/sheet-edit.ts` (quale editor aprire) + `ui/inline-edit.ts` (il campo)                                    |
 | Un campo nel modello dati                    | `core/types.ts` + il valore predefinito in `core/doc.ts` (`normalizeDoc`), poi disegno e modifica sul foglio |
 | Una lingua                                   | Un dizionario nuovo in `src/i18n/` (o, da plugin, `i18n.add`)                                                |

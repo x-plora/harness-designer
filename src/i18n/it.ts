@@ -5,13 +5,13 @@
  */
 export const it = {
   "app.name": "Harness Designer",
-  "app.tagline": "Editor di schemi di cablaggio",
+  "app.tagline": "Editor di disegni di cablaggio",
 
   /* ---------------- top bar ---------------- */
   "topbar.new": "Nuovo",
   "topbar.new.tip": "Nuovo documento vuoto",
   "topbar.sample": "Esempio",
-  "topbar.sample.tip": "Carica lo schema di esempio",
+  "topbar.sample.tip": "Carica il disegno di esempio",
   "topbar.open": "Apri…",
   "topbar.open.tip": "Apri un file .hdraw o .json",
   "topbar.save": "Salva",
@@ -93,7 +93,7 @@ export const it = {
     "<code>validation.addRule</code>: controlli propri nel rapporto di Verifica.",
   "guide.plugins.api.exporters": "<code>exporters.register</code>: nuovi formati nel menù File.",
   "guide.plugins.api.symbols":
-    "<code>symbols.registerConnector</code>: simboli di terminale disegnati da te.",
+    "<code>symbols.registerConnector</code>: simboli di terminazione disegnati da te.",
   "guide.plugins.api.colors": "<code>colors.registerName</code>: nomi o sigle di colore aggiuntivi.",
   "guide.plugins.api.i18n": "<code>i18n.add</code>: le tue stringhe nelle lingue supportate dal plugin.",
   "guide.plugins.api.ui":
@@ -194,8 +194,8 @@ export const it = {
   "menu.linkToConnector": "Collega a un connettore…",
   "menu.noteRefs": "Riferimenti alle note…",
   "menu.coordinates": "Coordinate esatte…",
-  "menu.autoLinkOn": "Attiva tracciamento automatico",
-  "menu.autoLinkOff": "Disattiva tracciamento automatico",
+  "menu.autoLinkOn": "Attiva collegamento automatico",
+  "menu.autoLinkOff": "Disattiva collegamento automatico",
   "menu.selectLinkedTable": "Vai alla tabella collegata",
   "menu.selectLinkedNode": "Vai al connettore collegato",
 
@@ -266,11 +266,11 @@ export const it = {
   "props.node.connector": "Nodo / Connettore",
   "props.node.junction": "Giunzione",
   "props.node.junctionNote":
-    "Nodo interno del fascio. I connettori e gli splice si applicano alle estremità: disegna un ramo da qui e trasforma la sua estremità in terminale.",
+    "Nodo interno del fascio. I connettori e gli splice si applicano alle estremità: disegna un ramo da qui e trasforma la sua estremità in una terminazione.",
   "props.field.type": "Tipo",
   "props.field.type.junction": "Giunzione",
   "props.field.type.connector": "Connettore",
-  "props.field.style": "Stile connettore",
+  "props.field.style": "Stile di terminazione",
   "props.field.name": "Nome (es. C1, P1, QC1)",
   "props.field.refs": "Riferimenti note (es. [1, 2, 5])",
   "props.field.x": "X",
@@ -307,12 +307,12 @@ export const it = {
   "props.table.moveDown": "Sposta giù",
   "props.table.deleteColumn": "Elimina colonna {n}",
   "props.table.importCsv": "Importa CSV…",
-  "props.table.autoLink": "Tracciamento automatico",
+  "props.table.autoLink": "Collegamento automatico",
   "props.table.autoLinkHelp":
     "Compilando «Verso» e «PIN» viene riempita da sé la cavità corrispondente nel connettore di arrivo, con lo stesso colore e la stessa sezione.",
   "props.table.autoLinkOffHelp":
     "Tabella isolata: quello che scrivi qui resta un appunto. Non compila gli altri connettori, non viene compilata da loro e non partecipa al controllo dei due capi.",
-  "props.table.autoLinkOff": "Tracciamento automatico disattivato",
+  "props.table.autoLinkOff": "Collegamento automatico disattivato",
   "props.table.colorCell": "Colore riga {r}: {value}",
   "props.table.headerCell": "Intestazione colonna {n}",
   "props.table.cell": "Riga {r}, colonna {c}",
@@ -376,7 +376,7 @@ export const it = {
   "validate.duplicateCavity": "{owner}: cavità {cavity} duplicata",
   "validate.multiWireCavity":
     "{owner}: cavità {cavity} con {n} fili verso destinazioni diverse, verifica che sia voluto",
-  "validate.unknownTarget": "{from} → {dest}: «{name}» non esiste nello schema",
+  "validate.unknownTarget": "{from} → {dest}: «{name}» non esiste nel disegno",
   "validate.missingCavity": "{from} → {dest}: cavità {cavity} assente nella tabella {owner}",
   "wire.editor.title": "Fili",
   "wire.editor.search": "Cerca per filo o connettore",
@@ -471,13 +471,13 @@ export const it = {
   "connectorTypes.assignmentSource": "Contatto esistente",
   "connectorTypes.assignmentPin": "Pin del catalogo",
   "connectorTypes.assignmentRequired": "{label} (obbligatorio)",
-  "connectorTypes.assignmentUnnamed": "Contatto senza etichetta",
+  "connectorTypes.assignmentUnnamed": "Contatto senza nome",
   "connectorTypes.assignmentConflict":
     "Scegli un pin di catalogo diverso per ciascun contatto e associa tutti i contatti obbligatori.",
   "connectorTypes.assignmentUnavailable":
     "Il connettore è cambiato prima che fosse possibile assegnare il tipo.",
   "connectorTypes.assignmentSharedTermination":
-    "Prima di assegnare un alloggiamento, separa i fili del terminale ad anello comune nella finestra Terminale.",
+    "Prima di assegnare un alloggiamento, separa i fili del terminale ad anello comune nella finestra Terminazione.",
   "connectorTypes.pinMismatch": "Verifica il contatto {pin} nella piedinatura di {name} ({part}).",
   "connectorTypes.housingMismatch":
     "I dati di catalogo per {name} differiscono da quelli dell’alloggiamento assegnato {part}.",
@@ -527,9 +527,9 @@ export const it = {
     "Nodo {name}: verifica il ramo associato all’uscita {outlet} del raccordo {part}.",
   "junctionProtection.nwMismatch":
     "Nodo {name}: il tubo corrugato all’uscita {outlet} del raccordo {part} ha NW {nw}. L’uscita richiede NW {expected}.",
-  "connectorEnd.title": "Terminale…",
+  "connectorEnd.title": "Terminazione…",
   "connectorEnd.duplicateContact": "Per questo contatto sono salvate più configurazioni di protezione.",
-  "connectorEnd.checkNode": "La protezione delle estremità in {name} richiede un nodo terminale.",
+  "connectorEnd.checkNode": "La protezione delle estremità in {name} richiede un nodo di estremità.",
   "connectorEnd.checkContact":
     "Il contatto {contact} è stato spostato o rimosso da {name}. Controlla la protezione salvata.",
   "connectorEnd.checkPart":
@@ -575,7 +575,7 @@ export const it = {
   "connectorEnd.wires": "Fili su questo contatto",
   "connectorEnd.groupWires": "Fili dell’estremità",
   "connectorEnd.groupMember": "Includi {wire} nel terminale comune",
-  "connectorEnd.mergeTitle": "Unire i terminali?",
+  "connectorEnd.mergeTitle": "Unire le terminazioni?",
   "connectorEnd.mergeBody":
     "Spostare i fili di {other} sul terminale comune di {active} e sostituire le loro assegnazioni attuali?",
   "connectorEnd.splitTitle": "Separare il filo?",
@@ -585,7 +585,7 @@ export const it = {
   "connectorEnd.splitBody":
     "Separare solo {wire} dal terminale comune e copiare le assegnazioni del terminale e della guaina termorestringente?",
   "connectorEnd.pinGroup":
-    "I fili sullo stesso pin condividono un terminale. Modifica i collegamenti per cambiare il gruppo.",
+    "I fili sullo stesso pin condividono una terminazione. Modifica i collegamenti per cambiare il gruppo.",
   "connectorEnd.totalSectionWarning":
     "La sezione totale dei fili ({section} mm²) è fuori dall’intervallo del terminale selezionato.",
   "connectorEnd.noWires": "Nessun filo su questo contatto.",
@@ -789,8 +789,8 @@ export const it = {
     "Tabella «{title}»: il titolo dovrebbe iniziare con il nome del suo connettore, {name}",
   "validate.duplicateTitle": "Due tabelle si chiamano «{title}»",
   "table.noConnector":
-    "Nessun connettore sul foglio corrisponde a questa tabella. Dagliene uno, oppure elimina la tabella.",
-  "validate.tableWithoutNode": "Tabella «{title}»: nessun connettore corrispondente nello schema",
+    "Nessun connettore sul foglio corrisponde a questa tabella. Collegala a un connettore oppure elimina la tabella.",
+  "validate.tableWithoutNode": "Tabella «{title}»: nessun connettore corrispondente nel disegno",
   "validate.tableSpliced":
     "Tabella «{title}»: il connettore {name} è diventato uno splice, nulla sul foglio corrisponde a questa tabella",
 
@@ -804,7 +804,7 @@ export const it = {
   "dialog.new.title": "Nuovo documento",
   "dialog.new.body": "Creare un nuovo documento vuoto? Le modifiche non salvate su file andranno perse.",
   "dialog.sample.title": "Carica esempio",
-  "dialog.sample.body": "Caricare lo schema di esempio? Sostituirà il documento corrente.",
+  "dialog.sample.body": "Caricare il disegno di esempio? Sostituirà il documento corrente.",
   "dialog.invalidFile": "File non valido: {error}",
   "dialog.rename.title": "Rinomina connettore",
   "dialog.rename.label": "Nome (es. C1, P1, QC1)",
@@ -910,7 +910,8 @@ export const it = {
   "toast.renamedRefs": "Aggiornati {n} riferimenti nelle tabelle",
   "toast.storageFull": "Salvataggio automatico non riuscito: spazio del browser esaurito. Salva su file.",
   "toast.storageOff": "Salvataggio automatico non disponibile in questo browser. Salva su file.",
-  "toast.otherTab": "Questo schema è aperto anche in un'altra scheda: l'ultimo salvataggio automatico vince.",
+  "toast.otherTab":
+    "Questo disegno è aperto anche in un'altra scheda: l'ultimo salvataggio automatico vince.",
 
   "find.title": "Trova e sostituisci",
   "find.titleFind": "Trova",
@@ -936,7 +937,7 @@ export const it = {
   "cmd.replace": "Trova e sostituisci…",
   "dialog.wireDetails.title": "Le due cavità descrivono il filo in modo diverso",
   "dialog.wireDetails.body":
-    "{start} e {target} non concordano su com'è il filo. Scegli quali dati prende, oppure unile con un nuovo splice in modo che ognuna tenga i suoi.",
+    "{start} e {target} non concordano su com'è il filo. Scegli quali dati prende, oppure uniscile con un nuovo splice in modo che ognuna tenga i suoi.",
   "dialog.wireDetails.start": "Usa i dati di {name}",
   "dialog.wireDetails.target": "Usa i dati di {name}",
   "dialog.wireDetails.splice": "Unisci con un nuovo splice",
@@ -1040,7 +1041,7 @@ export const it = {
   "toast.reloaded": "Ricaricato {name} (Ctrl+Z annulla)",
   "toast.fileChanged":
     "Il file è cambiato sul disco. Il salvataggio automatico è in pausa: Ricarica per caricare le modifiche, oppure Salva per sovrascriverle.",
-  "file.jsonType": "Disegno cablaggio",
+  "file.jsonType": "Disegno del cablaggio",
   "file.error.permission": "il permesso di accedere al file non è stato dato",
   "file.error.stale": "il file è cambiato durante l'operazione",
   "file.error.notFound": "il file non esiste più",
@@ -1086,7 +1087,7 @@ export const it = {
   "toast.copiedOne": "Copiato: incollalo dove ti serve con Ctrl+V",
   "toast.copied": "Copiati {n} elementi: incollali dove ti servono con Ctrl+V",
   "toast.copyRefused":
-    "Il cartiglio e le tabelle di alloggiamenti e terminali non si copiano: in un disegno ce n'è uno solo per tipo",
+    "Il cartiglio e le tabelle di alloggiamenti e terminazioni non si copiano: in un disegno ce n'è uno solo per tipo",
   "toast.pastedOne": "Incollato qui",
   "toast.pasted": "Incollati qui {n} elementi",
   "toast.pasteRefused": "Niente da incollare qui",
@@ -1109,7 +1110,7 @@ export const it = {
 
   /* ---------------- comandi (palette e scorciatoie) ---------------- */
   "cmd.new": "Nuovo documento",
-  "cmd.sample": "Carica lo schema di esempio",
+  "cmd.sample": "Carica il disegno di esempio",
   "cmd.open": "Apri file…",
   "cmd.save": "Salva su file",
   "cmd.undo": "Annulla",
@@ -1141,7 +1142,7 @@ export const it = {
   "menu.splice": "Splice",
   "menu.connector": "Connettore",
   "table.title.housings": "Alloggiamenti",
-  "table.title.terminations": "Terminali",
+  "table.title.terminations": "Terminazioni",
   "table.head.termination": "Terminazione",
   "catalog.head.name": "Nome",
   "catalog.head.cavities": "N. di cavità",
@@ -1150,16 +1151,16 @@ export const it = {
   "catalog.head.form": "Spina/Presa",
   "catalog.head.quantity": "Quantità",
   "catalog.head.whereUsed": "Dove si usa",
-  "catalog.head.termination": "Tipo di terminale",
+  "catalog.head.termination": "Tipo di terminazione",
   "catalog.choose": "Scegli",
   "catalog.search": "Cerca…",
   "catalog.none": "Nessuno",
   "catalog.new": "+ Nuovo",
   "catalog.newTable": "+ Nuova tabella cavità",
-  "catalog.empty": "La tabella è ancora vuota. Aggiungi il primo con + Nuovo.",
+  "catalog.empty": "La tabella è ancora vuota. Aggiungi la prima voce con + Nuovo.",
   "catalog.noMatch": "Nessun risultato.",
   "catalog.new.housing": "Nuovo alloggiamento",
-  "catalog.new.termination": "Nuovo terminale",
+  "catalog.new.termination": "Nuova terminazione",
   "catalog.nameRequired": "Serve un nome.",
   "catalog.nameTaken": "Nel catalogo esiste già un componente chiamato «{name}».",
   "catalog.symbol": "Simbolo",
@@ -1169,11 +1170,11 @@ export const it = {
   "catalog.pick.table": "Tabella cavità del connettore",
   "catalog.cavityCount": "{n} righe",
   "insert.housings": "+ Alloggiamenti",
-  "insert.terminations": "+ Terminali",
+  "insert.terminations": "+ Terminazioni",
   "cmd.insertHousings": "Inserisci tabella alloggiamenti",
-  "cmd.insertTerminations": "Inserisci tabella terminali",
+  "cmd.insertTerminations": "Inserisci tabella terminazioni",
   "toast.housingsExist": "Il disegno ha già una tabella degli alloggiamenti",
-  "toast.terminationsExist": "Il disegno ha già una tabella dei terminali",
+  "toast.terminationsExist": "Il disegno ha già una tabella delle terminazioni",
   "toast.connectorNameTaken": "Un altro connettore si chiama già {name}",
   "dialog.makeSplice.title": "Trasformare {name} in uno splice?",
   "dialog.makeSplice.body":

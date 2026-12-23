@@ -1,6 +1,6 @@
 # Harness Designer
 
-Editor di schemi di cablaggio auto: formboard con fascio a doppia linea, connettori, tabelle cavità,
+Editor di disegni di cablaggio auto: foglio di montaggio con fascio a doppia linea, connettori, tabelle cavità,
 verifica di coerenza e distinta fili.
 
 [![Licenza: MIT](https://img.shields.io/badge/Licenza-MIT-blue.svg)](LICENSE)
@@ -11,7 +11,7 @@ Harness Designer è un’applicazione Electron per Windows e macOS. Funziona sen
 
 ![Il foglio e lo schema affiancati, con un cablaggio motore a quattro cilindri](docs/images/overview.png)
 
-_Lo schema di esempio incluso, nelle due viste: il foglio a sinistra, lo schema a destra. È il cablaggio
+_Il disegno di esempio incluso, nelle due viste: il foglio a sinistra, lo schema a destra. È il cablaggio
 motore di un 1.4 benzina a quattro cilindri: batteria e fusibile principale, scatola fusibili,
 alternatore, centralina su due connettori, quattro iniettori e quattro bobine, i sensori, due coppie
 accoppiate e il passaparete fino al quadro. Ventiquattro pin-out, oltre settanta fili, e nessun problema
@@ -20,27 +20,27 @@ dalla scatola fusibili al passaparete, con tutti i rami che percorre accesi lung
 
 ## Che cosa fa
 
-| Funzione                      | Descrizione                                                                                                                                                                                  |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Disegno formboard**         | Fascio a doppia linea, calze di giunzione, simboli di terminale, etichette inline per fusibili, corrugato e nastro                                                                           |
-| **Squadrato o libero**        | Rami tenuti in orizzontale e verticale con l'angolo che si forma da sé, oppure liberi, con punti di piega dove serve                                                                         |
-| **I fili dentro il fascio**   | Selezioni un ramo o un connettore e i fili che ci passano vengono disegnati dalle tabelle cavità, ognuno sulla sua corsia e col suo colore                                                   |
-| **Colori dei fili**           | I fili multicolore sono resi come sono davvero: il primo colore è il fondo, gli altri sono bande che lo attraversano, inclinate come se ci fossero avvolte                                   |
-| **Vista schema**              | Lo stesso cablaggio letto come circuiti: un riquadro per connettore, un filo per collegamento. Da sola, o accanto al foglio, dove quello che scegli in una vista si accende anche nell'altra |
-| **Tabelle cavità**            | Pin-out compilati direttamente sul foglio, legati al loro connettore                                                                                                                         |
-| **Alloggiamenti e terminali** | Assegna componenti da X-Components o dalle definizioni salvate nel disegno. Le tabelle riportano i componenti assegnati e le quantità.                                                       |
-| **Collegamento automatico**   | Scrivi una destinazione e la cavità corrispondente all'altro capo si compila da sé, colore e sezione compresi                                                                                |
-| **Giunti**                    | Due connettori accoppiati: lì il filo finisce e ne comincia un altro, quindi il colore può cambiare e la verifica lo sa                                                                      |
-| **Verifica di coerenza**      | Riferimenti incoerenti, cavità mancanti, collegamenti a senso unico, caratteristiche discordanti e lunghezze dei rami mancanti o non interpretabili                                          |
-| **Regola dei due capi**       | L’avviso facoltativo sui colori è disattivato per impostazione predefinita. Si attiva nel pannello Verifica. Fili dello stesso colore possono appartenere a circuiti indipendenti.           |
-| **Distinta fili**             | Generata dalle tabelle, coppie speculari deduplicate, metraggi sommati, esportabile in CSV                                                                                                   |
-| **Lingue**                    | Inglese, italiano e russo; segue la lingua preferita del sistema fino alla scelta manuale, che viene salvata. La lingua di riserva è l’inglese.                                              |
-| **Palette dei comandi**       | `Ctrl+K` per ogni azione con la sua scorciatoia                                                                                                                                              |
-| **Chiaro e scuro**            | Il foglio resta chiaro in entrambi, perché è quello che si stampa                                                                                                                            |
+| Funzione                         | Descrizione                                                                                                                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Foglio di montaggio**          | Fascio a doppia linea, calze di giunzione, simboli di terminazione, etichette inline per fusibili, corrugato e nastro                                                                        |
+| **Squadrato o libero**           | Rami tenuti in orizzontale e verticale con l'angolo che si forma da sé, oppure liberi, con punti di piega dove serve                                                                         |
+| **I fili dentro il fascio**      | Selezioni un ramo o un connettore e i fili che ci passano vengono disegnati dalle tabelle cavità, ognuno sulla sua corsia e col suo colore                                                   |
+| **Colori dei fili**              | I fili multicolore sono resi come sono davvero: il primo colore è il fondo, gli altri sono bande che lo attraversano, inclinate come se ci fossero avvolte                                   |
+| **Vista schema**                 | Lo stesso cablaggio letto come circuiti: un riquadro per connettore, un filo per collegamento. Da sola, o accanto al foglio, dove quello che scegli in una vista si accende anche nell'altra |
+| **Tabelle cavità**               | Pin-out compilati direttamente sul foglio, legati al loro connettore                                                                                                                         |
+| **Alloggiamenti e terminazioni** | Assegna componenti da X-Components o dalle definizioni salvate nel disegno. Le tabelle riportano i componenti assegnati e le quantità.                                                       |
+| **Collegamento automatico**      | Scrivi una destinazione e la cavità corrispondente all'altro capo si compila da sé, colore e sezione compresi                                                                                |
+| **Giunti**                       | Due connettori accoppiati: lì il filo finisce e ne comincia un altro, quindi il colore può cambiare e la verifica lo sa                                                                      |
+| **Verifica di coerenza**         | Riferimenti incoerenti, cavità mancanti, collegamenti a senso unico, caratteristiche discordanti e lunghezze dei rami mancanti o non interpretabili                                          |
+| **Regola dei due capi**          | L’avviso facoltativo sui colori è disattivato per impostazione predefinita. Si attiva nel pannello Verifica. Fili dello stesso colore possono appartenere a circuiti indipendenti.           |
+| **Distinta fili**                | Generata dalle tabelle, coppie speculari deduplicate, metraggi sommati, esportabile in CSV                                                                                                   |
+| **Lingue**                       | Inglese, italiano e russo; segue la lingua preferita del sistema fino alla scelta manuale, che viene salvata. La lingua di riserva è l’inglese.                                              |
+| **Palette dei comandi**          | `Ctrl+K` per ogni azione con la sua scorciatoia                                                                                                                                              |
+| **Chiaro e scuro**               | Il foglio resta chiaro in entrambi, perché è quello che si stampa                                                                                                                            |
 
 Il connettore Aptiv 33504115 BLACK ha 24 contatti e tre viste (lato di accoppiamento, lato fili e vista dall’alto) nel catalogo, nella tabella cavità del foglio e nello schema. Il profilo della chiave BLACK è una ricostruzione schematica con geometria approssimativa. Verificare la forma esatta e l’orientamento dei pin sul corpo reale del connettore.
 
-Fai clic con il tasto destro su un connettore e scegli **Assegna tipo di connettore** o **Terminale…** per selezionarne i componenti. Per una tabella contatti senza connettore, collega prima un connettore esistente oppure creane uno collegato. Il comando **Elimina connettore** consente di eliminare il connettore e i fili oppure di rimuovere i componenti conservando i fili, i contatti indipendenti e il percorso.
+Fai clic con il tasto destro su un connettore e scegli **Assegna tipo di connettore** o **Terminazione…** per selezionarne i componenti. Per una tabella contatti senza connettore, collega prima un connettore esistente oppure creane uno collegato. Il comando **Elimina connettore** consente di eliminare il connettore e i fili oppure di rimuovere i componenti conservando i fili, i contatti indipendenti e il percorso.
 
 Scegli **Importa CSV…** nel menu contestuale della tabella contatti oppure **Importa fili** nella palette dei comandi per visualizzare in anteprima i collegamenti e i dati da importare. Usa **+ Nuovo** nel catalogo per aggiungere un componente personalizzato al disegno corrente.
 
