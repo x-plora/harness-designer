@@ -82,6 +82,7 @@ describe("localized file errors", () => {
       "not-found": "file.error.notFound",
       exists: "file.error.exists",
       invalid: "file.error.invalid",
+      "too-large": "file.error.tooLarge",
       io: "file.error.io",
     };
     for (const [problem, key] of Object.entries(cases)) {

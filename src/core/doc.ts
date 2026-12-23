@@ -40,6 +40,7 @@ import {
   normalizeEquipment,
 } from "./equipment";
 import { normalizeProductionSettings, normalizeRevisionInfo } from "./production-settings";
+import { DrawingTooLargeError, MAX_COLLECTION_ITEMS, MAX_TABLE_ROWS } from "../../shared/limits.mjs";
 
 /* ============================ Construction ============================ */
 
@@ -108,6 +109,30 @@ export function normalizeProtectionSpecificationSettings(
   return Object.keys(settings).length ? settings : undefined;
 }
 
+const LIMITED_COLLECTIONS = [
+  "nodes",
+  "segments",
+  "inlines",
+  "tables",
+  "contacts",
+  "wires",
+  "components",
+  "equipment",
+] as const;
+
+function assertDrawingSize(raw: Partial<HarnessDoc>): void {
+  for (const field of LIMITED_COLLECTIONS) {
+    const value = raw[field];
+    if (Array.isArray(value) && value.length > MAX_COLLECTION_ITEMS) throw new DrawingTooLargeError();
+  }
+  if (!Array.isArray(raw.tables)) return;
+  for (const table of raw.tables as unknown[]) {
+    if (typeof table !== "object" || table === null) continue;
+    const rows = (table as { rows?: unknown }).rows;
+    if (Array.isArray(rows) && rows.length > MAX_TABLE_ROWS) throw new DrawingTooLargeError();
+  }
+}
+
 /**
  * Turns any incoming object into a usable document: fills in missing fields,
  * drops invalid elements and restores the invariants. This is the barrier that
@@ -123,6 +148,7 @@ export function normalizeDoc(
   approvedSnapshot = false,
 ): HarnessDoc {
   const raw = (typeof input === "object" && input !== null ? input : {}) as Partial<HarnessDoc>;
+  assertDrawingSize(raw);
   const doc = emptyDoc();
   // a file that does not mention it was drawn before this existed, and squaring
   // it off on open would rearrange a drawing nobody asked to rearrange

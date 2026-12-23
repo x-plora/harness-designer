@@ -1032,6 +1032,7 @@ export const en = {
   "file.error.noFile": "no file is linked to this drawing",
   "file.error.migratedSaveAs": "This file uses an older format. Choose Save as… to save a new copy.",
   "file.error.folderUnavailable": "This browser cannot open a folder picker to save the copy.",
+  "file.error.tooLarge": "The file is too large to open.",
   "toast.saveFailed": "Could not save to the file: {error}",
   "toast.undoReload":
     "Undo brought back the drawing from before Reload. Autosave is paused so it does not replace the file: Reload to take the file again, or Save to overwrite it.",

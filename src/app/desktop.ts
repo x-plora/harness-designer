@@ -14,7 +14,8 @@ export interface DesktopFileSnapshot {
   revision: string;
 }
 
-export type DesktopFileError = "stale" | "not-found" | "exists" | "permission" | "invalid" | "io";
+export type DesktopFileError =
+  "stale" | "not-found" | "exists" | "permission" | "invalid" | "too-large" | "io";
 export type DesktopFileResult<T> =
   { ok: true; value: T } | { ok: false; code: DesktopFileError; message: string };
 

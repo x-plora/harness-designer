@@ -20,6 +20,7 @@ import { hasRevisionRelease, RevisionIntegrityError } from "@/core/production-re
 import { Store } from "@/core/store";
 import { DOC_VERSION } from "@/core/types";
 import type { MessageKey, Translate } from "@/i18n";
+import { DrawingTooLargeError } from "../../shared/limits.mjs";
 import { DiskFile, DiskFileError } from "./diskfile";
 import type { DiskFileProblem, FileHandleLike, FilePlatform } from "./diskfile";
 import { documentFileName, saveDocToFile, serializeDoc, serializeDocCompact } from "./file";
@@ -70,12 +71,19 @@ const FILE_ERROR_KEYS: Record<DiskFileProblem, MessageKey> = {
   "not-found": "file.error.notFound",
   exists: "file.error.exists",
   invalid: "file.error.invalid",
+  "too-large": "file.error.tooLarge",
   io: "file.error.io",
 };
 
 /** Localize file failures by their stable code rather than the browser or main-process message. */
 export function describeFileError(err: unknown, t: Translate): string {
   if (err instanceof RevisionIntegrityError) return t("file.error.revisionIntegrity");
+  if (
+    err instanceof DrawingTooLargeError ||
+    (typeof err === "object" && err !== null && "code" in err && err.code === "too-large")
+  ) {
+    return t("file.error.tooLarge");
+  }
   if (err instanceof DiskFileError) return t(FILE_ERROR_KEYS[err.problem] ?? "file.error.io");
   if (err instanceof SyntaxError) return t("file.error.invalidJson");
   if (err instanceof DOMException) {

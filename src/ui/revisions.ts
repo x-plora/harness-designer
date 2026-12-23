@@ -341,7 +341,9 @@ export async function openRevisions(app: AppContext): Promise<void> {
     if (!action) return;
     if ("open" in action) {
       const opened = await bridge.openRevision(action.open);
-      if (!opened.ok) throw new Error(opened.message);
+      if (!opened.ok) {
+        throw new Error(opened.code === "too-large" ? app.t("file.error.tooLarge") : opened.message);
+      }
       return;
     }
     const { before, after } = action;

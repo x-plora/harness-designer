@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { MAX_DRAWING_BYTES } from "../shared/limits.mjs";
 import { createFileService, sameFileSource } from "./files.mjs";
 import { assertWritableRevisionPath, assertWritableRevisionPathSync } from "./revision-path.mjs";
 
@@ -444,6 +445,42 @@ test("missing restored sources retain their capability and protection without be
   assert.equal(current.text, original);
   await fails(service.invoke("b", "write", restored.token, edited, current.revision), "permission");
   assert.deepEqual(service.boundState("b"), source);
+});
+
+test("drawing files above the size limit are rejected from metadata before reading", async (t) => {
+  let reads = 0;
+  const { directory, chosen, call, service } = await fixture(t, {
+    async open(file, ...args) {
+      const handle = await fs.open(file, ...args);
+      const readFile = handle.readFile.bind(handle);
+      handle.readFile = async (...readArgs) => {
+        reads++;
+        return readFile(...readArgs);
+      };
+      return handle;
+    },
+  });
+  chosen.open = path.join(directory, "drawing.json");
+  await fs.writeFile(chosen.open, original);
+  const selected = await value(call("pickOpen"));
+  await fs.truncate(chosen.open, MAX_DRAWING_BYTES + 1);
+  const before = reads;
+  const oversized = await fails(call("read", selected.token), "too-large");
+  assert.match(oversized.message, /too large/i);
+  assert.equal(reads, before);
+
+  const huge = path.join(directory, "huge.json");
+  await fs.writeFile(huge, "");
+  await fs.truncate(huge, MAX_DRAWING_BYTES + 1);
+  chosen.open = huge;
+  await fails(call("pickOpen"), "too-large");
+  await assert.rejects(service.prepareOpen(huge), { code: "too-large" });
+  assert.equal(reads, before);
+
+  chosen.open = path.join(directory, "normal.json");
+  await fs.writeFile(chosen.open, edited);
+  const normal = await value(call("pickOpen"));
+  assert.equal((await value(call("read", normal.token))).text, edited);
 });
 
 test("open selections identify pending files and their aliases before accepting the binding", async (t) => {

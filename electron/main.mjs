@@ -28,6 +28,7 @@ const nativeMessages = {
     file: "File",
     quit: "Quit",
     openFailed: "The selected drawing could not be opened.",
+    openTooLarge: "The file is too large to open.",
     startupFailed: "The desktop editor could not open its bundled application.",
     invalidFileOperation: "Invalid file operation.",
     printFailed: "The print operation failed.",
@@ -54,6 +55,7 @@ const nativeMessages = {
     file: "File",
     quit: "Esci",
     openFailed: "Impossibile aprire il disegno selezionato.",
+    openTooLarge: "Il file è troppo grande per essere aperto.",
     startupFailed: "L'editor desktop non è riuscito ad aprire l'applicazione integrata.",
     invalidFileOperation: "Operazione sul file non valida.",
     printFailed: "Operazione di stampa non riuscita.",
@@ -81,6 +83,7 @@ const nativeMessages = {
     file: "Файл",
     quit: "Выход",
     openFailed: "Не удалось открыть выбранный чертёж.",
+    openTooLarge: "Файл слишком большой для открытия.",
     startupFailed: "Не удалось запустить встроенное приложение.",
     invalidFileOperation: "Недопустимая операция с файлом.",
     printFailed: "Не удалось выполнить печать.",
@@ -633,7 +636,7 @@ async function openTab(context) {
         const options = {
           type: "error",
           title: "Harness Designer",
-          message: nativeText().openFailed,
+          message: error?.code === "too-large" ? nativeText().openTooLarge : nativeText().openFailed,
           buttons: ["OK"],
         };
         const tab = context.tabs.get(context.activeId);
@@ -976,7 +979,9 @@ for (const [channel, operation] of [
         const value = await productionService[operation](tab.owner, popupService.parent(tab), request);
         return { ok: true, value };
       } catch (error) {
-        const code = ["stale", "not-found", "exists", "permission", "invalid"].includes(error?.code)
+        const code = ["stale", "not-found", "exists", "permission", "invalid", "too-large"].includes(
+          error?.code,
+        )
           ? error.code
           : "io";
         return { ok: false, code, message: error instanceof Error ? error.message : String(error) };

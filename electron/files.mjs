@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import * as nodeFs from "node:fs/promises";
 import path from "node:path";
+import { MAX_DRAWING_BYTES } from "../shared/limits.mjs";
 import { hasRevisionRelease } from "../shared/revision-checksum.mjs";
 import { assertWritableRevisionPath, isRevisionArtifactPath, RevisionPathError } from "./revision-path.mjs";
 
@@ -31,6 +32,7 @@ const ERROR_MESSAGES = {
   permission: "The selected file or folder cannot be written or accessed.",
   invalid: "The file operation was not authorized or its arguments were invalid.",
   io: "The file operation failed.",
+  "too-large": "The file is too large to open.",
 };
 
 class FileFailure extends Error {
@@ -197,6 +199,7 @@ export function createFileService(pickers, fs = nodeFs) {
       if (!entry.newTarget) throw new FileFailure("not-found");
       return { snapshot: { text: "", size: 0, lastModified: 0, revision: MISSING_REVISION } };
     }
+    if (Number(before.size) > MAX_DRAWING_BYTES) throw new FileFailure("too-large");
 
     // Verify the identity of the open file as well as the current directory
     // entry. This rejects replacements or symlink changes during a read.

@@ -14,6 +14,7 @@
  * handle made of plain objects.
  */
 
+import { DrawingTooLargeError, MAX_DRAWING_BYTES } from "../../shared/limits.mjs";
 import { hasRevisionRelease } from "../../shared/revision-checksum.mjs";
 
 /** What is used of a writable stream: the real one has far more. */
@@ -93,6 +94,7 @@ export type DiskFileProblem =
   | "not-found"
   | "exists"
   | "invalid"
+  | "too-large"
   | "io";
 
 const problemMessage: Record<DiskFileProblem, string> = {
@@ -104,6 +106,7 @@ const problemMessage: Record<DiskFileProblem, string> = {
   "not-found": "the file no longer exists",
   exists: "a file with that name already exists",
   invalid: "the file operation is invalid",
+  "too-large": "the drawing file is too large",
   io: "the file operation failed",
 };
 
@@ -515,6 +518,7 @@ export class DiskFile {
     if (revision !== this.revision) return null;
     try {
       const file = await handle.getFile();
+      if (file.size > MAX_DRAWING_BYTES) throw new DrawingTooLargeError();
       const text = await file.text();
       return revision === this.revision ? { file, text } : null;
     } catch (err) {
@@ -657,6 +661,7 @@ export class DiskFile {
     // can still point at an approved snapshot selected for a draft's Save As.
     if (handle.capability === undefined) {
       const current = await handle.getFile();
+      if (current.size > MAX_DRAWING_BYTES) throw new DrawingTooLargeError();
       let parsed: unknown;
       try {
         parsed = JSON.parse(await current.text());
@@ -714,6 +719,13 @@ export class DiskFile {
     }
     if (revision !== this.revision) return false;
     this.observedRevision = file.revision;
+    if (file.size > MAX_DRAWING_BYTES) {
+      if (!this.changed) {
+        this.changed = true;
+        this.emit();
+      }
+      return true;
+    }
     const stamp = stampOf(file);
     if (stamp === this.stamp) return this.changed;
     let text: string;

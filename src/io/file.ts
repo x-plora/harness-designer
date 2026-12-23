@@ -9,6 +9,7 @@
 import { savedDocumentComponents } from "@/core/document-components";
 import { verifyRevisionSnapshot } from "@/core/production-revision";
 import type { HarnessDoc } from "@/core/types";
+import { DrawingTooLargeError, MAX_DRAWING_BYTES } from "../../shared/limits.mjs";
 import { hasRevisionRelease } from "../../shared/revision-checksum.mjs";
 
 /** Characters forbidden in Windows file names; Unix systems forbid fewer. */
@@ -114,6 +115,7 @@ export function saveDocToFile(doc: HarnessDoc): void {
  * through i18n.
  */
 export function readDocFile(file: File): Promise<unknown> {
+  if (file.size > MAX_DRAWING_BYTES) return Promise.reject(new DrawingTooLargeError());
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error ?? new Error(`read failed: ${file.name}`));

@@ -1053,6 +1053,7 @@ export const it = {
     "Questo file usa un formato precedente. Scegli «Salva con nome…» per salvare una nuova copia.",
   "file.error.folderUnavailable":
     "Questo browser non permette di scegliere una cartella in cui salvare la copia.",
+  "file.error.tooLarge": "Il file è troppo grande per essere aperto.",
   "toast.saveFailed": "Impossibile salvare sul file: {error}",
   "toast.undoReload":
     "Annulla ha riportato il disegno di prima di Ricarica. Il salvataggio automatico è in pausa per non sostituire il file: Ricarica per riprendere il file, oppure Salva per sovrascriverlo.",
