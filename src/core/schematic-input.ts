@@ -12,7 +12,12 @@ export function schematicInputSignature(doc: HarnessDoc): string {
   const { inlines, segments, tables, components, ...rest } = doc;
   return JSON.stringify({
     ...rest,
-    components: components?.map(({ artwork, ...component }) => component) ?? [],
+    components:
+      components?.map((component) => {
+        const copy: Record<string, unknown> = { ...component };
+        delete copy.artwork;
+        return copy;
+      }) ?? [],
     segments: segments.map((segment) => {
       const copy = { ...segment };
       delete copy.points;
