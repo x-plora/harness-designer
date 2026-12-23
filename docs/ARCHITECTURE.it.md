@@ -21,16 +21,19 @@ Cinque livelli, con le dipendenze sempre rivolte verso il basso:
   render/  (SVG dal documento)     │
         │                          │
         ▼                          │
-  core/  (documento, store, regole, geometria) ──── i18n/
+  core/  (documento, store, regole, geometria, serializzazione) ──── i18n/
         ▲
         │
   io/   (localStorage, file, esportazioni)
+
+  production/  (payload di produzione e build nativa delle revisioni) ──► core/, render/
 ```
 
-- **`core/`** non conosce il DOM. Sono dati e funzioni pure (più lo `Store`): si può provare con i test senza browser.
+- **`core/`** non conosce il DOM. Sono dati e funzioni pure (più lo `Store`): si può provare con i test senza browser. Non importa `render/`, `io/`, `ui/`, `app/`, `plugins/` né `production/`; una regola ESLint `no-restricted-imports` garantisce questo confine per `src/core/**/*.ts`, compresi gli import relativi.
 - **`render/`** legge il documento e produce SVG. Non modifica mai nulla.
 - **`ui/`** raccoglie gli eventi dell'utente e li traduce in chiamate allo `Store`.
 - **`io/`** parla con il mondo esterno: `localStorage`, file, appunti del sistema, stampa.
+- **`production/`** è il livello di servizio per l'esportazione di produzione e la build attendibile delle revisioni in Electron. Può usare `core/` e `render/`, con un XML DOM al posto del DOM del browser.
 - **`app/context.ts`** definisce le **interfacce** dei servizi (dialoghi, messaggi, comandi, plugin, disegno) senza implementarne nessuno: è il punto in cui i moduli si incontrano senza importarsi a vicenda.
 
 ### Applicazione desktop
@@ -72,6 +75,7 @@ La sessione desktop persistente condivide fra le schede le impostazioni di lingu
 | `factories.ts`                | Tabelle predefinite già intestate nella lingua attiva: cavità, note, revisioni, cartiglio                                                                                                                                                  |
 | `sample.ts`                   | Il documento di esempio caricato al primo avvio                                                                                                                                                                                            |
 | `schematic.ts`                | La vista schema ricavata dal documento: un riquadro per connettore con le sue cavità, un filo per riga di distinta, disposizione a colonne che riduce gli incroci, percorso squadrato di ogni filo e corrispondenze fra le due viste       |
+| `serialization.ts`            | Costruisce l’oggetto salvato del documento e genera le forme JSON leggibile e compatta usate da file, revisioni e copie di recupero                                                                                                        |
 
 ### `src/render/`: dal documento all'SVG
 
@@ -131,6 +135,13 @@ eventi indistinguibili, per cui due sequenze sovrapposte di questo tipo non si p
 | `file.ts`      | Legge e scrive archivi `.hdraw` e vecchi disegni `.json`, esporta JSON e ricava il nome dal cartiglio |
 | `tabs.ts`      | Ascolta l'evento `storage` per accorgersi che lo stesso schema è aperto in un'altra scheda            |
 | `exporters.ts` | Esportazioni di serie: SVG, PNG (dall'SVG, scala 2×), distinta fili CSV, stampa                       |
+
+### `src/production/`: payload di produzione e revisioni attendibili
+
+| File                    | Contenuto                                                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `production-payload.ts` | Costruisce il payload deterministico dei report di produzione, disegnando la grafica dei connettori tramite `render/` con un XML DOM                       |
+| `production-native.ts`  | Ricostruisce i report di revisione da istantanee verificate per il processo principale di Electron; viene compilato in `dist-native/production-native.mjs` |
 
 ### `src/plugins/`: estensioni
 

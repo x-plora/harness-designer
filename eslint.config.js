@@ -54,6 +54,62 @@ export default tseslint.config(
     },
   },
   {
+    // `core` is the pure model layer: dependencies point downwards into it, never
+    // back towards DOM, rendering, files, interface, application or service layers.
+    files: ["src/core/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "@/render",
+                "@/render/**",
+                "@/io",
+                "@/io/**",
+                "@/ui",
+                "@/ui/**",
+                "@/app",
+                "@/app/**",
+                "@/plugins",
+                "@/plugins/**",
+                "@/production",
+                "@/production/**",
+                "../render",
+                "../render/**",
+                "../io",
+                "../io/**",
+                "../ui",
+                "../ui/**",
+                "../app",
+                "../app/**",
+                "../plugins",
+                "../plugins/**",
+                "../production",
+                "../production/**",
+                "./render",
+                "./render/**",
+                "./io",
+                "./io/**",
+                "./ui",
+                "./ui/**",
+                "./app",
+                "./app/**",
+                "./plugins",
+                "./plugins/**",
+                "./production",
+                "./production/**",
+              ],
+              message:
+                "src/core must stay independent of render, io, ui, app, plugins and production; dependencies point downwards.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Configuration files run in Node, outside the type program.
     files: ["*.config.ts", "*.config.js"],
     ...tseslint.configs.disableTypeChecked,

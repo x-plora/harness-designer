@@ -21,16 +21,19 @@ Dependencies between layers point downwards.
   render/  (SVG from the document) │
         │                          │
         ▼                          │
-  core/  (document, store, rules, geometry) ──── i18n/
+  core/  (document, store, rules, geometry, serialization) ──── i18n/
         ▲
         │
   io/   (localStorage, files, exports)
+
+  production/  (production payload and native release build) ──► core/, render/
 ```
 
-- **`core/`** contains the data, pure functions and `Store`. It can be tested without a browser because it is independent of the DOM.
+- **`core/`** contains the data, pure functions and `Store`. It can be tested without a browser because it is independent of the DOM. It does not import `render/`, `io/`, `ui/`, `app/`, `plugins/` or `production/`; an ESLint `no-restricted-imports` rule enforces this boundary for `src/core/**/*.ts`, including relative imports.
 - **`render/`** reads the document and produces SVG. The document is read-only to the renderer.
 - **`ui/`** handles user events and translates them into calls to `Store`.
 - **`io/`** handles `localStorage`, files, the system clipboard and printing.
+- **`production/`** is the service layer for production export and the trusted Electron release build. It may use `core/` and `render/`, with an XML DOM instead of the browser DOM.
 - **`app/context.ts`** defines the **interfaces** for services such as dialogs, messages, commands, plugins and drawing. The interfaces let modules work together without importing each other.
 
 ### Desktop host
@@ -72,6 +75,7 @@ The persistent desktop session shares language and theme settings between editor
 | `factories.ts`                | Templates for cavity, notes and revision tables and the title block, with headings in the active language                                                                                                                            |
 | `sample.ts`                   | The sample document loaded on first startup                                                                                                                                                                                          |
 | `schematic.ts`                | Derives the schematic from the document. It creates a box per connector with its cavities and a wire per wire-list row, arranges boxes in columns to reduce crossings, routes each wire orthogonally and maps entities between views |
+| `serialization.ts`            | Builds the saved document object and produces the pretty and compact JSON forms used by files, revisions and recovery copies                                                                                                         |
 
 ### `src/render/` converts the document to SVG
 
@@ -129,6 +133,13 @@ can generate indistinguishable events, so overlapping sequences of that kind can
 | `file.ts`      | Reads and writes `.hdraw` archives and legacy `.json` drawings, exports JSON and derives the filename from the title block |
 | `tabs.ts`      | Listens for `storage` events to detect the same drawing in another tab                                                     |
 | `exporters.ts` | Built-in exporters for SVG, PNG rendered from SVG at 2× scale, wire-list CSV and print                                     |
+
+### `src/production/` builds production payloads and trusted releases
+
+| File                    | Contents                                                                                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `production-payload.ts` | Builds the deterministic production report payload, drawing connector graphics through `render/` with an XML DOM                        |
+| `production-native.ts`  | Rebuilds release reports from verified revision snapshots for the Electron main process, bundled as `dist-native/production-native.mjs` |
 
 ### `src/plugins/` manages extensions
 

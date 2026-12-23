@@ -3,8 +3,8 @@ import { t } from "@/i18n";
 import { emptyDoc, normalizeDoc } from "@/core/doc";
 import { Store } from "@/core/store";
 import { buildProductionReports } from "@/core/production";
-import { buildTrustedReleaseReports } from "@/core/production-native";
-import { productionReportPayload } from "@/core/production-payload";
+import { buildTrustedReleaseReports } from "@/production/production-native";
+import { productionReportPayload } from "@/production/production-payload";
 import { serializeDoc } from "@/io/file";
 import {
   buildRevisionComparison,

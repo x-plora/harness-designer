@@ -5,11 +5,11 @@ import { drawAssemblyEquipment } from "@/render/assembly-equipment";
 import { drawConnectorProjections } from "@/render/connector-projections";
 import { withPaper } from "@/render/palette";
 import { el, SVGNS } from "@/render/svg";
-import { tableForNode } from "./doc";
-import { buildProductionReports } from "./production";
-import type { ProductionReportSet } from "./production-types";
-import { connectorProjectionsSize } from "./schematic";
-import type { HarnessDoc } from "./types";
+import { tableForNode } from "@/core/doc";
+import { buildProductionReports } from "@/core/production";
+import type { ProductionReportSet } from "@/core/production-types";
+import { connectorProjectionsSize } from "@/core/schematic";
+import type { HarnessDoc } from "@/core/types";
 
 function connectorGraphic(doc: HarnessDoc, nodeId: string, t: Translate, locale: Locale): string | undefined {
   const table = tableForNode(doc, nodeId);

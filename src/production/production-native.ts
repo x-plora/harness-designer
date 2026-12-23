@@ -1,7 +1,7 @@
 import { getLocale, setLocale, t } from "@/i18n";
+import { buildRevisionComparison, loadRevisionSnapshot } from "@/core/production-revision";
+import type { ProductionReportSet } from "@/core/production-types";
 import { productionReportPayload } from "./production-payload";
-import { buildRevisionComparison, loadRevisionSnapshot } from "./production-revision";
-import type { ProductionReportSet } from "./production-types";
 
 /** Rebuild the release from the verified JSON and its actual approved parent. */
 export function buildTrustedReleaseReports(

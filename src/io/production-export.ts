@@ -2,7 +2,7 @@ import type { AppContext } from "@/app/context";
 import { desktopBridge } from "@/app/desktop";
 import type { ProductionReportId, ProductionReportSet } from "@/core/production-types";
 
-export { productionReportPayload } from "@/core/production-payload";
+export { productionReportPayload } from "@/production/production-payload";
 
 export type ProductionExportFormat = "pdf" | "xlsx" | "csv" | "svg";
 

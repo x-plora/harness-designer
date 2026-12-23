@@ -7,7 +7,7 @@ export default defineConfig({
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
   build: {
-    ssr: fileURLToPath(new URL("./src/core/production-native.ts", import.meta.url)),
+    ssr: fileURLToPath(new URL("./src/production/production-native.ts", import.meta.url)),
     target: "node22",
     outDir: "dist-native",
     emptyOutDir: true,

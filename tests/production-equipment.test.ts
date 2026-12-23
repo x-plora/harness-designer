@@ -19,8 +19,8 @@ import { assignWireMaterial, buildBomReport } from "@/core/production-bom";
 import { buildContinuityReport } from "@/core/production-continuity";
 import { confirmCrimp, crimpTargets } from "@/core/production-crimp";
 import { buildMarkingReport } from "@/core/production-marking";
-import { buildTrustedReleaseReports } from "@/core/production-native";
-import { productionReportPayload } from "@/core/production-payload";
+import { buildTrustedReleaseReports } from "@/production/production-native";
+import { productionReportPayload } from "@/production/production-payload";
 import {
   buildRevisionComparison,
   draftFromRevision,

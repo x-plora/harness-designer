@@ -8,7 +8,7 @@ import {
   validRevisionId,
 } from "../../shared/revision-checksum.mjs";
 import type { Translate } from "@/i18n";
-import { serializeDoc } from "@/io/file";
+import { serializeDoc } from "./serialization";
 import { cloneDoc, normalizeDoc } from "./doc";
 import { documentConnectorTypes } from "./document-components";
 import { productionColumns } from "./production-settings";

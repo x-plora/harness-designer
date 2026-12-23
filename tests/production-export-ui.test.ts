@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "@/app/context";
 import { emptyDoc } from "@/core/doc";
 import { documentConnectorTypes } from "@/core/document-components";
-import { productionReportPayload as nativePayload } from "@/core/production-payload";
+import { productionReportPayload as nativePayload } from "@/production/production-payload";
 import type { DocumentComponent, HarnessDoc } from "@/core/types";
 import { exportProductionReport, productionReportPayload } from "@/io/production-export";
 import { setDrawingTheme } from "@/render/palette";
