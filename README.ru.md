@@ -2,7 +2,6 @@
 
 Редактор монтажных чертежей автомобильных жгутов с двухлинейным изображением ветвей, разъёмами, таблицами контактов, проверкой соединений и ведомостью проводов.
 
-[![CI](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml/badge.svg)](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml)
 [![Лицензия MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [English](README.md) · [Italiano](README.it.md)

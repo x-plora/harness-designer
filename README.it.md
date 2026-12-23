@@ -3,7 +3,6 @@
 Editor di schemi di cablaggio auto: formboard con fascio a doppia linea, connettori, tabelle cavità,
 verifica di coerenza e distinta fili.
 
-[![CI](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml/badge.svg)](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml)
 [![Licenza: MIT](https://img.shields.io/badge/Licenza-MIT-blue.svg)](LICENSE)
 
 [English](README.md) · [Русский](README.ru.md)

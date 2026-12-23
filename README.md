@@ -3,7 +3,6 @@
 Editor for automotive wiring harness formboard drawings: double-line bundles, connectors, cavity tables,
 consistency checks and wire lists.
 
-[![CI](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml/badge.svg)](https://github.com/0xDevDav/harness-designer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [Italiano](README.it.md) · [Русский](README.ru.md)
