@@ -114,6 +114,65 @@ describe("equipment drawing", () => {
     },
   );
 
+  it("keeps equipment connectors in stable node groups during incremental live drags", () => {
+    const component = componentSnapshot("lj18a3-8-z-by")!;
+    const store = new Store();
+    const instance = placeEquipment(store.doc, t, component, { x: 200, y: 100 }) as CableEquipmentInstance;
+    setEquipmentName(store.doc, instance.id, "Travel limit");
+    const node = findNode(store.doc, instance.equipmentNodeId)!;
+    const body = surface();
+    const root = body.root;
+    const owner = root.ownerDocument!;
+    const createElementNS = owner.createElementNS.bind(owner);
+    owner.createElementNS = (namespace: string | null, name: string) => {
+      const element = createElementNS(namespace, name);
+      if (element.localName === "g") {
+        Object.assign(element, {
+          replaceChildren() {
+            while (element.firstChild) element.removeChild(element.firstChild);
+          },
+        });
+      }
+      return element;
+    };
+    Object.assign(root, {
+      replaceChildren() {
+        while (root.firstChild) root.removeChild(root.firstChild);
+      },
+      querySelector() {
+        return null;
+      },
+      getBoundingClientRect() {
+        return { left: 0, top: 0, width: 640, height: 480 };
+      },
+    });
+    const renderer = new Renderer({ store, t, svg: body.svg, world: body.world });
+    renderer.redrawNow();
+    const wrappers = () =>
+      Array.from(root.getElementsByTagName("g")).filter(
+        (element) => element.getAttribute("data-node-id") === node.id,
+      );
+    expect(wrappers()).toHaveLength(1);
+    const wrapper = wrappers()[0]!;
+    const child = wrapper.getElementsByTagName("g")[0]!;
+    const transform = (element: XmlElement) =>
+      element.getElementsByTagName("g")[0]!.getAttribute("transform");
+    const before = transform(child);
+
+    renderer.beginLiveDrag("node", node.id);
+    store.beginLive();
+    store.live((doc) => {
+      findNode(doc, node.id)!.x += 40;
+    }, "move");
+    expect(renderer["updateLiveGeometry"]()).toBe(true);
+    expect(wrappers()).toHaveLength(1);
+    expect(wrappers()[0]).toBe(wrapper);
+    expect(wrapper.getElementsByTagName("g")[0]).not.toBe(child);
+    expect(transform(wrapper.getElementsByTagName("g")[0]!)).not.toBe(before);
+    store.endLive("move");
+    renderer.endLiveDrag();
+  });
+
   it("keeps the internal table out of bounds and Find, but keeps the device name searchable", () => {
     const component = componentSnapshot("lj18a3-8-z-by")!;
     const store = new Store();

@@ -449,10 +449,11 @@ store.on("doc", (event) => {
     return;
   }
   if (store.liveActive || reason === "live") {
-    // During a drag only the sheet keeps up with the pointer. The schematic
-    // waits for the completed edit, so its model and routing are not rebuilt
-    // for every frame, and the panels are refreshed once when the gesture ends.
-    if (showsBoard()) renderer.requestRedraw();
+    // During a drag only the sheet keeps up with the pointer, touching just the
+    // groups the gesture moves. The schematic waits for the completed edit, so
+    // its model and routing are not rebuilt for every frame, and the panels are
+    // refreshed once when the gesture ends.
+    if (showsBoard()) renderer.requestLiveRedraw();
     return;
   }
   const schematicChanged = schematicInputs.changed(store.doc);

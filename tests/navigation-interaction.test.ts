@@ -172,7 +172,12 @@ describe("navigation while interacting with the drawing", () => {
     const body = new ElementStub();
     vi.stubGlobal(
       "document",
-      Object.assign(new EventTarget(), { body, activeElement: body, elementFromPoint: () => hit }),
+      Object.assign(new EventTarget(), {
+        body,
+        activeElement: body,
+        elementFromPoint: () => hit,
+        createElement: () => ({ getContext: () => null }),
+      }),
     );
     vi.stubGlobal(
       "requestAnimationFrame",
@@ -519,6 +524,90 @@ describe("navigation while interacting with the drawing", () => {
     expect(wheel(schematicSvg, start, 8, 4).defaultPrevented).toBe(true);
     expect(schematic.pan().x).toBeLessThan(0);
     expect(store.doc).toEqual(snapshot);
+  });
+
+  it("starts and ends the renderer live drag around a node gesture", () => {
+    const begin = vi.spyOn(board, "beginLiveDrag");
+    const end = vi.spyOn(board, "endLiveDrag");
+    const seenBeforeLive = vi.fn();
+    store.on("doc", (event) => {
+      if (event.reason === "move" && store.liveActive) seenBeforeLive(begin.mock.calls.length);
+    });
+    const target = new ElementStub({ "data-ent": "node", "data-id": "a" }, boardSvg);
+    pointer(boardSvg, "pointerdown", { x: 100, y: 120 }, target);
+    pointer(boardSvg, "pointermove", { x: 140, y: 160 });
+    expect(store.doc.nodes[0]).toMatchObject({ x: 140, y: 160 });
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(begin).toHaveBeenCalledWith("node", "a");
+    expect(seenBeforeLive).toHaveBeenCalledWith(1);
+    expect(end).not.toHaveBeenCalled();
+    pointer(boardSvg, "pointerup", { x: 140, y: 160 });
+    expect(store.liveActive).toBe(false);
+    expect(end).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces table, inline and bend drag kinds to the renderer", () => {
+    store.load(
+      normalizeDoc({
+        nodes: [
+          { id: "a", kind: "connector", name: "A", x: 100, y: 120 },
+          { id: "b", kind: "connector", name: "B", x: 320, y: 120 },
+        ],
+        segments: [{ id: "s", a: "a", b: "b", len: "100 mm", points: [{ x: 200, y: 140 }] }],
+        inlines: [{ id: "n1", seg: "s", t: 0.5, text: "TAG", color: "#e8942a" }],
+        tables: [{ id: "t1", x: 20, y: 20, kind: "table", title: "T", head: ["A"], rows: [["1"]] }],
+      }),
+    );
+    const begin = vi.spyOn(board, "beginLiveDrag");
+    const end = vi.spyOn(board, "endLiveDrag");
+    for (const [kind, id, target, start, move] of [
+      [
+        "table",
+        "t1",
+        new ElementStub({ "data-ent": "table", "data-id": "t1" }, boardSvg),
+        { x: 30, y: 30 },
+        { x: 50, y: 55 },
+      ],
+      [
+        "inline",
+        "n1",
+        new ElementStub({ "data-ent": "inline", "data-id": "n1" }, boardSvg),
+        { x: 60, y: 60 },
+        { x: 240, y: 180 },
+      ],
+    ] as const) {
+      begin.mockClear();
+      end.mockClear();
+      pointer(boardSvg, "pointerdown", start, target);
+      pointer(boardSvg, "pointermove", move);
+      expect(begin).toHaveBeenCalledWith(kind, id);
+      expect(end).not.toHaveBeenCalled();
+      pointer(boardSvg, "pointerup", move);
+      expect(end).toHaveBeenCalledTimes(1);
+    }
+
+    store.select({ type: "segment", id: "s" });
+    begin.mockClear();
+    end.mockClear();
+    const handle = new ElementStub({ "data-ent": "bend", "data-id": "s", "data-bend": "0" }, boardSvg);
+    pointer(boardSvg, "pointerdown", { x: 200, y: 140 }, handle);
+    pointer(boardSvg, "pointermove", { x: 220, y: 170 });
+    expect(begin).toHaveBeenCalledWith("bend", "s");
+    pointer(boardSvg, "pointerup", { x: 220, y: 170 });
+    expect(end).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a live drag on Escape and ends the renderer live state", () => {
+    const end = vi.spyOn(board, "endLiveDrag");
+    const target = new ElementStub({ "data-ent": "node", "data-id": "a" }, boardSvg);
+    pointer(boardSvg, "pointerdown", { x: 100, y: 120 }, target);
+    pointer(boardSvg, "pointermove", { x: 140, y: 160 });
+    expect(store.liveActive).toBe(true);
+    expect(store.doc.nodes[0]).toMatchObject({ x: 140, y: 160 });
+    window.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+    expect(store.liveActive).toBe(false);
+    expect(store.doc.nodes[0]).toMatchObject({ x: 100, y: 120 });
+    expect(end).toHaveBeenCalledTimes(1);
   });
 
   it("applies facing buttons and drags bend handles from the selection layer", () => {

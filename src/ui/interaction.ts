@@ -297,7 +297,10 @@ export function attachInteraction(opts: {
     if (drag) {
       const held = drag;
       drag = null;
-      if (held.live) store.cancelLive();
+      if (held.live) {
+        store.cancelLive();
+        renderer.endLiveDrag();
+      }
       releaseCapture(held.pointerId);
     }
     if (pan) {
@@ -326,7 +329,10 @@ export function attachInteraction(opts: {
     if (drag) {
       const held = drag;
       drag = null;
-      if (held.live) store.endLive("move");
+      if (held.live) {
+        store.endLive("move");
+        renderer.endLiveDrag();
+      }
       releaseCapture(held.pointerId);
     }
     if (pan) {
@@ -504,6 +510,7 @@ export function attachInteraction(opts: {
         return;
       }
       store.beginLive();
+      renderer.beginLiveDrag(state.kind, state.id);
       state.live = true;
     }
     store.live((doc) => {
@@ -594,6 +601,7 @@ export function attachInteraction(opts: {
             opts.notify?.(t("toast.dropFar"));
           store.endLive("move");
         }
+        renderer.endLiveDrag();
       }
       drag = null;
     }
@@ -647,6 +655,10 @@ export function attachInteraction(opts: {
   const onKeyDown = (ev: KeyboardEvent): void => {
     if (ev.key !== "Escape" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (ev.defaultPrevented || isDialogOpen() || isComposingKey(ev) || isTypingEvent(ev)) return;
+    if (drag) {
+      cancelGestures();
+      return;
+    }
     if (store.tool === "branch") store.setTool("select");
   };
 

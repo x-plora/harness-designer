@@ -14,6 +14,9 @@ import type { FoundMarks } from "@/render/tables";
 
 /* ---------------- drawing ---------------- */
 
+/** The geometry gestures that can update the sheet incrementally while dragged. */
+export type LiveDragKind = "node" | "bend" | "table" | "inline";
+
 export interface RendererApi {
   /** node highlighted under the pointer, the snap target */
   hoverNodeId: string | null;
@@ -35,6 +38,12 @@ export interface RendererApi {
   requestRedraw(): void;
   /** refresh the transient hover, highlight and branch-preview layer */
   requestOverlayRedraw(): void;
+  /** starts a live geometry gesture, enabling incremental updates for it */
+  beginLiveDrag(kind: LiveDragKind, id: string): void;
+  /** ends the live geometry gesture; the next content redraw is the full reference */
+  endLiveDrag(): void;
+  /** refresh only the geometry affected by the live drag; the full draw is the fallback */
+  requestLiveRedraw(): void;
   /** immediate redraw: only when the result has to be read straight away */
   redrawNow(): void;
   /** box containing the whole drawing, with a margin */

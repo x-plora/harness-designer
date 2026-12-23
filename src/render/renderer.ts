@@ -1,4 +1,4 @@
-import type { RendererApi } from "@/app/context";
+import type { LiveDragKind, RendererApi } from "@/app/context";
 import { colorOf, isLightColor } from "@/core/colors";
 import { documentComponentLabel } from "@/core/component-library";
 import { sourceComponentId } from "@/core/document-components";
@@ -42,6 +42,7 @@ import type {
   Rect,
   Segment,
   Selection,
+  Table,
   Viewport,
 } from "@/core/types";
 import type { Translate } from "@/i18n";
@@ -170,6 +171,28 @@ export interface RendererOptions {
   zoomLabel?: HTMLElement | null;
 }
 
+/** Stable drawing layers kept by a full draw for incremental live updates. */
+interface RendererLayers {
+  tables: SVGGElement;
+  protection: SVGGElement;
+  endProtection: SVGGElement;
+  segOuter: SVGGElement;
+  segInner: SVGGElement;
+  boot: SVGGElement;
+  junctions: SVGGElement;
+  strands: SVGGElement;
+  segLabels: SVGGElement;
+  inlines: SVGGElement;
+  joints: SVGGElement;
+  connectors: SVGGElement;
+}
+
+interface SegmentGroups {
+  outer: SVGGElement;
+  inner: SVGGElement;
+  labels: SVGGElement;
+}
+
 /**
  * Drawing engine. Content changes rebuild `#world` from the document. Moving
  * the camera keeps the existing drawing and refreshes only the visible strands.
@@ -194,8 +217,17 @@ export class Renderer implements RendererApi {
 
   private frame: number | null = null;
   private needsRedraw = true;
+  private needsLiveGeometry = false;
   private needsViewUpdate = false;
   private needsOverlayRedraw = false;
+  private liveDrag: { kind: LiveDragKind; id: string } | null = null;
+  private layers: RendererLayers | null = null;
+  private tableGroups = new Map<string, SVGGElement>();
+  private segmentGroups = new Map<string, SegmentGroups>();
+  private bendGroups = new Map<string, { outer: SVGGElement; inner: SVGGElement }>();
+  private inlineGroups = new Map<string, SVGGElement>();
+  private nodeGroups = new Map<string, SVGGElement>();
+  private junctionGroups = new Map<string, SVGGElement>();
   private wirePreview: WirePreview | null = null;
   private wirePreviewLayer: SVGGElement | null = null;
   private selectionLayer: SVGGElement | null = null;
@@ -235,6 +267,24 @@ export class Renderer implements RendererApi {
     this.scheduleFrame();
   }
 
+  beginLiveDrag(kind: LiveDragKind, id: string): void {
+    this.liveDrag = { kind, id };
+  }
+
+  endLiveDrag(): void {
+    this.liveDrag = null;
+    this.needsLiveGeometry = false;
+  }
+
+  requestLiveRedraw(): void {
+    if (!this.liveDrag || !this.layers) {
+      this.requestRedraw();
+      return;
+    }
+    this.needsLiveGeometry = true;
+    this.scheduleFrame();
+  }
+
   private scheduleFrame(): void {
     if (this.frame !== null) return;
     this.frame = requestAnimationFrame(() => {
@@ -245,9 +295,24 @@ export class Renderer implements RendererApi {
       }
       const updateView = this.needsViewUpdate;
       const redrawOverlay = this.needsOverlayRedraw;
+      const liveGeometry = this.needsLiveGeometry;
       this.needsViewUpdate = false;
       this.needsOverlayRedraw = false;
+      this.needsLiveGeometry = false;
       try {
+        if (liveGeometry) {
+          let updated = false;
+          try {
+            updated = this.updateLiveGeometry();
+          } catch {
+            updated = false;
+          }
+          if (!updated) {
+            this.needsRedraw = true;
+            this.redrawNow();
+            return;
+          }
+        }
         if (updateView) {
           this.keepCentre();
           this.applyView();
@@ -276,6 +341,7 @@ export class Renderer implements RendererApi {
       this.frame = null;
     }
     this.needsRedraw = false;
+    this.needsLiveGeometry = false;
     this.needsViewUpdate = false;
     this.needsOverlayRedraw = false;
     try {
@@ -334,6 +400,13 @@ export class Renderer implements RendererApi {
 
     world.replaceChildren();
     this.applyView();
+    this.layers = null;
+    this.tableGroups.clear();
+    this.segmentGroups.clear();
+    this.bendGroups.clear();
+    this.inlineGroups.clear();
+    this.nodeGroups.clear();
+    this.junctionGroups.clear();
 
     // The grid is a pattern defined in the document, so its colour has to be
     // realigned with the theme, or it would stay the light one from the HTML and on
@@ -366,6 +439,7 @@ export class Renderer implements RendererApi {
     this.wirePreviewLayer = gStrands;
     const gSegLabels = el("g", {}, world);
     const gInlines = el("g", {}, world);
+    const gJoints = el("g", {}, world);
     const gConnectors = el("g", {}, world);
     const gSelection = exporting ? null : el("g", { "pointer-events": "none" }, world);
     this.selectionLayer = gSelection;
@@ -378,44 +452,39 @@ export class Renderer implements RendererApi {
     const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
     for (const table of doc.tables) {
       if (isEquipmentBodyTable(doc, table.id)) continue;
-      const current = this.found?.current;
-      drawTable(
-        table,
-        doc.meta,
-        this.t,
-        gTables,
-        wireWarnings?.get(table.id),
-        exporting ? undefined : this.found?.tables.get(table.id),
-        current?.startsWith(table.id + "|") ? current.slice(table.id.length + 1) : undefined,
-        !exporting && isOrphanTable(doc, table),
-        connectorTypeForTable(doc, table, conflictingTableIds),
-        layoutTableEndProtection(doc, table, this.t),
-        doc.components,
-        doc.componentAssignments,
-        !exporting && this.reportRows?.tableId === table.id ? this.reportRows.rows : undefined,
-      );
+      const group = el("g", { "data-table-id": table.id }, gTables);
+      this.tableGroups.set(table.id, group);
+      this.drawTableEntity(doc, table, group, exporting, wireWarnings, conflictingTableIds);
     }
-    const protectionLabels = routeProtectionLabels(doc, this.t);
-    drawRouteProtectionLabels(protectionLabels, gProtection);
-    for (const seg of doc.segments) this.drawSegment(doc, seg, gSegOuter, gSegInner, gSegLabels);
+    const protectionLabels = this.drawProtection(doc, gProtection);
+    for (const seg of doc.segments) {
+      const outer = el("g", { "data-seg-id": seg.id }, gSegOuter);
+      const inner = el("g", { "data-seg-id": seg.id }, gSegInner);
+      const labels = el("g", { "data-seg-id": seg.id }, gSegLabels);
+      this.segmentGroups.set(seg.id, { outer, inner, labels });
+      this.drawSegment(doc, seg, outer, inner, labels);
+    }
     this.drawBends(doc, gSegOuter, gSegInner);
-    const fittings = layoutJunctionFittings(
-      doc,
-      protectionLabels.map(({ bounds }) => bounds),
-    );
-    for (const boot of this.connectorEndBoots(doc)) drawConnectorEndBoot(boot, gEndProtection);
+    this.drawEndProtectionAndBoots(doc, protectionLabels, gEndProtection, gBoot);
     for (const node of doc.nodes) {
-      const fitting = fittings.get(node.id);
-      if (fitting) drawJunctionFitting(fitting, gBoot);
-      else if (!equipmentAtConnector(doc, node.id).length) drawJunctionBoot(doc, node, gBoot);
+      if (node.kind !== "connector") {
+        const group = el("g", { "data-node-id": node.id }, gJunctions);
+        this.junctionGroups.set(node.id, group);
+        this.drawJunction(doc, node, group);
+      }
     }
-    for (const node of doc.nodes) {
-      if (node.kind !== "connector") this.drawJunction(doc, node, gJunctions);
+    for (const inline of doc.inlines) {
+      const group = el("g", { "data-inline-id": inline.id }, gInlines);
+      this.inlineGroups.set(inline.id, group);
+      this.drawInline(doc, inline, group);
     }
-    for (const inline of doc.inlines) this.drawInline(doc, inline, gInlines);
-    this.drawJoints(doc, gConnectors);
+    this.drawJoints(doc, gJoints);
     for (const node of doc.nodes) {
-      if (node.kind === "connector") this.drawConnector(doc, node, gConnectors);
+      if (node.kind === "connector") {
+        const group = el("g", { "data-node-id": node.id }, gConnectors);
+        this.nodeGroups.set(node.id, group);
+        this.drawConnector(doc, node, group);
+      }
     }
 
     // the selection controls and the wire preview are controls, not part of
@@ -424,6 +493,255 @@ export class Renderer implements RendererApi {
       if (gSelection) this.drawSelectionControls(doc, gSelection);
       this.rebuildWirePreview(doc);
       this.drawOverlays(doc, gOverlay);
+    }
+    this.layers = {
+      tables: gTables,
+      protection: gProtection,
+      endProtection: gEndProtection,
+      segOuter: gSegOuter,
+      segInner: gSegInner,
+      boot: gBoot,
+      junctions: gJunctions,
+      strands: gStrands,
+      segLabels: gSegLabels,
+      inlines: gInlines,
+      joints: gJoints,
+      connectors: gConnectors,
+    };
+  }
+
+  /** Draws one table in its stable group using the same full-draw rules. */
+  private drawTableEntity(
+    doc: HarnessDoc,
+    table: Table,
+    parent: SVGGElement,
+    exporting: boolean,
+    wireWarnings: ReadonlyMap<string, ReadonlySet<number>> | undefined,
+    conflictingTableIds: ReadonlySet<string>,
+  ): void {
+    const current = this.found?.current;
+    drawTable(
+      table,
+      doc.meta,
+      this.t,
+      parent,
+      wireWarnings?.get(table.id),
+      exporting ? undefined : this.found?.tables.get(table.id),
+      current?.startsWith(table.id + "|") ? current.slice(table.id.length + 1) : undefined,
+      !exporting && isOrphanTable(doc, table),
+      connectorTypeForTable(doc, table, conflictingTableIds),
+      layoutTableEndProtection(doc, table, this.t),
+      doc.components,
+      doc.componentAssignments,
+      !exporting && this.reportRows?.tableId === table.id ? this.reportRows.rows : undefined,
+    );
+  }
+
+  /** Draws the route protection labels and returns them for dependent layers. */
+  private drawProtection(doc: HarnessDoc, parent: SVGGElement) {
+    const labels = routeProtectionLabels(doc, this.t);
+    drawRouteProtectionLabels(labels, parent);
+    return labels;
+  }
+
+  /** Draws the connector end boots and the junction fittings/boots. */
+  private drawEndProtectionAndBoots(
+    doc: HarnessDoc,
+    labels: ReturnType<typeof routeProtectionLabels>,
+    endProtection: SVGGElement,
+    boot: SVGGElement,
+  ): void {
+    const fittings = layoutJunctionFittings(
+      doc,
+      labels.map(({ bounds }) => bounds),
+    );
+    for (const item of this.connectorEndBoots(doc)) drawConnectorEndBoot(item, endProtection);
+    for (const node of doc.nodes) {
+      const fitting = fittings.get(node.id);
+      if (fitting) drawJunctionFitting(fitting, boot);
+      else if (!equipmentAtConnector(doc, node.id).length) drawJunctionBoot(doc, node, boot);
+    }
+  }
+
+  /* ---------------- incremental live geometry ---------------- */
+
+  /**
+   * Refreshes only what the active gesture moved. Returns false when the state
+   * cannot be updated safely, so the caller falls back to the full reference draw.
+   */
+  private updateLiveGeometry(): boolean {
+    const drag = this.liveDrag;
+    if (!drag || !this.layers || this.exportRect !== null) return false;
+    const doc = this.store.doc;
+    switch (drag.kind) {
+      case "table":
+        return this.updateLiveTable(doc, drag.id);
+      case "inline":
+        return this.updateLiveInline(doc, drag.id);
+      case "bend":
+        return this.updateLiveBend(doc, drag.id);
+      case "node":
+        return this.updateLiveNode(doc, drag.id);
+    }
+  }
+
+  private updateLiveTable(doc: HarnessDoc, id: string): boolean {
+    const table = findTable(doc, id);
+    const group = this.tableGroups.get(id);
+    if (!table || !group || isEquipmentBodyTable(doc, table.id)) return false;
+    group.replaceChildren();
+    const wireWarnings = doc.wireEndsWarning === true ? checkWireEnds(doc).rowsByTable : undefined;
+    const conflictingTableIds = new Set(connectorTypeConflicts(doc).map(({ tableId }) => tableId));
+    this.drawTableEntity(doc, table, group, false, wireWarnings, conflictingTableIds);
+    this.refreshGeometryControls(doc, false);
+    return true;
+  }
+
+  private updateLiveInline(doc: HarnessDoc, id: string): boolean {
+    const inline = findInline(doc, id);
+    if (!inline || !this.redrawInlineGroup(doc, inline)) return false;
+    this.refreshGeometryControls(doc, false);
+    return true;
+  }
+
+  private updateLiveBend(doc: HarnessDoc, id: string): boolean {
+    const seg = findSegment(doc, id);
+    if (!seg || !this.redrawSegment(doc, seg)) return false;
+    for (const nodeId of new Set([seg.a, seg.b])) {
+      if (!this.redrawBendNode(doc, nodeId)) return false;
+      const node = findNode(doc, nodeId);
+      if (!node) return false;
+      if (node.kind === "connector" && !this.redrawNodeGroup(doc, node)) return false;
+    }
+    for (const inline of doc.inlines) {
+      if (inline.seg === seg.id && !this.redrawInlineGroup(doc, inline)) return false;
+    }
+    if (!this.redrawProtectionAndBoots(doc)) return false;
+    if (!this.redrawJoints(doc)) return false;
+    this.refreshGeometryControls(doc, this.selectionShowsWires());
+    return true;
+  }
+
+  private updateLiveNode(doc: HarnessDoc, id: string): boolean {
+    const node = findNode(doc, id);
+    if (!node) return false;
+    const incident = segmentsOf(doc, node.id);
+    const incidentIds = new Set(incident.map((seg) => seg.id));
+    const neighborIds = new Set<string>();
+    for (const seg of incident) neighborIds.add(seg.a === node.id ? seg.b : seg.a);
+
+    // A moved node changes its own segments and the fillet trimming of the
+    // siblings at their far ends, whose bend inset reads every attached length.
+    const affectedSegments = new Set(incidentIds);
+    for (const neighborId of neighborIds) {
+      for (const seg of segmentsOf(doc, neighborId)) affectedSegments.add(seg.id);
+    }
+    const affectedNodes = new Set<string>([node.id, ...neighborIds]);
+    for (const nodeId of affectedNodes) {
+      const current = findNode(doc, nodeId);
+      if (!current) return false;
+      if (current.kind === "connector" || nodeId === node.id) {
+        if (!this.redrawNodeGroup(doc, current)) return false;
+      }
+    }
+    for (const segId of affectedSegments) {
+      const seg = findSegment(doc, segId);
+      if (!seg || !this.redrawSegment(doc, seg)) return false;
+    }
+    for (const inline of doc.inlines) {
+      if (incidentIds.has(inline.seg) && !this.redrawInlineGroup(doc, inline)) return false;
+    }
+    for (const nodeId of affectedNodes) {
+      if (!this.redrawBendNode(doc, nodeId)) return false;
+    }
+    if (!this.redrawProtectionAndBoots(doc)) return false;
+    if (!this.redrawJoints(doc)) return false;
+    this.refreshGeometryControls(doc, this.selectionShowsWires());
+    return true;
+  }
+
+  private redrawSegment(doc: HarnessDoc, seg: Segment): boolean {
+    const groups = this.segmentGroups.get(seg.id);
+    if (!groups) return false;
+    groups.outer.replaceChildren();
+    groups.inner.replaceChildren();
+    groups.labels.replaceChildren();
+    this.drawSegment(doc, seg, groups.outer, groups.inner, groups.labels);
+    return true;
+  }
+
+  private redrawBendNode(doc: HarnessDoc, nodeId: string): boolean {
+    const node = findNode(doc, nodeId);
+    if (!node) return false;
+    const eligible = !equipmentAtConnector(doc, nodeId).length && segmentsOf(doc, nodeId).length === 2;
+    const groups = this.bendGroups.get(nodeId);
+    if (!eligible) return groups === undefined;
+    if (!groups) return false;
+    groups.outer.replaceChildren();
+    groups.inner.replaceChildren();
+    this.drawBend(doc, node, groups.outer, groups.inner);
+    return true;
+  }
+
+  private redrawNodeGroup(doc: HarnessDoc, node: HNode): boolean {
+    if (node.kind === "connector") {
+      const group = this.nodeGroups.get(node.id);
+      if (!group) return false;
+      // The label element is about to be replaced; keep the map in step.
+      this.connectorLabels.delete(node.id);
+      group.replaceChildren();
+      this.drawConnector(doc, node, group);
+      return true;
+    }
+    const group = this.junctionGroups.get(node.id);
+    if (!group) return false;
+    group.replaceChildren();
+    this.drawJunction(doc, node, group);
+    return true;
+  }
+
+  private redrawInlineGroup(doc: HarnessDoc, inline: Inline): boolean {
+    const group = this.inlineGroups.get(inline.id);
+    if (!group) return false;
+    group.replaceChildren();
+    this.drawInline(doc, inline, group);
+    return true;
+  }
+
+  private redrawProtectionAndBoots(doc: HarnessDoc): boolean {
+    const layers = this.layers;
+    if (!layers) return false;
+    const labels = routeProtectionLabels(doc, this.t);
+    layers.protection.replaceChildren();
+    drawRouteProtectionLabels(labels, layers.protection);
+    layers.endProtection.replaceChildren();
+    layers.boot.replaceChildren();
+    this.drawEndProtectionAndBoots(doc, labels, layers.endProtection, layers.boot);
+    return true;
+  }
+
+  private redrawJoints(doc: HarnessDoc): boolean {
+    const layers = this.layers;
+    if (!layers) return false;
+    layers.joints.replaceChildren();
+    this.drawJoints(doc, layers.joints);
+    return true;
+  }
+
+  private selectionShowsWires(): boolean {
+    const selection = this.store.selection;
+    return selection?.type === "node" || selection?.type === "segment" || selection?.type === "table";
+  }
+
+  private refreshGeometryControls(doc: HarnessDoc, rebuildPreview: boolean): void {
+    if (rebuildPreview && this.wirePreviewLayer) this.rebuildWirePreview(doc);
+    if (this.selectionLayer) {
+      this.selectionLayer.replaceChildren();
+      this.drawSelectionControls(doc, this.selectionLayer);
+    }
+    if (this.overlay) {
+      this.overlay.replaceChildren();
+      this.drawOverlays(doc, this.overlay);
     }
   }
 
@@ -545,25 +863,35 @@ export class Renderer implements RendererApi {
       if (equipmentAtConnector(doc, node.id).length) continue;
       const attached = segmentsOf(doc, node.id);
       if (attached.length !== 2) continue;
-
-      const arms: Point[] = [];
-      for (const seg of attached) {
-        // the way the cable leaves, which on a branch that bends is not the way
-        // its far end lies
-        const dir = branchDirection(doc, seg, node.id);
-        const path = segmentPath(doc, seg);
-        if (!dir || !path) continue;
-        if (seg.b === node.id) path.reverse();
-        const r = this.bendInset(doc, node.id, dist(path[0]!, path[1] ?? path[0]!));
-        arms.push({ x: node.x + dir.x * r, y: node.y + dir.y * r });
-      }
-      if (arms.length !== 2) continue;
-
-      const d = `M${arms[0]!.x},${arms[0]!.y} ${fillet(arms[0]!, node, arms[1]!)}`;
-      const shape = { d, fill: "none", "stroke-linecap": "round", "pointer-events": "none" };
-      el("path", { ...shape, stroke: palette().bundleOuter, "stroke-width": W_OUTER }, outer);
-      el("path", { ...shape, stroke: palette().bundleInner, "stroke-width": W_INNER }, inner);
+      const outerGroup = el("g", { "data-bend-node": node.id }, outer);
+      const innerGroup = el("g", { "data-bend-node": node.id }, inner);
+      this.bendGroups.set(node.id, { outer: outerGroup, inner: innerGroup });
+      this.drawBend(doc, node, outerGroup, innerGroup);
     }
+  }
+
+  private drawBend(doc: HarnessDoc, node: HNode, outer: SVGGElement, inner: SVGGElement): void {
+    if (equipmentAtConnector(doc, node.id).length) return;
+    const attached = segmentsOf(doc, node.id);
+    if (attached.length !== 2) return;
+
+    const arms: Point[] = [];
+    for (const seg of attached) {
+      // the way the cable leaves, which on a branch that bends is not the way
+      // its far end lies
+      const dir = branchDirection(doc, seg, node.id);
+      const path = segmentPath(doc, seg);
+      if (!dir || !path) continue;
+      if (seg.b === node.id) path.reverse();
+      const r = this.bendInset(doc, node.id, dist(path[0]!, path[1] ?? path[0]!));
+      arms.push({ x: node.x + dir.x * r, y: node.y + dir.y * r });
+    }
+    if (arms.length !== 2) return;
+
+    const d = `M${arms[0]!.x},${arms[0]!.y} ${fillet(arms[0]!, node, arms[1]!)}`;
+    const shape = { d, fill: "none", "stroke-linecap": "round", "pointer-events": "none" };
+    el("path", { ...shape, stroke: palette().bundleOuter, "stroke-width": W_OUTER }, outer);
+    el("path", { ...shape, stroke: palette().bundleInner, "stroke-width": W_INNER }, inner);
   }
 
   private drawSegment(

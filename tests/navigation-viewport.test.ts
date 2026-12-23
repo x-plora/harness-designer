@@ -320,7 +320,7 @@ describe("retaining the drawn SVG during navigation", () => {
         return;
       }
       if (store.liveActive || event.reason === "live") {
-        board.requestRedraw();
+        board.requestLiveRedraw();
         return;
       }
       schematic.invalidate();
@@ -898,6 +898,31 @@ describe("retaining the drawn SVG during navigation", () => {
     expect(exported).not.toContain('data-ent="facing"');
     expect(exported).not.toContain('data-ent="bend"');
     expect(exported).not.toContain('stroke-dasharray="6 4"');
+  });
+
+  it("updates a live drag incrementally and rebuilds the world when it ends", () => {
+    const layers = [...boardWorld.children];
+    const grid = boardWorld.children[0];
+    const tableGroup = (id: string) =>
+      allElements(boardWorld).find((element) => element.getAttribute("data-table-id") === id)!;
+    const table = tableGroup("ta");
+    const tableChild = table.children[0];
+    board.beginLiveDrag("node", "a");
+    store.beginLive();
+    store.live((doc) => {
+      doc.nodes[0]!.x += 20;
+    }, "move");
+    expect(frames.size).toBe(1);
+    flushFrame();
+    expectSameChildren(boardWorld, layers);
+    expect(boardWorld.children[0]).toBe(grid);
+    expect(tableGroup("ta")).toBe(table);
+    expect(table.children[0]).toBe(tableChild);
+
+    store.endLive("move");
+    board.endLiveDrag();
+    flushFrame();
+    expect(boardWorld.children[0]).not.toBe(grid);
   });
 
   it("updates the schematic selection layer without rebuilding the model or base elements", () => {
