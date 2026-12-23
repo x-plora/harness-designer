@@ -62,9 +62,10 @@ Due accortezze pratiche:
 
 - **guardia dopo la disattivazione**: una voce di menù già aperta può essere premuta dopo che il plugin è
   stato disabilitato; tenere un flag `disposed` impostato da `onDispose` e uscire subito;
-- **i nomi colore e i messaggi non si tolgono**: `api.colors.registerName` e `api.i18n.add` alimentano
-  registri di sola aggiunta: dopo la disattivazione un colore e una traduzione restano riconosciuti. Non è
-  un contributo visibile nell'interfaccia, quindi non lascia funzionalità attive.
+- **i nomi colore restano, le traduzioni del plugin no**: `api.colors.registerName` alimenta un registro
+  dei colori di sola aggiunta, quindi un colore resta riconosciuto dopo la disattivazione. I messaggi di
+  `api.i18n.add` e `api.i18n.registerLocale` vivono in un livello separato del plugin, vengono rimossi alla
+  disattivazione e non possono sostituire le chiavi predefinite.
 
 ## PluginAPI: elenco completo
 
@@ -103,7 +104,12 @@ interface PluginAPI {
   exporters: { register(exporter: Exporter): void };
   symbols: { registerConnector(symbol: ConnectorSymbol): void };
   colors: { registerName(name: string, hex: string): void };
-  i18n: { add(locale: "it" | "en", messages: Record<string, string>): void };
+  i18n: {
+    /** le tue stringhe; le chiavi predefinite sono protette e non si sostituiscono */
+    add(locale: string, messages: Record<string, string>): void;
+    /** una lingua nuova con il nome e le stringhe del plugin */
+    registerLocale(locale: string, name: string, messages: Record<string, string>): void;
+  };
 
   /* --- interfaccia --- */
   ui: {
@@ -196,8 +202,9 @@ hai cambiato il documento senza passare da `store` (cosa che comunque non dovres
 ### Regole di buon vicinato
 
 - **Nessun testo a schermo scritto a mano.** Ogni stringa visibile passa da `t("chiave")`; le chiavi si
-  registrano con `api.i18n.add` per **tutte** le lingue dell'applicazione (`it` ed `en`). Convenzione dei
-  nomi: `plugin.<id>.<nome>`.
+  registrano con `api.i18n.add` per **tutte** le lingue dell'applicazione (`it`, `en` e `ru`). Convenzione dei
+  nomi: `plugin.<id>.<nome>`. Le chiavi predefinite non si possono sostituire e le traduzioni del plugin
+  vengono rimosse alla disattivazione.
 - **Modifiche solo tramite `api.edit`.** Mutare il documento fuori da `edit` non aggiorna cronologia,
   salvataggio automatico e ridisegno.
 - **Prefissa gli identificativi** di comandi, regole e simboli con l'id del plugin, per non collidere con

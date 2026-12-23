@@ -681,10 +681,12 @@ function finishStartup(): void {
   void app.plugins.loadAll().then(() => app.refreshUi());
 
   // handy for console diagnostics and for in-browser integration tests
-  Object.defineProperty(window, "harness", {
-    value: { app, store, renderer, t, locales, isInlineEditing, setNavigationDebug },
-    writable: false,
-  });
+  if (import.meta.env.DEV) {
+    Object.defineProperty(window, "harness", {
+      value: { app, store, renderer, t, locales, isInlineEditing, setNavigationDebug },
+      writable: false,
+    });
+  }
 }
 
 // Keep a catalogue choice or active pointer gesture on the library revision it began with.

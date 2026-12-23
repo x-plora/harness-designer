@@ -32,7 +32,9 @@
  *   page. Keeping your own reference is not required, though it does let you
  *   remove a single contribution earlier;
  * - every text shown to the user goes through an i18n key registered with
- *   `api.i18n.add`; by convention a plugin's keys start with `plugin.<id>.`;
+ *   `api.i18n.add`; by convention a plugin's keys start with `plugin.<id>.`.
+ *   Built-in keys cannot be overridden, and a plugin's translations are
+ *   removed when it is deactivated;
  * - changes to the document always go through `api.edit`, which keeps them
  *   undoable and saves them automatically.
  */
@@ -186,9 +188,9 @@ export interface PluginAPI {
   };
   i18n: {
     /**
-     * Adds messages to the given locale. They stay available until the page is
-     * reloaded, even after deactivation: harmless, but a good reason to prefix
-     * keys with the plugin id.
+     * Adds messages to the given locale in the plugin's own overlay. Built-in
+     * keys are protected and cannot be replaced; the plugin may add and update
+     * its own keys. The overlay is removed when the plugin is deactivated.
      */
     add(locale: Locale, messages: Messages): void;
     /**
@@ -199,6 +201,11 @@ export interface PluginAPI {
      * own tongue is not reading the current one. Keys the language does not
      * translate fall back to Italian, so a partial translation is usable from
      * the first key.
+     *
+     * Built-in keys cannot be replaced. The language and the plugin's messages
+     * are removed on deactivation; if the language disappears while active,
+     * the interface falls back to an available one without changing the
+     * user's saved preference.
      *
      * If the user had that language selected before, it is applied as soon as
      * it is registered: plugins load after startup, and leaving them on the

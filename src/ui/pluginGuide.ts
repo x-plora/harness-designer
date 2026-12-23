@@ -1,6 +1,7 @@
 import type { AppContext } from "@/app/context";
 import { PLUGIN_API_VERSION } from "@/plugins/api";
 import { createButton } from "./form-controls";
+import { appendRichText } from "./rich-text";
 
 /**
  * The plugin guide, inside the application.
@@ -134,8 +135,7 @@ export function renderPluginGuide(app: AppContext, host: HTMLElement): void {
       const ul = document.createElement("ul");
       for (const key of section.list) {
         const li = document.createElement("li");
-        // the entries carry the API name in <code>: this is translation text
-        li.innerHTML = t(key);
+        appendRichText(li, t(key), document);
         ul.appendChild(li);
       }
       doc.appendChild(ul);

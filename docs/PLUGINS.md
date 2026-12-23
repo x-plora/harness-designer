@@ -52,9 +52,10 @@ Two practical points:
 
 - **guard after disposal**: an already open menu entry can be clicked after the plugin was disabled; keep a
   `disposed` flag set from `onDispose` and return immediately;
-- **colour names and messages are not removed**: `api.colors.registerName` and `api.i18n.add` feed
-  append-only registries: after disabling, a colour and a translation stay recognised. Neither is a visible
-  contribution, so nothing keeps working behind the user's back.
+- **colour names stay, plugin translations do not**: `api.colors.registerName` feeds an append-only
+  colour registry, so a colour stays recognised after disabling. Messages added through `api.i18n.add`
+  and `api.i18n.registerLocale` live in a plugin overlay, are removed on deactivation, and cannot replace
+  built-in keys.
 
 ## PluginAPI: full listing
 
@@ -93,7 +94,12 @@ interface PluginAPI {
   exporters: { register(exporter: Exporter): void };
   symbols: { registerConnector(symbol: ConnectorSymbol): void };
   colors: { registerName(name: string, hex: string): void };
-  i18n: { add(locale: "it" | "en", messages: Record<string, string>): void };
+  i18n: {
+    /** your strings; built-in keys are protected and cannot be replaced */
+    add(locale: string, messages: Record<string, string>): void;
+    /** a new language with its name and the plugin's strings */
+    registerLocale(locale: string, name: string, messages: Record<string, string>): void;
+  };
 
   /* --- user interface --- */
   ui: {
@@ -186,7 +192,8 @@ not be doing anyway).
 ### House rules
 
 - **No hand-written on-screen text.** Every visible string goes through `t("key")`; keys are registered with
-  `api.i18n.add` for **all** application locales (`it` and `en`). Naming convention: `plugin.<id>.<name>`.
+  `api.i18n.add` for **all** application locales (`it`, `en` and `ru`). Naming convention: `plugin.<id>.<name>`.
+  Built-in keys cannot be overridden, and a plugin's translations are removed when it is deactivated.
 - **Change the document only through `api.edit`.** Mutating it outside `edit` leaves history, autosave and
   redraw out of sync.
 - **Prefix your identifiers** for commands, rules and symbols with the plugin id, to avoid clashes.

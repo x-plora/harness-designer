@@ -15,6 +15,7 @@ import type { HarnessDoc, Selection } from "./types";
 import type { ProductionColumn, ProductionIssue } from "./production-types";
 import type { Translate } from "@/i18n";
 import type { ConnectorEndTarget } from "./connector-end-protection";
+import { isDangerousKey } from "./safe-keys";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -33,6 +34,7 @@ function normalizedMap<T>(
 ): Record<string, T> | undefined {
   if (!record(value)) return undefined;
   const entries = Object.entries(value).flatMap(([key, entry]) => {
+    if (!key || isDangerousKey(key)) return [];
     const result = normalize(entry);
     return key && result !== undefined ? [[key, result] as const] : [];
   });

@@ -16,7 +16,7 @@
 import type { AppContext, Exporter, PluginHostApi, PluginRecord, PluginSource } from "@/app/context";
 import { registerColorName } from "@/core/colors";
 import { registerRule } from "@/core/validate";
-import { addMessages, registerLocale } from "@/i18n";
+import { addPluginMessages, registerPluginLocale, removePluginMessages } from "@/i18n";
 import { safeGet, safeRemove, safeSet } from "@/io/storage";
 import { registerConnectorSymbol } from "@/render/connectors";
 // the menu registry is single and lives in ui/menu; this module only registers
@@ -447,21 +447,24 @@ export function createPluginHost(opts: {
         },
       },
 
-      i18n: {
-        // same for messages: overwriting them has no side effects
-        add: (locale, messages) => {
-          markContribution(entry, "i18n");
-          addMessages(locale, messages);
-        },
-        // A language is not revoked when the plugin is disabled: it would pull
-        // the interface out from under whoever is reading it. It stays until
-        // the page is reloaded, at which point the plugin is not there to add
-        // it again and the choice falls back on its own.
-        registerLocale: (locale, name, messages) => {
-          markContribution(entry, "i18n");
-          registerLocale(locale, name, messages);
-        },
-      },
+      i18n: (() => {
+        let tracked = false;
+        const trackI18n = (): void => {
+          if (tracked) return;
+          tracked = true;
+          track(entry, "i18n", () => removePluginMessages(id));
+        };
+        return {
+          add: (locale, messages) => {
+            trackI18n();
+            addPluginMessages(id, locale, messages);
+          },
+          registerLocale: (locale, name, messages) => {
+            trackI18n();
+            registerPluginLocale(id, locale, name, messages);
+          },
+        };
+      })(),
 
       ui: {
         toast: (message, options) => {

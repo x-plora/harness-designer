@@ -2,11 +2,15 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { it } from "@/i18n/it";
 import {
   addMessages,
+  addPluginMessages,
   BUILTIN_LOCALES,
   getLocale,
   locales,
   missingKeys,
+  onLocaleChange,
   registerLocale,
+  registerPluginLocale,
+  removePluginMessages,
   setLocale,
   t,
 } from "@/i18n";
@@ -136,40 +140,113 @@ describe("languages added at runtime", () => {
   test("a registered locale joins the list and can be selected", () => {
     expect(locales()).not.toContain("de");
 
-    registerLocale("de", "Deutsch", { "topbar.save": "Speichern" });
+    registerLocale("de", "Deutsch", { "plugin.test.greeting": "Hallo" });
 
     expect(locales()).toContain("de");
     setLocale("de");
     expect(getLocale()).toBe("de");
-    expect(t("topbar.save")).toBe("Speichern");
+    expect(t("plugin.test.greeting")).toBe("Hallo");
     setLocale("it");
   });
 
   test("what the new locale does not translate falls back to Italian", () => {
-    registerLocale("nb", "Norsk", { "topbar.save": "Lagre" });
+    registerLocale("nb", "Norsk", { "plugin.test.nb": "Hei" });
     setLocale("nb");
 
-    expect(t("topbar.save")).toBe("Lagre");
+    expect(t("plugin.test.nb")).toBe("Hei");
     // untranslated: the information has to survive, in some language
     expect(t("topbar.open")).toBe(it["topbar.open"]);
     setLocale("it");
   });
 
   test("registering the same locale again adds to it instead of replacing it", () => {
-    registerLocale("sv", "Svenska", { "topbar.save": "Spara" });
-    registerLocale("sv", "Svenska", { "topbar.open": "Öppna…" });
+    registerLocale("sv", "Svenska", { "plugin.test.sv.save": "Spara" });
+    registerLocale("sv", "Svenska", { "plugin.test.sv.open": "Öppna…" });
     setLocale("sv");
 
-    expect(t("topbar.save")).toBe("Spara");
-    expect(t("topbar.open")).toBe("Öppna…");
+    expect(t("plugin.test.sv.save")).toBe("Spara");
+    expect(t("plugin.test.sv.open")).toBe("Öppna…");
     setLocale("it");
   });
 
   test("missingKeys reports what a partial language still owes", () => {
-    registerLocale("da", "Dansk", { "topbar.save": "Gem" });
+    registerLocale("da", "Dansk", { "plugin.test.da": "Gem" });
     const missing = missingKeys("da");
 
-    expect(missing).not.toContain("topbar.save");
+    expect(missing).not.toContain("plugin.test.da");
     expect(missing.length).toBeGreaterThan(300);
+  });
+});
+
+describe("plugin translation overlays", () => {
+  test("a plugin cannot replace built-in keys and can update and remove its own", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      setLocale("it");
+      expect(t("guide.doubleClick")).toBe(messagesIt["guide.doubleClick"]);
+
+      addPluginMessages("evil", "it", {
+        "guide.doubleClick": "HACK",
+        "topbar.save": "HACK",
+        "plugin.evil.own": "Ciao",
+      });
+      addPluginMessages("evil", "en", { "guide.doubleClick": "HACK", "plugin.evil.own": "Hello" });
+
+      expect(t("guide.doubleClick")).toBe(messagesIt["guide.doubleClick"]);
+      expect(t("topbar.save")).toBe(messagesIt["topbar.save"]);
+      expect(t("plugin.evil.own")).toBe("Ciao");
+
+      setLocale("en");
+      expect(t("guide.doubleClick")).toBe(messagesEn["guide.doubleClick"]);
+      expect(t("topbar.save")).toBe(messagesEn["topbar.save"]);
+      expect(t("plugin.evil.own")).toBe("Hello");
+
+      addPluginMessages("evil", "en", { "plugin.evil.own": "Hi" });
+      expect(t("plugin.evil.own")).toBe("Hi");
+
+      removePluginMessages("evil");
+      expect(t("plugin.evil.own")).toBe("plugin.evil.own");
+    } finally {
+      removePluginMessages("evil");
+      warn.mockRestore();
+      setLocale("it");
+    }
+  });
+
+  test("a plugin language cannot override built-in strings and is removed without changing the saved choice", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    const changes: string[] = [];
+    const off = onLocaleChange((locale) => changes.push(locale));
+    try {
+      setLocale("it");
+      registerPluginLocale("localizer", "fi", "Suomi", {
+        "topbar.save": "Tallenna",
+        "plugin.localizer.hi": "Hei",
+      });
+      expect(locales()).toContain("fi");
+      setLocale("fi");
+      expect(getLocale()).toBe("fi");
+      expect(t("topbar.save")).toBe(messagesIt["topbar.save"]);
+      expect(t("plugin.localizer.hi")).toBe("Hei");
+      expect(storage.get("harness.locale")).toBe("fi");
+
+      removePluginMessages("localizer");
+      expect(locales()).not.toContain("fi");
+      expect(getLocale()).not.toBe("fi");
+      expect(storage.get("harness.locale")).toBe("fi");
+      expect(changes.at(-1)).toBe(getLocale());
+    } finally {
+      off();
+      removePluginMessages("localizer");
+      setLocale("it");
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
   });
 });

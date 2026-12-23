@@ -7,6 +7,7 @@ import { readLibraryFile } from "../shared/component-library.mjs";
 import { createLibraryService, libraryLocations } from "./library-service.mjs";
 import { createMenuService } from "./menus.mjs";
 import { createPrintService } from "./print.mjs";
+import { protectContents } from "./protection.mjs";
 import { createProductionService } from "./production.mjs";
 import { createPopupService } from "./popup-windows.mjs";
 import { createRecoveryService } from "./recovery.mjs";
@@ -359,18 +360,6 @@ function saveEditorDownload(event, item, contents, frame) {
   }
 }
 
-function protectContents(contents, print = false) {
-  contents.setWindowOpenHandler(() => ({ action: "deny" }));
-  contents.on("will-navigate", (event) => event.preventDefault());
-  contents.on("will-frame-navigate", (event) => {
-    if (!print || event.isMainFrame || (event.url !== "about:blank" && event.url !== "about:srcdoc")) {
-      event.preventDefault();
-    }
-  });
-  contents.on("will-redirect", (event) => event.preventDefault());
-  contents.on("will-attach-webview", (event) => event.preventDefault());
-}
-
 function createView(preload, additionalArguments = []) {
   return new WebContentsView({
     webPreferences: {
@@ -563,7 +552,7 @@ async function addTab(context, descriptor, prepared, restoring = false) {
     });
     context.tabs.set(id, tab);
     view.setVisible(false);
-    protectContents(contents, true);
+    protectContents(contents);
     popupService.attach(tab);
     contents.once("destroyed", () => {
       popupService.clear(tab, true);

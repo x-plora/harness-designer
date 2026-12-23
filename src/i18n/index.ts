@@ -19,16 +19,30 @@ export const BUILTIN_LOCALES = ["it", "en", "ru"] as const;
  */
 export type Locale = (typeof BUILTIN_LOCALES)[number] | (string & {});
 
-const bundles = new Map<string, Messages>([
-  ["it", { ...it }],
-  ["en", { ...en }],
-  ["ru", { ...ru }],
+const builtinBundles = new Map<string, Readonly<Messages>>([
+  ["it", Object.freeze({ ...it })],
+  ["en", Object.freeze({ ...en })],
+  ["ru", Object.freeze({ ...ru })],
 ]);
-const names = new Map<string, string>([
-  ["it", "Italiano"],
-  ["en", "English"],
-  ["ru", "Русский"],
+const builtinKeys = new Set([...Object.keys(it), ...Object.keys(en), ...Object.keys(ru)]);
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+interface LocaleEntry {
+  name: string;
+  builtin: boolean;
+  owners: Set<Scope>;
+}
+
+const APP_SCOPE = Symbol("app");
+type Scope = string | typeof APP_SCOPE;
+
+const entries = new Map<string, LocaleEntry>([
+  ["it", { name: "Italiano", builtin: true, owners: new Set() }],
+  ["en", { name: "English", builtin: true, owners: new Set() }],
+  ["ru", { name: "Русский", builtin: true, owners: new Set() }],
 ]);
+/** Plugin and application messages, separate from the immutable built-in bundles. */
+const overlays = new Map<string, Map<Scope, Messages>>();
 
 /**
  * Every language currently available, in registration order. Read it rather
@@ -36,11 +50,12 @@ const names = new Map<string, string>([
  * rebuilt from this.
  */
 export function locales(): Locale[] {
-  return [...bundles.keys()];
+  return [...entries.keys()];
 }
 
 export function localeName(locale: Locale): string {
-  return names.get(exactLocale(locale) ?? locale) ?? locale;
+  const key = exactLocale(locale) ?? locale;
+  return entries.get(key)?.name ?? locale;
 }
 
 let current: Locale = "en";
@@ -60,7 +75,10 @@ const savedLocale = (): string | null => {
 
 function exactLocale(tag: string): Locale | undefined {
   const key = tag.toLowerCase();
-  return locales().find((locale) => locale.toLowerCase() === key);
+  for (const locale of entries.keys()) {
+    if (locale.toLowerCase() === key) return locale;
+  }
+  return undefined;
 }
 
 /** Match a language tag by whole subtags, preferring its most specific available parent. */
@@ -151,6 +169,51 @@ export function onLocaleChange(fn: (locale: Locale) => void): () => void {
   return () => listeners.delete(fn);
 }
 
+function filterMessages(scope: Scope, messages: Messages): Messages {
+  const out = Object.create(null) as Messages;
+  for (const [key, value] of Object.entries(messages)) {
+    if (DANGEROUS_KEYS.has(key)) continue;
+    if (builtinKeys.has(key)) {
+      if (import.meta.env?.DEV) {
+        const owner = scope === APP_SCOPE ? "messages" : `plugin "${scope}"`;
+        console.warn(`[i18n] ${owner} cannot overwrite built-in key "${key}"`);
+      }
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function ensureLocale(scope: Scope, locale: Locale, name?: string): { key: string; known: boolean } {
+  const known = exactLocale(locale);
+  const key = known ?? locale;
+  const existing = entries.get(key);
+  if (!existing) {
+    entries.set(key, { name: name ?? key, builtin: false, owners: new Set([scope]) });
+    return { key, known: false };
+  }
+  if (!existing.builtin) {
+    existing.owners.add(scope);
+    if (name) existing.name = name;
+  }
+  return { key, known: true };
+}
+
+function storeOverlay(scope: Scope, key: string, messages: Messages): void {
+  const filtered = filterMessages(scope, messages);
+  if (!Object.keys(filtered).length) return;
+  let scopes = overlays.get(key);
+  if (!scopes) {
+    scopes = new Map();
+    overlays.set(key, scopes);
+  }
+  const existing = scopes.get(scope);
+  const target = existing ?? (Object.create(null) as Messages);
+  for (const [messageKey, value] of Object.entries(filtered)) target[messageKey] = value;
+  scopes.set(scope, target);
+}
+
 /**
  * Adds a language, or replaces the messages of one already there.
  *
@@ -161,11 +224,9 @@ export function onLocaleChange(fn: (locale: Locale) => void): () => void {
  * explicitly chose before or one of their preferred system languages.
  */
 export function registerLocale(locale: Locale, name: string, messages: Messages): void {
-  const known = exactLocale(locale);
-  const key = known ?? locale;
-  bundles.set(key, { ...bundles.get(key), ...messages });
-  names.set(key, name);
-  localeRegistered(known !== undefined);
+  const { key, known } = ensureLocale(APP_SCOPE, locale, name);
+  storeOverlay(APP_SCOPE, key, messages);
+  localeRegistered(known);
 }
 
 /**
@@ -176,10 +237,47 @@ export function registerLocale(locale: Locale, name: string, messages: Messages)
  * strings before the language they belong to would otherwise fail silently.
  */
 export function addMessages(locale: Locale, messages: Messages): void {
-  const known = exactLocale(locale);
-  const key = known ?? locale;
-  bundles.set(key, { ...bundles.get(key), ...messages });
-  localeRegistered(known !== undefined);
+  const { key, known } = ensureLocale(APP_SCOPE, locale);
+  storeOverlay(APP_SCOPE, key, messages);
+  localeRegistered(known);
+}
+
+/** Adds messages in a plugin's own overlay and returns nothing: removal is scoped by plugin id. */
+export function addPluginMessages(scope: string, locale: Locale, messages: Messages): void {
+  const { key, known } = ensureLocale(scope, locale);
+  storeOverlay(scope, key, messages);
+  localeRegistered(known);
+}
+
+/** Registers a plugin language and its overlay; both are removed with the plugin. */
+export function registerPluginLocale(scope: string, locale: Locale, name: string, messages: Messages): void {
+  const { key, known } = ensureLocale(scope, locale, name);
+  storeOverlay(scope, key, messages);
+  localeRegistered(known);
+}
+
+/** Removes every message and language a plugin contributed. */
+export function removePluginMessages(scope: string): void {
+  let changed = false;
+  for (const [key, scopes] of [...overlays]) {
+    if (!scopes.has(scope)) continue;
+    scopes.delete(scope);
+    changed = true;
+    if (!scopes.size) overlays.delete(key);
+  }
+  for (const [key, entry] of [...entries]) {
+    if (entry.builtin || !entry.owners.has(scope)) continue;
+    entry.owners.delete(scope);
+    changed = true;
+    if (!entry.owners.size) {
+      entries.delete(key);
+      overlays.delete(key);
+    }
+  }
+  if (!changed) return;
+  const active = exactLocale(current);
+  if (!active) applyLocale(detectLocale());
+  else notifyListeners();
 }
 
 function localeRegistered(known: boolean): void {
@@ -208,11 +306,20 @@ export const t: Translate = (key, params) => {
 };
 
 function getMessage(locale: Locale, key: string): string | undefined {
-  const bundle = bundles.get(locale);
+  const scopes = overlays.get(locale);
+  if (scopes) {
+    let found: string | undefined;
+    for (const messages of scopes.values()) {
+      if (Object.hasOwn(messages, key)) found = messages[key];
+    }
+    if (found !== undefined) return found;
+  }
+  const bundle = builtinBundles.get(locale);
   return bundle && Object.hasOwn(bundle, key) ? bundle[key] : undefined;
 }
 
 /** Keys missing from a locale, used by the tests. */
 export function missingKeys(locale: Locale): string[] {
-  return Object.keys(bundles.get("it") ?? {}).filter((key) => getMessage(locale, key) === undefined);
+  const key = exactLocale(locale) ?? locale;
+  return Object.keys(it).filter((messageKey) => getMessage(key, messageKey) === undefined);
 }

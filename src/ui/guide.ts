@@ -1,4 +1,5 @@
 import type { AppContext } from "@/app/context";
+import { appendRichText } from "./rich-text";
 
 /**
  * Quick guide, now that there is no sidebar to hold it.
@@ -22,9 +23,7 @@ export function renderGuide(app: AppContext, host: HTMLElement): void {
   list.className = "guide";
   for (const key of LINES) {
     const row = document.createElement("p");
-    // the guide strings contain <b> to pick out the keys: they are translation
-    // texts, not user data
-    row.innerHTML = app.t(key);
+    appendRichText(row, app.t(key), document);
     list.appendChild(row);
   }
   host.appendChild(list);

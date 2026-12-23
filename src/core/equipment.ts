@@ -53,6 +53,7 @@ import type {
   WireContact,
 } from "./types";
 import { createPhysicalWire, removePhysicalWire, updatePhysicalWire } from "./wire-edit";
+import { isDangerousKey } from "./safe-keys";
 import { labelColumn } from "./wiring";
 import { sameSize, unitLabel, wireUnitOf } from "./wiresize";
 
@@ -146,6 +147,7 @@ export function setEquipmentFuse(
   slotId: string,
   componentId: string | null,
 ): boolean {
+  if (isDangerousKey(slotId)) return false;
   const instance = doc.equipment?.find(({ id }) => id === instanceId);
   if (!instance || !isDirectEquipmentInstance(instance)) return false;
   const rawComponent = equipmentComponent(doc, instance);
@@ -487,11 +489,13 @@ export function normalizeEquipment(raw: unknown): EquipmentInstance[] {
         Object.hasOwn(item, "wireIds")
       )
         throw new EquipmentIntegrityError("Invalid equipment record");
-      const fuseSlots = Object.entries(item.fuseSlots).map(([slot, fuse]) => {
+      const fuseSlots: Array<readonly [string, string]> = [];
+      for (const [slot, fuse] of Object.entries(item.fuseSlots)) {
+        if (isDangerousKey(slot)) continue;
         if (!nonempty(slot) || !nonempty(fuse))
           throw new EquipmentIntegrityError("Invalid equipment fuse slot");
-        return [slot, fuse] as const;
-      });
+        fuseSlots.push([slot, fuse]);
+      }
       return {
         id: item.id,
         ...(nonempty(item.displayName) ? { displayName: item.displayName.trim() } : {}),
@@ -510,11 +514,13 @@ export function normalizeEquipment(raw: unknown): EquipmentInstance[] {
       !record(item.wireIds)
     )
       throw new EquipmentIntegrityError("Invalid equipment record");
-    const wires = Object.entries(item.wireIds).map(([conductor, wire]) => {
+    const wires: Array<readonly [string, string]> = [];
+    for (const [conductor, wire] of Object.entries(item.wireIds)) {
+      if (isDangerousKey(conductor)) continue;
       if (!nonempty(conductor) || !nonempty(wire))
         throw new EquipmentIntegrityError("Invalid equipment wire reference");
-      return [conductor, wire] as const;
-    });
+      wires.push([conductor, wire]);
+    }
     return {
       id: item.id,
       ...(nonempty(item.displayName) ? { displayName: item.displayName.trim() } : {}),

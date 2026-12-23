@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext, PluginSource } from "@/app/context";
-import { setLocale, t } from "@/i18n";
+import { getLocale, locales, removePluginMessages, setLocale, t } from "@/i18n";
+import { en as messagesEn } from "@/i18n/en";
 import { PLUGINS_KEY } from "@/plugins/api";
 import { createPluginHost } from "@/plugins/host";
 import { connectorSymbol } from "@/render/connectors";
 
 const localized: PluginSource = { kind: "builtin", value: "./localized.mjs" };
+const overrides: PluginSource = { kind: "builtin", value: "./override.mjs" };
 const storage = new Map<string, string>();
 let pluginRoot: string;
 
@@ -46,6 +48,16 @@ describe("built-in plugin localization", () => {
           api.symbols.registerConnector({
             id: "localized.symbol", labelKey: "plugin.localized.style", tip: 10, draw() {}
           });
+        }
+      };`,
+    );
+    await writeFile(
+      join(pluginRoot, "override.mjs"),
+      `export default {
+        id: "override", name: "Override fixture",
+        activate(api) {
+          api.i18n.add("en", { "guide.doubleClick": "Hacked", "plugin.override.ok": "OK" });
+          api.i18n.registerLocale("fi", "Suomi", { "plugin.override.ok": "OK-fi" });
         }
       };`,
     );
@@ -90,6 +102,35 @@ describe("built-in plugin localization", () => {
     expect(host.list()[0]?.name).toBe("Localized fixture");
     await host.setEnabled("localized", false);
     expect(connectorSymbol("localized.symbol")).toBeUndefined();
+    expect(t("plugin.localized.style")).toBe("plugin.localized.style");
+  });
+
+  it("protects built-in keys and removes a plugin language on disable", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { app } = fixture();
+      const host = createPluginHost({
+        getApp: () => app,
+        builtins: [overrides],
+        allowExternal: false,
+      });
+      await host.loadAll();
+      setLocale("en");
+      expect(t("guide.doubleClick")).toBe(messagesEn["guide.doubleClick"]);
+      expect(t("plugin.override.ok")).toBe("OK");
+
+      setLocale("fi");
+      expect(locales()).toContain("fi");
+      expect(t("plugin.override.ok")).toBe("OK-fi");
+
+      await host.setEnabled("override", false);
+      expect(locales()).not.toContain("fi");
+      expect(getLocale()).not.toBe("fi");
+      expect(t("plugin.override.ok")).toBe("plugin.override.ok");
+    } finally {
+      removePluginMessages("override");
+      warn.mockRestore();
+    }
   });
 
   it("preserves saved metadata for a disabled plugin without activating it", async () => {

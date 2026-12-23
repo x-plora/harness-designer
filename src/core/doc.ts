@@ -40,6 +40,7 @@ import {
   normalizeEquipment,
 } from "./equipment";
 import { normalizeProductionSettings, normalizeRevisionInfo } from "./production-settings";
+import { isDangerousKey } from "./safe-keys";
 import { DrawingTooLargeError, MAX_COLLECTION_ITEMS, MAX_TABLE_ROWS } from "../../shared/limits.mjs";
 
 /* ============================ Construction ============================ */
@@ -348,6 +349,7 @@ function normalizeSymbols(raw: unknown): Record<string, string> | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
   const out: Record<string, string> = {};
   for (const [name, symbol] of Object.entries(raw)) {
+    if (isDangerousKey(name)) continue;
     if (name.trim() && typeof symbol === "string" && symbol.trim()) out[name] = symbol.trim();
   }
   return Object.keys(out).length ? out : undefined;
@@ -373,7 +375,7 @@ function normalizeLayout(doc: HarnessDoc, raw: unknown): Record<string, Point> |
   const out: Record<string, Point> = {};
   let any = false;
   for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!known.has(name) || typeof value !== "object" || value === null) continue;
+    if (isDangerousKey(name) || !known.has(name) || typeof value !== "object" || value === null) continue;
     const p = value as Partial<Point>;
     if (!Number.isFinite(num(p.x, NaN)) || !Number.isFinite(num(p.y, NaN))) continue;
     out[name] = { x: num(p.x), y: num(p.y) };
@@ -877,7 +879,7 @@ export function renameNode(doc: HarnessDoc, node: HNode, newName: string): numbe
   const placed = doc.schematic?.[old];
   if (placed && doc.schematic) {
     delete doc.schematic[old];
-    if (name) doc.schematic[name] = placed;
+    if (name && !isDangerousKey(name)) doc.schematic[name] = placed;
   }
 
   const linked =
